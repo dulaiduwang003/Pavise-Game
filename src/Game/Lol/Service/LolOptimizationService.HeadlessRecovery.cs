@@ -51,7 +51,13 @@ namespace PaviseApp
                 && (!SameRootPath(remaining.Root, headlessLeaseRootSnapshot) || remaining.GamePid != headlessLeaseGamePidSnapshot || remaining.GameCreation != headlessLeaseGameCreationSnapshot));
             bool releaseConfirmed = leaseCleared || confirmedReleased;
             if (releaseConfirmed) headlessFailures.Succeeded(headlessLeaseGamePidSnapshot, headlessLeaseGameCreationSnapshot, headlessLeaseRootSnapshot, recoveryStage);
-            else Logger.Warn(Logger.Format("LOL 恢复标记保存失败={0}/3；保留持有标记", "LoL recovery mark failure={0}/3; owned mark retained", headlessFailures.Failed(headlessLeaseGamePidSnapshot, headlessLeaseGameCreationSnapshot, headlessLeaseRootSnapshot, recoveryStage)));
+            else
+            {
+                int attempt = headlessFailures.Failed(headlessLeaseGamePidSnapshot, headlessLeaseGameCreationSnapshot, headlessLeaseRootSnapshot, recoveryStage);
+                string line = Logger.Format("LOL 恢复标记保存失败={0}/3；保留持有标记", "LoL recovery mark failure={0}/3; owned mark retained", attempt);
+                if (attempt == 3) Logger.Warn(line);
+                else Logger.Info(line);
+            }
             lock (stateLock)
             {
                 if (SameLocalLeaseLocked(headlessLeaseRootSnapshot, headlessLeaseGamePidSnapshot, headlessLeaseGameCreationSnapshot))
@@ -222,7 +228,13 @@ namespace PaviseApp
             finally
             {
                 if (uxStopped) headlessFailures.Succeeded(pid, creation, root, "apply");
-                else if (gameIdentity) Logger.Warn(Logger.Format("LOL 无头客户端应用失败={0}/3 目标={1}/{2}；已有恢复所有权继续保留", "LoL headless apply failure={0}/3 target={1}/{2}; recovery ownership retained where present", headlessFailures.Failed(pid, creation, root, "apply"), pid, creation));
+                else if (gameIdentity)
+                {
+                    int attempt = headlessFailures.Failed(pid, creation, root, "apply");
+                    string line = Logger.Format("LOL 无头客户端应用失败={0}/3 目标={1}/{2}；已有恢复所有权继续保留", "LoL headless apply failure={0}/3 target={1}/{2}; recovery ownership retained where present", attempt, pid, creation);
+                    if (attempt == 3) Logger.Warn(line);
+                    else Logger.Info(line);
+                }
             }
             // 超时或请求失败不能证明辅助进程或改动不存在 保留租约 直到恢复核验完成
             lock (stateLock)
@@ -244,7 +256,7 @@ namespace PaviseApp
             }
             if (uxStopped)
             {
-                Logger.Log("英雄联盟专栏：独立恢复器已确认守护，对局真无头已启用", "League tab: the standalone restorer confirmed it is guarding; true headless mode in matches enabled");
+                Logger.Success("英雄联盟专栏：独立恢复器已确认守护，对局真无头已启用", "League tab: the standalone restorer confirmed it is guarding; true headless mode in matches enabled");
                 Thread.Sleep(400);
                 processes = LolRuntimeProcesses.Scan(root, weGame, true);
             }
@@ -298,7 +310,7 @@ namespace PaviseApp
             if (tryRestoreUxBounded)
             {
                 ClearOwnedHeadlessMark();
-                Logger.Log("英雄联盟专栏：大厅界面已自动恢复", "League tab: lobby UI restored automatically");
+                Logger.Success("英雄联盟专栏：大厅界面已自动恢复", "League tab: lobby UI restored automatically");
             }
             return tryRestoreUxBounded;
         }
@@ -333,7 +345,13 @@ namespace PaviseApp
             finally
             {
                 if (ok) headlessFailures.Succeeded(pid, birth, root, stage);
-                else Logger.Warn(Logger.Format("LOL 界面恢复失败={0}/3 目标={1}/{2}；保留租约", "LoL UI recovery failure={0}/3 target={1}/{2}; lease retained", headlessFailures.Failed(pid, birth, root, stage), pid, birth));
+                else
+                {
+                    int attempt = headlessFailures.Failed(pid, birth, root, stage);
+                    string line = Logger.Format("LOL 界面恢复失败={0}/3 目标={1}/{2}；保留租约", "LoL UI recovery failure={0}/3 target={1}/{2}; lease retained", attempt, pid, birth);
+                    if (attempt == 3) Logger.Warn(line);
+                    else Logger.Info(line);
+                }
             }
         }
 

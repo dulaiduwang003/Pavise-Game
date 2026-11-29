@@ -17,6 +17,8 @@ namespace PaviseApp
 
         public string Summary = "";
 
+        internal string Failure;
+
         public Color SummaryColor = Color.Empty;
 
         // 非零时统一摘要起点 零值表示紧跟标题
@@ -171,7 +173,7 @@ namespace PaviseApp
         // 宽度不足时隐藏摘要 优先保留标题
         internal Rectangle SummaryBounds(int switchLeft)
         {
-            if (string.IsNullOrEmpty(Summary))
+            if (string.IsNullOrEmpty(Failure) && string.IsNullOrEmpty(Summary))
             {
                 return Rectangle.Empty;
             }
@@ -244,7 +246,8 @@ namespace PaviseApp
             Rectangle summaryBounds = SummaryBounds(r.Left);
             if (!summaryBounds.IsEmpty)
             {
-                TextRenderer.DrawText(graphics, Summary, Theme.UI(8f, false), summaryBounds, !base.Enabled ? Theme.Faint : (SummaryColor.IsEmpty ? Theme.Dim : SummaryColor), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Color colorText = !base.Enabled ? Theme.Faint : (SummaryColor.IsEmpty ? Theme.Dim : SummaryColor);
+                TextRenderer.DrawText(graphics, Failure ?? Summary, Theme.UI(8f, false), summaryBounds, Failure == null ? colorText : Theme.Warning, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
             using (GraphicsPath path2 = Theme.TechPath(r, Theme.S(4)))
             {

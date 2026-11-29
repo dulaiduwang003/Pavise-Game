@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace PaviseApp
 {
@@ -26,15 +25,5 @@ namespace PaviseApp
         public string Phase = "";
 
         public string StableKey = "";
-
-        public string FirstTime = "";
-
-        public string LastTime = "";
-
-        public int RepeatCount = 1;
-
-        public bool IsSummary;
-
-        public List<LogEventEntry> Details = new List<LogEventEntry>();
     }
 }

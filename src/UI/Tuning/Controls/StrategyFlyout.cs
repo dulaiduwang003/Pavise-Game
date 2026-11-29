@@ -41,19 +41,9 @@ namespace PaviseApp
             }
         }
 
-        internal sealed class BackgroundGovernanceSelect : TechSelect
-        {
-            protected override MenuBadge BadgeFor(int index)
-            {
-                return index == BackgroundGovernancePolicy.Normal + 1
-                    ? new MenuBadge(Lang.T("background.governance.badge.recommended"), true)
-                    : base.BadgeFor(index);
-            }
-        }
-
         internal readonly TierPicker Scene;
 
-        internal readonly BackgroundGovernanceSelect BackgroundGovernance;
+        internal readonly Toggle BackgroundGovernance;
 
         private readonly PerformanceInfoButton backgroundGovernanceInfo;
 
@@ -89,6 +79,8 @@ namespace PaviseApp
 
         private bool arranging;
 
+        private bool paintedBackgroundGovernanceOn;
+
         private bool paintedLaptopPerformanceOn;
 
         private bool CompactRows
@@ -117,6 +109,7 @@ namespace PaviseApp
         {
             backgroundGovernanceInfo.AccessibleDescription = BackgroundGovernance.AccessibleDescription;
             PerformanceInformationTip.Refresh(backgroundGovernanceInfo, BackgroundGovernance.AccessibleDescription);
+            if (paintedBackgroundGovernanceOn != BackgroundGovernance.Checked) Invalidate();
         }
 
         internal void FitViewport(Size available)
@@ -153,6 +146,13 @@ namespace PaviseApp
             control.Bounds = bounds;
         }
 
+        private void PlaceToggle(Toggle toggle, int row)
+        {
+            Rectangle bounds = ActionBounds(row);
+            bounds.Offset(base.AutoScrollPosition);
+            toggle.SetBounds(bounds.Right - Theme.S(46), bounds.Top + Theme.S(3), Theme.S(46), Theme.S(30));
+        }
+
         private void PlaceInformation(Control info, string label, int row)
         {
             int labelWidth = TextRenderer.MeasureText(label, Theme.UI(9.5f, false), Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
@@ -172,14 +172,12 @@ namespace PaviseApp
             try
             {
                 PlaceAction(Scene, 0);
-                PlaceAction(BackgroundGovernance, 1);
+                PlaceToggle(BackgroundGovernance, 1);
                 PlaceAction(Power, 2);
                 if (backgroundGovernanceInfo != null) PlaceInformation(backgroundGovernanceInfo, Lang.T("background.governance.title"), 1);
                 if (LaptopPerformance != null && laptopPerformanceInfo != null)
                 {
-                    Rectangle bounds = ActionBounds(3);
-                    bounds.Offset(base.AutoScrollPosition);
-                    LaptopPerformance.SetBounds(bounds.Right - Theme.S(46), bounds.Top + Theme.S(3), Theme.S(46), Theme.S(30));
+                    PlaceToggle(LaptopPerformance, 3);
                     PlaceInformation(laptopPerformanceInfo, LaptopPerformanceLabel, 3);
                     if (paintedLaptopPerformanceOn != LaptopPerformance.Checked) Invalidate();
                 }
@@ -227,15 +225,13 @@ namespace PaviseApp
                 RoundedStyle = false,
                 Bg = Theme.Card
             };
-            BackgroundGovernance = new BackgroundGovernanceSelect
+            BackgroundGovernance = new StrategyToggle
             {
                 Name = "backgroundGovernanceMode",
-                AccessibleName = Lang.T("background.governance.mode"),
+                AccessibleName = Lang.T("background.governance.title"),
                 AccessibleDescription = Lang.T("background.governance.detail"),
-                RoundedStyle = false,
                 Bg = Theme.Card
             };
-            BackgroundGovernance.SetItems(new[] { Lang.T("background.governance.off"), Lang.T("background.governance.normal"), Lang.T("background.governance.aggressive") });
             backgroundGovernanceInfo = new PerformanceInfoButton
             {
                 Name = "StrategyBackgroundGovernanceInfo",
@@ -298,14 +294,16 @@ namespace PaviseApp
             Power.Bg = Theme.Card;
             DrawRowLabel(graphics, 0, DsLabels.Pick("游戏场景", "Game scene"), null, Scene.Enabled);
             DrawRowLabel(graphics, 1, Lang.T("background.governance.title"), backgroundGovernanceInfo, BackgroundGovernance.Enabled);
+            DrawToggleState(graphics, 1, BackgroundGovernance,
+                Lang.T(BackgroundGovernance.Checked ? "background.governance.on" : "background.governance.off"));
             DrawRowLabel(graphics, 2, DsLabels.Pick("对局电源", "Match power"), null, Power.Enabled);
             if (laptopPerformanceAvailable)
             {
                 DrawRowLabel(graphics, 3, LaptopPerformanceLabel, laptopPerformanceInfo, LaptopPerformance.Enabled);
-                Rectangle stateBounds = ActionBounds(3);
-                stateBounds.Width = Math.Max(1, stateBounds.Width - Theme.S(62));
-                TextRenderer.DrawText(graphics, LaptopPerformance.Checked ? DsLabels.Pick("已开启", "Enabled") : DsLabels.Pick("已关闭", "Disabled"), Theme.UI(9.5f, false), stateBounds, LaptopPerformance.Checked ? Theme.Accent : Theme.Dim, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                DrawToggleState(graphics, 3, LaptopPerformance,
+                    LaptopPerformance.Checked ? DsLabels.Pick("已开启", "Enabled") : DsLabels.Pick("已关闭", "Disabled"));
             }
+            paintedBackgroundGovernanceOn = BackgroundGovernance.Checked;
             paintedLaptopPerformanceOn = LaptopPerformance.Checked;
             graphics.Restore(gstate);
             using (var pen = new Pen(Col.Alpha(Theme.Accent, 210), Math.Max(1f, Theme.S(1))))
@@ -347,6 +345,14 @@ namespace PaviseApp
             TextRenderer.DrawText(g, label, Theme.UI(9.5f, false), bounds, enabled ? Theme.Fg : Theme.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
+        private void DrawToggleState(Graphics g, int row, Toggle toggle, string label)
+        {
+            Rectangle bounds = ActionBounds(row);
+            bounds.Width = Math.Max(1, bounds.Width - Theme.S(62));
+            TextRenderer.DrawText(g, label, Theme.UI(9.5f, false), bounds, toggle.Checked ? Theme.Accent : Theme.Dim,
+                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
@@ -359,7 +365,6 @@ namespace PaviseApp
             {
                 PerformanceInformationTip.Cancel(backgroundGovernanceInfo);
                 PerformanceInformationTip.Cancel(laptopPerformanceInfo);
-                if (BackgroundGovernance != null) BackgroundGovernance.CloseDropDown();
                 StopFiltering();
                 if (Power != null)
                 {
@@ -376,8 +381,7 @@ namespace PaviseApp
             }
             Control control = Control.FromHandle(message.HWnd);
             ContextMenuStrip dropDown = Power.DropDown;
-            ContextMenuStrip governanceDropDown = BackgroundGovernance.DropDown;
-            if (control != null && (control == this || Contains(control) || control == Trigger || (dropDown != null && (control == dropDown || dropDown.Contains(control))) || (governanceDropDown != null && (control == governanceDropDown || governanceDropDown.Contains(control)))))
+            if (control != null && (control == this || Contains(control) || control == Trigger || (dropDown != null && (control == dropDown || dropDown.Contains(control)))))
             {
                 return false;
             }

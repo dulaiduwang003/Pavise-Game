@@ -392,7 +392,8 @@ namespace PaviseApp
             }
             else if (!profile.ForceTrigger)
             {
-                gameDetection = (foreground.FullscreenLike && !challengesLiveRenderer ? Elected(profile, foreground, !registeredExecutable, Lang.T("detect.fullscreen")) : (!registeredExecutable ? PendingGpuConfirm(profile, foreground) : Elected(profile, foreground, false, Lang.T("detect.window"))));
+                gameDetection = ElectForeground(profile, foreground, registeredExecutable, challengesLiveRenderer);
+                gameDetection.RendererLinkedToEntry = LinkedToRegisteredEntry(foreground, byPid, profile, familyEvidence);
             }
             else
             {
@@ -621,6 +622,8 @@ namespace PaviseApp
                 {
                     continue;
                 }
+                if (!profile.ForceTrigger)
+                    gameDetection2.RendererLinkedToEntry = LinkedToRegisteredEntry(dictionary[gameDetection2.RendererPid], dictionary, profile, familyEvidence);
                 foreach (GameProcessSnapshot item3 in list)
                 {
                     gameDetection2.FamilyNames.Add(item3.Name);
@@ -686,7 +689,7 @@ namespace PaviseApp
         }
 
         private static bool HasMemberAncestor(GameProcessSnapshot identity, Dictionary<int, GameProcessSnapshot> byPid,
-            HashSet<int> memberPids, GameProfile profile = null, GameFamilyEvidence familyEvidence = null)
+            HashSet<int> memberPids, GameProfile profile = null, GameFamilyEvidence familyEvidence = null, bool registeredOnly = false)
         {
             GameProcessSnapshot gameProcessSnapshot = identity;
             HashSet<int> hashSet = new HashSet<int>();
@@ -704,11 +707,14 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                if (gameProcessSnapshot.Creation <= 0 || value.Creation <= 0 || gameProcessSnapshot.Creation < value.Creation)
+                if (gameProcessSnapshot.Creation <= 0 || value.Creation <= 0 || gameProcessSnapshot.Creation < value.Creation
+                    || registeredOnly && (gameProcessSnapshot.Creation == value.Creation || ElectionVetoed(value.Name, value.Path)))
                 {
                     return false;
                 }
-                if (memberPids != null ? memberPids.Contains(parentPid) : IsDirectMember(profile, value, familyEvidence))
+                bool member = registeredOnly ? SamePath(profile.ExecutablePath, value.Path)
+                    : memberPids != null ? memberPids.Contains(parentPid) : IsDirectMember(profile, value, familyEvidence);
+                if (member)
                 {
                     return true;
                 }
@@ -718,36 +724,39 @@ namespace PaviseApp
             return false;
         }
 
+        private static bool LinkedToRegisteredEntry(GameProcessSnapshot identity, Dictionary<int, GameProcessSnapshot> byPid,
+            GameProfile profile, GameFamilyEvidence familyEvidence)
+        {
+            if (string.IsNullOrEmpty(profile.ExecutablePath) || SamePath(profile.ExecutablePath, identity.Path)) return false;
+            // 只认进程链 家族历史保留已退出的启动器 目录内成员不凭路径算作由入口拉起
+            return HasMemberAncestor(identity, byPid, null, profile, registeredOnly: true)
+                || (familyEvidence != null && familyEvidence.LaunchedByEntry(profile, identity.Pid, identity.Creation, identity.Path));
+        }
+
         private static GameDetection Elect(GameProfile profile, List<GameProcessSnapshot> members)
         {
             if (profile.ForceTrigger)
             {
                 return ElectForced(profile, members);
             }
-            GameProcessSnapshot gameProcessSnapshot2 = null;
+            GameProcessSnapshot foreground = null;
             foreach (GameProcessSnapshot member in members)
             {
-                if ((member.Visible || member.Foreground) && !ElectionVetoed(member.Name, member.Path))
+                if (member.Foreground && !ElectionVetoed(member.Name, member.Path)
+                    && (foreground == null || member.Creation > foreground.Creation))
                 {
-                    if (member.Foreground && (gameProcessSnapshot2 == null || member.Creation > gameProcessSnapshot2.Creation))
-                    {
-                        gameProcessSnapshot2 = member;
-                    }
+                    foreground = member;
                 }
             }
-            if (gameProcessSnapshot2 != null && gameProcessSnapshot2.FullscreenLike)
-            {
-                return Elected(profile, gameProcessSnapshot2, !SamePath(profile.ExecutablePath, gameProcessSnapshot2.Path), Lang.T("detect.fullscreen"));
-            }
-            if (gameProcessSnapshot2 == null)
-            {
-                return null;
-            }
-            if (SamePath(profile.ExecutablePath, gameProcessSnapshot2.Path))
-            {
-                return Elected(profile, gameProcessSnapshot2, false, Lang.T("detect.window"));
-            }
-            return PendingGpuConfirm(profile, gameProcessSnapshot2);
+            return foreground == null ? null : ElectForeground(profile, foreground, SamePath(profile.ExecutablePath, foreground.Path), false);
+        }
+
+        private static GameDetection ElectForeground(GameProfile profile, GameProcessSnapshot foreground, bool registeredExecutable, bool challengesLiveRenderer)
+        {
+            if (foreground.FullscreenLike && !challengesLiveRenderer)
+                return Elected(profile, foreground, !registeredExecutable, Lang.T("detect.fullscreen"));
+            return registeredExecutable ? Elected(profile, foreground, false, Lang.T("detect.window"))
+                : PendingGpuConfirm(profile, foreground);
         }
 
         private static GameDetection ElectForced(GameProfile profile, List<GameProcessSnapshot> members)

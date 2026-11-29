@@ -356,7 +356,7 @@ namespace PaviseApp
                         string value;
                         if ((item.Phase == 'R' || (item.Phase == 'P' && !item.Receipt)) && Read(item.Path, out value) && PrefFieldText.ReadField(value, "GpuPreference") == "1" && (item.Phase != 'P' || value != item.Original) && (item.Phase != 'R' || value != item.RestoreTarget))
                         {
-                            Logger.Warn(Lang.T("log.appgpuabandon.1") + item.Name + Lang.T("log.appgpuabandon.2"));
+                            Logger.Info(() => Lang.T("log.appgpuabandon.1") + item.Name + Lang.T("log.appgpuabandon.2"));
                             if (!Settle(item))
                             {
                                 return false;

@@ -86,11 +86,11 @@ namespace PaviseApp
                 }
                 if (!Throttle.Apply(SystemDefault))
                 {
-                    Logger.Log(() => Lang.T("log.nettweak.2"));
+                    Logger.Error(() => Lang.T("log.nettweak.2"));
                     return false;
                 }
                 Settings.Save("NetThrottleRepaired", true);
-                Logger.Log(() => Lang.T("log.nettweak.3") + SystemDefault + Lang.T("log.nettweak.4"));
+                Logger.Warn(() => Lang.T("log.nettweak.3") + SystemDefault + Lang.T("log.nettweak.4"));
                 return true;
             }
         }
@@ -103,7 +103,7 @@ namespace PaviseApp
                 if (throttleRestored)
                 {
                     Settings.Save("NetThrottleRepaired", false);
-                    Logger.Log(() => Lang.T("log.nettweak.5"));
+                    Logger.Success(() => Lang.T("log.nettweak.5"));
                 }
                 return throttleRestored;
             }

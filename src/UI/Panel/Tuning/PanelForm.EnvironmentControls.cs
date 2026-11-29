@@ -25,22 +25,24 @@ namespace PaviseApp
         {
             environmentObservation = new EnvironmentObservationCycle();
             environmentPreferenceOverrides.Clear();
-            environmentBundleOverride = null;
         }
         private static EnvironmentGraphicsObservation ReadEnvironmentGraphics()
         {
             EnvironmentGraphicsObservation environmentGraphicsObservation = new EnvironmentGraphicsObservation();
             environmentGraphicsObservation.GlobalTimerOn = PerformancePolicy.EnvironmentPreference("AutoGlobalTimer");
             environmentGraphicsObservation.GlobalTimerOwned = GlobalTimerResTweak.OwnsState;
-            PerformanceTuning.EnvironmentBundleObservation bundle = PerformanceTuning.ReadEnvironmentBundle();
-            environmentGraphicsObservation.Tuning = new EnvironmentTuningObservation
-            {
-                BundleOn = bundle.Enabled,
-                BundleState = bundle.State,
-                BundleLabel = bundle.Label,
-                BundleDetail = EnvironmentBundlePerformanceDetail(bundle.Detail)
-            };
+            environmentGraphicsObservation.Tuning = SummarizeSystemEnhancement(PerformanceTuning.ReadSystemEnhancements());
             return environmentGraphicsObservation;
+        }
+        private static EnvironmentTuningObservation SummarizeSystemEnhancement(PerformanceTuning.SystemEnhancementObservation[] parts)
+        {
+            PerformanceTuning.EnvironmentBundleObservation summary = PerformanceTuning.ReadEnvironmentBundle(parts);
+            return new EnvironmentTuningObservation
+            {
+                Parts = parts,
+                EnabledCount = summary.EnabledCount,
+                RestartPending = summary.RestartRequired
+            };
         }
         private string EnvironmentObservationConfiguration()
         {
@@ -97,7 +99,7 @@ namespace PaviseApp
                 catch (Exception ex)
                 {
                     int failures = environmentObservationFailures.Failed(0, observationSession, observationConfiguration, "environment");
-                    Logger.Warn(Logger.Format("系统环境观测失败={0}/3: {1}", "Environment observation failure={0}/3: {1}", failures, ex.Message));
+                    Logger.Info(Logger.Format("系统环境观测失败={0}/3: {1}", "Environment observation failure={0}/3: {1}", failures, ex.Message));
                 }
                 // 成功观测只刷新显示 不返还同一会话和配置已经消耗的失败次数
                 Action apply = delegate
@@ -116,7 +118,7 @@ namespace PaviseApp
                             {
                                 cycle.Snapshot = observed;
                                 environmentPreferenceOverrides.Clear();
-                                environmentBundleOverride = null;
+                                RefreshSystemEnhancementDialog(observed);
                             }
                             RefreshAutomationPage();
                         }
@@ -156,14 +158,14 @@ namespace PaviseApp
                 {
                     cycle.Busy = 0;
                     int failures = environmentObservationFailures.Failed(0, observationSession, observationConfiguration, "environment");
-                    Logger.Warn(Logger.Format("系统环境观测入队失败={0}/3", "Environment observation queue failure={0}/3", failures));
+                    Logger.Info(Logger.Format("系统环境观测入队失败={0}/3", "Environment observation queue failure={0}/3", failures));
                 }
             }
             catch
             {
                 cycle.Busy = 0;
                 int failures = environmentObservationFailures.Failed(0, observationSession, observationConfiguration, "environment");
-                Logger.Warn(Logger.Format("系统环境观测入队异常={0}/3", "Environment observation queue exception={0}/3", failures));
+                Logger.Info(Logger.Format("系统环境观测入队异常={0}/3", "Environment observation queue exception={0}/3", failures));
             }
         }
         private bool CachedEnvironmentPreference(string key)
@@ -242,9 +244,58 @@ namespace PaviseApp
                 return Lang.T(fallback);
             }
         }
-        private static string EnvironmentBundlePerformanceDetail(string original = null)
+        private void RefreshSystemEnhancementDialog(EnvironmentGraphicsObservation observed)
         {
-            return ConcisePerformanceDetail(original, AutoText("关闭 VBS（含内存完整性）和适用的 CPU 软件缓解，调整音频电源管理。手动开启时，仅在支持的设备上使用扩展 CPU 范围。会降低安全防护并影响 WSL2、Hyper-V。关闭会恢复原配置，开启或恢复后需重启电脑。", "Disables VBS (including Memory Integrity) and applicable CPU software mitigations, and adjusts audio power management. Turning this on uses the expanded CPU scope on supported devices. This reduces security protections and affects WSL2 and Hyper-V. Turning it off restores the original configuration. Restart Windows after enabling or restoring."));
+            if (systemEnhancementDialog != null && !systemEnhancementDialog.IsDisposed && observed.Tuning != null)
+                systemEnhancementDialog.ApplySnapshot(observed.Tuning.Parts);
+        }
+        private string SystemEnhancementSummary()
+        {
+            EnvironmentTuningObservation tuning = CachedEnvironmentTuning;
+            return tuning == null ? Lang.T("env.enhance.loading")
+                : Lang.F(tuning.RestartPending ? "env.enhance.summary.reboot" : "env.enhance.summary", tuning.EnabledCount);
+        }
+        private void ShowSystemEnhancementDialog(object sender, EventArgs args)
+        {
+            EnvironmentTuningObservation tuning = CachedEnvironmentTuning;
+            using (var dialog = new SystemEnhancementDialog(Screen.FromControl(this).WorkingArea, elevated,
+                tuning == null ? null : tuning.Parts, SubmitSystemEnhancement))
+            {
+                systemEnhancementDialog = dialog;
+                dialog.Shown += delegate { QueueEnvironmentObservation(true); };
+                try { dialog.ShowDialog(this); }
+                finally { systemEnhancementDialog = null; }
+            }
+        }
+        private bool SubmitSystemEnhancement(SystemEnhancementPart part, bool on,
+            Action<bool, PerformanceTuning.SystemEnhancementObservation[]> completed)
+        {
+            return PerformanceTuning.SetSystemEnhancement(part, on, delegate(bool succeeded)
+            {
+                EnvironmentTuningObservation observed = null;
+                int generation = Settings.MutationGeneration;
+                try { observed = SummarizeSystemEnhancement(PerformanceTuning.ReadSystemEnhancements()); }
+                catch (Exception ex)
+                {
+                    Logger.Info(Logger.Format("系统增强状态读取失败: {0}", "System enhancement status read failed: {0}", ex.Message));
+                }
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            bool current = observed != null && generation == Settings.MutationGeneration;
+                            if (current && environmentObservation.Snapshot != null)
+                                environmentObservation.Snapshot.Tuning = observed;
+                            completed(succeeded, current ? observed.Parts : null);
+                            if (succeeded) gameMode.Poke();
+                            RefreshPerformanceEnvironmentObservation();
+                        });
+                    }
+                }
+                catch (InvalidOperationException) { }
+            });
         }
     }
 }

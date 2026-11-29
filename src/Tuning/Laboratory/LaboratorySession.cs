@@ -269,7 +269,7 @@ namespace PaviseApp
                     lock (gate) failure = PerformancePolicy.Text("实验执行异常：", "Lab execution failed: ") + error.GetType().Name;
                     // 同一会话中关闭再开启或 A-B-A 的发布过程 不能为失败配置刷新预算
                     lock (gate) if (ReferenceEquals(desired, value) && session == capturedSession)
-                    { if (failedIntents.Add(value.Identity)) Logger.Warn(Logger.Format("实验室选择失败，会话={0} 选择={1} 原因={2}；应用预算已耗尽", "Laboratory selection failed; session={0} selection={1} reason={2}; apply exhausted", capturedSession, value.Identity, error.GetType().Name)); desired = new LaboratorySelection(); }
+                    { if (failedIntents.Add(value.Identity)) Logger.Error(Logger.Format("实验室选择失败，会话={0} 选择={1} 原因={2}；应用预算已耗尽", "Laboratory selection failed; session={0} selection={1} reason={2}; apply exhausted", capturedSession, value.Identity, error.GetType().Name)); desired = new LaboratorySelection(); }
                     try { bool ok = RestoreBounded(); lock (gate) { restored = ok; Monitor.PulseAll(gate); } } catch { }
                 }
                 if (end) break;

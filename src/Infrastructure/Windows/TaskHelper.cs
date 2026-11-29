@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using System.Xml;
 
@@ -27,6 +28,10 @@ namespace PaviseApp
         private static volatile int cachedEnabled = -1;
 
         private static readonly object startupGate = new object();
+
+        private static readonly object startupUiGate = new object();
+        private static bool startupUiStopped;
+        private static bool startupUiChanging;
 
 #if PAVISE_SELFTEST
         internal delegate int StartupRunForTest(string arguments, bool capture, out string stdout);
@@ -64,11 +69,65 @@ namespace PaviseApp
 
         public static bool IsStartupTaskEnabledCached()
         {
-            if (cachedEnabled >= 0)
+            return cachedEnabled == 1;
+        }
+
+        // 还没查到过实际状态时 界面上的勾选只是默认值 不能拿来决定开关方向
+        internal static bool StartupTaskStateKnown
+        {
+            get { return cachedEnabled >= 0; }
+        }
+
+        internal static bool? UpdateStartupTaskFromUi(bool? enabled, Func<bool> query, Func<bool, int> change, out string failure)
+        {
+            failure = null;
+            lock (startupGate)
             {
-                return cachedEnabled == 1;
+                lock (startupUiGate)
+                {
+                    if (startupUiStopped) return null;
+                    startupUiChanging = true;
+                }
+                try
+                {
+                    try
+                    {
+                        bool desired = enabled ?? !query();
+                        if (change(desired) == 0) return desired;
+                        failure = LastSchtasksError ?? "";
+                    }
+                    catch (Exception error)
+                    {
+                        failure = error.Message;
+                    }
+                    try { return query(); }
+                    catch { return null; }
+                }
+                finally
+                {
+                    lock (startupUiGate)
+                    {
+                        startupUiChanging = false;
+                        Monitor.PulseAll(startupUiGate);
+                    }
+                }
             }
-            return IsStartupTaskEnabled();
+        }
+
+        internal static bool StopStartupTaskUiChanges(int timeoutMs)
+        {
+            Stopwatch clock = Stopwatch.StartNew();
+            lock (startupUiGate)
+            {
+                startupUiStopped = true;
+                while (startupUiChanging)
+                {
+                    long remaining = timeoutMs - clock.ElapsedMilliseconds;
+                    if (remaining <= 0) return false;
+                    Monitor.Wait(startupUiGate, (int)remaining);
+                }
+                return true;
+            }
         }
 
         public static int CreateStartupTask()
@@ -113,9 +172,11 @@ namespace PaviseApp
             {
                 if (!SelfUpdateInstaller.AllowStartupMaintenance(Application.ExecutablePath)) return;
                 int cleanupResult = StartupPayload.Cleanup(StartupPayload.ManagedRoot, executable, Application.ExecutablePath);
+                string legacyRoot = StartupPayload.LegacyRoot;
+                if (!string.IsNullOrEmpty(legacyRoot)) cleanupResult += StartupPayload.Cleanup(legacyRoot, executable, Application.ExecutablePath);
                 if (cleanupResult > 0)
                 {
-                    Logger.Log(() => Logger.Text("已删除不再使用的自启副本 ", "Removed unused autostart copies: ") + cleanupResult);
+                    Logger.Info(() => Logger.Text("已删除不再使用的自启副本 ", "Removed unused autostart copies: ") + cleanupResult);
                 }
             }
             catch
@@ -136,15 +197,27 @@ namespace PaviseApp
                 }
                 string path = (string.IsNullOrEmpty(Paths.Data) ? Path.GetTempPath() : Paths.Data);
                 combinedPath = Path.Combine(path, "Pavise_" + Guid.NewGuid().ToString("N") + ".xml");
-                using (FileStream fileStream = new FileStream(combinedPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+                byte[] preamble = Encoding.Unicode.GetPreamble();
+                byte[] bytes = Encoding.Unicode.GetBytes(startupTaskXml);
+                byte[] expected = new byte[preamble.Length + bytes.Length];
+                Buffer.BlockCopy(preamble, 0, expected, 0, preamble.Length);
+                Buffer.BlockCopy(bytes, 0, expected, preamble.Length, bytes.Length);
+                using (FileStream fileStream = new FileStream(combinedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    byte[] preamble = Encoding.Unicode.GetPreamble();
-                    byte[] bytes = Encoding.Unicode.GetBytes(startupTaskXml);
-                    fileStream.Write(preamble, 0, preamble.Length);
-                    fileStream.Write(bytes, 0, bytes.Length);
+                    fileStream.Write(expected, 0, expected.Length);
                     fileStream.Flush();
                 }
-                return Run("/Create /F /TN PaviseAuto /XML \"" + combinedPath + "\"");
+                // 数据目录用户可写 导入期间持有只读句柄 禁止别人改写或替换 并核对内容就是刚生成的定义
+                using (FileStream held = new FileStream(combinedPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    byte[] actual = new byte[expected.Length + 1];
+                    int read = 0, n;
+                    while (read < actual.Length && (n = held.Read(actual, read, actual.Length - read)) > 0) read += n;
+                    if (read != expected.Length) throw new IOException("Startup task definition changed before import");
+                    for (int i = 0; i < expected.Length; i++)
+                        if (actual[i] != expected[i]) throw new IOException("Startup task definition changed before import");
+                    return Run("/Create /F /TN PaviseAuto /XML \"" + combinedPath + "\"");
+                }
             }
             catch (Exception ex)
             {
@@ -397,7 +470,7 @@ namespace PaviseApp
                     string stdout;
                     if (RunCore("/Query /TN PaviseAuto /XML", true, out stdout) != 0)
                     {
-                        Logger.Warn(Lang.T("log.taskhelper.1"));
+                        Logger.Info(() => Lang.T("log.taskhelper.1"));
                         return;
                     }
                     bool startupTaskEnabledSucceeded = StartupTaskEnabled(stdout);
@@ -409,13 +482,13 @@ namespace PaviseApp
                     string taskCommandXml = ParseTaskCommandXml(stdout);
                     if (string.IsNullOrWhiteSpace(taskCommandXml))
                     {
-                        Logger.Warn(Lang.T("log.taskhelper.1"));
+                        Logger.Info(() => Lang.T("log.taskhelper.1"));
                         return;
                     }
                     string a = ParseTaskArgumentsXml(stdout);
                     if (ShouldPreserveLegacyTarget(executablePath, taskCommandXml, StartupPayload.ManagedRoot))
                     {
-                        Logger.Log(() => Lang.T("log.taskhelper.2") + executablePath + Lang.T("log.taskhelper.3"));
+                        Logger.Warn(() => Lang.T("log.taskhelper.2") + executablePath + Lang.T("log.taskhelper.3"));
                         return;
                     }
                     string startupArguments = BuildStartupArguments(Paths.Data);
@@ -431,7 +504,7 @@ namespace PaviseApp
                     }
                     else if (needsStartupTaskRefresh || argumentsChanged)
                     {
-                        Logger.Log(() => needsStartupTaskRefresh ? (Lang.T("t.taskhelper.4") + (taskCommandXml ?? Lang.T("t.taskhelper.5")) + " " + ensureResult) : (Lang.T("t.taskhelper.6") + startupArguments + Lang.T("t.taskhelper.7")));
+                        Logger.Info(() => needsStartupTaskRefresh ? (Lang.T("t.taskhelper.4") + (taskCommandXml ?? Lang.T("t.taskhelper.5")) + " " + ensureResult) : (Lang.T("t.taskhelper.6") + startupArguments + Lang.T("t.taskhelper.7")));
                         int registerStartupTaskResult = RegisterStartupTask(ensureResult, startupArguments, true);
                         if (registerStartupTaskResult != 0)
                         {
@@ -458,7 +531,7 @@ namespace PaviseApp
 
         internal static bool ShouldPreserveLegacyTarget(string currentExecutable, string target, string managedRoot, bool targetExists)
         {
-            if (IsVolatileAutostartPath(currentExecutable) && !IsVolatileAutostartPath(target) && !StartupPayload.IsManagedExecutable(target, managedRoot) && NeedsStartupTaskRefresh(currentExecutable, target))
+            if (IsVolatileAutostartPath(currentExecutable) && !IsVolatileAutostartPath(target) && !StartupPayload.IsManagedExecutable(target, managedRoot) && !StartupPayload.IsLegacyManagedExecutable(target) && NeedsStartupTaskRefresh(currentExecutable, target))
             {
                 return targetExists;
             }
@@ -483,7 +556,9 @@ namespace PaviseApp
                 {
                     processedCount++;
                     Settings.SaveStr(RepairFailKey, processedCount.ToString(CultureInfo.InvariantCulture));
-                    Logger.Warn((processedCount >= RepairGiveUp) ? (Lang.T("log.taskhelper.11") + startupTaskFromXml + DescribeSchtasksError() + Lang.T("t.taskhelper.12")) : (Lang.T("log.taskhelper.13") + startupTaskFromXml + DescribeSchtasksError()));
+                    if (processedCount >= RepairGiveUp)
+                        Logger.Warn(() => Lang.T("log.taskhelper.11") + startupTaskFromXml + DescribeSchtasksError() + Lang.T("t.taskhelper.12"));
+                    else Logger.Info(() => Lang.T("log.taskhelper.13") + startupTaskFromXml + DescribeSchtasksError());
                 }
             }
         }

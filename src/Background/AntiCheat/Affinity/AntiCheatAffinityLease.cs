@@ -105,6 +105,9 @@ namespace PaviseApp
             internal bool Owned, Revoked, EverOwned, TargetRecovery;
             internal int MaintenanceFailures;
             internal long NextLog;
+            // 外部持续回写时纠偏很频繁 首次立即记 之后每 5 分钟带次数汇总一行
+            internal long NextDriftLog;
+            internal int DriftCorrections;
             internal AntiCheatAffinityResult Last;
         }
         private sealed class SettingsStore : IAntiCheatAffinityStore
@@ -323,7 +326,9 @@ namespace PaviseApp
                 {
                     attempt.Failures++;
                     attempt.Next = platform.NowMilliseconds + 30000;
-                    Logger.Warn(Logger.Format("反作弊亲和性恢复：目标={0} 失败详情={1}/3；保留回执和句柄", "Anti-cheat affinity recovery: target={0} failure={1}/3; owned receipt and handles retained", row.Identity.Key, attempt.Failures));
+                    string message = Logger.Format("反作弊亲和性恢复：目标={0} 失败详情={1}/3；保留回执和句柄", "Anti-cheat affinity recovery: target={0} failure={1}/3; owned receipt and handles retained", row.Identity.Key, attempt.Failures);
+                    if (attempt.Failures == 3) Logger.Error(message);
+                    else Logger.Info(message);
                 }
             }
         }
@@ -381,7 +386,8 @@ namespace PaviseApp
             guard.NextRead = platform.NowMilliseconds + delay;
             if (platform.NowMilliseconds >= guard.NextLog)
             {
-                Logger.Warn(Logger.Format("反作弊亲和性维护暂停：目标={0} 阶段={1}；保留原目标和恢复归属，退避={2}ms", "Anti-cheat affinity maintenance paused: target={0} phase={1}; original target and restore ownership retained, backoff={2}ms", guard.Identity.Key, detail, delay));
+                Logger.RepeatedInfo("AC affinity maintenance/" + guard.Identity.Key,
+                    Logger.Format("反作弊亲和性维护暂停：目标={0} 阶段={1}；保留原目标和恢复归属，退避={2}ms", "Anti-cheat affinity maintenance paused: target={0} phase={1}; original target and restore ownership retained, backoff={2}ms", guard.Identity.Key, detail, delay));
                 guard.NextLog = platform.NowMilliseconds + 30000;
             }
             return guard.Last = Result("maintenance-paused", detail, false, false);
@@ -482,10 +488,15 @@ namespace PaviseApp
                 if (Save())
                 {
                     guard.Owned = true; guard.EverOwned = true; guard.MaintenanceFailures = 0; guard.NextRead = now + 1000;
-                    if (maintaining && now >= guard.NextLog)
+                    if (maintaining)
                     {
-                        Logger.Info(Logger.Format("反作弊亲和性读回漂移已纠正：目标={0} 掩码=0x{1} 纠正前掩码=0x{2} 核验详情={3}", "Anti-cheat affinity readback drift corrected: target={0} mask=0x{1} maskBefore=0x{2} verifyDetail={3}", identity.Key, targetMask.ToString("X", CultureInfo.InvariantCulture), read.Mask.ToString("X", CultureInfo.InvariantCulture), read.Detail));
-                        guard.NextLog = now + 30000;
+                        guard.DriftCorrections++;
+                        if (now >= guard.NextDriftLog)
+                        {
+                            Logger.Info(Logger.Format("反作弊亲和性读回漂移已纠正：目标={0} 掩码=0x{1} 纠正前掩码=0x{2} 期间纠正次数={3} 核验详情={4}", "Anti-cheat affinity readback drift corrected: target={0} mask=0x{1} maskBefore=0x{2} correctionsSinceLast={3} verifyDetail={4}", identity.Key, targetMask.ToString("X", CultureInfo.InvariantCulture), read.Mask.ToString("X", CultureInfo.InvariantCulture), guard.DriftCorrections, read.Detail));
+                            guard.DriftCorrections = 0;
+                            guard.NextDriftLog = now + 300000;
+                        }
                     }
                     return guard.Last = Result(maintaining ? "reasserted" : "bound", after.Detail.Length == 0
                         ? maintaining ? Logger.Text("检测到回写，原目标已重新核验", "write-back detected, original target verified again") : Logger.Text("反作弊亲和性接管已核验", "anti-cheat affinity acquisition verified") : after.Detail, true, false);

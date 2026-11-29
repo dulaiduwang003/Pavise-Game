@@ -358,6 +358,14 @@ namespace PaviseApp
 
         private long gameGoneSinceTicks;
 
+        private bool shutdownDeactivateFailed;
+
+        private long loopHeartbeat;
+
+        private int loopStallReported;
+
+        private Timer loopWatchdog;
+
         internal static readonly string[] RetiredIrqObservationFiles = new string[4] { "Pavise.irq-sessions.dat", "Pavise.irq-sessions.dat.*.tmp", "irq-adjustment-*.xml", "irq-adjustment-*.xml.*.tmp" };
 
         private readonly Dictionary<string, long> envNextAttempt = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -656,9 +664,8 @@ namespace PaviseApp
         private bool WantsFrameCaptureReservationLocked()
         {
             if (!enabled || stopping) return false;
-            if (profiles.Count == 0 || ProfileStoreSaveFailed) return true;
             foreach (GameProfile profile in profiles)
-                if (PolicyResolver.For(profile).ThreadBoostOn) return true;
+                if (PolicyResolver.For(profile).ThreadBoostOn || PolicyResolver.GameSchedulingRule(profile).PinsRenderThread) return true;
             return false;
         }
 

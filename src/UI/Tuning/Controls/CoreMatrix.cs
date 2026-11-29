@@ -90,6 +90,10 @@ namespace PaviseApp
 
         private ToolTip cpuTips;
 
+        private ulong acePlacementMask, renderPlacementMask, placementOverlapMask;
+        private bool placementRunning;
+        private string aceMismatchKey, renderMismatchKey;
+
         private int CellWpx
         {
             get
@@ -136,6 +140,56 @@ namespace PaviseApp
             {
                 return Theme.Accent2;
             }
+        }
+
+        internal static Color AceMarkerColor { get { return Theme.Fg; } }
+
+        internal static Color RenderMarkerColor { get { return Theme.Green; } }
+
+        internal void SetPlacementMarkers(ulong aceMask, ulong renderMask, bool running, string aceMismatchKey, string renderMismatchKey)
+        {
+            if (acePlacementMask == aceMask && renderPlacementMask == renderMask && placementRunning == running
+                && this.aceMismatchKey == aceMismatchKey && this.renderMismatchKey == renderMismatchKey) return;
+            acePlacementMask = aceMask;
+            renderPlacementMask = renderMask;
+            placementRunning = running;
+            this.aceMismatchKey = aceMismatchKey;
+            this.renderMismatchKey = renderMismatchKey;
+            UpdatePlacementOverlap();
+            if (hoveredCpu >= 0) RefreshCpuTip();
+            Invalidate();
+        }
+
+        private void UpdatePlacementOverlap()
+        {
+            ulong ace = acePlacementMask & allMask, render = renderPlacementMask & allMask;
+            placementOverlapMask = ace & render;
+            if (ace == 0 || render == 0 || !TopologyCountsConfirmed) return;
+            foreach (ulong core in CpuTopology.PhysicalCoreMasks())
+                if ((core & ace) != 0 && (core & render) != 0) placementOverlapMask |= core & allMask;
+        }
+
+        internal string PlacementHint(int cpu)
+        {
+            if ((uint)cpu >= 64) return null;
+            ulong bit = 1UL << cpu;
+            bool ace = (acePlacementMask & allMask & bit) != 0, render = (renderPlacementMask & allMask & bit) != 0;
+            if (!ace && !render) return null;
+            var lines = new List<string>(4);
+            if (ace)
+            {
+                lines.Add(Lang.T(placementRunning ? "core.marker.ace.actual" : "core.marker.ace.planned"));
+                if (placementRunning && !string.IsNullOrEmpty(aceMismatchKey))
+                    lines.Add(Lang.F("core.marker.actual.differs", Lang.T(aceMismatchKey)));
+            }
+            if (render)
+            {
+                lines.Add(Lang.T(placementRunning ? "core.marker.render.actual" : "core.marker.render.planned"));
+                if (placementRunning && !string.IsNullOrEmpty(renderMismatchKey))
+                    lines.Add(Lang.F("core.marker.actual.differs", Lang.T(renderMismatchKey)));
+            }
+            if ((placementOverlapMask & bit) != 0) lines.Add(Lang.T("core.marker.conflict"));
+            return string.Join(Environment.NewLine, lines);
         }
 
         public ulong Selected
@@ -360,7 +414,7 @@ namespace PaviseApp
         {
             base.OnMouseMove(e);
             int cpu = -1;
-            if (CpuHint != null)
+            if (CpuHint != null || (acePlacementMask | renderPlacementMask) != 0)
             {
                 foreach (Band band in bands)
                     foreach (Group group in band.Groups)
@@ -369,7 +423,15 @@ namespace PaviseApp
             }
             if (cpu == hoveredCpu) return;
             hoveredCpu = cpu;
-            string hint = cpu < 0 || CpuHint == null ? null : CpuHint(cpu);
+            RefreshCpuTip();
+        }
+
+        private void RefreshCpuTip()
+        {
+            string hint = hoveredCpu < 0 || CpuHint == null ? null : CpuHint(hoveredCpu);
+            string placement = hoveredCpu < 0 ? null : PlacementHint(hoveredCpu);
+            if (string.IsNullOrEmpty(hint)) hint = placement;
+            else if (!string.IsNullOrEmpty(placement)) hint += Environment.NewLine + placement;
             if (string.IsNullOrEmpty(hint))
             {
                 if (cpuTips != null) cpuTips.SetToolTip(this, null);
@@ -475,6 +537,7 @@ namespace PaviseApp
         private int LayoutBands(int width)
         {
             allMask = CpuTopology.AllMask;
+            UpdatePlacementOverlap();
             bands.Clear();
             laidOutFor = width;
             if (CpuTopology.MultiGroup)
@@ -730,8 +793,10 @@ namespace PaviseApp
                 {
                     g.FillPath(brush, path);
                 }
-                Color color = (exclusiveSibling ? Col.Alpha(Theme.Accent, 200) : (hasSelectedThreads ? Theme.StrokeHi : Theme.Stroke));
-                float lowerBound = (exclusiveSibling ? Math.Max(1f, (float)Theme.S(2) * 0.75f) : 1f);
+                bool placementOverlap = (grp.Mask & placementOverlapMask) != 0;
+                Color color = placementOverlap ? Theme.Warning : exclusiveSibling ? Col.Alpha(Theme.Accent, 200)
+                    : hasSelectedThreads ? Theme.StrokeHi : Theme.Stroke;
+                float lowerBound = (exclusiveSibling || placementOverlap) ? Math.Max(1f, Theme.S(2) * 0.75f) : 1f;
                 using (Pen pen = new Pen(color, lowerBound))
                 {
                     g.DrawPath(pen, path);
@@ -785,9 +850,19 @@ namespace PaviseApp
             float value = cellOn[c.Cpu].Value;
             Rectangle rect = c.Rect;
             rect.Inflate(-Theme.S(2), -Theme.S(2));
+            ulong cpuBit = 1UL << c.Cpu;
+            bool ace = (acePlacementMask & cpuBit) != 0, render = (renderPlacementMask & cpuBit) != 0;
+            bool marked = ace || render;
+            int stripeHeight = Theme.S(11);
+            Rectangle stripe = new Rectangle(rect.Left, rect.Bottom - stripeHeight, rect.Width, stripeHeight);
+            Rectangle number = marked
+                ? Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, stripe.Top - Theme.S(1))
+                : rect;
+            string numberText = c.Cpu.ToString();
+            Font numberFont = Theme.Mono(7.6f);
             Color color = ((SchedulingOverlay && !SelectionColor.IsEmpty) ? SelectionColor : Theme.Accent);
             Color color2 = Col.Lerp(Theme.Bg, color, value);
-            bool disabled = (DisabledMask & (ulong)(1L << c.Cpu)) != 0 || !base.Enabled;
+            bool disabled = (DisabledMask & cpuBit) != 0 || !base.Enabled;
             if (disabled)
             {
                 color2 = Theme.Card;
@@ -801,16 +876,23 @@ namespace PaviseApp
                 if (disabled && ShowDisabledPattern)
                 {
                     // 编号区域保持纯色 避免禁用纹理遮挡文字
-                    Size textSize = TextRenderer.MeasureText(g, c.Cpu.ToString(), Theme.Mono(7.6f), rect.Size, TextFormatFlags.NoPadding);
-                    var number = new Rectangle(rect.Left + (rect.Width - textSize.Width) / 2 - Theme.S(1),
-                        rect.Top + (rect.Height - textSize.Height) / 2 - Theme.S(1),
+                    Size textSize = TextRenderer.MeasureText(g, numberText, numberFont, number.Size, TextFormatFlags.NoPadding);
+                    var numberInk = new Rectangle(number.Left + (number.Width - textSize.Width) / 2 - Theme.S(1),
+                        number.Top + (number.Height - textSize.Height) / 2 - Theme.S(1),
                         textSize.Width + Theme.S(2), textSize.Height + Theme.S(2));
                     using (var pattern = new Region(path))
                     using (var brush = new HatchBrush(HatchStyle.ForwardDiagonal, Col.Alpha(Theme.Faint, 65), Color.Transparent))
                     {
-                        pattern.Exclude(number);
+                        pattern.Exclude(numberInk);
                         g.FillRegion(brush, pattern);
                     }
+                }
+                if (marked)
+                {
+                    GraphicsState clip = g.Save();
+                    g.SetClip(path, CombineMode.Intersect);
+                    DrawPlacementBadges(g, stripe, ace, render);
+                    g.Restore(clip);
                 }
                 Color color3 = Col.Lerp(Theme.Stroke, Col.Alpha(color, 235), value);
                 using (Pen pen = new Pen(color3, 1f))
@@ -818,27 +900,51 @@ namespace PaviseApp
                     g.DrawPath(pen, path);
                 }
             }
-            TextRenderer.DrawText(g, c.Cpu.ToString(), Theme.Mono(7.6f), rect, disabled ? Theme.Faint : Col.Lerp(Theme.Dim, Theme.OnAccent, value), TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            if (!SchedulingOverlay)
+            TextRenderer.DrawText(g, numberText, numberFont, number, disabled ? Theme.Faint : Col.Lerp(Theme.Dim, Theme.OnAccent, value), CellTextFlags);
+            if (SchedulingOverlay)
             {
-                return;
+                if ((SchedulingGameMask & cpuBit) != 0) DrawSchedulingTick(g, number, GameColor, marked, false);
+                if ((SchedulingIsolationMask & cpuBit) != 0) DrawSchedulingTick(g, number, IsolationColor, marked, true);
             }
-            ulong cpuOffset = (ulong)(1L << c.Cpu);
-            int left = rect.Left + Theme.S(3);
-            int top = rect.Bottom - Theme.S(4);
-            ulong[] numericValueItems = new ulong[2] { SchedulingGameMask, SchedulingIsolationMask };
-            Color[] colorItems = new Color[2] { GameColor, IsolationColor };
-            for (int i = 0; i < numericValueItems.Length; i++)
+        }
+
+        private static void DrawSchedulingTick(Graphics g, Rectangle cell, Color color, bool besideNumber, bool right)
+        {
+            var bounds = besideNumber
+                ? new Rectangle(right ? cell.Right - Theme.S(2) : cell.Left, cell.Top + (cell.Height - Theme.S(5)) / 2, Theme.S(2), Theme.S(5))
+                : new Rectangle(cell.Left + Theme.S(3) + (right ? Theme.S(7) : 0), cell.Bottom - Theme.S(4), Theme.S(5), Theme.S(2));
+            using (var brush = new SolidBrush(color)) g.FillRectangle(brush, bounds);
+        }
+
+        private const TextFormatFlags CellTextFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+            | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+
+        private static void DrawPlacementBadges(Graphics g, Rectangle stripe, bool ace, bool render)
+        {
+            Rectangle renderBounds = stripe;
+            if (ace && render)
             {
-                if ((numericValueItems[i] & cpuOffset) != 0)
-                {
-                    using (SolidBrush brush2 = new SolidBrush(colorItems[i]))
-                    {
-                        g.FillRectangle(brush2, left, top, Theme.S(5), Theme.S(2));
-                    }
-                }
-                left += Theme.S(7);
+                int gap = Theme.S(1);
+                int split = stripe.Left + (stripe.Width - gap) / 2;
+                renderBounds = Rectangle.FromLTRB(split + gap, stripe.Top, stripe.Right, stripe.Bottom);
+                stripe.Width = split - stripe.Left;
             }
+            if (ace) DrawPlacementBadge(g, stripe, Lang.T("core.marker.ace"), AceMarkerColor);
+            if (render) DrawPlacementBadge(g, renderBounds, Lang.T("core.marker.render"), RenderMarkerColor);
+        }
+
+        private static void DrawPlacementBadge(Graphics g, Rectangle bounds, string label, Color color)
+        {
+            int inset = Math.Max(0, (bounds.Width - Theme.S(20)) / 2);
+            bounds.Inflate(-inset, 0);
+            bounds.Height -= Theme.S(1);
+            Color fill = Col.Lerp(Theme.Bg, color, 0.12f);
+            Color textColor = Col.Lerp(Theme.LightMode ? Theme.Fg : Theme.Dim, color, 0.45f);
+            Font font = Theme.Mono(6.4f);
+            using (var brush = new SolidBrush(fill)) g.FillRectangle(brush, bounds);
+            if (TextRenderer.MeasureText(g, label, font, Size.Empty, CellTextFlags).Width + Theme.S(1) > bounds.Width)
+                label = label.Substring(0, 1);
+            TextRenderer.DrawText(g, label, font, bounds, textColor, CellTextFlags | TextFormatFlags.PreserveGraphicsClipping);
         }
     }
 }

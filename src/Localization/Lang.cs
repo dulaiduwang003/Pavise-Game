@@ -24,7 +24,6 @@ namespace PaviseApp
 
         internal static int Effective { get { return overriding ? overridden : Cur; } }
 
-        // 葡萄牙语只用于界面和动作视图 技术记录继续用原有的中文格式
         internal static int DiagnosticLanguage
         {
             get
@@ -86,12 +85,15 @@ namespace PaviseApp
             Cur = index < 0 ? Chinese : index;
         }
 
-        public static void Set(int i)
+        // 先保存再切换 保存失败保持原语言 免得界面切了重启又变回去
+        public static bool Set(int i)
         {
             lock (ChangeGate)
             {
-                Cur = IsRegistered(i) ? i : Chinese;
-                Settings.SaveStr("Lang", CodeOf(Cur));
+                int next = IsRegistered(i) ? i : Chinese;
+                if (!Settings.SaveStr("Lang", CodeOf(next))) return false;
+                Cur = next;
+                return true;
             }
         }
 

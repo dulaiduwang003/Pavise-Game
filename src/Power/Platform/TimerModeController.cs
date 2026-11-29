@@ -169,11 +169,11 @@ namespace PaviseApp
                 {
                     if (ActionFailureStore.IsBlocked(action, "system"))
                     {
-                        if (!RestoreOwnedTimer(owned, restore, recovery)) return "restore-failed";
+                        if (!RestoreOwnedTimer(action, owned, restore, recovery)) return "restore-failed";
                         ActionFailureStore.CancelApply(action, "system");
                         return "stopped";
                     }
-                    if (ActionFailureStore.IsIsolated(action, "system") && !RestoreOwnedTimer(owned, restore, recovery))
+                    if (ActionFailureStore.IsIsolated(action, "system") && !RestoreOwnedTimer(action, owned, restore, recovery))
                     {
                         ActionFailureStore.Trip(action, "system", "Timer setting recovery incomplete before apply");
                         return "restore-failed";
@@ -221,7 +221,7 @@ namespace PaviseApp
                     {
                         return ActionFailureStore.IsBlocked(action, "system") ? "stopped" : rebootStatusResult;
                     }
-                    if (!RestoreOwnedTimer(owned, restore, recovery))
+                    if (!RestoreOwnedTimer(action, owned, restore, recovery))
                     {
                         return "restore-failed";
                     }
@@ -230,19 +230,14 @@ namespace PaviseApp
                 }
                 if (owned())
                 {
-                    if (!BootSessionIdentity.Valid(boot))
-                    {
-                        if (recovery != null) recovery.Record(false);
-                        return "restore-failed";
-                    }
-                    string bootOffset2 = "off|" + boot;
+                    string bootOffset2 = "off|" + (BootSessionIdentity.Valid(boot) ? boot : "");
                     if (!Settings.SaveStrDurable(slot, bootOffset2) || Settings.LoadStr(slot, "") != bootOffset2)
                     {
-                        if (recovery != null) recovery.Record(false);
+                        RecordTimerRecoveryFailure(action, recovery, Logger.Text("重启回执未能写入或核验", "reboot receipt write or verification failed"));
                         return "restore-failed";
                     }
                     value = bootOffset2;
-                    if (!RestoreOwnedTimer(owned, restore, recovery))
+                    if (!RestoreOwnedTimer(action, owned, restore, recovery))
                     {
                         return "restore-failed";
                     }
@@ -251,7 +246,8 @@ namespace PaviseApp
                 if (value.StartsWith("off|", StringComparison.Ordinal) || value.StartsWith("seen-off|", StringComparison.Ordinal))
                 {
                     string status = RebootStatus(slot, value, boot, "off", "restored", "restore-pending-reboot");
-                    if ((status == "unverified" || status == "restore-failed") && recovery != null) recovery.Record(false);
+                    if (status == "restore-failed")
+                        RecordTimerRecoveryFailure(action, recovery, Logger.Text("重启回执未能核验", "reboot receipt unverified"));
                     return status;
                 }
                 return "";
@@ -268,11 +264,11 @@ namespace PaviseApp
             {
                 if (!want)
                 {
-                    if (recovery != null) recovery.Record(false);
+                    RecordTimerRecoveryFailure(action, recovery, ex3.Message);
                     return "restore-failed";
                 }
                 ActionFailureStore.Trip(action, "system", ex3.Message);
-                if (!RestoreOwnedTimer(owned, restore, recovery))
+                if (!RestoreOwnedTimer(action, owned, restore, recovery))
                 {
                     return "restore-failed";
                 }
@@ -281,21 +277,33 @@ namespace PaviseApp
             }
         }
 
-        private static bool RestoreOwnedTimer(Func<bool> owned, Func<bool> restore, AutomaticRecoveryBudget recovery)
+        private static void RecordTimerRecoveryFailure(string action, AutomaticRecoveryBudget recovery, string reason)
+        {
+            if (recovery == null) return;
+            bool hadBudget = recovery.CanAttempt;
+            recovery.Record(false);
+            if (hadBudget && !recovery.CanAttempt)
+                Logger.ErrorFormat("计时器恢复预算耗尽：{0}；保留恢复回执。原因={1}",
+                    "Timer restore budget exhausted: {0}; restore receipt retained. Reason={1}", action, reason);
+        }
+
+        private static bool RestoreOwnedTimer(string action, Func<bool> owned, Func<bool> restore, AutomaticRecoveryBudget recovery)
         {
             if (recovery != null && !recovery.CanAttempt) return false;
             bool restored;
             bool hadOwner = false;
+            string reason = null;
             try
             {
                 hadOwner = owned();
                 restored = !hadOwner || (restore() && !owned());
             }
-            catch
+            catch (Exception error)
             {
                 restored = false;
+                reason = error.Message;
             }
-            if (recovery != null) recovery.Record(restored);
+            if (!restored) RecordTimerRecoveryFailure(action, recovery, reason ?? Logger.Text("原值写回或核验未完成", "original value writeback or verification incomplete"));
             if (recovery != null && restored && hadOwner) recovery.CompleteRecovery();
             return restored;
         }
@@ -304,10 +312,10 @@ namespace PaviseApp
         {
             if (!want)
             {
-                if (recovery != null) recovery.Record(false);
+                RecordTimerRecoveryFailure(action, recovery, Logger.Text("恢复不受支持或已取消", "restore unsupported or cancelled"));
                 return "restore-failed";
             }
-            if (!RestoreOwnedTimer(owned, restore, recovery))
+            if (!RestoreOwnedTimer(action, owned, restore, recovery))
             {
                 ActionFailureStore.Trip(action, "system", "Timer setting recovery after skipped apply remains incomplete");
                 return "restore-failed";

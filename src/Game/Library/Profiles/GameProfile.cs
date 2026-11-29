@@ -62,11 +62,8 @@ namespace PaviseApp
             get
             {
                 string value;
-                if (Overrides.TryGetValue("GameFamilyBackground", out value))
-                {
-                    return value == "1";
-                }
-                return false;
+                return Overrides.TryGetValue("GameFamilyBackground", out value) && value == "1"
+                    && FamilyBoundary.SupportsLolOptimization(ExecutablePath);
             }
         }
 
@@ -118,6 +115,7 @@ namespace PaviseApp
         {
             switch (key)
             {
+            case "BackgroundGovernanceMode":
             case "GmPowerYield":
             case "GmVramShield":
                 return true;

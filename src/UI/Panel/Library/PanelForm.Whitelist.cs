@@ -210,15 +210,42 @@ namespace PaviseApp
         }
         private void SelectProcessRulesTab(int index)
         {
-            processRulesTabIndex = index;
-            processRulesTabs.Index = index;
-            bool whitelist = index == 0;
-            pageWhitelist.AllowDrop = whitelist;
-            whiteContent.Visible = whitelist;
-            whitePick.Visible = whitelist;
-            whiteAddMenuButton.Visible = whitelist;
-            focusSection.Visible = !whitelist;
-            LayoutWhitelistViewport();
+            const int setRedraw = 0x000B;
+            const uint redrawInvalidate = 0x0001, redrawErase = 0x0004, redrawChildren = 0x0080,
+                redrawNow = 0x0100, redrawFrame = 0x0400;
+            DBPanel page = pageWhitelist;
+            IntPtr redrawHandle = processRulesTabIndex != index && page.Visible && page.IsHandleCreated
+                ? page.Handle : IntPtr.Zero;
+            if (redrawHandle != IntPtr.Zero)
+                Native.SendMessage(redrawHandle, setRedraw, IntPtr.Zero, IntPtr.Zero);
+            try
+            {
+                page.SuspendLayout();
+                try
+                {
+                    processRulesTabIndex = index;
+                    processRulesTabs.Index = index;
+                    bool whitelist = index == 0;
+                    if (whitelist) focusSection.Hide();
+                    whiteContent.Visible = whitelist;
+                    whitePick.Visible = whitelist;
+                    whiteAddMenuButton.Visible = whitelist;
+                    if (!whitelist) focusSection.Show();
+                    page.AllowDrop = whitelist;
+                }
+                finally { page.ResumeLayout(false); }
+
+                LayoutWhitelistViewport();
+            }
+            finally
+            {
+                if (redrawHandle != IntPtr.Zero && page.IsHandleCreated && page.Handle == redrawHandle)
+                {
+                    Native.SendMessage(redrawHandle, setRedraw, new IntPtr(1), IntPtr.Zero);
+                    Native.RedrawWindow(redrawHandle, IntPtr.Zero, IntPtr.Zero,
+                        redrawInvalidate | redrawErase | redrawChildren | redrawNow | redrawFrame);
+                }
+            }
         }
         private void SyncProcessRulesTabLabels()
         {
@@ -234,7 +261,7 @@ namespace PaviseApp
         private void PickRunningForWhitelist()
         {
             HashSet<string> hashSet = WhitelistExecutablePaths(gameMode.GetWhitelistRulesFast());
-            using (RunningPickerDialog runningPickerDialog = new RunningPickerDialog(hashSet, governedPids: gameMode.GovernedBackgroundPids()))
+            using (RunningPickerDialog runningPickerDialog = new RunningPickerDialog(hashSet, getGovernedPids: gameMode.GovernedBackgroundPids))
             {
                 if (ShowDim(runningPickerDialog) == DialogResult.OK && runningPickerDialog.Selected.Count != 0)
                 {

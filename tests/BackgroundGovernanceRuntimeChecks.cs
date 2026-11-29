@@ -283,13 +283,13 @@ namespace PaviseApp
                     Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 64u), "Game one audit changed CPU priority");
                 }
 
-                core.SetResourceJobMode(-1, null);
+                core.SetFocusedResourceJobs(false, null);
                 Check(core.Release(worker.Pid, SuppressReason.Background) && !core.BackgroundReleasePending,
                     "Disabling governance did not settle the background release");
                 Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 128u), "Disabling governance restored the wrong CPU value");
                 if (timerSupported) worker.CheckPower(timerChanged ? 4 : 0, 0, "Disabling governance restored the wrong timer value");
 
-                core.SetResourceJobMode(BackgroundGovernancePolicy.Normal, null);
+                core.SetFocusedResourceJobs(true, null);
                 Acquire(core, worker);
                 Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 64u), "Re-enabling governance rearmed the wrong CPU attempt");
                 if (timerSupported) worker.CheckPower(5, timerChanged ? 1 : 5, "Re-enabling governance rearmed the wrong timer attempt");
@@ -523,7 +523,7 @@ namespace PaviseApp
                         core.BeginBackgroundJournalRound();
                         try
                         {
-                            core.SetResourceJobMode(-1, null);
+                            core.SetFocusedResourceJobs(false, null);
                             Check(core.ReleaseReason(SuppressReason.Background) == 1, exit + " session release failed");
                         }
                         finally { core.EndBackgroundJournalRound(false); }
@@ -556,31 +556,20 @@ namespace PaviseApp
 
         private static void GlobalMigration()
         {
-            string key = BackgroundGovernancePolicy.SettingKey;
-            Check(Settings.SaveStrDurable("BackgroundGovernanceResetV1", "1") && Settings.SaveStrDurable(key, "2"),
-                "Cannot seed the former global level and prior release marker");
-            BackgroundGovernancePolicy.ResetForThisVersionOnce();
-            Check(Settings.LoadStr(key, "") == "0", "The one-time upgrade reset must select Normal");
-            Check(Settings.SaveStrDurable(key, "2"), "Cannot seed a legacy setting for an upgrade already marked complete");
-            BackgroundGovernancePolicy.ResetForThisVersionOnce();
-            Check(Settings.LoadStr(key, "") == "2", "The one-time reset must not run again");
-
-            Settings.BeforeStringWriteForTest = name =>
+            const string key = "BackgroundGovernanceMode";
+            Check(PolicyCatalog.ItemOf(key) == null, "Retired level is still exposed through the policy catalog");
+            foreach (string formerLevel in new[] { "0", "1", "2" })
             {
-                if (name == key) throw new IOException("Cannot write the test setting");
-            };
-            try
-            {
-                Check(PolicyResolver.Global().BackgroundGovernanceMode == BackgroundGovernancePolicy.Normal
-                    && Settings.LoadStr(key, "") == "2", "A failed global migration must use Normal and leave the original value");
+                Check(Settings.SaveStrDurable(key, formerLevel), "Cannot seed a former governance level");
+                foreach (bool enabled in new[] { false, true })
+                {
+                    Check(Settings.SaveDurable(PolicyCatalog.KeySuppress, enabled), "Cannot seed the governance master");
+                    Check(PolicyResolver.Global().SuppressBackground == enabled && Settings.LoadStr(key, "") == formerLevel,
+                        "A former level affected the governance master or was unexpectedly rewritten");
+                }
             }
-            finally { Settings.BeforeStringWriteForTest = null; }
-
-            Check(PolicyResolver.Global().BackgroundGovernanceMode == BackgroundGovernancePolicy.Aggressive
-                && Settings.LoadStr(key, "") == "1", "Reading the former global level must durably migrate it to Aggressive");
-            Check(Settings.SaveStrDurable(key, "7")
-                && PolicyResolver.Global().BackgroundGovernanceMode == BackgroundGovernancePolicy.Normal
-                && Settings.LoadStr(key, "") == "7", "An unknown global value must retain its existing fallback");
+            Settings.Remove(PolicyCatalog.KeySuppress);
+            Check(PolicyResolver.Global().SuppressBackground, "Missing master must default to on");
         }
 
         private static string Encode(string value)
@@ -593,36 +582,35 @@ namespace PaviseApp
             string directory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "governance-profile");
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, GameProfileStore.FileName);
-            string key = PolicyCatalog.KeyBackgroundGovernance;
+            const string key = "BackgroundGovernanceMode";
             GameProfile game = GameProfileStore.NewProfile("Migrated game", null);
             GameProfile other = GameProfileStore.NewProfile("Unchanged game", null);
             game.Overrides[PolicyCatalog.KeyBoost] = "0";
-            other.Overrides[key] = "0";
             string record = "O|" + Encode(game.Id) + "|" + Encode(key) + "|";
+            string otherRecord = "O|" + Encode(other.Id) + "|" + Encode(key) + "|";
             File.WriteAllBytes(path, GameProfileStore.SnapshotBytes(new[] { game, other }));
-            File.AppendAllText(path, record + Encode("2") + Environment.NewLine);
+            File.AppendAllText(path, record + Encode("1") + Environment.NewLine + otherRecord + Encode("0") + Environment.NewLine);
             string before = File.ReadAllText(path);
 
             var blocked = new GameProfileStore(directory);
             blocked.BeforeReplaceForTest = attempt => { throw new UnauthorizedAccessException("Cannot replace the test profile"); };
             List<GameProfile> loaded = blocked.LoadProfiles();
-            Check(blocked.SaveFailed && !blocked.LoadFailed && loaded[0].Overrides[key] == "1"
+            Check(blocked.SaveFailed && !blocked.LoadFailed && !loaded[0].Overrides.ContainsKey(key)
                 && File.ReadAllText(path) == before, "A failed migration must use the existing profile save failure path");
 
             var store = new GameProfileStore(directory);
             loaded = store.LoadProfiles(false);
-            Check(loaded[0].Overrides[key] == "1" && File.ReadAllText(path) == before,
+            Check(!loaded[0].Overrides.ContainsKey(key) && File.ReadAllText(path) == before,
                 "Read-only profile loading must defer the rewrite");
             loaded = store.LoadProfiles();
             Check(!store.LoadFailed && !store.SaveFailed && loaded.Count == 2
-                && PolicyResolver.For(loaded[0]).BackgroundGovernanceMode == BackgroundGovernancePolicy.Aggressive
-                && loaded[0].Overrides[PolicyCatalog.KeyBoost] == "0" && loaded[1].Overrides[key] == "0",
+                && !loaded[0].Overrides.ContainsKey(key) && !loaded[1].Overrides.ContainsKey(key)
+                && loaded[0].Overrides[PolicyCatalog.KeyBoost] == "0",
                 "Reading the former per-game level must preserve other profile settings");
             string persisted = File.ReadAllText(path);
-            Check(persisted.Contains(record + Encode("1") + Environment.NewLine)
-                && !persisted.Contains(record + Encode("2") + Environment.NewLine)
-                && new GameProfileStore(directory).LoadProfiles()[0].Overrides[key] == "1",
-                "The migrated per-game value must be saved as Aggressive and survive reload");
+            Check(!persisted.Contains(record) && !persisted.Contains(otherRecord)
+                && new GameProfileStore(directory).LoadProfiles()[0].Overrides[PolicyCatalog.KeyBoost] == "0",
+                "Retired levels must be removed without losing other overrides");
         }
 
         private static int Main(string[] args)
@@ -633,24 +621,12 @@ namespace PaviseApp
                 Settings.UseTransientStoreForCurrentProcess();
                 if (args.Length == 4 && args[0] == "--restart-controller") return RestartedController(args);
                 GlobalMigration(); GameProfileMigration();
-                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyBackgroundGovernance, "1") == "1" && PolicyCatalog.Canonical(PolicyCatalog.KeyBackgroundGovernance, "2") == "0"
-                    && PolicyCatalog.Canonical(PolicyCatalog.KeyBackgroundGovernance, "3") == "0" && PolicyCatalog.Canonical(PolicyCatalog.KeyBackgroundGovernance, "garbage") == "0",
-                    "Governance setting must be canonical with safe default");
-                Check(!BackgroundGovernancePolicy.Valid(2) && BackgroundGovernancePolicy.Parse("2") == BackgroundGovernancePolicy.Normal && !BackgroundGovernancePolicy.Save(2),
-                    "Only Normal and Aggressive may be saved or read as current governance levels");
-                int[] logical = { 4, 5, 6, 8, 12, 16, 24, 32 };
-                uint[] rates = { 0, 6000, 5000, 3750, 2500, 1875, 1250, 938 };
+                int[] logical = { 1, 2, 3, 4, 8, 12, 16, 24, 32 };
+                uint[] rates = { 0, 0, 3333, 2500, 1250, 833, 625, 417, 313 };
                 for (int i = 0; i < logical.Length; i++)
-                {
-                    Check(BackgroundGovernancePolicy.ResourceCpuRate(0, logical[i]) == 0,
-                        "Normal governance must have no CPU cap on " + logical[i] + " logical processors");
-                    Check(BackgroundGovernancePolicy.ResourceCpuRate(1, logical[i]) == rates[i],
-                        "Aggressive CPU rate mismatch on " + logical[i] + " logical processors");
-                }
-                Check(BackgroundGovernancePolicy.ResourceCpuRate(7, 32) == 0 && BackgroundGovernancePolicy.ResourceIoBandwidth(7) == 0,
-                    "An unknown level must fall back to Normal with no limits");
-                Check(BackgroundGovernancePolicy.ResourceIoBandwidth(0) == 0 && BackgroundGovernancePolicy.ResourceIoBandwidth(1) == 10L * 1024 * 1024,
-                    "Only Aggressive must limit disk bandwidth to 10 MiB/s");
+                    Check(BackgroundGovernancePolicy.FocusCpuRate(logical[i]) == rates[i],
+                        "Focused CPU rate mismatch on " + logical[i] + " logical processors");
+                Check(BackgroundGovernancePolicy.FocusIoBandwidth == 10L * 1024 * 1024, "Focused disk limit changed");
                 Check(RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.ReceiptKey) && RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.LegacyReceiptKey),
                     "Retired CPU cap receipts must still be swept by reset and settings archival");
                 NativeOrdinaryValues(); NativeOrdinarySessionsAndRelease();

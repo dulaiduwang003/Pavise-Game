@@ -62,7 +62,7 @@ namespace PaviseApp
                             }
                             if (registryValueKind != kind)
                             {
-                                Logger.Warn(string.Concat(valName, Lang.T("log.reversiblereg.1"), registryValueKind, Lang.T("log.reversiblereg.2")));
+                                Logger.Info(() => string.Concat(valName, Lang.T("log.reversiblereg.1"), registryValueKind, Lang.T("log.reversiblereg.2")));
                                 return false;
                             }
                             if (SameByKind(value, newVal))
@@ -74,7 +74,7 @@ namespace PaviseApp
                         Settings.SaveStr(slot, originalPartResult);
                         if (Settings.LoadStr(slot, "") != originalPartResult)
                         {
-                            Logger.Log(() => Lang.T("log.reversiblereg.3") + valName + Lang.T("log.reversiblereg.4"));
+                            Logger.Info(() => Lang.T("log.reversiblereg.3") + valName + Lang.T("log.reversiblereg.4"));
                             return false;
                         }
                     }
@@ -209,14 +209,14 @@ namespace PaviseApp
             return true;
         }
 
-        public bool Matches(object expected)
+        public bool Matches(object expected, bool requireKind = false)
         {
             try
             {
                 using (RegistryKey registryKey = hive.OpenSubKey(subKey))
                 {
                     object value = ((registryKey == null) ? null : registryKey.GetValue(valName));
-                    if (value == null)
+                    if (value == null || (requireKind && registryKey.GetValueKind(valName) != kind))
                     {
                         return false;
                     }
@@ -239,6 +239,11 @@ namespace PaviseApp
 
         public bool Restore()
         {
+            return Restore(null, null);
+        }
+
+        internal bool Restore(Func<bool> prepare, object appliedWhenUncommitted)
+        {
             string value4 = Settings.LoadStr(slot, "");
             if (value4.Length == 0)
             {
@@ -255,7 +260,7 @@ namespace PaviseApp
                     if (originalPartResult.Length < 1 || originalPartResult[0] != 'b')
                     {
                         Settings.SaveStr(slot, "");
-                        Logger.Log(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.6"));
+                        Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.6"));
                         return false;
                     }
                     try
@@ -265,7 +270,7 @@ namespace PaviseApp
                     catch
                     {
                         Settings.SaveStr(slot, "");
-                        Logger.Log(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.7"));
+                        Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.7"));
                         return false;
                     }
                 }
@@ -278,7 +283,7 @@ namespace PaviseApp
                         if (!long.TryParse(substringResult, out result))
                         {
                             Settings.SaveStr(slot, "");
-                            Logger.Log(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.8") + substringResult + "\" ");
+                            Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.8") + substringResult + "\" ");
                             return false;
                         }
                         fromBase64StringResult = (int)result;
@@ -294,14 +299,17 @@ namespace PaviseApp
                 bool readbackMatches = false;
                 using (RegistryKey registryKey = hive.OpenSubKey(subKey, true))
                 {
-                    object value;
-                    if (registryKey != null && appliedPartResult.Length > 0 && TryDecode(appliedPartResult, out value))
+                    object value = appliedWhenUncommitted;
+                    bool hasAppliedValue = appliedPartResult.Length == 0
+                        ? appliedWhenUncommitted != null : TryDecode(appliedPartResult, out value);
+                    if (registryKey != null && hasAppliedValue)
                     {
                         object value2 = registryKey.GetValue(valName);
-                        if (value2 == null || !SameByKind(value2, value))
+                        if (value2 == null || !SameByKind(value2, value) ||
+                            (appliedWhenUncommitted != null && registryKey.GetValueKind(valName) != kind))
                         {
                             Settings.SaveStr(slot, "");
-                            Logger.Log(() => valName + Lang.T("log.reversiblereg.9"));
+                            Logger.Info(() => valName + Lang.T("log.reversiblereg.9"));
                             return Settings.LoadStr(slot, "").Length == 0;
                         }
                     }
@@ -313,13 +321,18 @@ namespace PaviseApp
                     {
                         if (registryKey.GetValue(valName) != null)
                         {
+                            if (prepare != null && !prepare()) return false;
                             registryKey.DeleteValue(valName, false);
+                            // 回执随后结清 先让恢复写入落盘
+                            registryKey.Flush();
                         }
                         readbackMatches = registryKey.GetValue(valName) == null;
                     }
                     else
                     {
+                        if (prepare != null && !prepare()) return false;
                         registryKey.SetValue(valName, fromBase64StringResult, kind);
+                        registryKey.Flush();
                         object value3 = registryKey.GetValue(valName);
                         RegistryValueKind registryValueKind = RegistryValueKind.Unknown;
                         try
@@ -346,7 +359,7 @@ namespace PaviseApp
                 }
                 if (!readbackMatches)
                 {
-                    Logger.Log(() => Lang.T("log.suppressioncore.1") + valName + Lang.T("log.reversiblereg.10"));
+                    Logger.Info(() => Lang.T("log.suppressioncore.1") + valName + Lang.T("log.reversiblereg.10"));
                     return false;
                 }
                 Settings.SaveStr(slot, "");
@@ -354,7 +367,7 @@ namespace PaviseApp
             }
             catch
             {
-                Logger.Warn(Lang.T("log.suppressioncore.1") + valName + Lang.T("log.reversiblereg.11"));
+                Logger.Info(() => Lang.T("log.suppressioncore.1") + valName + Lang.T("log.reversiblereg.11"));
                 return false;
             }
         }

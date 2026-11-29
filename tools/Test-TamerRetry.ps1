@@ -68,7 +68,7 @@ $kills=0
 if($Mutations){
  $productionText=[IO.File]::ReadAllText($sourceFile)
  $mutants=@(
-  @{Name='active-empty-finite-wait';From='if (!engineWork) millisecondsTimeout = Timeout.Infinite;';To='if (!engineWork) millisecondsTimeout = 1000;';Message='Active empty loop used a periodic wait'},
+  @{Name='active-empty-frequent-wait';From='if (!engineWork) millisecondsTimeout = ContextWait();';To='if (!engineWork) millisecondsTimeout = 1000;';Message='Active empty loop missed its normal sweep deadline'},
   @{Name='idle-finite-wait';From='if (!engineWork || wakes >= SuspendedWakeLimit) millisecondsTimeout = Timeout.Infinite;';To='if (!engineWork || wakes >= SuspendedWakeLimit) millisecondsTimeout = 500;';Message='Idle suspended loop'},
   @{Name='unbounded-debt-wakes';From='if (!engineWork || wakes >= SuspendedWakeLimit) millisecondsTimeout = Timeout.Infinite;';To='if (!engineWork) millisecondsTimeout = Timeout.Infinite;';Message='Debt wakes continued after the wake limit'},
   @{Name='events-ignore-listening';From='if (batch == null || !listening)';To='if (batch == null)';Message='Idle suspended loop'}

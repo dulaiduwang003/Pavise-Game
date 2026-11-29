@@ -38,7 +38,7 @@ namespace PaviseApp
                 else if (product.State == SecurityProductState.Inactive) inactive++;
                 else uncertain++;
             }
-            Logger.Log(() => Logger.Format("启动安全清单已封存，产品数={0} 受保护根进程={1} 活动={2} 非活动={3} 待确认={4} 未知={5}", "Security startup inspection sealed products={0} protectedRoots={1} active={2} inactive={3} uncertain={4} unknown={5}", fresh.Products.Length, roots.Length, active, inactive, uncertain, fresh.HasUnknownState));
+            Logger.Info(() => Logger.Format("启动安全清单已封存，产品数={0} 受保护根进程={1} 活动={2} 非活动={3} 待确认={4} 未知={5}", "Security startup inspection sealed products={0} protectedRoots={1} active={2} inactive={3} uncertain={4} unknown={5}", fresh.Products.Length, roots.Length, active, inactive, uncertain, fresh.HasUnknownState));
         }
 
         private static SecurityProductSnapshot RunStartupProbe() { return SecurityStartupProbe.ReadOnce(); }

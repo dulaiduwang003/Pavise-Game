@@ -504,7 +504,7 @@ namespace PaviseApp
         private static bool Fail(string reason)
         {
             lastFailure = reason;
-            Logger.Warn(Logger.Format("时间片恢复 | {0}", "Time-slice recovery | {0}", reason));
+            Logger.Info(Logger.Format("时间片恢复 | {0}", "Time-slice recovery | {0}", reason));
             return false;
         }
     }

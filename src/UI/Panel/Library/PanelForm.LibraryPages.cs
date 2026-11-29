@@ -64,15 +64,25 @@ namespace PaviseApp
                 }
                 BeginInvoke((MethodInvoker)delegate
                 {
-                    if (!base.IsDisposed && lstGames != null)
-                    {
-                        RefreshGames();
-                    }
+                    if (base.IsDisposed) return;
+                    if (lstGames != null) RefreshGames();
+                    if (curPage == pageCoreScheduling) SyncCorePlacementMarkers(CorePageProfile());
+                    if (openRenderAffinityDialog != null) openRenderAffinityDialog.RefreshPlacementMarkers();
                 });
             }
             catch
             {
             }
+        }
+
+        private readonly Dictionary<string, string> schedulingSaveErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private string RecordSchedulingSave(string profileId, string policyKey, string failure)
+        {
+            string key = profileId + "|" + policyKey;
+            if (failure == null) schedulingSaveErrors.Remove(key);
+            else schedulingSaveErrors[key] = failure;
+            return failure;
         }
         private void ToggleGameCoreScheduling(GameLibraryItem item)
         {
@@ -222,7 +232,9 @@ namespace PaviseApp
                 GameProfile profile = FindLibraryProfile(id);
                 if (profile == null) return;
                 bool enable = !current(PolicyResolver.For(profile));
-                if (!gameMode.SetProfileOverride(id, key, enable ? onValue : offValue) && !gameMode.ProfileStoreSaveFailed)
+                bool saved = gameMode.SetProfileOverride(id, key, enable ? onValue : offValue);
+                RecordSchedulingSave(id, key, saved ? null : "lib.family.save.failed");
+                if (!saved && !gameMode.ProfileStoreSaveFailed)
                     PaviseDialog.Warn(LibraryDialogOwner, title, Lang.T("lib.family.save.failed"));
             }
             finally
@@ -362,13 +374,13 @@ namespace PaviseApp
             try
             {
                 GameProfile gameProfile = FindLibraryProfile(id);
-                if (gameProfile == null)
+                if (gameProfile == null || !FamilyBoundary.SupportsLolOptimization(gameProfile.ExecutablePath))
                 {
                     return;
                 }
                 bool familyProtected = !gameProfile.SuppressFamilyBackground;
                 string executablePath = gameProfile.ExecutablePath;
-                if (familyProtected && !item.RendererObserved)
+                if (familyProtected && !gameMode.HasRendererObservation(gameProfile))
                 {
                     PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.family.suppress"), Lang.T("lib.family.gated.body"));
                     return;
@@ -763,13 +775,24 @@ namespace PaviseApp
             }
             return dictionary;
         }
+        private int gameIconGeneration;
+        private bool gameIconsDisposed;
+
+        private bool TryGetGameIcon(string executablePath, out Bitmap icon)
+        {
+            lock (gameIconCache) return gameIconCache.TryGetValue(executablePath ?? "", out icon);
+        }
+
         private Bitmap GameIcon(string executablePath)
         {
             string key = executablePath ?? "";
             Bitmap value;
-            if (gameIconCache.TryGetValue(key, out value))
+            int generation;
+            lock (gameIconCache)
             {
-                return value;
+                if (gameIconCache.TryGetValue(key, out value)) return value;
+                if (gameIconsDisposed) return null;
+                generation = gameIconGeneration;
             }
             try
             {
@@ -782,8 +805,32 @@ namespace PaviseApp
             {
                 value = null;
             }
-            gameIconCache[key] = value;
-            return value;
+            lock (gameIconCache)
+            {
+                Bitmap cached = null;
+                if (generation == gameIconGeneration && !gameIconCache.TryGetValue(key, out cached))
+                {
+                    gameIconCache[key] = value;
+                    return value;
+                }
+                if (value != null) value.Dispose();
+                return cached;
+            }
+        }
+
+        private void DisposeGameIcons()
+        {
+            lock (gameIconCache)
+            {
+                gameIconsDisposed = Disposing || IsDisposed;
+                gameIconGeneration++;
+                foreach (Bitmap icon in gameIconCache.Values)
+                {
+                    try { if (icon != null) icon.Dispose(); }
+                    catch { }
+                }
+                gameIconCache.Clear();
+            }
         }
         private void BuildLibraryPage()
         {
@@ -856,7 +903,7 @@ namespace PaviseApp
             {
                 Name = "LibraryGallery",
                 IconProvider = GameIcon,
-                CoverProvider = GameCoverStore.Acquire,
+                CachedIconLookup = TryGetGameIcon,
                 ConfigurationPresenter = OpenLibraryConfiguration
             };
             lstGames.FilterText = librarySearchText;

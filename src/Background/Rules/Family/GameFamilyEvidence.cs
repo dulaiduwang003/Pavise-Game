@@ -11,10 +11,14 @@ namespace PaviseApp
 
             internal readonly string Path;
 
-            internal Member(long creation, string path)
+            // 进程链上能追到登记 exe 已退出的祖先也算 目录内成员不凭路径算作由入口拉起
+            internal readonly bool LaunchedByEntry;
+
+            internal Member(long creation, string path, bool launchedByEntry = false)
             {
                 Creation = creation;
                 Path = path;
+                LaunchedByEntry = launchedByEntry;
             }
         }
 
@@ -44,6 +48,15 @@ namespace PaviseApp
                 return string.Equals(value2.Path, path, StringComparison.OrdinalIgnoreCase);
             }
             return false;
+        }
+
+        internal bool LaunchedByEntry(GameProfile profile, int pid, long creation, string path)
+        {
+            if (profile == null || string.IsNullOrEmpty(profile.Id) || pid <= 4 || creation <= 0 || string.IsNullOrEmpty(path)) return false;
+            Dictionary<int, Member> value;
+            Member member;
+            return profiles.TryGetValue(new GameFamilyProfileKey(profile), out value) && value.TryGetValue(pid, out member)
+                && member.Creation == creation && member.LaunchedByEntry && string.Equals(member.Path, path, StringComparison.OrdinalIgnoreCase);
         }
 
         internal HashSet<int> MatchingProcesses(IList<GameProfile> configured, ProcessSnapshot snapshot,

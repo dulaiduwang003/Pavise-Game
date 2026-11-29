@@ -92,6 +92,15 @@ namespace PaviseApp
             }
         }
 
+        internal ulong VerifiedPlacementMask(HardThreadIdentity thread)
+        {
+            lock (factsGate)
+            {
+                HardThreadOwnership receipt;
+                return verified.TryGetValue(thread.Key, out receipt) ? receipt.Mask : 0;
+            }
+        }
+
         internal HardThreadOwnership[] ActiveReceipts
         {
             get

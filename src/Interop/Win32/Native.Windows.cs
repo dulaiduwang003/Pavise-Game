@@ -15,6 +15,9 @@ namespace PaviseApp
         [DllImport("user32.dll")]
         public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        [DllImport("user32.dll")]
+        internal static extern bool RedrawWindow(IntPtr window, IntPtr rectangle, IntPtr region, uint flags);
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
 

@@ -25,7 +25,7 @@ namespace PaviseApp
         private static void LogBackgroundRecoveryAccounting(string reason, BackgroundRecoveryLedger ledger)
         {
             if (ledger == null) return;
-            Logger.Log(() => Lang.T("log.gamemodeboost.52") + reason + " " + ledger.PublishFields());
+            Logger.Info(() => Lang.T("log.gamemodeboost.52") + reason + " " + ledger.PublishFields());
         }
     }
 }

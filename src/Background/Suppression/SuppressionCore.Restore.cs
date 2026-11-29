@@ -83,7 +83,7 @@ namespace PaviseApp
             return RestoreValues(h, pri, aff, io, pg, allMask, cpuSets, qosControl, qosState, gpu, boost, restorePlacement, restorePriority, true);
         }
 
-        internal static bool RestoreValues(IntPtr h, uint pri, ulong aff, int io, int pg, ulong allMask, uint[] cpuSets, int qosControl, int qosState, int gpu, int boost, bool restorePlacement, bool restorePriority, bool restorePage, bool restorePower = true)
+        internal static bool RestoreValues(IntPtr h, uint pri, ulong aff, int io, int pg, ulong allMask, uint[] cpuSets, int qosControl, int qosState, int gpu, int boost, bool restorePlacement, bool restorePriority, bool restorePage, bool restorePower = true, bool restoreIo = true)
         {
             bool placementRestored = !restorePlacement || Native.RestoreCpuSetsVerified(h, cpuSets);
             uint priSnapshot = ((pri == 0 || pri == uint.MaxValue) ? 32u : pri);
@@ -94,7 +94,7 @@ namespace PaviseApp
                 placementRestored &= Native.SetProcessAffinityMask(h, (UIntPtr)affSnapshot);
             }
             int ioSnapshot = ((io >= 0) ? io : 2);
-            placementRestored &= Native.TrySetIoPriority(h, ioSnapshot);
+            if (restoreIo) placementRestored &= Native.TrySetIoPriority(h, ioSnapshot);
             int pgSnapshot = ((pg >= 0) ? pg : 5);
             if (restorePage)
             {
@@ -113,7 +113,7 @@ namespace PaviseApp
                 placementRestored &= Native.QueryBoostDisabled(h) == boost;
             }
             if (restorePriority) placementRestored &= Native.GetPriorityClass(h) == priSnapshot;
-            placementRestored &= Native.QueryIoPriority(h) == ioSnapshot;
+            if (restoreIo) placementRestored &= Native.QueryIoPriority(h) == ioSnapshot;
             if (restorePage) placementRestored &= Native.QueryPagePriority(h) == pgSnapshot;
             if (restorePlacement && !CpuTopology.MultiGroup)
             {
@@ -499,7 +499,7 @@ namespace PaviseApp
             bool markSucceeded = SelfProtectedRoster.Mark(e.Name);
             if (markSucceeded || ShouldLogProtected(e.Name + "-unwritable"))
             {
-                Logger.Log(() => Logger.Format("{0}{1} 进程编号 {2}{3}{4}", "{0}{1} pid {2}{3}{4}", Lang.T("log.suppressioncoreapply.1"), e.Name, pid, Lang.T("log.suppressioncoreapply.2"), (markSucceeded ? Lang.T("log.suppressioncoreapply.3") : "")));
+                Logger.Info(() => Logger.Format("{0}{1} 进程编号 {2}{3}{4}", "{0}{1} pid {2}{3}{4}", Lang.T("log.suppressioncoreapply.1"), e.Name, pid, Lang.T("log.suppressioncoreapply.2"), (markSucceeded ? Lang.T("log.suppressioncoreapply.3") : "")));
             }
             return true;
         }
@@ -621,7 +621,7 @@ namespace PaviseApp
                     }
                     if (e.ProtectedRetries == 0 && ShouldLogProtected(e.Name))
                     {
-                        Logger.Log(() => Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.suppressioncore.1"), e.Name, pid, Lang.T("log.suppressioncore.2")));
+                        Logger.Info(() => Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.suppressioncore.1"), e.Name, pid, Lang.T("log.suppressioncore.2")));
                     }
                     if (e.ProtectedRetries < 8)
                     {
@@ -632,7 +632,7 @@ namespace PaviseApp
                         e.NextRetryTicks = DateTime.MaxValue.Ticks;
                         if (ShouldLogProtected(e.Name + "-parked"))
                         {
-                            Logger.Log(() => Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.suppressioncore.1"), e.Name, pid, Lang.T("log.suppressioncore.3")));
+                            Logger.Warn(() => Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.suppressioncore.1"), e.Name, pid, Lang.T("log.suppressioncore.3")));
                         }
                         break;
                     }

@@ -527,7 +527,7 @@ namespace PaviseApp
                         gpuIrqState.Phase = GpuIrqPhase.Applied;
                         gpuIrqState.Reason = "";
                         gpuIrqResult.Outcome = GpuIrqOutcome.Verified;
-                        Logger.Log(() => string.Format(Lang.T("log.irqcheck.verified"), gpuIrqState.DeviceName, GpuIrqCheck.MaskText(gpuIrqState.Target)));
+                        Logger.Success(() => string.Format(Lang.T("log.irqcheck.verified"), gpuIrqState.DeviceName, GpuIrqCheck.MaskText(gpuIrqState.Target)));
                     }
                     else
                     {
@@ -537,7 +537,7 @@ namespace PaviseApp
                         gpuIrqState.Reason = reason;
                         gpuIrqResult.Outcome = GpuIrqOutcome.RolledBack;
                         gpuIrqResult.Detail = Lang.T(reason) + (restoreSucceeded ? "" : (" · " + Lang.T("irqcheck.restorefailed")));
-                        Logger.Warn(string.Format(Lang.T("log.irqcheck.rolledback"), gpuIrqState.DeviceName, Lang.T(reason)));
+                        Logger.Error(string.Format(Lang.T("log.irqcheck.rolledback"), gpuIrqState.DeviceName, Lang.T(reason)));
                     }
                     Save(gpuIrqState);
                     return gpuIrqResult;
@@ -579,7 +579,7 @@ namespace PaviseApp
                     gpuIrqState.Target = gpuIrqResult.Target;
                     gpuIrqState.BaselineP99 = gpuIrqSample.P99Us;
                     gpuIrqState.Reason = "";
-                    Logger.Log(() => string.Format(Lang.T("log.irqcheck.scheduled"), gpuIrqSample.Name, GpuIrqCheck.MaskText(gpuIrqSample.Seen), GpuIrqCheck.MaskText(gpuIrqResult.Target)));
+                    Logger.Warn(() => string.Format(Lang.T("log.irqcheck.scheduled"), gpuIrqSample.Name, GpuIrqCheck.MaskText(gpuIrqSample.Seen), GpuIrqCheck.MaskText(gpuIrqResult.Target)));
                     break;
                 }
                 case GpuIrqOutcome.NoRegion:

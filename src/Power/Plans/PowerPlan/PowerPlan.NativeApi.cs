@@ -188,7 +188,7 @@ namespace PaviseApp
             if (string.IsNullOrEmpty(applyFailureReason))
                 applyFailureReason = failure;
             // 恢复错误记录自身的原生失败 不能覆盖最初的应用失败
-            Logger.Warn(Logger.Format("电源 阶段=原生 {0}", "POWER phase=native {0}", failure));
+            Logger.InfoFormat("电源 阶段=原生 {0}", "POWER phase=native {0}", failure);
             return false;
         }
 

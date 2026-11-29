@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -60,9 +60,12 @@ namespace PaviseApp
                     else
                     {
                         recoveryFailures[key] = ++failures;
-                        if (failures >= maximumFailures) RecoveryAttemptTrace.Exhausted(phaseChanged);
+                        bool exhausted = failures >= maximumFailures;
+                        if (exhausted) RecoveryAttemptTrace.Exhausted(phaseChanged);
                         else RecoveryAttemptTrace.DeferredUntil(DateTime.UtcNow.Ticks);
-                        Logger.Warn(Logger.Format("性能恢复：动作={0} 目标={1} 阶段={2} 尝试={3}/{4}{5}", "Performance recovery: action={0} target={1} phase={2} attempt={3}/{4}{5}", receipt.Id, receipt.Target, recoverySessionSerial, failures, maximumFailures, (failures >= maximumFailures ? Logger.Text("；已停止主动重试，保留回执", "; active retries stopped; receipt retained") : Logger.Text("；保留回执", "; receipt retained"))));
+                        string message = Logger.Format("性能恢复：动作={0} 目标={1} 阶段={2} 尝试={3}/{4}{5}", "Performance recovery: action={0} target={1} phase={2} attempt={3}/{4}{5}", receipt.Id, receipt.Target, recoverySessionSerial, failures, maximumFailures, (exhausted ? Logger.Text("；已停止主动重试，保留回执", "; active retries stopped; receipt retained") : Logger.Text("；保留回执", "; receipt retained")));
+                        if (exhausted) Logger.Error(message);
+                        else Logger.Info(message);
                     }
                 }
             }
@@ -98,7 +101,7 @@ namespace PaviseApp
                 if (!restored)
                 {
                     user.Failed.Add(key);
-                    Logger.Warn(Logger.Format("性能恢复：动作={0} 目标={1} 阶段={2} 用户操作恢复未完成；保留回执",
+                    Logger.Error(Logger.Format("性能恢复：动作={0} 目标={1} 阶段={2} 用户操作恢复未完成；保留回执",
                         "Performance recovery: action={0} target={1} phase={2} user restore incomplete; receipt retained",
                         receipt.Id, receipt.Target, recoverySessionSerial));
                 }
@@ -155,32 +158,9 @@ namespace PaviseApp
         internal static Func<string> BootForTest;
 #endif
 #if PAVISE_SELFTEST
-        internal static Func<bool> VbsConfiguredForTest;
-        internal static Func<bool, bool> VbsChangeForTest;
         internal static void ResetForTest()
         { lock (gate) { if (busy.Count != 0) throw new InvalidOperationException("A performance action is still running"); states.Clear(); EnvironmentWorkClosing = false; EnvironmentQueueForTest = null; } }
 #endif
-
-        internal static string EnvironmentBundleTitle
-        {
-            get
-            {
-                return PerformancePolicy.Text("系统增强 · 需重启", "System enhancement · restart required");
-            }
-        }
-
-        internal static string EnvironmentBundleDetail
-        {
-            get { return ReadEnvironmentBundle().Detail; }
-        }
-
-        internal static bool EnvironmentBundleEnabled
-        {
-            get
-            {
-                return EnvironmentEnabledCount() > 0;
-            }
-        }
 
         internal static string Boot()
         {
@@ -242,7 +222,7 @@ namespace PaviseApp
             }
             lock (gate)
             {
-                if (EnvironmentWorkClosing || busy.Contains(id) || busy.Contains("EnvPerformanceBundleV1") || !Settings.Save(id, on))
+                if (EnvironmentWorkClosing || busy.Contains(id) || !Settings.Save(id, on))
                 {
                     return false;
                 }
@@ -256,12 +236,13 @@ namespace PaviseApp
                     try
                     {
                         // 用户关开关 这一次恢复按用户操作算
-                        using (on ? null : BeginUserRestore()) ApplyEnvironment(id, on);
+                        lock (SystemConfigurationGate.Sync)
+                            using (on ? null : BeginUserRestore()) ApplyEnvironment(id, on);
                     }
                     catch (Exception ex2)
                     {
                         SetState(id, on ? "failed" : "restore-failed");
-                        Logger.Warn(action.Title + " | " + ex2.Message);
+                        Logger.Error(action.Title + " | " + ex2.Message);
                     }
                     finally
                     {
@@ -278,7 +259,7 @@ namespace PaviseApp
                             }
                             catch (Exception ex3)
                             {
-                                Logger.Warn(Logger.Format("系统环境完成 | {0}", "Environment completion | {0}", ex3.Message));
+                                Logger.Info(Logger.Format("系统环境完成 | {0}", "Environment completion | {0}", ex3.Message));
                             }
                         }
                     }
@@ -286,7 +267,7 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Warn(action.Title + " | " + ex.Message);
+                Logger.Error(action.Title + " | " + ex.Message);
             }
             if (!setEnvironmentSucceeded)
             {
@@ -454,7 +435,7 @@ namespace PaviseApp
                 ActionFailureStore.Trip("EnvCpuMitigationsV1", "system", ex3.Message);
                 bool restoreWhereSucceeded4 = RestoreWhere(selected);
                 SetState("EnvCpuMitigationsV1", restoreWhereSucceeded4 ? "stopped" : "restore-failed");
-                Logger.Warn("EnvCpuMitigationsV1 | " + ex3.Message);
+                Logger.Error("EnvCpuMitigationsV1 | " + ex3.Message);
                 return false;
             }
         }
@@ -476,7 +457,7 @@ namespace PaviseApp
             {
                 string normalizeErrorOffset = PerformancePolicy.Text("性能配置恢复记录读取失败", "Performance recovery journal could not be read") + " | " + PsRunner.NormalizeError(ex.Message);
                 list.Add(normalizeErrorOffset);
-                Logger.Warn(normalizeErrorOffset);
+                Logger.Info(normalizeErrorOffset);
                 return list;
             }
             foreach (PerformanceActionStore.Receipt item in list2)
@@ -490,7 +471,7 @@ namespace PaviseApp
                 {
                     if (!PerformanceActionStore.Discard(item))
                     {
-                        Logger.Warn(Logger.Format("性能还原 | {0} | {1} | 已删除功能的记录未能清除", "Performance restore | {0} | {1} | records of removed features could not be cleared", item.Id, item.Target));
+                        Logger.Info(Logger.Format("性能还原 | {0} | {1} | 已删除功能的记录未能清除", "Performance restore | {0} | {1} | records of removed features could not be cleared", item.Id, item.Target));
                     }
                     continue;
                 }
@@ -533,7 +514,10 @@ namespace PaviseApp
                 {
                     string textResultOffset = id + " | " + item.Target + " | " + textResult;
                     list.Add(textResultOffset);
-                    Logger.Warn(Logger.Format("性能还原 | {0}", "Performance restore | {0}", textResultOffset));
+                    if (performanceAction == null && !PrivacyControl.IsAction(item.Id))
+                        Logger.Error(Logger.Format("性能还原 | {0}", "Performance restore | {0}", textResultOffset));
+                    else
+                        Logger.Info(Logger.Format("性能还原 | {0}", "Performance restore | {0}", textResultOffset));
                 }
             }
             return list;
@@ -575,6 +559,8 @@ namespace PaviseApp
                 return PerformancePolicy.Text("已在线恢复 · 无需重启电脑", "Restored online; no PC restart");
             case "working":
                 return PerformancePolicy.Text("正在配置", "Configuring");
+            case "restoring":
+                return PerformancePolicy.Text("正在恢复", "Restoring");
             case "configured":
                 return PerformancePolicy.Text("已配置 · 下次启动生效", "Configured; next launch");
             case "applied":
@@ -605,613 +591,6 @@ namespace PaviseApp
                 return PerformancePolicy.Text("已恢复", "Restored");
             default:
                 return PerformancePolicy.Text("自动待命", "Automatic standby");
-            }
-        }
-
-        private static string EnvironmentMemberName(string key)
-        {
-            switch (key)
-            {
-            case "EnvCpuMitigationsV1":
-                return PerformancePolicy.Text("CPU 缓解", "CPU mitigations");
-            case "EnvAudioIdleV1":
-                return PerformancePolicy.Text("音频空闲电源", "Audio idle power");
-            case PerformanceActionCatalog.MultimediaProfile:
-                return PerformancePolicy.Text("多媒体调度", "Multimedia scheduling");
-            default:
-                return "VBS";
-            }
-        }
-
-        private static string EnvironmentBundleDetails(List<EnvironmentMemberObservation> members, bool cpuSelected, bool cpuExpanded)
-        {
-            string detail = PerformancePolicy.Text("关闭 VBS（含内存完整性和 hypervisor）和适用的 CPU 软件缓解，调整音频设备的交流电源管理，并写入多媒体调度参数。启用时按处理器和系统选择缓解范围。会降低安全防护并影响 WSL2、Hyper-V。关闭后恢复原配置，启用或恢复后需重启电脑。",
-                "Disables VBS (including Memory Integrity and the hypervisor) and applicable CPU software mitigations, adjusts audio device power management on AC, and writes multimedia scheduling parameters. The CPU and Windows version determine the mitigation scope when enabled. This reduces protection and affects WSL2 and Hyper-V. Turning it off restores the original settings. Restart after enabling or restoring.");
-            if (cpuSelected)
-            {
-                detail += cpuExpanded
-                    ? PerformancePolicy.Text("\nCPU 缓解已选范围：扩展", "\nSelected CPU mitigation scope: expanded")
-                    : PerformancePolicy.Text("\nCPU 缓解已选范围：基础", "\nSelected CPU mitigation scope: basic");
-            }
-            List<string> list = new List<string>();
-            List<string> list2 = new List<string>();
-            foreach (EnvironmentMemberObservation member in members)
-            {
-                string stateResult = member.State;
-                if (stateResult == "failed" || stateResult == "stopped")
-                {
-                    list.Add(EnvironmentMemberName(member.Id));
-                }
-                if (stateResult == "restore-failed")
-                {
-                    list2.Add(EnvironmentMemberName(member.Id));
-                }
-            }
-
-            if (list.Count > 0)
-            {
-                detail += "\n" + PerformancePolicy.Text("执行受限项：", "Blocked settings: ") + string.Join(", ", list.ToArray());
-            }
-            if (list2.Count > 0)
-            {
-                detail += "\n" + PerformancePolicy.Text("恢复未完成项：", "Restoration incomplete: ") + string.Join(", ", list2.ToArray());
-            }
-            return detail;
-        }
-
-        private static List<string> EnvironmentMembers()
-        {
-            List<string> list = new List<string>();
-            PerformanceAction[] all = PerformanceActionCatalog.All;
-            foreach (PerformanceAction performanceAction in all)
-            {
-                if (EnvironmentBundleMember(performanceAction))
-                {
-                    list.Add(performanceAction.Key);
-                }
-            }
-            list.Add("EnvVbsDisabledV1");
-            return list;
-        }
-
-        private static bool EnvironmentBundleMember(PerformanceAction action)
-        {
-            // 可开启列表里的系统设置都在整包里
-            return action.Environment;
-        }
-
-        private static bool EnvironmentPreference(string key)
-        {
-            if (key == "EnvVbsDisabledV1")
-            {
-                return Settings.LoadCached(key, VbsTweak.OwnsState);
-            }
-            return Settings.LoadCached(key, false);
-        }
-
-        private static int GroupEnabledCount(List<string> members, Predicate<string> selected)
-        {
-            int processedCount = 0;
-            foreach (string member in members)
-            {
-                if (selected(member))
-                {
-                    processedCount++;
-                }
-            }
-            return processedCount;
-        }
-
-        internal static int EnvironmentEnabledCount()
-        {
-            return GroupEnabledCount(EnvironmentMembers(), EnvironmentPreference);
-        }
-
-        internal static bool EnvironmentBundleBusy()
-        {
-            lock (gate)
-            {
-                return busy.Count > 0;
-            }
-        }
-
-        internal sealed class EnvironmentBundleObservation
-        {
-            internal bool Enabled;
-            internal string State;
-            internal string Label;
-            internal string Detail;
-        }
-
-        private sealed class EnvironmentMemberObservation
-        {
-            internal string Id;
-            internal string State;
-            internal bool Selected;
-        }
-
-        internal static EnvironmentBundleObservation ReadEnvironmentBundle()
-        {
-            var members = new List<EnvironmentMemberObservation>();
-            int selectedCount = 0;
-            bool working;
-            bool cpuSelected = false;
-            bool cpuExpanded;
-            lock (gate)
-            {
-                working = busy.Count > 0;
-                bool bootRead = false;
-                string boot = null;
-                Func<string> readBoot = delegate
-                {
-                    if (!bootRead)
-                    {
-                        boot = Boot();
-                        bootRead = true;
-                    }
-                    return boot;
-                };
-                foreach (string id in EnvironmentMembers())
-                {
-                    bool selected = EnvironmentPreference(id);
-                    if (selected) selectedCount++;
-                    if (id == PerformanceActionCatalog.CpuMitigations) cpuSelected = selected;
-                    members.Add(new EnvironmentMemberObservation { Id = id, Selected = selected, State = ReadStateLocked(id, readBoot) });
-                }
-                cpuExpanded = cpuSelected && CpuMitigationsExpanded;
-            }
-            string state = GroupState(members, selectedCount, working);
-            return new EnvironmentBundleObservation
-            {
-                Enabled = selectedCount > 0,
-                State = state,
-                Label = GroupLabel(members, selectedCount, state),
-                Detail = EnvironmentBundleDetails(members, cpuSelected, cpuExpanded)
-            };
-        }
-
-        internal static string EnvironmentBundleState()
-        {
-            return ReadEnvironmentBundle().State;
-        }
-
-        private static string GroupState(List<EnvironmentMemberObservation> members, int selectedCount, bool working)
-        {
-            if (working)
-            {
-                return "working";
-            }
-            int supportedSelections = 0;
-            bool hasFailure = false;
-            bool hasStopped = false;
-            bool hasRecoveryFailure = false;
-            bool hasPendingReboot = false;
-            bool hasRestorePendingReboot = false;
-            bool hasUnverified = false;
-            bool hasRestored = false;
-            foreach (EnvironmentMemberObservation member in members)
-            {
-                string state = member.State;
-                if (member.Selected && state != "unsupported")
-                {
-                    supportedSelections++;
-                }
-                hasFailure |= state == "failed";
-                hasStopped |= state == "stopped";
-                hasRecoveryFailure |= state == "restore-failed";
-                hasPendingReboot |= state == "pending-reboot";
-                hasRestorePendingReboot |= state == "restore-pending-reboot";
-                hasUnverified |= state == "unverified" || (member.Selected && state.Length == 0);
-                hasRestored |= state == "restored";
-            }
-            if (hasRecoveryFailure)
-            {
-                return "restore-failed";
-            }
-            if (hasStopped)
-            {
-                return "stopped";
-            }
-            if (hasFailure)
-            {
-                return "failed";
-            }
-            if (selectedCount > 0 && selectedCount < members.Count)
-            {
-                return "partial";
-            }
-            if (hasPendingReboot)
-            {
-                return "pending-reboot";
-            }
-            if (hasRestorePendingReboot)
-            {
-                return "restore-pending-reboot";
-            }
-            if (hasUnverified)
-            {
-                return "unverified";
-            }
-            if (selectedCount > 0)
-            {
-                if (supportedSelections != 0)
-                {
-                    return "ready";
-                }
-                return "unsupported";
-            }
-            if (!hasRestored)
-            {
-                return "off";
-            }
-            return "restored";
-        }
-
-        internal static string EnvironmentBundleLabel()
-        {
-            return ReadEnvironmentBundle().Label;
-        }
-
-        private static string GroupLabel(List<EnvironmentMemberObservation> members, int selectedCount, string groupStateResult)
-        {
-            if (groupStateResult == "partial")
-            {
-                return PerformancePolicy.Text("部分启用 · 保留旧版选择 · ", "Partly enabled; existing choices retained · ") + selectedCount + "/" + members.Count;
-            }
-            string envPerformanceReadyText = ((groupStateResult == "ready") ? Lang.T("env.performance.ready") : Label(groupStateResult));
-            if (groupStateResult == "working")
-            {
-                return envPerformanceReadyText;
-            }
-            int processedCount = 0;
-            int processedCount2 = 0;
-            bool restartRequired = false;
-            foreach (EnvironmentMemberObservation member in members)
-            {
-                string stateResult = member.State;
-                if (stateResult == "unsupported")
-                {
-                    processedCount++;
-                }
-                switch (stateResult)
-                {
-                case "failed":
-                case "stopped":
-                case "restore-failed":
-                    processedCount2++;
-                    break;
-                }
-                restartRequired |= stateResult == "pending-reboot" || stateResult == "restore-pending-reboot";
-            }
-            if (processedCount2 > 0)
-            {
-                envPerformanceReadyText = processedCount2 + PerformancePolicy.Text(" 项受限", " blocked settings") + (restartRequired ? PerformancePolicy.Text(" · 已写入项需重启", " · Written settings require restart") : "");
-            }
-            if (processedCount != 0)
-            {
-                return envPerformanceReadyText + PerformancePolicy.Text(" · 跳过不适用项：", " · Unsupported settings skipped: ") + processedCount;
-            }
-            return envPerformanceReadyText;
-        }
-
-        private static void RestoreBundlePreferences(List<string> members, bool[] previous)
-        {
-            for (int i = 0; i < members.Count; i++)
-            {
-                bool preferenceRestored;
-                try
-                {
-                    preferenceRestored = EnvironmentPreference(members[i]) == previous[i] || Settings.SaveDurable(members[i], previous[i]);
-                }
-                catch
-                {
-                    preferenceRestored = false;
-                }
-                if (!preferenceRestored)
-                {
-                    Logger.Warn(Logger.Format("系统环境偏好恢复 | {0}", "Environment preference restore | {0}", members[i]));
-                }
-            }
-        }
-
-        internal static bool SetEnvironmentBundle(bool on, Action completed)
-        {
-            lock (gate)
-            {
-                if (EnvironmentWorkClosing || busy.Count > 0)
-                {
-                    return false;
-                }
-                List<string> preferences = EnvironmentMembers();
-                // 缓解范围只随手动开启一起保存 读档和关闭都沿用已有范围
-                bool expanded = on && CpuMitigationsExpansionSupported();
-                if (on) preferences.Add(CpuMitigationPolicy.ExpandedPreferenceKey);
-                bool[] previous = new bool[preferences.Count];
-                for (int i = 0; i < preferences.Count; i++)
-                {
-                    previous[i] = EnvironmentPreference(preferences[i]);
-                }
-                foreach (string preference in preferences)
-                {
-                    bool saved;
-                    try
-                    {
-                        bool value = preference == CpuMitigationPolicy.ExpandedPreferenceKey ? expanded : on;
-                        saved = Settings.SaveDurable(preference, value);
-                    }
-                    catch (Exception ex)
-                    {
-                        saved = false;
-                        Logger.Warn(Logger.Format("系统环境偏好保存 | {0}", "Environment preference save | {0}", ex.Message));
-                    }
-                    if (!saved)
-                    {
-                        RestoreBundlePreferences(preferences, previous);
-                        return false;
-                    }
-                }
-                busy.Add(EnvironmentBundleKey);
-                bool queued = false;
-                try
-                {
-                    queued = QueueEnvironmentWork(delegate
-                    {
-                        try
-                        {
-                            // 用户关整包 这一次恢复按用户操作算
-                            using (on ? null : BeginUserRestore()) ApplyEnvironmentBundle(on);
-                        }
-                        finally
-                        {
-                            lock (gate)
-                            {
-                                busy.Remove(EnvironmentBundleKey);
-                                Monitor.PulseAll(gate);
-                            }
-                            if (completed != null)
-                            {
-                                try
-                                {
-                                    completed();
-                                }
-                                catch
-                                {
-                                }
-                            }
-                        }
-                    });
-                }
-                catch (Exception ex2)
-                {
-                    Logger.Warn(Logger.Format("系统环境配置队列 | {0}", "Environment configuration queue | {0}", ex2.Message));
-                }
-                if (!queued)
-                {
-                    busy.Remove(EnvironmentBundleKey);
-                    Monitor.PulseAll(gate);
-                    RestoreBundlePreferences(preferences, previous);
-                }
-                return queued;
-            }
-        }
-
-        internal static bool ApplyEnvironmentBundle(bool on)
-        {
-            bool result = true;
-            PerformanceAction[] all = PerformanceActionCatalog.All;
-            foreach (PerformanceAction performanceAction in all)
-            {
-                if (!EnvironmentBundleMember(performanceAction))
-                {
-                    continue;
-                }
-                if (EnvironmentWorkClosing)
-                {
-                    return false;
-                }
-                try
-                {
-                    if (!ApplyEnvironment(performanceAction.Key, on) && State(performanceAction.Key) != "unsupported")
-                    {
-                        result = false;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    result = false;
-                    SetState(performanceAction.Key, on ? "failed" : "restore-failed");
-                    Logger.Warn(performanceAction.Title + " | " + ex.Message);
-                }
-            }
-            if (EnvironmentWorkClosing)
-            {
-                return false;
-            }
-            try
-            {
-                if (!ApplyEnvironmentVbs(on))
-                {
-                    result = false;
-                }
-            }
-            catch (Exception ex2)
-            {
-                result = false;
-                SetState("EnvVbsDisabledV1", on ? "failed" : "restore-failed");
-                Logger.Warn("VBS | " + ex2.Message);
-            }
-            return result;
-        }
-
-        private static bool VbsConfigured()
-        {
-#if PAVISE_SELFTEST
-            if (VbsConfiguredForTest == null) throw new InvalidOperationException("Unmocked VBS configuration read");
-            return VbsConfiguredForTest();
-#endif
-            return VbsTweak.CurrentlyConfiguredOff();
-        }
-
-        private static bool ChangeVbs(bool on)
-        {
-#if PAVISE_SELFTEST
-            if (VbsChangeForTest == null) throw new InvalidOperationException("Unmocked VBS configuration write");
-            return VbsChangeForTest(on);
-#endif
-            if (!on)
-            {
-                return VbsTweak.Restore();
-            }
-            return VbsTweak.Disable();
-        }
-
-        private static bool RestoreOwnedVbs(Func<bool> prepare = null)
-        {
-            if (VbsTweak.OwnsState)
-            {
-                bool restored = RestoreWithBudget(new PerformanceActionStore.Receipt { Id = EnvironmentVbsKey, Target = "system" }, 3,
-                    () => (prepare == null || prepare()) && ChangeVbs(false) && !VbsTweak.OwnsState);
-                if (restored) ActionFailureStore.CancelApply(EnvironmentVbsKey, "system");
-                return restored;
-            }
-            return true;
-        }
-
-        private static bool SkipVbsApply(bool on, string state)
-        {
-            if (!on)
-            {
-                SetState("EnvVbsDisabledV1", "restore-failed");
-                return false;
-            }
-            bool restoreOwnedVbsSucceeded;
-            try
-            {
-                restoreOwnedVbsSucceeded = RestoreOwnedVbs();
-            }
-            catch
-            {
-                restoreOwnedVbsSucceeded = false;
-            }
-            if (restoreOwnedVbsSucceeded)
-            {
-                ActionFailureStore.CancelApply("EnvVbsDisabledV1", "system");
-            }
-            else
-            {
-                ActionFailureStore.Trip("EnvVbsDisabledV1", "system", "Recovery incomplete after skipped VBS apply");
-            }
-            SetState("EnvVbsDisabledV1", restoreOwnedVbsSucceeded ? state : "restore-failed");
-            return false;
-        }
-
-        internal static bool ApplyEnvironmentVbs(bool on)
-        {
-            if (EnvironmentWorkClosing)
-            {
-                return false;
-            }
-            if (on)
-            {
-                try
-                {
-                    ActionFailureStore.BeginAutomaticCycle("EnvVbsDisabledV1", "system", RecoveryCycleSerial + "\ndisabled");
-                    if (ActionFailureStore.IsIsolated("EnvVbsDisabledV1", "system") && !RestoreOwnedVbs())
-                    {
-                        throw new InvalidOperationException("Recovery incomplete before retry");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    ActionFailureStore.Trip("EnvVbsDisabledV1", "system", ex.Message);
-                    SetState("EnvVbsDisabledV1", "restore-failed");
-                    return false;
-                }
-                string reason;
-                ActionFailureStore.BeginAutomaticCycle("EnvVbsDisabledV1", "system", RecoveryCycleSerial + "\ndisabled");
-                if (!ActionFailureStore.TryBeginApply("EnvVbsDisabledV1", "system", out reason))
-                {
-                    SetState("EnvVbsDisabledV1", VbsTweak.OwnsState ? "restore-failed" : "stopped");
-                    return false;
-                }
-            }
-            try
-            {
-                bool alreadyInRequestedState = on ? VbsConfigured() : !VbsTweak.OwnsState;
-                if (alreadyInRequestedState)
-                {
-                    string previousState = Settings.LoadStr("EnvVbsDisabledV1State", "");
-                    bool completed = !on || ActionFailureStore.CompleteApply("EnvVbsDisabledV1", "system");
-                    string state = "stopped";
-                    if (completed)
-                    {
-                        bool ownedState = on ? previousState == "configured" || VbsTweak.OwnsState : previousState == "restored";
-                        state = ownedState ? (on ? "configured" : "restored") : (on ? "external" : "off");
-                    }
-                    SetState("EnvVbsDisabledV1", state);
-                    return completed;
-                }
-                string bootResult = Boot();
-                if (!BootSessionIdentity.Valid(bootResult) || EnvironmentWorkClosing)
-                {
-                    if (on)
-                    {
-                        ActionFailureStore.CancelApply("EnvVbsDisabledV1", "system");
-                    }
-                    SetState("EnvVbsDisabledV1", on ? "unverified" : "restore-failed");
-                    return false;
-                }
-                bool applied = on ? Settings.SaveStrDurable("EnvVbsDisabledV1Boot", bootResult) && ChangeVbs(true)
-                    : RestoreOwnedVbs(() => Settings.SaveStrDurable("EnvVbsDisabledV1Boot", bootResult));
-                if (applied)
-                {
-                    applied = (on ? VbsConfigured() : (!VbsTweak.OwnsState));
-                }
-                if (!applied)
-                {
-                    throw new InvalidOperationException("VBS apply or readback failed");
-                }
-                if (on)
-                {
-                    applied = ActionFailureStore.CompleteApply("EnvVbsDisabledV1", "system");
-                    if (!applied && !RestoreOwnedVbs())
-                    {
-                        SetState("EnvVbsDisabledV1", "restore-failed");
-                        return false;
-                    }
-                }
-                SetState("EnvVbsDisabledV1", (!applied) ? "stopped" : (on ? "configured" : "restored"));
-                return applied;
-            }
-            catch (NotSupportedException)
-            {
-                return SkipVbsApply(on, "unsupported");
-            }
-            catch (OperationCanceledException)
-            {
-                return SkipVbsApply(on, "");
-            }
-            catch (Exception ex4)
-            {
-                if (on)
-                {
-                    ActionFailureStore.Trip("EnvVbsDisabledV1", "system", ex4.Message);
-                    try
-                    {
-                        if (!RestoreOwnedVbs())
-                        {
-                            SetState("EnvVbsDisabledV1", "restore-failed");
-                            return false;
-                        }
-                    }
-                    catch
-                    {
-                        SetState("EnvVbsDisabledV1", "restore-failed");
-                        return false;
-                    }
-                }
-                SetState("EnvVbsDisabledV1", on ? "stopped" : "restore-failed");
-                return false;
             }
         }
 

@@ -56,7 +56,9 @@ namespace PaviseApp
                 catch (Exception error)
                 {
                     inventoryFailures++;
-                    Logger.Warn(Logger.Format("概览 GPU 清单读取失败，阶段={0} 尝试={1}/3: {2}", "Overview GPU inventory read failed phase={0} attempt={1}/3: {2}", cycle, inventoryFailures, error.GetType().Name));
+                    string detail = Logger.Format("概览 GPU 清单读取失败，阶段={0} 尝试={1}/3: {2}", "Overview GPU inventory read failed phase={0} attempt={1}/3: {2}", cycle, inventoryFailures, error.GetType().Name);
+                    if (inventoryFailures >= 3 && fallbackFailures >= 3) Logger.Warn(detail);
+                    else Logger.Info(detail);
                 }
                 if (cached == null && fallbackFailures < 3)
                 {
@@ -76,7 +78,9 @@ namespace PaviseApp
                     if (failure != null)
                     {
                         fallbackFailures++;
-                        Logger.Warn(Logger.Format("概览 GPU 备用读取失败，阶段={0} 尝试={1}/3: {2}", "Overview GPU fallback read failed phase={0} attempt={1}/3: {2}", cycle, fallbackFailures, failure));
+                        string detail = Logger.Format("概览 GPU 备用读取失败，阶段={0} 尝试={1}/3: {2}", "Overview GPU fallback read failed phase={0} attempt={1}/3: {2}", cycle, fallbackFailures, failure);
+                        if (inventoryFailures >= 3 && fallbackFailures >= 3) Logger.Warn(detail);
+                        else Logger.Info(detail);
                     }
                 }
                 attempted = true;

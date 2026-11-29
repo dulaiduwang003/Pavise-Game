@@ -86,7 +86,7 @@ namespace PaviseApp
         private void FailMotion(Exception error)
         {
             motionPaintFailed=true;timer.Stop();clock.Stop();
-            Logger.RepeatedError("core-motion-paint", Logger.Format("动效={0}；尺寸={1}x{2}; {3}", "Animation={0}; size={1}x{2}; {3}", CoreMotionCatalog.Key(SelectedMotion), Width, Height, error));
+            Logger.Warn(Logger.Format("动效停止={0}；尺寸={1}x{2}; {3}", "Animation stopped={0}; size={1}x{2}; {3}", CoreMotionCatalog.Key(SelectedMotion), Width, Height, error));
         }
         private void DrawMotionFallback(Graphics g,Color color)
         {

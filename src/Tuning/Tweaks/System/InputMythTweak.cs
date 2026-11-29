@@ -24,7 +24,7 @@ namespace PaviseApp
                 }
                 else
                 {
-                    Logger.Log(() => Lang.T("log.inputmythtweak.12"));
+                    Logger.Warn(() => Lang.T("log.inputmythtweak.12"));
                 }
                 return restoreSucceeded;
             }

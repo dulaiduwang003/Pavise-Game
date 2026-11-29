@@ -63,7 +63,7 @@ namespace PaviseApp
             }
             InvalidateCredentials();
             Settings.SaveStr("LolInstallPath", message);
-            Logger.Log(() => Logger.Format("英雄联盟增强 按游戏库条目定位安装目录 {0}", "League enhancement: install folder located from the game library entry {0}", message));
+            Logger.Info(() => Logger.Format("英雄联盟增强 按游戏库条目定位安装目录 {0}", "League enhancement: install folder located from the game library entry {0}", message));
             Poke();
             RaiseChanged();
             return true;

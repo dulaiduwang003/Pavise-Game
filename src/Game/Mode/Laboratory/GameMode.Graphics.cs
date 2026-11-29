@@ -28,7 +28,7 @@ namespace PaviseApp
                     break;
                 }
             }
-            if (armed == null)
+            if (armed == null || !PreStageAllowed(armed))
             {
                 return;
             }
@@ -48,6 +48,14 @@ namespace PaviseApp
             }
             NvGamePlan plan = AutomaticPreStagePlan(policySnapshot, Native.OnAcPower());
             QueuePreStagedNvPlan(armed, path, plan);
+        }
+        // 驱动设置须在游戏启动前写入 普通档案只预写有渲染记录的登记 exe
+        // 持 sync 时不读文件 只核对记录本身
+        private bool PreStageAllowed(GameProfile profile, bool readFile = true)
+        {
+            RendererObservationStore store = rendererObservations;
+            return profile.ForceTrigger || (store != null && (readFile ? store.HasUnchangedRecord(profile.Id, profile.ExecutablePath)
+                : store.Knows(profile.Id, profile.ExecutablePath)));
         }
     }
 }

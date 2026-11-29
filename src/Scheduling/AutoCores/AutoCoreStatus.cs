@@ -8,6 +8,10 @@ namespace PaviseApp
 
         public string ProfileId;
 
+        public long GameSerial;
+        public int TargetPid;
+        public long TargetBirth;
+
         public bool Watching;
 
         public bool Exclusive;

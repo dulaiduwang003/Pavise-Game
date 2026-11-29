@@ -79,7 +79,6 @@ namespace PaviseApp
         public bool Apply(IntPtr job, IntPtr process, long birth, ulong mask, out string reason)
         {
             reason = null;
-            if ((mask & (mask - 1)) != 0) { reason = "job-affinity-not-single"; return false; }
             if (!GameAffinityJobNative.Matches(process, birth)) { reason = "target-identity"; return false; }
             ExtendedLimits previous;
             if (!Inspect(job, out previous, out reason)) return false;

@@ -106,7 +106,7 @@ namespace PaviseApp
             {
                 return false;
             }
-            Logger.Log(() => Lang.T("log.program.11") + osBuildResult);
+            Logger.Error(() => Lang.T("log.program.11") + osBuildResult);
             int blockIfOsTooOldValue = 0;
             try
             {

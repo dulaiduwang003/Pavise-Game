@@ -469,7 +469,7 @@ namespace PaviseApp
             restoreFailures[key] = value;
             restoreRetryAt[key] = RestoreClock() + TimeSpan.FromSeconds(4 << value - 1).Ticks;
             ReportRestoreSchedule(exeName, action);
-            if (value == 3) Logger.Log(() => Logger.Format("NVIDIA 恢复连续失败三次后暂停： {0} / {1}；保留恢复回执", "NVIDIA recovery paused after 3 failures: {0} / {1}; recovery receipt retained", exeName, action));
+            if (value == 3) Logger.ErrorFormat("NVIDIA 恢复连续失败三次后暂停： {0} / {1}；保留恢复回执", "NVIDIA recovery paused after 3 failures: {0} / {1}; recovery receipt retained", exeName, action);
         }
 
         private static bool RestoreExhausted(string exeName, string action)
@@ -1048,7 +1048,7 @@ namespace PaviseApp
                                     failedSettings.Add(item14.Key);
                                 }
                             }
-                            Logger.Warn(key3 + " | " + fileName + " | " + message);
+                            Logger.Info(key3 + " | " + fileName + " | " + message);
                             retryLater = true;
                         }
                         else if (settingApplied)

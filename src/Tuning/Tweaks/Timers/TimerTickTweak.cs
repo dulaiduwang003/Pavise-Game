@@ -145,14 +145,14 @@ namespace PaviseApp
                 }
                 if (!WriteBack())
                 {
-                    Logger.Log(() => Lang.T("log.timerticktweak.6"));
+                    Logger.Info(() => Lang.T("log.timerticktweak.6"));
                     return false;
                 }
                 if (!Settings.Save("TimerTickByPavise", false) || !Settings.SaveStr("PrevTimerTick", ""))
                 {
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.timerticktweak.5"));
+                Logger.Warn(() => Lang.T("log.timerticktweak.5"));
                 return true;
             }
         }

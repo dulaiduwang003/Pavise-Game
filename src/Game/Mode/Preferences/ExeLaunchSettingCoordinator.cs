@@ -35,20 +35,29 @@ namespace PaviseApp
 
         internal readonly Func<string, bool, bool> SetForExe;
 
-        internal ExeLaunchSetting(string automationKey, string configuredState, Func<GameProfile, bool> wanted, Func<string[]> trackedExes, Func<string, bool, bool> setForExe)
+        // 写入没做成时问一句 是不是别人已经给这个 exe 做了同类设置 是就记外部设置 不算失败也不退避
+        internal readonly Func<string, bool> HeldExternally;
+
+        internal readonly string ExternalState;
+
+        internal ExeLaunchSetting(string automationKey, string configuredState, Func<GameProfile, bool> wanted, Func<string[]> trackedExes, Func<string, bool, bool> setForExe,
+            Func<string, bool> heldExternally = null, string externalState = null)
         {
             AutomationKey = automationKey;
             ConfiguredState = configuredState;
             Wanted = wanted;
             TrackedExes = trackedExes;
             SetForExe = setForExe;
+            HeldExternally = heldExternally;
+            ExternalState = externalState;
         }
 
         internal static readonly ExeLaunchSetting FullscreenOptimizations = new ExeLaunchSetting(
             GameMode.AutomaticFsoKey, "fso-configured", profile => profile.DisableFullscreenOptimizations, FsoTweak.TrackedExes, FsoTweak.SetForExe);
 
         internal static readonly ExeLaunchSetting ControlFlowGuard = new ExeLaunchSetting(
-            GameMode.AutomaticCfgKey, "cfg-configured", profile => profile.DisableControlFlowGuard, CfgTweak.TrackedExes, CfgTweak.SetForExe);
+            GameMode.AutomaticCfgKey, "cfg-configured", profile => profile.DisableControlFlowGuard, CfgTweak.TrackedExes, CfgTweak.SetForExe,
+            CfgTweak.HeldByForeignSetting, "cfg-external");
     }
 
     // 按游戏库里勾选的游戏和本局确认的渲染进程写入逐 exe 设置 已经不需要的按记录撤销 实例归 GameMode 所有
@@ -60,6 +69,8 @@ namespace PaviseApp
             internal bool Wanted;
 
             internal bool Configured;
+
+            internal bool External;
 
             internal int Failures;
 
@@ -199,6 +210,7 @@ namespace PaviseApp
                 }
             }
             bool allConfigured = true;
+            bool anyExternal = false;
             lane.CheckAt = nowTicks + 60 * TicksPerSecond;
             foreach (string path in targets)
             {
@@ -217,20 +229,24 @@ namespace PaviseApp
                 {
                     entry.Wanted = wantedNow;
                     entry.Configured = false;
+                    entry.External = false;
                     entry.Failures = 0;
                     entry.CheckAt = 0L;
                 }
                 if (nowTicks >= entry.CheckAt)
                 {
                     entry.Configured = lane.Setting.SetForExe(path, wantedNow);
-                    entry.Failures = entry.Configured ? 0 : Math.Min(entry.Failures + 1, 5);
-                    int delaySeconds = entry.Configured ? 60 : Math.Min(300, 30 << (entry.Failures - 1));
+                    entry.External = !entry.Configured && wantedNow && lane.Setting.HeldExternally != null && lane.Setting.HeldExternally(path);
+                    bool settled = entry.Configured || entry.External;
+                    entry.Failures = settled ? 0 : Math.Min(entry.Failures + 1, 5);
+                    int delaySeconds = settled ? 60 : Math.Min(300, 30 << (entry.Failures - 1));
                     entry.CheckAt = nowTicks + delaySeconds * TicksPerSecond;
                 }
-                allConfigured &= entry.Configured;
+                allConfigured &= entry.Configured || entry.External;
+                anyExternal |= entry.External;
                 lane.CheckAt = Math.Min(lane.CheckAt, entry.CheckAt);
             }
-            SetState(lane, !allConfigured ? "failed" : wanted.Count > 0 ? lane.Setting.ConfiguredState : restoredAny ? "restored" : "");
+            SetState(lane, !allConfigured ? "failed" : anyExternal ? lane.Setting.ExternalState : wanted.Count > 0 ? lane.Setting.ConfiguredState : restoredAny ? "restored" : "");
         }
 
         private void SetState(Lane lane, string state)

@@ -308,6 +308,7 @@ namespace PaviseApp
                 actionFailureRecord3.Environment = CurrentEnvironment();
                 actionFailureRecord3.Reason = "Isolation record invalid; retained";
                 actionFailureRecord3.PersistenceFailed = true;
+                actionFailureRecord3.CorruptReceipt = true;
                 actionFailureRecord2 = actionFailureRecord3;
             }
             return actionFailureRecord2;
@@ -344,12 +345,12 @@ namespace PaviseApp
 
         internal struct ExecutionSnapshot
         {
-            internal readonly bool Blocked, Running;
+            internal readonly bool Blocked, Running, CorruptReceipt;
             internal readonly string FailureReason;
             internal bool Stopped { get { return Blocked && !Running; } }
 
-            internal ExecutionSnapshot(bool blocked, bool running, string failureReason)
-            { Blocked = blocked; Running = running; FailureReason = failureReason ?? ""; }
+            internal ExecutionSnapshot(bool blocked, bool running, string failureReason, bool corruptReceipt = false)
+            { Blocked = blocked; Running = running; FailureReason = failureReason ?? ""; CorruptReceipt = corruptReceipt; }
         }
 
         internal static ExecutionSnapshot ReadExecutionSnapshot(string action, string target)
@@ -365,7 +366,7 @@ namespace PaviseApp
                 // 完成应用会同时移除准入和失败记录 状态与原因必须在同一次加锁中取得
                 if (blocked && !running && string.IsNullOrEmpty(reason))
                     reason = recoveredIntents.Contains(key) ? Logger.Text("尚有未结清的执行回执", "execution receipt still unsettled") : Logger.Text("自动执行次数已耗尽", "automatic attempts exhausted");
-                return new ExecutionSnapshot(blocked, running, reason);
+                return new ExecutionSnapshot(blocked, running, reason, failure != null && failure.CorruptReceipt);
             }
         }
 
@@ -626,6 +627,7 @@ namespace PaviseApp
                     {
                         ActionFailureRecord actionFailureRecord3 = NewRecord(action, target, "Execution intent invalid; apply remains isolated", null);
                         actionFailureRecord3.PersistenceFailed = true;
+                        actionFailureRecord3.CorruptReceipt = true;
                         volatileFailures[actionFailureRecord3.Key] = actionFailureRecord3;
                         return;
                     }

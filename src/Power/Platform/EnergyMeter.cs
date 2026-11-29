@@ -245,7 +245,7 @@ namespace PaviseApp
             }
             try
             {
-                Logger.Log(() => Lang.T("log.energymeter.1") + DescribeLocked());
+                Logger.Info(() => Lang.T("log.energymeter.1") + DescribeLocked());
             }
             catch
             {

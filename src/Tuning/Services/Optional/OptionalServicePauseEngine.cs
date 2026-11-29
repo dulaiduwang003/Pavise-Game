@@ -294,7 +294,7 @@ namespace PaviseApp
                 startNotIssued.Clear();
                 stopObservationDirty = false;
                 dictionary.Clear();
-                Logger.Log(() => Lang.T("log.pausesvc.boot"));
+                Logger.Info(() => Lang.T("log.pausesvc.boot"));
             }
             if (receiptBoot != boot2)
             {
@@ -354,7 +354,7 @@ namespace PaviseApp
                 bool recoveryPending = false;
                 if (!snapshot.Exists || snapshot.StartType == 4 || !string.Equals(snapshot.Configuration, entry2.Configuration, StringComparison.Ordinal))
                 {
-                    Logger.Log(() => string.Format(Lang.T("log.pausesvc.changed"), entry2.Name));
+                    Logger.Info(() => string.Format(Lang.T("log.pausesvc.changed"), entry2.Name));
                     recoveryPending = true;
                 }
                 else if (entry2.Owned && !entry2.Restoring && ((entry2.StopObserved && snapshot.State >= 2 && snapshot.State <= 7) || snapshot.State == 2 || snapshot.State == 5 || snapshot.State == 6 || snapshot.State == 7))
@@ -367,7 +367,7 @@ namespace PaviseApp
                     dictionary.TryGetValue(entry2.Name, out value);
                     if (snapshot.State == 4 && StableRunning(entry2, value))
                     {
-                        Logger.Log(() => string.Format(Lang.T("log.pausesvc.running"), entry2.Name));
+                        Logger.Info(() => string.Format(Lang.T("log.pausesvc.running"), entry2.Name));
                         recoveryPending = true;
                     }
                     else
@@ -432,7 +432,7 @@ namespace PaviseApp
                             {
                                 if (configurationChanged)
                                 {
-                                    Logger.Log(() => string.Format(Lang.T("log.pausesvc.changed"), entry2.Name));
+                                    Logger.Info(() => string.Format(Lang.T("log.pausesvc.changed"), entry2.Name));
                                 }
                                 else if (snapshot2.State == 4 && optionalServiceStartResult == OptionalServiceStartResult.Accepted)
                                 {
@@ -461,7 +461,7 @@ namespace PaviseApp
             }
             if (list4.Count != 0)
             {
-                Logger.Log(() => string.Format(Lang.T("log.pausesvc.restore"), string.Join(", ", list4.ToArray())));
+                Logger.Success(() => string.Format(Lang.T("log.pausesvc.restore"), string.Join(", ", list4.ToArray())));
             }
             bool saveSucceeded = Save(entries, boot3);
             if (saveSucceeded)
@@ -671,7 +671,9 @@ namespace PaviseApp
             if (tResult != lastWarning)
             {
                 lastWarning = tResult;
-                Logger.Log(() => (names == null) ? Lang.T(key) : Lang.F(key, names));
+                Func<string> build = () => (names == null) ? Lang.T(key) : Lang.F(key, names);
+                if (key == "log.pausesvc.unowned" || key == "log.pausesvc.unknownboot") Logger.Warn(build);
+                else Logger.Info(build);
             }
         }
     }

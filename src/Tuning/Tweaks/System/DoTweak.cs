@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Microsoft.Win32;
 
@@ -18,6 +19,10 @@ namespace PaviseApp
         private static readonly object lk = new object();
 
         private static bool active;
+
+        private static volatile bool bandwidthOnly;
+
+        internal static bool BandwidthOnly { get { return bandwidthOnly; } }
 
         public static bool HasResidue
         {
@@ -41,7 +46,8 @@ namespace PaviseApp
                     return true;
                 }
                 bool bandwidthApplied = false;
-                if (!IsDomainJoined())
+                bool bandwidthExpected = !IsDomainJoined();
+                if (bandwidthExpected)
                 {
                     bandwidthApplied = ApplyBandwidth();
                 }
@@ -53,12 +59,24 @@ namespace PaviseApp
                 List<string> confirmedStopped;
                 bool ledgerLost;
                 bool activateSucceeded = pauser.Activate(out justStopped, out confirmedStopped, out ledgerLost);
+                bandwidthOnly = bandwidthApplied && !activateSucceeded;
                 if (ledgerLost)
                 {
-                    Logger.Log(() => Lang.T("log.dotweak.1"));
+                    Logger.Info(() => Lang.T("log.dotweak.1"));
                 }
                 active = bandwidthApplied || (activateSucceeded && justStopped.Count > 0);
-                Logger.Log(() => active ? (Lang.T("log.dotweak.2") + (bandwidthApplied ? Lang.T("log.dotweak.3") : Lang.T("log.dotweak.4")) + ((activateSucceeded && confirmedStopped.Count > 0) ? Lang.T("log.dotweak.5") : "") + " ") : Lang.T("log.dotweak.6"));
+                if (active)
+                {
+                    if (bandwidthOnly)
+                        Logger.Warn("传递优化带宽已限制为 1 KB/s，DoSvc 暂停未完成", "Delivery Optimization bandwidth limited to 1 KB/s; DoSvc pause incomplete");
+                    else
+                    {
+                        Func<string> summary = () => Lang.T("log.dotweak.2") + (bandwidthApplied ? Lang.T("log.dotweak.3") : (bandwidthExpected ? Lang.T("log.dotweak.4") : "")) + ((activateSucceeded && confirmedStopped.Count > 0) ? Lang.T("log.dotweak.5") : "");
+                        if (bandwidthApplied || !bandwidthExpected) Logger.Success(summary);
+                        else Logger.Warn(summary);
+                    }
+                }
+                else if (bandwidthExpected) Logger.Info(() => Lang.T("log.dotweak.6"));
                 return active;
             }
         }
@@ -74,13 +92,14 @@ namespace PaviseApp
                 bool restoreSucceeded = pauser.Restore(out remain);
                 if (!restoreSucceeded)
                 {
-                    Logger.Log(() => Lang.T("log.dotweak.7"));
+                    Logger.Info(() => Lang.T("log.dotweak.7"));
                 }
                 active = false;
+                bandwidthOnly = false;
                 bool recoveryComplete = bandwidthRestored && !HasBandwidthBackup() && restoreSucceeded && !pauser.HasResidue;
                 if (recoveryComplete && (hasBandwidthBackup || hasResidue))
                 {
-                    Logger.Log(() => Lang.T("log.dotweak.8"));
+                    Logger.Success(() => Lang.T("log.dotweak.8"));
                 }
                 return recoveryComplete;
             }

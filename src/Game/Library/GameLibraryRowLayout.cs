@@ -64,7 +64,7 @@ namespace PaviseApp
             return result;
         }
 
-        private static GameLibraryRowLayout PolicyLayout(int width)
+        private static GameLibraryRowLayout PolicyLayout(int width, bool showLolOptimization)
         {
             MeasurePolicies();
             GameLibraryRowLayout result = default(GameLibraryRowLayout);
@@ -72,20 +72,21 @@ namespace PaviseApp
             int y = Theme.S(72);
             int available = Math.Max(1, width - Theme.S(14) * 2);
             result.Scheduling = PlacePolicy(schedulingWidth, available, ref x, ref y);
-            result.Policy = PlacePolicy(familyWidth, available, ref x, ref y);
+            if (showLolOptimization)
+                result.Policy = PlacePolicy(familyWidth, available, ref x, ref y);
             result.Rebar = PlacePolicy(rebarWidth, available, ref x, ref y);
             result.FullscreenOptimizations = PlacePolicy(fullscreenWidth, available, ref x, ref y);
             return result;
         }
 
-        public static int HeightForWidth(int width)
+        public static int HeightForWidth(int width, bool showLolOptimization)
         {
-            return PolicyLayout(width).FullscreenOptimizations.Bottom + Theme.S(8);
+            return PolicyLayout(width, showLolOptimization).FullscreenOptimizations.Bottom + Theme.S(8);
         }
 
-        public static GameLibraryRowLayout ForSize(Size size)
+        public static GameLibraryRowLayout ForSize(Size size, bool showLolOptimization)
         {
-            GameLibraryRowLayout result = PolicyLayout(size.Width);
+            GameLibraryRowLayout result = PolicyLayout(size.Width, showLolOptimization);
             int scaledDimension = Theme.S(14);
             int scaledDimension2 = Theme.S(70);
             int remainingWidth = size.Width - scaledDimension;

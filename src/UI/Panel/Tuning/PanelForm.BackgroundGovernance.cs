@@ -1,5 +1,4 @@
 using System;
-using System.Windows.Forms;
 
 namespace PaviseApp
 {
@@ -7,10 +6,10 @@ namespace PaviseApp
     {
         private void ConfigureBackgroundGovernanceControl()
         {
-            TechSelect picker = modeFlyout.BackgroundGovernance;
-            picker.SelectionChanged += delegate(int selection) {
-                if (automationUpdating || !picker.Enabled) return;
-                bool ok = gameMode.TrySetBackgroundGovernanceSelection(selection);
+            Toggle toggle = modeFlyout.BackgroundGovernance;
+            toggle.CheckedChanged += delegate {
+                if (automationUpdating || !toggle.Enabled) return;
+                bool ok = gameMode.TrySetBackgroundGovernanceSelection(toggle.Checked ? 1 : 0);
                 RefreshStrategyControls();
                 RefreshAutomationPage();
                 if (!ok) ShowManualPerformanceSaveFailure();
@@ -19,12 +18,10 @@ namespace PaviseApp
 
         private void RefreshBackgroundGovernanceControl()
         {
-            TechSelect picker = modeFlyout.BackgroundGovernance;
-            bool enabled = PolicyResolver.RawGlobalValue(PolicyCatalog.KeySuppress) == "1";
-            picker.SetSilently(BackgroundGovernancePolicy.Selection(enabled, BackgroundGovernancePolicy.Load()));
-            picker.Enabled = !runtimeShutdownBusy && wipeBusy == 0;
-            if (!picker.Enabled) picker.CloseDropDown();
-            picker.AccessibleDescription = Lang.T("background.governance.detail") + Environment.NewLine + gameMode.BackgroundGovernanceStatus;
+            Toggle toggle = modeFlyout.BackgroundGovernance;
+            toggle.SetSilently(PolicyResolver.RawGlobalValue(PolicyCatalog.KeySuppress) == "1");
+            toggle.Enabled = !runtimeShutdownBusy && wipeBusy == 0;
+            toggle.AccessibleDescription = Lang.T("background.governance.detail") + Environment.NewLine + gameMode.BackgroundGovernanceStatus;
             modeFlyout.RefreshBackgroundGovernanceInformation();
         }
     }

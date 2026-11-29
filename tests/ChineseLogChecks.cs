@@ -34,7 +34,7 @@ namespace PaviseApp
                 Check(LogText.Record("INFO SESSION [session-a] start | 测试", 0).Contains("] 开始 |"), "会话开始状态未中文化");
                 Check(LogText.Record("INFO SESSION [session-a] end | 测试", 0).Contains("] 结束 |"), "会话结束状态未中文化");
                 RoundTrip("INFO AUTO [session-a] GmBoost | applied");
-                foreach (string state in new[] { "started", "restored", "restoring", "stopped", "ready", "pending", "failed", "unverified", "configured", "fso-configured", "cfg-configured", "pending-reboot", "restore-pending-reboot", "timer-requested", "timer-locked", "timer-limited", "timer-unverified", "unsupported", "unchanged", "canceled", "skipped", "waiting", "exhausted" })
+                foreach (string state in new[] { "started", "restored", "restoring", "stopped", "ready", "pending", "failed", "unverified", "configured", "fso-configured", "cfg-configured", "cfg-external", "pending-reboot", "restore-pending-reboot", "timer-requested", "timer-locked", "timer-limited", "timer-unverified", "unsupported", "unchanged", "canceled", "skipped", "waiting", "exhausted" })
                     RoundTrip("INFO AUTO [session-a] TimerTick | " + state);
                 RoundTrip("INFO THREAD [session-a] result=stopped");
                 RoundTrip("WARN AUTO [session-a] GmBoost | restore-failed");
@@ -54,12 +54,6 @@ namespace PaviseApp
                 int warnings, errors;
                 LogStreamView.CountIssues(session, out warnings, out errors);
                 Check(warnings == 1 && errors == 0, "中文告警级别改变");
-                var actions = ActionLogProjection.Project(entries, 4, "session-a");
-                Check(actions.Count >= 4, "动作视图丢失会话动作");
-                Check(chineseDiagnostics ? actions.All(entry => entry.Module != "SESSION" && entry.Module != "FEATURE") : actions.Any(entry => entry.Module == "SESSION"), "动作模块偏离当前语言的诊断约定");
-                Check(actions.Any(entry => entry.Message.Contains(chineseDiagnostics ? "恢复未完成" : "Restoration incomplete")), "恢复失败被误报为成功");
-                Check(ActionLogProjection.Export(session, "session-a").Contains(chineseDiagnostics ? "Pavise 会话动作记录" : "Pavise session action log"), "动作导出偏离当前语言的诊断约定");
-
                 string name = "THREAD helper.exe";
                 string raw = "2026-11-09 22:01:00  信息 线程整核隔离已核验：" + name + " 进程编号=42 物理核掩码=0x3";
                 var parsed = LogStreamView.Parse(raw);
@@ -85,12 +79,44 @@ namespace PaviseApp
             Check(text.Contains("信息 日志中文检查"), "信息标签未中文化");
             Check(text.Contains("警告 测试告警") && text.Contains("失败 测试失败"), "告警或失败标签丢失");
             Check(text.Contains("运行时 身份 版本=" + App.Version) && text.Contains("构建标识="), "构建身份信息丢失");
-            Check(text.Contains("重复次数=1") && text.Contains("已恢复"), "节流或恢复说明丢失");
+            Check(text.Contains("信息 测试来源 | 重复次数=1") && text.Contains("已恢复"), "节流或恢复说明级别错误或丢失");
             long length = new FileInfo(Logger.LogPath).Length;
             Logger.WritesEnabled = false;
             Logger.Info("关闭日志后不应写入");
             Check(new FileInfo(Logger.LogPath).Length == length, "日志关闭后仍写入");
             Logger.WritesEnabled = true;
+        }
+
+        private static void CheckExplicitWriter()
+        {
+            Logger.LogPath = Path.Combine(Environment.CurrentDirectory, "explicit-severity-test.log");
+            foreach (int language in new[] { Lang.Chinese, Lang.English, Lang.Portuguese })
+            {
+                Logger.Clear();
+                Lang.Cur = language;
+                int builds = 0;
+                bool chinese = language != Lang.English;
+                Logger.InfoFormat("{0} 个失败", "{0} failures", 0);
+                Logger.Info(() => { builds++; return Lang.T("log.procnotify.3"); });
+                Logger.Warn("需要重启", "Restart required");
+                Logger.ErrorFormat("写入 {0} 未确认", "Write {0} unconfirmed", "test");
+                Logger.Success("已完成", "Applied");
+                Logger.RepeatedInfo("fixture", "retry pending", 100);
+                Logger.RepeatedInfo("fixture", "retry pending", 101);
+                Logger.RepeatedRecovered("fixture");
+                Logger.RepeatedWarn("warning fixture", "priority check interrupted", 100);
+                Logger.RepeatedWarn("warning fixture", "priority check interrupted", 101);
+                Logger.RepeatedRecovered("warning fixture");
+
+                string text = File.ReadAllText(Logger.LogPath);
+                int warnings, errors;
+                LogStreamView.CountIssues(text, out warnings, out errors);
+                Check(warnings == 2 && errors == 1, "显式级别受正文关键词影响");
+                Check(text.Contains(chinese ? "信息 0 个失败" : "INFO 0 failures"), "双语格式没有使用诊断语言");
+                Check(builds == 1 && text.Contains(chinese ? "信息 进程发现快速通道不可用" : "INFO Process discovery fast path unavailable"), "日志构造器没有按诊断语言执行一次");
+                Check(text.Contains(chinese ? "成功 已完成" : "PASS Applied"), "成功标签没有使用诊断语言");
+                Check(File.ReadAllLines(Logger.LogPath).Length == 11, "重复信息或警告未合并");
+            }
         }
 
         public static int Main()
@@ -99,6 +125,7 @@ namespace PaviseApp
             {
                 CheckRecords();
                 CheckWriter();
+                CheckExplicitWriter();
                 Console.WriteLine("通过：中文日志、新旧格式兼容、会话归属、级别与原始数据保留，共 " + checks + " 项检查；未启动产品、未访问真实设置。");
                 return 0;
             }

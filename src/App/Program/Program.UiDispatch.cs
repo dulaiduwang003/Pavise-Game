@@ -94,6 +94,14 @@ namespace PaviseApp
                 return true;
             }
 
+            internal bool PostPanelShow(Func<bool> isStopping, Action show)
+            {
+                return !isStopping() && Post(delegate
+                {
+                    if (!isStopping()) show();
+                });
+            }
+
             internal bool Post(Action action)
             {
                 try

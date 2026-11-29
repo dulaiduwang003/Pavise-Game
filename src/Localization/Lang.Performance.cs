@@ -4,6 +4,11 @@ namespace PaviseApp
 {
     internal static partial class Lang
     {
+        internal static string SystemEnhancementKey(string partName)
+        {
+            return "env.enhance." + char.ToLowerInvariant(partName[0]) + partName.Substring(1);
+        }
+
         private static void AddPerformanceMessages(Dictionary<string, string[]> messages)
         {
             messages.Add("tuning.intro.title", new string[2] { "环境设置使用提示", "About Environment settings" });
@@ -30,7 +35,7 @@ namespace PaviseApp
             messages.Add("v20.nav.report", new string[2] { "体检", "Checkup" });
             messages.Add("v20.advanced.title", new string[2] { "高级", "Advanced" });
             messages.Add("v20.admin.ready", new string[2] { "已就绪", "Ready" });
-            messages.Add("v20.log.sub", new string[3] { "仅显示最近一局的接管、运行与恢复记录", "Takeover, runtime and recovery records from the latest game only", "直近の対局の管理・実行・復元記録のみを表示" });
+            messages.Add("v20.log.sub", new string[3] { "查看当前或最近一局的诊断记录", "View diagnostics for the current or latest game session", "現在または直近の対局の診断記録を表示" });
             messages.Add("v20.log.refresh", new string[3] { "立即刷新", "Refresh now", "今すぐ更新" });
             messages.Add("v20.log.system", new string[2] { "系统", "SYSTEM" });
             messages.Add("v20.advanced.back", new string[2] { "返回主界面", "Back to Main" });
@@ -98,7 +103,59 @@ namespace PaviseApp
             messages.Add("env.graphics.unknown", new string[2] { "暂时无法读取系统状态", "System state unavailable" });
             messages.Add("vbs.blocked.policy", new string[2] { "VBS 由组策略或 MDM 强制，策略刷新会覆盖本机改动；请先解除策略。", "VBS is enforced by Group Policy or MDM, which will overwrite local changes. Remove that policy first." });
             messages.Add("vbs.blocked.lock", new string[2] { "UEFI 已锁定 VBS/内存完整性，Pavise 不执行修改。", "UEFI locks VBS/Memory Integrity, so Pavise will not change it." });
-            messages.Add("env.performance.needadmin", new string[2] { "修改系统设置需要管理员权限。", "Administrator rights are required to change system settings." });
+            messages.Add("env.enhance.title", new string[3] { "系统增强", "System enhancements", "システム強化" });
+            messages.Add("env.enhance.adjust", new string[3] { "调整", "Adjust", "調整" });
+            messages.Add("env.enhance.close", new string[3] { "关闭", "Close", "閉じる" });
+            messages.Add("env.enhance.summary", new string[3] { "已开 {0}/11", "{0}/11 enabled", "{0}/11 件オン" });
+            messages.Add("env.enhance.summary.reboot", new string[3] { "已开 {0}/11 · 需重启", "{0}/11 enabled · Restart required", "{0}/11 件オン · 再起動が必要" });
+            messages.Add("env.enhance.reboot.note", new string[3] { "应用或恢复后需重启电脑", "Restart your PC after applying or restoring", "適用または復元後に PC を再起動してください" });
+            messages.Add("env.enhance.group.vbs", new string[3] { "虚拟化安全", "Virtualization security", "仮想化セキュリティ" });
+            messages.Add("env.enhance.group.cpu", new string[3] { "CPU 软件缓解", "CPU software mitigations", "CPU のソフトウェア緩和策" });
+            messages.Add("env.enhance.group.audio", new string[3] { "音频", "Audio", "オーディオ" });
+            messages.Add("env.enhance.group.multimedia", new string[3] { "多媒体调度", "Multimedia scheduling", "マルチメディア スケジューリング" });
+            messages.Add("env.enhance.memoryIntegrity.title", new string[3] { "关闭内存完整性", "Disable Memory Integrity", "メモリ整合性を無効にする" });
+            messages.Add("env.enhance.memoryIntegrity.description", new string[3] { "关闭 Windows 的 HVCI 内核代码保护。", "Turns off Windows kernel code protection (HVCI).", "Windows のカーネル コード保護（HVCI）を無効にします。" });
+            messages.Add("env.enhance.virtualizationSecurity.title", new string[3] { "关闭基于虚拟化的安全", "Disable virtualization-based security", "仮想化ベースのセキュリティを無効にする" });
+            messages.Add("env.enhance.virtualizationSecurity.description", new string[3] { "关闭 VBS 后，内存完整性也会失效。", "Disabling VBS also disables Memory Integrity.", "VBS を無効にすると、メモリ整合性も無効になります。" });
+            messages.Add("env.enhance.hypervisor.title", new string[3] { "关闭 Hypervisor 启动", "Disable hypervisor startup", "ハイパーバイザーの起動を無効にする" });
+            messages.Add("env.enhance.hypervisor.description", new string[3] { "阻止 Hypervisor 随 Windows 启动，影响 WSL2、Hyper-V 和部分反作弊。", "Prevents the hypervisor from starting with Windows, affecting WSL2, Hyper-V, and some anti-cheat software.", "Windows 起動時にハイパーバイザーを起動しないため、WSL2、Hyper-V、一部のチート対策に影響します。" });
+            messages.Add("env.enhance.cpuBasic.title", new string[3] { "关闭基础缓解", "Disable basic mitigations", "基本の緩和策を無効にする" });
+            messages.Add("env.enhance.cpuBasic.description", new string[3] { "关闭 Spectre V2 和 Meltdown 的软件缓解，降低漏洞防护。", "Turns off software mitigations for Spectre V2 and Meltdown, reducing protection.", "Spectre V2 と Meltdown のソフトウェア緩和策を無効にし、保護を弱めます。" });
+            messages.Add("env.enhance.cpuExpanded.title", new string[3] { "关闭扩展缓解", "Disable expanded mitigations", "拡張緩和策を無効にする" });
+            messages.Add("env.enhance.cpuExpanded.description", new string[3] { "取消 SSBD、AMD BTI 等显式缓解策略，同时开启基础开关。", "Cancels explicit settings for mitigations such as SSBD and AMD BTI and turns on the basic switch.", "SSBD や AMD BTI などの明示的な緩和設定を解除し、基本のスイッチもオンにします。" });
+            messages.Add("env.enhance.audioIdle.title", new string[3] { "交流供电下音频保持唤醒", "Keep AC-powered audio awake", "AC 電源時にオーディオのスリープを防ぐ" });
+            messages.Add("env.enhance.audioIdle.description", new string[3] { "关闭 PortCls 交流空闲省电，减少空闲后首次出声的唤醒延迟。", "Turns off PortCls idle power saving on AC to reduce the delay before the first sound after idling.", "AC 電源時の PortCls アイドル省電力を無効にし、無音状態からの再生遅延を減らします。" });
+            messages.Add("env.enhance.networkThrottling.title", new string[3] { "关闭网络节流", "Disable network throttling", "ネットワーク スロットリングを無効にする" });
+            messages.Add("env.enhance.networkThrottling.description", new string[3] { "将 MMCSS 的 NetworkThrottlingIndex 设为 0xFFFFFFFF。", "Sets the MMCSS NetworkThrottlingIndex to 0xFFFFFFFF.", "MMCSS の NetworkThrottlingIndex を 0xFFFFFFFF に設定します。" });
+            messages.Add("env.enhance.backgroundCpuReserve.title", new string[3] { "后台 CPU 预留 10%", "Reserve 10% CPU for background tasks", "バックグラウンド用に CPU の 10% を確保する" });
+            messages.Add("env.enhance.backgroundCpuReserve.description", new string[3] { "将 MMCSS 的 SystemResponsiveness 设为 10。", "Sets the MMCSS SystemResponsiveness to 10.", "MMCSS の SystemResponsiveness を 10 に設定します。" });
+            messages.Add("env.enhance.gamesScheduling.title", new string[3] { "Games 调度类别与优先级", "Games scheduling category and priority", "Games のスケジューリング カテゴリと優先度" });
+            messages.Add("env.enhance.gamesScheduling.description", new string[3] { "将 Games 任务的调度类别设为 High，优先级设为 6（High 下忽略优先级值）。", "Sets the Games task to category High and priority 6 (the High category ignores the priority value).", "Games タスクを High カテゴリ、優先度 6 に設定します（High では優先度の値は無視されます）。" });
+            messages.Add("env.enhance.gamesGpuPriority.title", new string[3] { "Games GPU 优先级", "Games GPU priority", "Games の GPU 優先度" });
+            messages.Add("env.enhance.gamesGpuPriority.description", new string[3] { "将 Games 任务的 GPU Priority 设为 8。", "Sets the Games task GPU Priority to 8.", "Games タスクの GPU Priority を 8 に設定します。" });
+            messages.Add("env.enhance.gamesIoPriority.title", new string[3] { "Games 磁盘 I/O 优先级", "Games disk I/O priority", "Games のディスク I/O 優先度" });
+            messages.Add("env.enhance.gamesIoPriority.description", new string[3] { "将 Games 任务的 SFIO Priority 设为 High。", "Sets the Games task SFIO Priority to High.", "Games タスクの SFIO Priority を High に設定します。" });
+            messages.Add("env.enhance.loading", new string[3] { "正在读取状态", "Reading settings", "設定を読み込み中" });
+            messages.Add("env.enhance.state.off", new string[3] { "已关闭", "Off", "オフ" });
+            messages.Add("env.enhance.state.working", new string[3] { "正在应用", "Applying", "適用中" });
+            messages.Add("env.enhance.state.restoring", new string[3] { "恢复中", "Restoring", "復元中" });
+            messages.Add("env.enhance.state.pending-reboot", new string[3] { "待重启", "Restart required", "再起動が必要" });
+            messages.Add("env.enhance.state.restore-pending-reboot", new string[3] { "已恢复 · 待重启", "Restored · Restart required", "復元済み · 再起動が必要" });
+            messages.Add("env.enhance.state.ready", new string[3] { "已生效", "Active", "適用済み" });
+            messages.Add("env.enhance.state.restored", new string[3] { "已恢复", "Restored", "復元済み" });
+            messages.Add("env.enhance.state.unverified", new string[3] { "重启状态待确认", "Restart status unverified", "再起動の状態は未確認" });
+            messages.Add("env.enhance.state.external", new string[3] { "系统已配置", "Configured by Windows", "Windows で設定済み" });
+            messages.Add("env.enhance.state.unsupported", new string[3] { "不支持", "Unsupported", "未対応" });
+            messages.Add("env.enhance.state.failed", new string[3] { "应用失败", "Apply failed", "適用失敗" });
+            messages.Add("env.enhance.state.retry", new string[3] { "应用失败 · 点击重试", "Apply failed · Click to retry", "適用失敗 · クリックで再試行" });
+            messages.Add("env.enhance.state.stopped", new string[3] { "应用失败 · 已停止", "Apply failed · Stopped", "適用失敗 · 停止済み" });
+            messages.Add("env.enhance.state.restore-failed", new string[3] { "恢复失败", "Restore failed", "復元失敗" });
+            messages.Add("env.enhance.ai.operation", new string[3] { "环境页 → 系统增强 → 调整 → 独立开关", "Environment → System enhancements → Adjust → individual switch", "環境 → システム強化 → 調整 → 個別スイッチ" });
+            messages.Add("env.enhance.ai.requested", new string[3] { "请求应用", "Application requested", "適用を要求済み" });
+            messages.Add("env.enhance.ai.not-requested", new string[3] { "未请求应用", "Application not requested", "適用の要求なし" });
+            messages.Add("env.enhance.ai.cpu-expanded", new string[3] { "仅支持扩展缓解的设备可用，关闭基础开关会同时关闭扩展。", "Available on devices that support expanded mitigations. Turning the basic switch off also turns this off.", "拡張緩和策に対応する機器で使用できます。基本のスイッチをオフにすると、このスイッチもオフになります。" });
+            messages.Add("env.enhance.ai.games", new string[3] { "适用于登记到 MMCSS Games 任务的线程。", "Applies to threads registered for the MMCSS Games task.", "MMCSS の Games タスクに登録したスレッドが対象です。" });
+            messages.Add("env.performance.needadmin", new string[3] { "修改系统设置需要管理员权限。", "Administrator rights are required to change system settings.", "システム設定を変更するには管理者権限が必要です。" });
             messages.Add("env.gtimer.manual", new string[2] { "对局中按本机实测选档，退局释放：先找略高于 0.5 ms 的最细一档；本机没有就实测 0.5 ms 本身，不理想再往上找到 1 ms 为止。正好 0.5 ms 时 Sleep(1) 常会多等一跳，约 1.5 ms。实际精度由系统决定，可能增加功耗。全局配置从 Windows 11 起支持，配置或还原后需重启电脑。", "During matches, picks a step by measuring this PC and releases it afterwards: first the finest step just above 0.5 ms; if there is none, it measures 0.5 ms itself and, if that is slow, looks further up to 1 ms. At exactly 0.5 ms, Sleep(1) often waits an extra tick and takes about 1.5 ms. Windows determines the actual resolution; power use may rise. The global configuration needs Windows 11 or later and a restart after configuring or restoring." });
             messages.Add("env.performance.savefail", new string[2] { "设置未能保存，已保留原来的选择。", "Could not save the setting; your previous choice was preserved." });
             messages.Add("env.performance.off", new string[2] { "已关闭", "Off" });

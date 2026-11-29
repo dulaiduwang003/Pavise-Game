@@ -43,7 +43,7 @@ namespace PaviseApp
 
         private readonly HashSet<string> known;
 
-        private readonly HashSet<int> governed;
+        private readonly Func<IEnumerable<int>> getGovernedPids;
 
         private readonly bool focusPicker;
 
@@ -67,7 +67,9 @@ namespace PaviseApp
 
         private readonly object scanGate = new object();
 
+        private readonly System.Windows.Forms.Timer refreshTimer = new System.Windows.Forms.Timer { Interval = 3000 };
         private bool closed;
+        private bool scanning;
 
         private int scanGeneration;
 
@@ -83,13 +85,13 @@ namespace PaviseApp
             }
         }
 
-        public RunningPickerDialog(HashSet<string> alreadyListed, string confirmText = null, string titleText = null, string descriptionText = null, IEnumerable<int> governedPids = null,
+        public RunningPickerDialog(HashSet<string> alreadyListed, string confirmText = null, string titleText = null, string descriptionText = null, Func<IEnumerable<int>> getGovernedPids = null,
             bool focusPicker = false)
         {
             this.focusPicker = focusPicker;
             confirmLabel = confirmText ?? Lang.T("white.pick.add");
             known = ((alreadyListed == null) ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(alreadyListed, StringComparer.OrdinalIgnoreCase));
-            governed = governedPids == null ? new HashSet<int>() : new HashSet<int>(governedPids);
+            this.getGovernedPids = getGovernedPids;
             Text = titleText ?? Lang.T("white.pick.title");
             base.FormBorderStyle = FormBorderStyle.None;
             base.StartPosition = FormStartPosition.CenterParent;
@@ -192,10 +194,7 @@ namespace PaviseApp
                     Close();
                 }
             };
-            base.Shown += delegate
-            {
-                BeginScan();
-            };
+            refreshTimer.Tick += delegate { BeginScan(); };
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -216,6 +215,9 @@ namespace PaviseApp
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            if (closed) return;
+            BeginScan();
+            refreshTimer.Start();
             Fx.EnterForm(this);
         }
 
@@ -230,6 +232,7 @@ namespace PaviseApp
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            refreshTimer.Stop();
             CancelScan();
             base.OnFormClosed(e);
         }
@@ -238,6 +241,7 @@ namespace PaviseApp
         {
             if (disposing)
             {
+                refreshTimer.Dispose();
                 CancelScan();
                 DisposeEntries(all);
                 all.Clear();
@@ -295,28 +299,26 @@ namespace PaviseApp
         private void BeginScan()
         {
             int generation;
-            ScanResult scanResult;
             lock (scanGate)
             {
-                if (closed)
+                if (closed || scanning || pendingScan != null)
                 {
                     return;
                 }
                 generation = ++scanGeneration;
-                scanResult = pendingScan;
-                pendingScan = null;
+                scanning = true;
             }
-            if (scanResult != null)
-            {
-                DisposeEntries(scanResult.Entries);
-            }
-            ThreadPool.QueueUserWorkItem(delegate
+            var cachedIcons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Entry entry in all)
+                if (entry.Icon != null) cachedIcons.Add(EntryKey(entry));
+            if (!ThreadPool.QueueUserWorkItem(delegate
             {
                 List<Entry> list = null;
                 try
                 {
                     try
                     {
+                        var governed = getGovernedPids == null ? null : new HashSet<int>(getGovernedPids());
                         list = Scan(known, governed, focusPicker, () => ScanCanceled(generation));
                     }
                     catch
@@ -330,7 +332,7 @@ namespace PaviseApp
                             {
                                 return;
                             }
-                            item.Icon = LoadIcon(item.Path);
+                            if (!cachedIcons.Contains(EntryKey(item))) item.Icon = LoadIcon(item.Path);
                         }
                     }
                     if (!ScanCanceled(generation))
@@ -349,8 +351,13 @@ namespace PaviseApp
                 finally
                 {
                     DisposeEntries(list);
+                    lock (scanGate) scanning = false;
                 }
-            });
+            }))
+            {
+                lock (scanGate) scanning = false;
+                status.Text = Lang.T("white.pick.failed");
+            }
         }
 
         private bool QueueScanResult(ScanResult result)
@@ -398,17 +405,55 @@ namespace PaviseApp
                 if (result.Entries == null)
                 {
                     status.Text = Lang.T("white.pick.failed");
-                    confirm.Enabled = false;
                     return;
                 }
-                DisposeEntries(all);
-                all.Clear();
-                all.AddRange(result.Entries);
+                ReplaceEntries(result.Entries);
                 result.Entries = null;
             }
             status.Text = ((all.Count == 0) ? Lang.T("white.pick.none") : Lang.F("white.pick.count", all.Count));
-            confirm.Enabled = false;
-            ApplyFilter();
+            ApplyFilter(preservePosition: true);
+            UpdateConfirm();
+        }
+
+        private string EntryKey(Entry entry)
+        {
+            return focusPicker ? BackgroundFocusItem.Identity(entry.ProcessName, entry.Path) : entry.Path;
+        }
+
+        private void ReplaceEntries(List<Entry> entries)
+        {
+            var previous = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+            foreach (Entry entry in all) previous.Add(EntryKey(entry), entry);
+            foreach (Entry entry in entries)
+            {
+                string key = EntryKey(entry);
+                Entry old;
+                if (!previous.TryGetValue(key, out old)) continue;
+                previous.Remove(key);
+                entry.Checked = old.Checked;
+                if (entry.Icon == null)
+                {
+                    entry.Icon = old.Icon;
+                    old.Icon = null;
+                }
+            }
+            var retired = new List<Entry>();
+            foreach (Entry entry in all)
+            {
+                if (entry.Checked && previous.ContainsKey(EntryKey(entry)))
+                {
+                    entry.Memory = 0;
+                    entry.Count = 0;
+                    entry.Cpu = null;
+                    entry.Governed = false;
+                    entry.Background = false;
+                    entries.Add(entry);
+                }
+                else retired.Add(entry);
+            }
+            DisposeEntries(retired);
+            all.Clear();
+            all.AddRange(entries);
         }
 
         private static List<Entry> Scan(HashSet<string> exclude, HashSet<int> governedPids,
@@ -520,9 +565,13 @@ namespace PaviseApp
             }
         }
 
-        private void ApplyFilter()
+        private void ApplyFilter(bool preservePosition = false)
         {
             string textTrimmed = search.Text.Trim();
+            int topIndex = preservePosition ? list.TopIndex : 0;
+            string topKey = topIndex > 0 && topIndex < shown.Count ? EntryKey(shown[topIndex]) : null;
+            Entry selected = preservePosition ? (Entry)list.SelectedItem : null;
+            string selectedKey = selected == null ? null : EntryKey(selected);
             shown.Clear();
             foreach (Entry item in all)
             {
@@ -532,12 +581,19 @@ namespace PaviseApp
                 }
             }
             list.BeginUpdate();
-            list.Items.Clear();
-            foreach (Entry item2 in shown)
+            try
             {
-                list.Items.Add(item2);
+                list.Items.Clear();
+                list.Items.AddRange(shown.ToArray());
+                if (selectedKey != null)
+                    list.SelectedIndex = shown.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(selectedKey, EntryKey(item)));
+                if (shown.Count != 0)
+                {
+                    int anchor = topKey == null ? -1 : shown.FindIndex(item => StringComparer.OrdinalIgnoreCase.Equals(topKey, EntryKey(item)));
+                    list.TopIndex = anchor >= 0 ? anchor : Math.Min(Math.Max(0, topIndex), shown.Count - 1);
+                }
             }
-            list.EndUpdate();
+            finally { list.EndUpdate(); }
         }
 
         private void OnListMouseDown(object sender, MouseEventArgs e)
@@ -561,6 +617,11 @@ namespace PaviseApp
                 foreach (Entry item in all) item.Checked = false;
             selected.Checked = check;
             list.Invalidate();
+            UpdateConfirm();
+        }
+
+        private void UpdateConfirm()
+        {
             int processedCount = 0;
             foreach (Entry item in all)
             {
@@ -637,7 +698,7 @@ namespace PaviseApp
                 pathLeft += TextRenderer.MeasureText(graphics, tag, tagFont, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(8);
             }
             TextRenderer.DrawText(graphics, entry.Path, Theme.UI(7.6f, false), new Rectangle(pathLeft, bounds.Top + Theme.S(25), Math.Max(0, remainingS - (pathLeft - rightOffset)), Theme.S(18)), Theme.Faint, TextFormatFlags.PathEllipsis | TextFormatFlags.VerticalCenter);
-            string usage = !focusPicker
+            string usage = entry.Count == 0 ? "" : !focusPicker
                 ? FormatMemory(entry.Memory) + (entry.Count > 1 ? " " + Lang.F("white.pick.procs", entry.Count) : "")
                 : FocusCpuText(entry);
             TextRenderer.DrawText(graphics, usage, Theme.UI(7.8f, false), new Rectangle(bounds.Right - scaledDimension3 - Theme.S(14), bounds.Top, scaledDimension3, bounds.Height), Theme.Dim, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);

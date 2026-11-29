@@ -1,0 +1,7 @@
+-resource:"src\Assets\PowerPlans\amd_generic.pow",Pavise.PowerPlans.amd_generic.pow
+-resource:"src\Assets\PowerPlans\amd_low_latency.pow",Pavise.PowerPlans.amd_low_latency.pow
+-resource:"src\Assets\PowerPlans\amd_x3d.pow",Pavise.PowerPlans.amd_x3d.pow
+-resource:"src\Assets\PowerPlans\excellent_performance.pow",Pavise.PowerPlans.excellent_performance.pow
+-resource:"src\Assets\PowerPlans\intel_k_series.pow",Pavise.PowerPlans.intel_k_series.pow
+-resource:"src\Assets\PowerPlans\intel_non_k.pow",Pavise.PowerPlans.intel_non_k.pow
+-resource:"src\Assets\PowerPlans\laptop_desktop_universal.pow",Pavise.PowerPlans.laptop_desktop_universal.pow

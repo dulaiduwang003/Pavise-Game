@@ -112,7 +112,9 @@ namespace PaviseApp
                         recoveryBudget.Record(false);
                         recoveryDue = DateTime.UtcNow.AddSeconds(30).Ticks;
                         RecoveryAttemptTrace.FailureSchedule(recoveryBudget.FailureCount, 3, recoveryDue);
-                        Logger.Warn(Logger.Format("旧核心放置恢复失败={0}/3；保留恢复日志", "Legacy core placement recovery failure={0}/3; journal retained", recoveryBudget.FailureCount));
+                        string message = Logger.Format("旧核心放置恢复失败={0}/3；保留恢复日志", "Legacy core placement recovery failure={0}/3; journal retained", recoveryBudget.FailureCount);
+                        if (!recoveryBudget.CanAttempt) Logger.Error(message);
+                        else Logger.Info(message);
                     }
                 }
             }

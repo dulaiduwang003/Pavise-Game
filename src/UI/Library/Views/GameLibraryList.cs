@@ -307,12 +307,11 @@ namespace PaviseApp
                 {
                     base.OnLayout(levent);
                     int width = Math.Max(1, base.ClientSize.Width - base.Padding.Horizontal);
-                    int heightForWidthResult = GameLibraryRowLayout.HeightForWidth(width);
                     int scaledDimension = Theme.S(8);
                     int remainingVertical = ((rows.Count != 0) ? (base.Padding.Vertical - scaledDimension) : 0);
                     foreach (GameLibraryRow row in rows)
                     {
-                        remainingVertical += heightForWidthResult + row.ExtraHeightForWidth(width) + scaledDimension;
+                        remainingVertical += row.HeightForWidth(width) + scaledDimension;
                     }
                     if (base.AutoScrollMinSize.Height != remainingVertical)
                     {
@@ -321,7 +320,7 @@ namespace PaviseApp
                     int top = base.Padding.Top + base.AutoScrollPosition.Y;
                     foreach (GameLibraryRow row2 in rows)
                     {
-                        int height = heightForWidthResult + row2.ExtraHeightForWidth(width);
+                        int height = row2.HeightForWidth(width);
                         row2.SetBounds(base.Padding.Left, top, width, height);
                         top += height + scaledDimension;
                     }

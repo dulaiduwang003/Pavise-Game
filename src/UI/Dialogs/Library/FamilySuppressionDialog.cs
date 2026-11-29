@@ -30,7 +30,7 @@ namespace PaviseApp
             int scaledDimension = Theme.S(544);
             int left = Theme.S(26);
             int width = scaledDimension - left * 2;
-            Label label = MakeLabel("FAMILY // CAUTION", Theme.Mono(7.3f), Theme.Accent);
+            Label label = MakeLabel(Lang.T("lib.family.warning.kicker"), Theme.Mono(7.3f), Theme.Accent);
             label.SetBounds(left, Theme.S(21), width, Theme.S(19));
             Label label2 = MakeLabel(Text, Theme.UI(15f, true), Theme.Fg);
             label2.SetBounds(left, Theme.S(48), width, Theme.S(34));

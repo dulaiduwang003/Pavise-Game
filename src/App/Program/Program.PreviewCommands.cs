@@ -88,8 +88,8 @@ namespace PaviseApp
                         Logger.Log("GAME 已识别 NebulaStrike-Win64-Shipping.exe", "GAME identified NebulaStrike-Win64-Shipping.exe");
                         Logger.Log("POWER 电源计划已生效：PG 专注 5EFC", "POWER power plan active: PG Focus 5EFC");
                         Logger.Log("SUPPRESS 后台资源边界已完成部署", "SUPPRESS background resource limits successfully deployed");
-                        Logger.Log("IRQ 警告：检测到慢驱动 rtwlane.sys，单次 DPC 最长 2.1ms", "IRQ warning: slow driver rtwlane.sys detected, longest single DPC 2.1ms");
-                        Logger.Log("GPU 策略写入失败：驱动接口拒绝访问", "GPU policy write failed: driver interface denied access");
+                        Logger.Warn("IRQ 警告：检测到慢驱动 rtwlane.sys，单次 DPC 最长 2.1ms", "IRQ warning: slow driver rtwlane.sys detected, longest single DPC 2.1ms");
+                        Logger.Error("GPU 策略写入失败：驱动接口拒绝访问", "GPU policy write failed: driver interface denied access");
                         Logger.Log("SESSION 游戏退出，系统状态已还原", "SESSION game exited, system state restored");
                     }
                     if (pageIndex == 1)

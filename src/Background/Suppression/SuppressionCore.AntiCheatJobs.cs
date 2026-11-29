@@ -97,7 +97,7 @@ namespace PaviseApp
             AntiCheatResourceState state = entry.AntiCheatResources;
             if (state.JobLogged) return;
             state.JobLogged = true;
-            Logger.Log(() => Logger.Format("ACE Job 未启用 目标={0}/{1} 原因={2} 使用逐进程设置", "ACE Job unavailable target={0}/{1} reason={2} using per-process settings", entry.Name, entry.Creation, reason));
+            Logger.Info(() => Logger.Format("ACE Job 未启用 目标={0}/{1} 原因={2} 使用逐进程设置", "ACE Job unavailable target={0}/{1} reason={2} using per-process settings", entry.Name, entry.Creation, reason));
         }
 
         internal bool EnsureAntiCheatJob(int pid, long birth, ulong mask)
@@ -106,7 +106,7 @@ namespace PaviseApp
             {
                 Entry entry;
                 if (!map.TryGetValue(pid, out entry) || entry.Creation != birth || !HasAntiCheatResources(entry)
-                    || !AntiCheatThrottled(entry) || !SameName(entry.Group, "ace") || (mask & (mask - 1)) != 0) return false;
+                    || !AntiCheatThrottled(entry) || !SameName(entry.Group, "ace")) return false;
                 AntiCheatResourceState state = entry.AntiCheatResources;
                 IAntiCheatJobPlatform platform = AntiCheatJobs;
                 if (platform == null) return false;

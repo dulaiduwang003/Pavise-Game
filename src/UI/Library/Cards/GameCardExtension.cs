@@ -134,5 +134,12 @@ namespace PaviseApp
         public virtual void SetSurface(Color surface)
         {
         }
+
+        // 游戏专属卡片里的逐游戏开关 状态和点击都由游戏库面板提供 卡片只负责摆放
+        internal Action FamilyToggleRequested;
+
+        internal virtual void SetFamilyOption(bool visible, bool on, bool enabled, string tip)
+        {
+        }
     }
 }

@@ -34,12 +34,17 @@ namespace PaviseApp
             bool result = pauser.Activate(out justStopped, out confirmedStopped, out ledgerLost);
             if (ledgerLost)
             {
-                Logger.Log(() => Lang.T("log.updatepause.1"));
+                Logger.Info(() => Lang.T("log.updatepause.1"));
                 return false;
             }
             if (justStopped.Count > 0)
             {
-                Logger.Log(() => Lang.T("log.updatepause.2") + string.Join(" + ", justStopped.ToArray()));
+                Logger.Success(() => Lang.T("log.updatepause.2") + string.Join(" + ", justStopped.ToArray()));
+            }
+            string[] refused = pauser.LastRefused();
+            if (refused.Length > 0)
+            {
+                Logger.WarnFormat("Windows 更新服务未能暂停 仍在运行：{0}", "Windows Update service could not be paused and is still running: {0}", string.Join(" + ", refused));
             }
             return result;
         }
@@ -54,7 +59,7 @@ namespace PaviseApp
                 if (restoreSucceeded)
                 {
                     lastPendingLine = "";
-                    Logger.Log(() => Lang.T("log.updatepause.3"));
+                    Logger.Success(() => Lang.T("log.updatepause.3"));
                 }
                 else
                 {
@@ -67,7 +72,7 @@ namespace PaviseApp
                     {
                         lastPendingLine = line;
                         nextPendingRepeat = now + System.TimeSpan.FromMinutes(10).Ticks;
-                        Logger.Log(build);
+                        Logger.Info(build);
                     }
                 }
             }

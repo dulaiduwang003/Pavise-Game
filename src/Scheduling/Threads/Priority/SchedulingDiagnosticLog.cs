@@ -19,7 +19,7 @@ namespace PaviseApp
         private string scope;
         private string latestState;
         private long stableSince;
-        private bool stableTransitionPending;
+        private bool stableTransitionPending, transitionLogged;
         private static readonly Regex ChangingFacts = new Regex(
             @"(至少等待)\d+(秒)|(线程=)\d+(?::\d+)?|(下次间隔毫秒=)\d+|(连续身份确认=)\d+"
             + @"|(已核验线程属性（[^）]*）=)\d+|(本轮已确认退出工作成员=)\d+"
@@ -38,6 +38,22 @@ namespace PaviseApp
                     if (match.Groups[index].Success) return match.Groups[index].Value + "#" + (index == 1 ? "秒" : index == 10 ? " s" : "");
                 return match.Value;
             });
+        }
+
+        internal bool AdmitTransition(string owner, string state, bool log)
+        {
+            lock (gate)
+            {
+                if (scope != owner || latestState != state)
+                {
+                    scope = owner;
+                    latestState = state;
+                    transitionLogged = false;
+                }
+                if (!log || transitionLogged) return false;
+                transitionLogged = true;
+                return true;
+            }
         }
 
         internal bool Admit(string owner, string state, string reason, long now, long interval, out string summary)

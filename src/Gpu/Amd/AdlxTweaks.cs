@@ -143,13 +143,13 @@ namespace PaviseApp
                     dictionary["sys.afmf"] = "0";
                     if (!SaveSnap(dictionary))
                     {
-                        Logger.Log(() => Lang.T("log.adlxtweaks.12"));
+                        Logger.Error(() => Lang.T("log.adlxtweaks.12"));
                         return false;
                     }
                 }
                 if (!AdlxApi.AfmfSet(true))
                 {
-                    Logger.Warn(Lang.T("log.adlxtweaks.13"));
+                    Logger.Error(() => Lang.T("log.adlxtweaks.13"));
                     return false;
                 }
                 bool supported2;
@@ -159,7 +159,7 @@ namespace PaviseApp
                     Logger.Log(() => Lang.T("log.adlxtweaks.14"));
                     return true;
                 }
-                Logger.Log(() => Lang.T("log.adlxtweaks.15"));
+                Logger.Error(() => Lang.T("log.adlxtweaks.15"));
                 return false;
             }
         }
@@ -180,7 +180,7 @@ namespace PaviseApp
                 }
                 if (!AdlxApi.AfmfSet(value == "1"))
                 {
-                    Logger.Log(() => Lang.T("log.adlxtweaks.16"));
+                    Logger.Warn(() => Lang.T("log.adlxtweaks.16"));
                     return false;
                 }
                 dictionary.Remove("sys.afmf");
@@ -221,13 +221,13 @@ namespace PaviseApp
                     dictionary["sys.rsrsharp"] = sharpness.ToString();
                     if (!SaveSnap(dictionary))
                     {
-                        Logger.Log(() => Lang.T("log.adlxtweaks.19"));
+                        Logger.Error(() => Lang.T("log.adlxtweaks.19"));
                         return false;
                     }
                 }
                 if (!AdlxApi.RsrSet(true, 75))
                 {
-                    Logger.Warn(Lang.T("log.adlxtweaks.20"));
+                    Logger.Error(() => Lang.T("log.adlxtweaks.20"));
                     return false;
                 }
                 bool supported2;
@@ -263,7 +263,7 @@ namespace PaviseApp
                 }
                 if (!AdlxApi.RsrSet(value == "1", (value == "1") ? result : (-1)))
                 {
-                    Logger.Log(() => Lang.T("log.adlxtweaks.22"));
+                    Logger.Warn(() => Lang.T("log.adlxtweaks.22"));
                     return false;
                 }
                 dictionary.Remove("sys.rsr");
@@ -343,10 +343,10 @@ namespace PaviseApp
             {
                 if (AmdDisplayPresent())
                 {
-                    Logger.Log(() => Lang.T("log.adlxtweaks.34"));
+                    Logger.Warn(() => Lang.T("log.adlxtweaks.34"));
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.adlxtweaks.35"));
+                Logger.Info(() => Lang.T("log.adlxtweaks.35"));
                 Settings.SaveStr("AmdSnap", "");
                 return !HasResidue();
             }

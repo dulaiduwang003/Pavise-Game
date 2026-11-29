@@ -99,6 +99,23 @@ namespace PaviseApp
             lock (launchGate) return StartDetachedCore(lolRoot, pid, creation);
         }
 
+        // 每局按新的 PID 记一组句柄 辅助进程退出后回收 不然常驻期间逐局累积
+        private static void SweepExitedOwners()
+        {
+            foreach (string key in new List<string>(launchOwners.Keys))
+            {
+                LaunchOwner owner = launchOwners[key];
+                bool exited;
+                // 读不出是否退出时保留 只回收确认已退出的
+                try { exited = owner.Process.HasExited; }
+                catch { exited = false; }
+                if (!exited) continue;
+                try { owner.Ready.Dispose(); } catch { }
+                try { owner.Process.Dispose(); } catch { }
+                launchOwners.Remove(key);
+            }
+        }
+
         private static bool StartDetachedCore(string lolRoot, int pid, long creation)
         {
             try
@@ -119,6 +136,7 @@ namespace PaviseApp
                 return false;
             }
             Native.CloseHandle(handle);
+            SweepExitedOwners();
             string launchKey = lolRoot + "|" + pid + "|" + creation;
             LaunchOwner owner;
             if (launchOwners.TryGetValue(launchKey, out owner))

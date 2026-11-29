@@ -8,9 +8,11 @@ namespace PaviseApp
 {
     internal static class Logger
     {
-        private sealed class RepeatedFailure
+        private sealed class RepeatedMessage
         {
             internal string Message;
+
+            internal LogEventSeverity Severity;
 
             internal long Next;
 
@@ -44,7 +46,7 @@ namespace PaviseApp
 
         private static bool writesEnabled = true;
 
-        private static readonly Dictionary<string, RepeatedFailure> repeated = new Dictionary<string, RepeatedFailure>();
+        private static readonly Dictionary<string, RepeatedMessage> repeated = new Dictionary<string, RepeatedMessage>();
 
         public static long Version
         {
@@ -101,8 +103,17 @@ namespace PaviseApp
 
         public static void Info(string msg)
         {
-            Log(LogText.LevelTag(LogEventSeverity.Info, Lang.DiagnosticLanguage) + msg);
+            WriteLevel(LogEventSeverity.Info, msg);
         }
+
+        internal static void Info(string chinese, string english)
+        { Info(Text(chinese, english)); }
+
+        internal static void InfoFormat(string chinese, string english, params object[] args)
+        { Info(Format(chinese, english, args)); }
+
+        internal static void Info(Func<string> build)
+        { WriteLocalizedLevel(LogEventSeverity.Info, build); }
 
         internal static void RuntimeIdentity()
         {
@@ -114,8 +125,29 @@ namespace PaviseApp
 
         public static void Warn(string msg)
         {
-            Log(LogText.LevelTag(LogEventSeverity.Warning, Lang.DiagnosticLanguage) + msg);
+            WriteLevel(LogEventSeverity.Warning, msg);
         }
+
+        internal static void Warn(string chinese, string english)
+        { Warn(Text(chinese, english)); }
+
+        internal static void WarnFormat(string chinese, string english, params object[] args)
+        { Warn(Format(chinese, english, args)); }
+
+        internal static void Warn(Func<string> build)
+        { WriteLocalizedLevel(LogEventSeverity.Warning, build); }
+
+        internal static void Success(string msg)
+        { WriteLevel(LogEventSeverity.Success, msg); }
+
+        internal static void Success(string chinese, string english)
+        { Success(Text(chinese, english)); }
+
+        internal static void SuccessFormat(string chinese, string english, params object[] args)
+        { Success(Format(chinese, english, args)); }
+
+        internal static void Success(Func<string> build)
+        { WriteLocalizedLevel(LogEventSeverity.Success, build); }
 
         // 日志调用点用的中英双写 放在 Logger 上是因为只编部分源文件的测试都自带 Logger 替身 不带 Lang
         // 葡萄牙语界面仍使用原有中文技术记录
@@ -138,9 +170,7 @@ namespace PaviseApp
         {
             if (build == null) return;
             int language = Lang.DiagnosticLanguage;
-            string localized;
-            if (language == Lang.Effective) localized = build();
-            else using (Lang.Override(language)) localized = build();
+            string localized = BuildLocalized(build, language);
             if (language == Lang.Chinese) { Log(localized); return; }
             string chinese;
             try { using (Lang.Override(Lang.Chinese)) chinese = build(); }
@@ -159,10 +189,43 @@ namespace PaviseApp
 
         public static void Error(string msg)
         {
-            Log(LogText.LevelTag(LogEventSeverity.Error, Lang.DiagnosticLanguage) + msg);
+            WriteLevel(LogEventSeverity.Error, msg);
+        }
+
+        internal static void Error(string chinese, string english)
+        { Error(Text(chinese, english)); }
+
+        internal static void ErrorFormat(string chinese, string english, params object[] args)
+        { Error(Format(chinese, english, args)); }
+
+        internal static void Error(Func<string> build)
+        { WriteLocalizedLevel(LogEventSeverity.Error, build); }
+
+        private static void WriteLevel(LogEventSeverity severity, string msg)
+        { Log(LogText.LevelTag(severity, Lang.DiagnosticLanguage) + msg); }
+
+        private static void WriteLocalizedLevel(LogEventSeverity severity, Func<string> build)
+        {
+            if (build == null) return;
+            WriteLevel(severity, BuildLocalized(build, Lang.DiagnosticLanguage));
+        }
+
+        private static string BuildLocalized(Func<string> build, int language)
+        {
+            if (language == Lang.Effective) return build();
+            using (Lang.Override(language)) return build();
         }
 
         internal static void RepeatedError(string source, string message, long now = -1L)
+        { WriteRepeated(LogEventSeverity.Error, source, message, now); }
+
+        internal static void RepeatedInfo(string source, string message, long now = -1L)
+        { WriteRepeated(LogEventSeverity.Info, source, message, now); }
+
+        internal static void RepeatedWarn(string source, string message, long now = -1L)
+        { WriteRepeated(LogEventSeverity.Warning, source, message, now); }
+
+        private static void WriteRepeated(LogEventSeverity severity, string source, string message, long now)
         {
             if (now < 0)
             {
@@ -175,10 +238,10 @@ namespace PaviseApp
                     repeated.Remove(source);
                     return;
                 }
-                RepeatedFailure value;
+                RepeatedMessage value;
                 if (repeated.TryGetValue(source, out value))
                 {
-                    if (value.Message == message && now < value.Next)
+                    if (value.Severity == severity && value.Message == message && now < value.Next)
                     {
                         if (value.Suppressed < int.MaxValue)
                         {
@@ -194,20 +257,21 @@ namespace PaviseApp
                     {
                         repeated.Clear();
                     }
-                    value = new RepeatedFailure();
+                    value = new RepeatedMessage();
                     repeated[source] = value;
                 }
                 value.Message = message;
+                value.Severity = severity;
                 value.Next = now + TimeSpan.FromMinutes(1.0).Ticks;
-                Error(message);
+                WriteLevel(severity, message);
             }
         }
 
-        private static void FlushRepeated(string source, RepeatedFailure state)
+        private static void FlushRepeated(string source, RepeatedMessage state)
         {
             if (state.Suppressed > 0)
             {
-                Warn(Format("{0} | 重复次数={1} | {2}", "{0} | repeated={1} | {2}", source, state.Suppressed, state.Message));
+                InfoFormat("{0} | 重复次数={1} | {2}", "{0} | repeated={1} | {2}", source, state.Suppressed, state.Message);
             }
             state.Suppressed = 0;
         }
@@ -216,7 +280,7 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                RepeatedFailure value;
+                RepeatedMessage value;
                 if (writesSuspendedForReset || !writesEnabled)
                 {
                     repeated.Remove(source);
@@ -343,14 +407,6 @@ namespace PaviseApp
             byte[] snapshot = ReadExportSnapshot(output);
             // 目标写入较慢时 不能阻塞运行日志的写入或轮换
             File.WriteAllBytes(output, snapshot);
-        }
-
-        internal static void ExportActionsTo(string destination, string activeSession)
-        {
-            string output = Path.GetFullPath(destination);
-            byte[] snapshot = ReadExportSnapshot(output);
-            string actions = ActionLogProjection.Export(Encoding.UTF8.GetString(snapshot).TrimStart('\uFEFF'), activeSession);
-            File.WriteAllText(output, actions, new UTF8Encoding(false));
         }
 
         private static byte[] ReadExportSnapshot(string output)

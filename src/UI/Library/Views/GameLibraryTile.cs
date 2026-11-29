@@ -177,9 +177,9 @@ namespace PaviseApp
 
         private int summaryHeight = Theme.S(170);
 
-        public Func<string, Bitmap> IconProvider;
+        internal Func<string, Bitmap> CachedIconProvider;
 
-        public Func<GameProfile, GameCoverStore.Lease> CoverProvider;
+        internal Func<GameProfile, GameCoverStore.Lease> CachedCoverProvider;
 
         public GameLibraryItem Item { get; private set; }
 
@@ -665,9 +665,9 @@ namespace PaviseApp
             GameCoverStore.Lease coverLease = null;
             try
             {
-                if (IconProvider != null)
+                if (CachedIconProvider != null)
                 {
-                    icon = IconProvider(Item.Profile.ExecutablePath);
+                    icon = CachedIconProvider(Item.Profile.ExecutablePath);
                 }
             }
             catch
@@ -675,9 +675,9 @@ namespace PaviseApp
             }
             try
             {
-                if (CoverProvider != null)
+                if (CachedCoverProvider != null)
                 {
-                    coverLease = CoverProvider(Item.Profile);
+                    coverLease = CachedCoverProvider(Item.Profile);
                     bitmap = coverLease == null ? null : coverLease.Image;
                 }
             }

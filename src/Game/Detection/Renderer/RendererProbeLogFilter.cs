@@ -1,25 +1,59 @@
+using System.Collections.Generic;
+
 namespace PaviseApp
 {
-    // 同一候选连续得到完全相同的探测结论（典型情形是探测通道次数耗尽后的复查）时不逐条重复记录
-    // 结论变化立即记录 重复期间每五分钟补记一次 被省略的次数随下一条写出 返回 null 表示本条不写
-    internal static class RendererProbeLogFilter
+    // 同一进程的探测结论不变时只合并次数 结论改变时记下本次读数和省略次数
+    internal sealed class RendererProbeLogFilter
     {
-        private static readonly object gate = new object();
-        private static string last;
-        private static long lastAtMs;
-        private static int repeats;
+        private sealed class Probe
+        {
+            internal long Birth, LastSeen;
+            internal RendererProof Verdict;
+            internal int Repeats;
+        }
 
-        internal static string Filter(string line, long nowMs)
+        private const int Capacity = 128;
+        private readonly object gate = new object();
+        private readonly Dictionary<int, Probe> history = new Dictionary<int, Probe>();
+        private long sequence;
+
+        internal string Filter(int pid, long birth, RendererProof verdict, string line)
         {
             lock (gate)
             {
-                bool same = line == last;
-                if (same && nowMs - lastAtMs < 300000) { repeats++; return null; }
-                string text = repeats == 0 ? line
-                    : line + (same ? Logger.Text("；此前相同结论 ", "; same verdict repeated ") : Logger.Text("；上一结论另有 ", "; previous verdict repeated ")) + repeats + Logger.Text(" 次未重复记录", " more times without being logged");
-                last = line; lastAtMs = nowMs; repeats = 0;
-                return text;
+                Probe probe;
+                if (!history.TryGetValue(pid, out probe))
+                {
+                    if (history.Count >= Capacity) RemoveOldest();
+                    history.Add(pid, new Probe { Birth = birth, Verdict = verdict, LastSeen = ++sequence });
+                    return line;
+                }
+                probe.LastSeen = ++sequence;
+                if (probe.Birth == birth && probe.Verdict == verdict)
+                {
+                    if (probe.Repeats < int.MaxValue) probe.Repeats++;
+                    return null;
+                }
+                int repeats = probe.Birth == birth ? probe.Repeats : 0;
+                probe.Birth = birth;
+                probe.Verdict = verdict;
+                probe.Repeats = 0;
+                return repeats == 0 ? line : line + Logger.Text("；上一结论另有 ", "; previous verdict repeated ")
+                    + repeats + Logger.Text(" 次未重复记录", " more times without being logged");
             }
+        }
+
+        private void RemoveOldest()
+        {
+            int oldestPid = 0;
+            long oldest = long.MaxValue;
+            foreach (KeyValuePair<int, Probe> row in history)
+            {
+                if (row.Value.LastSeen >= oldest) continue;
+                oldest = row.Value.LastSeen;
+                oldestPid = row.Key;
+            }
+            history.Remove(oldestPid);
         }
     }
 }

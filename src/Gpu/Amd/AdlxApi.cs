@@ -59,7 +59,8 @@ namespace PaviseApp
 
         private const ulong FullVersion = 281496451547260uL;
 
-        private const uint LoadSearchFlags = 7680u;
+        // 只搜 System32 驱动把 amdadlx64.dll 装在那里 程序目录可能被普通权限进程写入
+        private const uint LoadSearchFlags = 0x800u;
 
         public const int GpuTypeIntegrated = 1;
 
@@ -199,7 +200,7 @@ namespace PaviseApp
                 int fnInitializeResult = fnInitialize(FullVersion, out intPtr2);
                 if (!Succeeded(fnInitializeResult) || intPtr2 == IntPtr.Zero)
                 {
-                    Logger.Warn(Lang.T("log.adlxapi.1") + fnInitializeResult + Lang.T("log.adlxapi.2"));
+                    Logger.Info(() => Lang.T("log.adlxapi.1") + fnInitializeResult + Lang.T("log.adlxapi.2"));
                     return false;
                 }
                 system = intPtr2;

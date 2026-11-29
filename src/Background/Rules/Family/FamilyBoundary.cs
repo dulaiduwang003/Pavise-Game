@@ -248,6 +248,12 @@ namespace PaviseApp
             return null;
         }
 
+        internal static bool SupportsLolOptimization(string executablePath)
+        {
+            string image = NormalizedPath(executablePath);
+            return image.Length > 0 && string.Equals(Path.GetFileName(image), "League of Legends.exe", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static bool FamilyExemptFor(GameProfile profile)
         {
             if (profile != null)

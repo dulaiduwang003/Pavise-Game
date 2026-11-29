@@ -78,7 +78,9 @@ namespace PaviseApp
                             if (cycle == failureCycle)
                             {
                                 readFailures++;
-                                Logger.Warn(Logger.Format("传递优化活动读取失败，阶段={0} 尝试={1}/3: {2}", "Delivery activity read failed phase={0} attempt={1}/3: {2}", cycle, readFailures, failure.GetType().Name));
+                                string message = Logger.Format("传递优化活动读取失败，阶段={0} 尝试={1}/3: {2}", "Delivery activity read failed phase={0} attempt={1}/3: {2}", cycle, readFailures, failure.GetType().Name);
+                                if (readFailures == 3) Logger.Warn(message);
+                                else Logger.Info(message);
                             }
                         }
                         if (failure != null) nextProbe = Now() + interval;
@@ -99,7 +101,9 @@ namespace PaviseApp
                     if (cycle == failureCycle)
                     {
                         queueFailures++;
-                        Logger.Warn(Logger.Format("传递优化活动入队失败，阶段={0} 尝试={1}/3: {2}", "Delivery activity queue failed phase={0} attempt={1}/3: {2}", cycle, queueFailures, error.GetType().Name));
+                        string message = Logger.Format("传递优化活动入队失败，阶段={0} 尝试={1}/3: {2}", "Delivery activity queue failed phase={0} attempt={1}/3: {2}", cycle, queueFailures, error.GetType().Name);
+                        if (queueFailures == 3) Logger.Warn(message);
+                        else Logger.Info(message);
                     }
                 }
             }

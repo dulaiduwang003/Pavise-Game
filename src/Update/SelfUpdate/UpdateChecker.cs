@@ -156,7 +156,7 @@ namespace PaviseApp
                 return updateResult;
             }
             updateResult.Newer = IsNewer(updateResult.Latest, App.Version);
-            Logger.Log(() => Lang.T("log.updatechecker.7") + updateResult.Source + Lang.T("log.updatechecker.8") + updateResult.Latest);
+            Logger.Info(() => Lang.T("log.updatechecker.7") + updateResult.Source + Lang.T("log.updatechecker.8") + updateResult.Latest);
             return updateResult;
         }
 

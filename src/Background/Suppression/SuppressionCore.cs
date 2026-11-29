@@ -54,11 +54,26 @@ namespace PaviseApp
         {
             FailureBudget budget = FailureBudgetFor(entry, action);
             if (completed) { budget.Failures = 0; budget.NotBefore = 0; return; }
+            bool wasExhausted = budget.Failures >= ProtectedBackoffMax;
             budget.Failures = Math.Min(ProtectedBackoffMax, budget.Failures + 1);
             budget.NotBefore = budget.Failures >= ProtectedBackoffMax ? DateTime.MaxValue.Ticks : notBefore;
             ReportFailureBudget(entry, action, budget);
+            if (action == "reconcile")
+            {
+                if (!wasExhausted && budget.Failures == ProtectedBackoffMax)
+                {
+                    SuccessLogBatch.FlushPending();
+                    Logger.Error(() => Logger.Format("后台压制复核失败 目标={0}/{1} 阶段={2} 连续 {3} 次未能应用或验证进程设置",
+                        "Suppression reconcile failed target={0}/{1} phase={2} process settings could not be applied or verified after {3} attempts",
+                        entry.Name, entry.Creation, PerformanceTuning.RecoveryCycleSerial, budget.Failures));
+                }
+                return;
+            }
+            if (wasExhausted) return;
             SuccessLogBatch.FlushPending();
-            Logger.Log(() => Logger.Format("后台压制 {0}：目标={1}/{2} 阶段={3} 尝试={4}/8；保留所有权", "Suppression {0}: target={1}/{2} phase={3} attempt={4}/8; ownership retained", action, entry.Name, entry.Creation, PerformanceTuning.RecoveryCycleSerial, budget.Failures));
+            string message = Logger.Format("后台压制 {0}：目标={1}/{2} 阶段={3} 尝试={4}/8；保留所有权", "Suppression {0}: target={1}/{2} phase={3} attempt={4}/8; ownership retained", action, entry.Name, entry.Creation, PerformanceTuning.RecoveryCycleSerial, budget.Failures);
+            if (budget.Failures == ProtectedBackoffMax) Logger.Error(message);
+            else Logger.Info(message);
         }
 
         internal void ObserveTargetExit(int pid, long birth)
@@ -171,7 +186,6 @@ namespace PaviseApp
             public bool ResourceJobRestoringProcess, ResourceJobOnlyIo;
             // 本方开始压这个进程的时间 用 FILETIME 只有之后新建的子孙才可能继承到被压的值 崩溃恢复载入的条目为 0
             public long PressedSince;
-            public Dictionary<int, long> InheritanceChecks;
             public string BackgroundAffinityDetail;
 
             // Reasons 清空后及持久日志中 仍保留反作弊放置所有权

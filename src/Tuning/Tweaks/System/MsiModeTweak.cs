@@ -161,11 +161,12 @@ namespace PaviseApp
                     }
                     else
                     {
-                        Logger.Log(() => Lang.T("log.msimodetweak.2") + item.Description);
+                        Logger.Info(() => Lang.T("log.msimodetweak.2") + item.Description);
                     }
                 }
                 if (list2.Count == 0)
                 {
+                    Logger.Error("显卡 MSI 修复未生效", "GPU MSI repair did not take effect");
                     return false;
                 }
                 if (!Settings.SaveStr("MsiList", string.Join(";", list2.ToArray())))
@@ -174,11 +175,11 @@ namespace PaviseApp
                     {
                         Reg(item2).Restore();
                     }
-                    Logger.Log(() => Lang.T("log.msimodetweak.3"));
+                    Logger.Error(() => Lang.T("log.msimodetweak.3"));
                     return false;
                 }
                 Settings.Save(FlagKey, true);
-                Logger.Log(() => Lang.T("log.msimodetweak.4") + list2.Count + Lang.T("log.msimodetweak.5"));
+                Logger.Warn(() => Lang.T("log.msimodetweak.4") + list2.Count + Lang.T("log.msimodetweak.5"));
                 return true;
             }
         }

@@ -44,6 +44,15 @@ namespace PaviseApp
             return ParseAndVerify(manifestText, TrustedPublicKeyXml, DateTime.UtcNow);
         }
 
+        // 事务受理时已验过有效期 安装和启动确认只验签名和内容 免得清单在中途过期把装好的更新卡住
+        internal static SelfUpdatePackage ParseAndVerifyAccepted(string manifestText)
+        {
+#if PAVISE_SELFTEST
+            if (FixturePublicKeyXml != null) return ParseAndVerify(manifestText, FixturePublicKeyXml, DateTime.MinValue);
+#endif
+            return ParseAndVerify(manifestText, TrustedPublicKeyXml, DateTime.MinValue);
+        }
+
 #if PAVISE_SELFTEST
         internal
 #else

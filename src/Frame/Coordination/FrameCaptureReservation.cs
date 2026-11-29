@@ -13,7 +13,8 @@ namespace PaviseApp
         internal const int Canceled = 995;
         private const string LedgerMutex = @"Global\Pavise_FrameCaptureReservation";
         private const int LedgerError = 5, Busy = 170, InvalidReceipt = 13;
-        private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan IdleRetryInterval = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan GameRetryInterval = TimeSpan.FromSeconds(60);
         // GameMode sync only publishes requests
         // Capture gate precedes state  state can enter requests or the ledger mutex
         // Requests never enters state or runs ETW  capture admission is checked outside state
@@ -25,11 +26,18 @@ namespace PaviseApp
         private static FrameCoordinationTrace.Reservation reservation;
         private static string receipt;
         private static Timer retry;
+        private static TimeSpan retryInterval;
         private static bool running, requestWorkerQueued, requestPending, attemptPending, startupPending;
-        private static volatile bool wanted;
+        private static volatile bool wanted, gameRunning;
+        private static bool unfulfilledRequest;
         private static bool suspended, retiring, releaseRetryQueued;
         private static CaptureLease active;
-        private static long nextFailureLog;
+        private static string reserveFailureOperation;
+        private static int reserveFailureCode, releaseError;
+        private static bool releaseFailureReported;
+        private static long acquisitionVersion;
+
+        internal static long AcquisitionVersion { get { return Interlocked.Read(ref acquisitionVersion); } }
 
         private static bool ReadOwnerLocked()
         {
@@ -94,24 +102,33 @@ namespace PaviseApp
 
         internal static CaptureLease Acquire(Func<bool> alive, out int error)
         {
+            long version;
+            return Acquire(alive, out error, out version);
+        }
+
+        internal static CaptureLease Acquire(Func<bool> alive, out int error, out long version)
+        {
             IDisposable gate = Enter(() => !alive());
             error = gate == null ? Canceled : NoSystemSlot;
+            version = 0;
             if (gate == null) return null;
             try
             {
                 lock (state)
                 {
+                    version = acquisitionVersion;
                     if (!wanted || suspended) return null;
                     if (ReservationMissing)
                     {
                         int attempt = AttemptLocked();
                         if (attempt != 0) { error = attempt; return null; }
+                        version = acquisitionVersion;
                         if (!wanted || ReservationMissing) return null;
                     }
                     error = reservation.VerifyIdle();
                     if (error != 0)
                     {
-                        NoteFailureLocked("verify", error);
+                        RecordReserveFailureLocked("verify", error);
                         if (RetireLocked()) AttemptLocked();
                         else SetRetryLocked();
                         return null;
@@ -131,7 +148,7 @@ namespace PaviseApp
             {
                 if (running) return;
                 running = true;
-                wanted = enabled;
+                wanted = unfulfilledRequest = enabled;
                 startupPending = true;
                 QueueRequestLocked(enabled);
             }
@@ -143,6 +160,7 @@ namespace PaviseApp
             {
                 if (!running || wanted == enabled) return;
                 wanted = enabled;
+                if (enabled) unfulfilledRequest = true;
                 QueueRequestLocked(enabled);
             }
         }
@@ -150,7 +168,20 @@ namespace PaviseApp
         internal static void OnGameStarted()
         {
             lock (requests)
+            {
+                gameRunning = true;
                 if (running && wanted) QueueRequestLocked(true);
+            }
+        }
+
+        internal static void OnGameEnded()
+        {
+            lock (requests)
+            {
+                if (!gameRunning) return;
+                gameRunning = false;
+                if (running && wanted) QueueRequestLocked(false);
+            }
         }
 
         internal static void RequestStopRuntime()
@@ -158,7 +189,7 @@ namespace PaviseApp
             lock (requests)
             {
                 if (!running) return;
-                running = wanted = false;
+                running = wanted = gameRunning = false;
                 QueueRequestLocked(false);
             }
         }
@@ -213,12 +244,14 @@ namespace PaviseApp
                         if (ReleaseLocked() && startup) RecoverRecordedLocked();
                     }
                     else if (attempt) AttemptLocked();
+                    else SetRetryLocked();
                 }
             }
         }
 
         private static bool ReleaseLocked()
         {
+            FinishReservationRequestLocked();
             bool settled = active == null && !suspended && RetireLocked();
             if (!settled && retiring && !suspended && active == null) RetryReleaseLocked();
             SetRetryLocked();
@@ -236,7 +269,12 @@ namespace PaviseApp
                 {
                     releaseRetryQueued = false;
                     if (!retiring || suspended || active != null) return;
-                    RetireLocked();
+                    if (!RetireLocked() && !wanted && !releaseFailureReported)
+                    {
+                        releaseFailureReported = true;
+                        Logger.Error(Logger.Format("系统采样名额最终释放失败 错误码={0}",
+                            "System trace reservation release failed after retry code={0}", releaseError));
+                    }
                     SetRetryLocked();
                 }
             });
@@ -249,11 +287,7 @@ namespace PaviseApp
                 if (active != null || reservation == null || suspended || !reservation.OwnsSession)
                     return false;
                 int code = WithLedger(StopSessionLocked);
-                if (code != 0)
-                {
-                    NoteFailureLocked("lend", code);
-                    return false;
-                }
+                if (code != 0) return false;
                 suspended = true;
                 SetRetryLocked();
                 return true;
@@ -281,11 +315,7 @@ namespace PaviseApp
         }
 
         private static bool RecoverRecordedLocked()
-        {
-            int code = WithLedger(RecoverLocked);
-            if (code != 0) NoteFailureLocked("recover", code);
-            return code == 0;
-        }
+        { return WithLedger(RecoverLocked) == 0; }
 
         private static int AttemptLocked()
         {
@@ -293,7 +323,17 @@ namespace PaviseApp
             if (wanted && !suspended && active == null && ReservationMissing)
             {
                 code = WithLedger(ReserveLocked);
-                if (code != 0) NoteFailureLocked("reserve", code);
+                if (code != 0) RecordReserveFailureLocked("reserve", code);
+                else
+                {
+                    lock (requests) unfulfilledRequest = false;
+                    Interlocked.Increment(ref acquisitionVersion);
+                    if (reserveFailureCode != 0)
+                        Logger.Info(Logger.Format("已恢复系统采样名额 上次失败操作={0} 错误码={1}",
+                            "System trace reservation restored lastOperation={0} lastCode={1}",
+                            reserveFailureOperation, reserveFailureCode));
+                    reserveFailureCode = 0;
+                }
             }
             SetRetryLocked();
             return code;
@@ -319,9 +359,8 @@ namespace PaviseApp
         private static bool RetireLocked()
         {
             if (reservation == null && receipt == null) return true;
-            int code = WithLedger(StopOwnedLocked);
-            retiring = code != 0;
-            if (retiring) NoteFailureLocked("release", code);
+            releaseError = WithLedger(StopOwnedLocked);
+            retiring = releaseError != 0;
             return !retiring;
         }
 
@@ -331,7 +370,7 @@ namespace PaviseApp
             if (status != 0) return status;
             if (receipt != null && !ClearReceipt(receipt)) return LedgerError;
             receipt = null;
-            retiring = false;
+            retiring = releaseFailureReported = false;
             return 0;
         }
 
@@ -402,10 +441,14 @@ namespace PaviseApp
                 if (retry != null) retry.Dispose();
                 retry = null;
             }
-            else if (retry == null)
+            else
             {
+                TimeSpan interval = gameRunning ? GameRetryInterval : IdleRetryInterval;
+                if (retry != null && retryInterval == interval) return;
+                if (retry != null) retry.Dispose();
+                retryInterval = interval;
                 Timer timer = null;
-                timer = new Timer(delegate { Retry(timer); }, null, RetryInterval, Timeout.InfiniteTimeSpan);
+                timer = new Timer(delegate { Retry(timer); }, null, interval, Timeout.InfiniteTimeSpan);
                 retry = timer;
             }
         }
@@ -421,13 +464,29 @@ namespace PaviseApp
             }
         }
 
-        private static void NoteFailureLocked(string operation, int code)
+        private static void RecordReserveFailureLocked(string operation, int code)
         {
-            long now = Stopwatch.GetTimestamp();
-            if (now < nextFailureLog) return;
-            nextFailureLog = now + Stopwatch.Frequency * 60;
-            Logger.Warn(Logger.Format("游戏线程提优系统采样会话失败 操作={0} 错误码={1}",
-                "Game thread boost system trace session failed operation={0} code={1}", operation, code));
+            reserveFailureOperation = operation;
+            reserveFailureCode = code;
+        }
+
+        private static void FinishReservationRequestLocked()
+        {
+            bool canceled;
+            lock (requests)
+            {
+                if (wanted) return;
+                canceled = unfulfilledRequest && !suspended && active == null && ReservationMissing;
+                unfulfilledRequest = false;
+            }
+            if (reserveFailureCode == 0)
+            {
+                if (canceled) Logger.Info("系统采样名额预留已取消", "System trace reservation canceled");
+                return;
+            }
+            Logger.Info(Logger.Format("系统采样名额最终预留失败 操作={0} 错误码={1}",
+                "System trace reservation ended without a slot operation={0} code={1}", reserveFailureOperation, reserveFailureCode));
+            reserveFailureCode = 0;
         }
 
 #if PAVISE_SELFTEST
@@ -436,6 +495,7 @@ namespace PaviseApp
             return SpinWait.SpinUntil(delegate { lock (requests) return !requestWorkerQueued; }, timeout);
         }
         internal static bool RetryPendingForTest { get { lock (state) return retry != null; } }
+        internal static TimeSpan RetryIntervalForTest { get { lock (state) return retry == null ? TimeSpan.Zero : retryInterval; } }
         internal static void RetryForTest() { lock (state) Retry(retry); }
 #endif
     }

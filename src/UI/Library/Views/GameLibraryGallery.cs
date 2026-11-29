@@ -1,12 +1,48 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace PaviseApp
 {
     internal sealed class GameLibraryGallery : Panel
     {
+        internal delegate bool IconCacheLookup(string path, out Bitmap icon);
+
+        private sealed class ArtworkQueue
+        {
+            private readonly HashSet<string> pending;
+            private readonly SemaphoreSlim slots;
+
+            internal ArtworkQueue(StringComparer comparer, int concurrency)
+            {
+                pending = new HashSet<string>(comparer);
+                slots = new SemaphoreSlim(concurrency);
+            }
+
+            internal void Enqueue(string key, Action load, Action loaded)
+            {
+                lock (pending)
+                {
+                    if (!pending.Add(key)) return;
+                }
+                Task.Run(async delegate
+                {
+                    await slots.WaitAsync().ConfigureAwait(false);
+                    try { load(); }
+                    catch { return; }
+                    finally
+                    {
+                        lock (pending) pending.Remove(key);
+                        slots.Release();
+                    }
+                    loaded();
+                });
+            }
+        }
+
         private readonly List<GameLibraryItem> items = new List<GameLibraryItem>();
 
         private readonly List<GameLibraryTile> cards = new List<GameLibraryTile>();
@@ -41,9 +77,59 @@ namespace PaviseApp
 
         private GameLibraryTile expandedCard;
 
+        private readonly ArtworkQueue iconLoads = new ArtworkQueue(StringComparer.OrdinalIgnoreCase, 2);
+        private readonly ArtworkQueue coverLoads = new ArtworkQueue(StringComparer.Ordinal, 1);
+        private volatile bool artworkClosed;
+
         public Func<string, Bitmap> IconProvider;
 
-        public Func<GameProfile, GameCoverStore.Lease> CoverProvider;
+        internal IconCacheLookup CachedIconLookup;
+
+        private Bitmap GetCachedIcon(string path)
+        {
+            Bitmap icon;
+            if (CachedIconLookup != null && CachedIconLookup(path, out icon)) return icon;
+            Func<string, Bitmap> load = IconProvider;
+            if (load != null && !string.IsNullOrEmpty(path) && IsHandleCreated)
+                iconLoads.Enqueue(path, delegate { if (!artworkClosed) load(path); },
+                    delegate { InvalidateArtwork(path, true); });
+            return null;
+        }
+
+        private GameCoverStore.Lease GetCachedCover(GameProfile profile)
+        {
+            GameCoverStore.Lease lease;
+            if (GameCoverStore.TryAcquireCached(profile, out lease)) return lease;
+            if (!IsHandleCreated) return null;
+            string id = profile.Id;
+            coverLoads.Enqueue(id, delegate
+            {
+                if (!artworkClosed)
+                    using (GameCoverStore.Acquire(new GameProfile { Id = id })) { }
+            }, delegate { InvalidateArtwork(id, false); });
+            return null;
+        }
+
+        private void InvalidateArtwork(string key, bool icon)
+        {
+            if (artworkClosed) return;
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    if (artworkClosed || !IsHandleCreated) return;
+                    foreach (GameLibraryTile card in cards)
+                    {
+                        GameProfile profile = card.Item == null ? null : card.Item.Profile;
+                        if (profile != null && card.Visible && card.Bounds.IntersectsWith(ClientRectangle)
+                            && string.Equals(key, icon ? profile.ExecutablePath : profile.Id,
+                                icon ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                            card.Invalidate();
+                    }
+                });
+            }
+            catch (InvalidOperationException) { }
+        }
 
         public Action<Control, GameLibraryItem> ConfigurationRefresher { get; set; }
 
@@ -271,6 +357,8 @@ namespace PaviseApp
                 if (itemsChanged)
                 {
                     expandedCard = null;
+                    // 共享提示框会一直引用已释放的旧卡片 整批重建前先解除 新卡片创建时重新登记
+                    tips.RemoveAll();
                     foreach (GameLibraryTile card in cards)
                     {
                         card.Dispose();
@@ -344,8 +432,8 @@ namespace PaviseApp
             {
                 TabIndex = index
             };
-            card.IconProvider = IconProvider;
-            card.CoverProvider = CoverProvider;
+            card.CachedIconProvider = GetCachedIcon;
+            card.CachedCoverProvider = GetCachedCover;
             UpdateConfigurationAction(card);
             card.SelectionRequested += delegate
             {
@@ -384,8 +472,6 @@ namespace PaviseApp
         {
             for (int i = 0; i < cards.Count; i++)
             {
-                cards[i].IconProvider = IconProvider;
-                cards[i].CoverProvider = CoverProvider;
                 UpdateConfigurationAction(cards[i]);
                 cards[i].Selected = i == selectedIndex;
                 cards[i].RefreshModel();
@@ -780,6 +866,7 @@ namespace PaviseApp
         {
             if (disposing)
             {
+                artworkClosed = true;
                 expandedCard = null;
                 tips.Dispose();
             }

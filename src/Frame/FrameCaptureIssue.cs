@@ -16,6 +16,7 @@ namespace PaviseApp
         DecodeFailed,
         CpuBudget,
         CaptureFailed,
-        SystemEventBudget
+        SystemEventBudget,
+        ForegroundInterrupted
     }
 }

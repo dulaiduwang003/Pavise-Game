@@ -12,6 +12,7 @@ namespace PaviseApp
         internal static readonly List<string> Warnings = new List<string>();
         internal static readonly List<string> Records = new List<string>();
         internal static void Warn(string text) { Warnings.Add(text); }
+        internal static void Info(Func<string> build) { Log(build()); }
         internal static void Log(string text) { Records.Add(text); }
     }
     // 辅助进程的语言靠环境变量从父进程带过来 测试只登记中英两种

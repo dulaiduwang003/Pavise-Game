@@ -39,6 +39,7 @@ namespace PaviseApp
     {
         private readonly IRendererProbeHost host;
         private readonly ProcessActionFailureBudget failureBudget = new ProcessActionFailureBudget();
+        private readonly RendererProbeLogFilter probeLog = new RendererProbeLogFilter();
         private int gpuSamplingBusy;
         private int validationBusy;
         private int activityBusy;
@@ -48,6 +49,7 @@ namespace PaviseApp
         private int activityEpoch;
         private long activityWaitLogMs;
         private long activityBudgetNextMs;
+        private GameDetection queuedPresentProof;
 
         internal RendererProbeCoordinator(IRendererProbeHost host)
         {
@@ -118,13 +120,22 @@ namespace PaviseApp
                     PresentActivitySample presents = null;
                     bool identityValid = false;
                     bool sampled = false;
-                    Func<bool> func = () => ticket.Canceled || !host.RendererEpochCurrent(epoch);
+                    bool consecutivePresentProof = false, consecutiveGpuOnly = false;
+                    bool foregroundLost = false;
+                    RendererFileStamp proofFile = null;
+                    Func<bool> func = delegate
+                    {
+                        if (ticket.Canceled || !host.RendererEpochCurrent(epoch) || foregroundLost) return true;
+                        foregroundLost = host.RendererForegroundPid() != ticket.Detection.RendererPid;
+                        return foregroundLost;
+                    };
                     try
                     {
                         if (!func() && host.VerifyRendererCandidate(ticket.Detection))
                         {
+                            proofFile = RendererFileStamp.Read(ticket.Detection.RendererPath);
                             sampled = true;
-                            GameMode.ObserveEntryWindows(ticket.Detection, host.RendererGpuProofRequired(ticket.Detection), func, delegate
+                            GameMode.ObserveEntryWindowsWithEvidence(ticket.Detection, host.RendererGpuProofRequired(ticket.Detection), func, delegate
                             {
                                 // 画面提交与 GPU 使用率采用同一观测窗口
                                 IDictionary<int, double> windowUtilization = null;
@@ -145,11 +156,11 @@ namespace PaviseApp
                                 finally
                                 {
                                     if (presentWindow != null) GameMode.WaitRendererPresentWindow(presentWindow, func);
-                                    windowPresents = GameMode.FinishRendererPresent(failureBudget, ticket.Detection, capture, presentFailure);
+                                    windowPresents = GameMode.FinishRendererPresent(failureBudget, ticket.Detection, capture, presentFailure, func);
                                 }
                                 return new KeyValuePair<IDictionary<int, double>, PresentActivitySample>(windowUtilization, windowPresents);
-                            }, out utilization, out presents);
-                            identityValid = !func() && host.VerifyRendererCandidate(ticket.Detection) && host.RendererForegroundPid() == ticket.Detection.RendererPid;
+                            }, out utilization, out presents, out consecutivePresentProof, out consecutiveGpuOnly);
+                            identityValid = !func() && host.VerifyRendererCandidate(ticket.Detection);
                         }
                     }
                     catch
@@ -157,12 +168,14 @@ namespace PaviseApp
                     }
                     finally
                     {
-                        if (sampled && !func())
+                        bool canceled = func();
+                        if (sampled && !canceled)
                         {
                             if (utilization == null && (presents == null || !presents.Valid)) RecordProbeFailure(ticket, "capture");
                         }
                         bool gpuRequired = host.RendererGpuProofRequired(ticket.Detection);
-                        RendererProof verdict = host.Handoff.Complete(ticket, utilization, presents, identityValid, host.RendererNowMs(), gpuRequired);
+                        RendererProof verdict = host.Handoff.Complete(ticket, utilization, presents, identityValid && !canceled,
+                            host.RendererNowMs(), gpuRequired, consecutivePresentProof, proofFile, consecutiveGpuOnly);
                         if (sampled) LogProbe(ticket.Detection, verdict, utilization, presents, gpuRequired);
                         Interlocked.Exchange(ref gpuSamplingBusy, 0);
                         if (!host.Stopping && host.GuardEnabled)
@@ -184,7 +197,7 @@ namespace PaviseApp
                 Interlocked.Exchange(ref gpuSamplingBusy, 0);
             }
         }
-        private static void LogProbe(GameDetection candidate, RendererProof verdict, IDictionary<int, double> utilization, PresentActivitySample presents, bool gpuRequired)
+        private void LogProbe(GameDetection candidate, RendererProof verdict, IDictionary<int, double> utilization, PresentActivitySample presents, bool gpuRequired)
         {
             if (candidate == null) return;
             int bestPid = 0, bestFrames = 0;
@@ -198,8 +211,8 @@ namespace PaviseApp
                     + " familyBest=" + (bestPid > 0 ? bestPid + ":" + bestFrames : "none") + " presenters=" + presents.ProcessCount
                     + (presents.Events < 0 ? "" : " events=" + presents.Events)
                 : "unavailable=" + presents.Failure;
-            string line = RendererProbeLogFilter.Filter(Logger.Text("渲染进程探测 ", "RENDERER probe ") + candidate.RendererName + Logger.Text(" 进程编号=", " pid=") + candidate.RendererPid + Logger.Text(" 结论=", " verdict=") + verdict.ToString().ToLowerInvariant()
-                + Logger.Text(" GPU三维占用=", " gpu3d=") + gpuText + " " + presentText + (gpuRequired ? Logger.Text(" 需GPU证据=是", " gpuRequired=yes") : ""), Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency);
+            string line = probeLog.Filter(candidate.RendererPid, candidate.RendererCreation, verdict, Logger.Text("渲染进程探测 ", "RENDERER probe ") + candidate.RendererName + Logger.Text(" 进程编号=", " pid=") + candidate.RendererPid + Logger.Text(" 结论=", " verdict=") + verdict.ToString().ToLowerInvariant()
+                + Logger.Text(" GPU三维占用=", " gpu3d=") + gpuText + " " + presentText + (gpuRequired ? Logger.Text(" 需GPU证据=是", " gpuRequired=yes") : ""));
             if (line != null) Logger.Info(line);
         }
         private void RecordProbeFailure(RendererProbeTicket ticket, string stage)
@@ -207,7 +220,9 @@ namespace PaviseApp
             if (ticket.Canceled) return;
             GameDetection target = ticket.Detection;
             int count = failureBudget.Failed(target.RendererPid, target.RendererCreation, target.RendererPath, "probe");
-            Logger.Warn(Logger.Format("渲染进程 GPU 探测失败={0}/3 步骤={1} 进程编号={2}", "Renderer GPU probe failure={0}/3 stage={1} pid={2}", count, stage, target.RendererPid));
+            string line = Logger.Format("渲染进程 GPU 探测失败={0}/3 步骤={1} 进程编号={2}", "Renderer GPU probe failure={0}/3 stage={1} pid={2}", count, stage, target.RendererPid);
+            if (count == 3) Logger.Warn(line);
+            else Logger.Info(line);
         }
         internal void QueueObservationValidation()
         {
@@ -270,11 +285,20 @@ namespace PaviseApp
                 return;
             }
             if (!string.Equals(selected.RendererPath, selected.Profile.ExecutablePath, StringComparison.OrdinalIgnoreCase)) return;
+            bool explicitlyForced = selected.Profile.ForceTrigger && selected.RendererUserSelected;
             int rendererForegroundPidResult = host.RendererForegroundPid();
-            if ((rendererForegroundPidResult == selected.RendererPid) ? host.HasRendererObservation(selected.Profile) : host.RendererObservations.Has(selected.Profile.Id, selected.Profile.ExecutablePath))
+            if ((rendererForegroundPidResult == selected.RendererPid) ? host.HasRendererObservation(selected.Profile)
+                : (explicitlyForced ? host.RendererObservations.Has(selected.Profile.Id, selected.Profile.ExecutablePath)
+                    : host.RendererObservations.HasPresentProof(selected.Profile.Id, selected.Profile.ExecutablePath)))
             {
                 return;
             }
+            if (rendererForegroundPidResult == selected.RendererPid && HasFreshPresentProof(selected))
+            {
+                QueuePresentProof(selected, host.RendererHandoffEpoch);
+                return;
+            }
+            if (!explicitlyForced) return;
             long rendererNowMsResult = host.RendererNowMs();
 #if PAVISE_SELFTEST
             if (ObservationNowForTest != null) rendererNowMsResult = ObservationNowForTest();
@@ -460,6 +484,59 @@ namespace PaviseApp
                     TraceObservationWait(selected, rendererNowMsResult, "SamplingBusy", "owner=gpu");
                 }
             }
+        }
+        private bool HasFreshPresentProof(GameDetection target)
+        {
+            long now = host.RendererNowMs();
+            long expiry = target.RendererGpuProofExpiresMs;
+            return target.RendererPresentConfirmed && target.RendererPresentProofFile != null
+                && expiry > 0 && now <= expiry && now >= expiry - RendererHandoffTracker.ProofLifetimeMs;
+        }
+
+        private void QueuePresentProof(GameDetection target, int epoch)
+        {
+            if (RendererHandoffTracker.SameIdentity(queuedPresentProof, target)
+                && RendererHandoffTracker.SameProfile(queuedPresentProof.Profile, target.Profile)
+                && queuedPresentProof.RendererGpuProofExpiresMs == target.RendererGpuProofExpiresMs) return;
+            if (Interlocked.CompareExchange(ref activityBusy, 1, 0) != 0) return;
+            try
+            {
+                target = queuedPresentProof = RendererHandoffTracker.Copy(target);
+                if (ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string reason = "Canceled", detail = null;
+                    try
+                    {
+                        RendererObservationWriteResult result;
+                        lock (host.Sync)
+                        {
+                            if (!host.RendererEpochCurrent(epoch)) return;
+                            GameProfile profile = host.FindProfileLocked(target.Profile.Id);
+                            if (!RendererHandoffTracker.SameProfile(profile, target.Profile)) { reason = "ProfileChanged"; return; }
+                            if (!RendererHandoffTracker.SameIdentity(host.ActiveDetection, target)) { reason = "ActiveChanged"; return; }
+                            if (host.RendererForegroundPid() != target.RendererPid) { reason = "ForegroundChanged"; return; }
+                            if (!HasFreshPresentProof(target)) { reason = "ProofExpired"; return; }
+                            if (!host.VerifyRendererCandidate(target)) { reason = "IdentityUnavailable"; return; }
+                            result = host.RendererObservations.RecordActivityWithResult(profile.Id, target.RendererPath,
+                                RendererObservationEvidence.PresentAndGpu, target.RendererPresentProofGpu, target.RendererPresentProofFile);
+                        }
+                        reason = result.ToString();
+                        if (result == RendererObservationWriteResult.Recorded) host.RaiseLibraryChanged();
+                    }
+                    catch (Exception error) { reason = "Error"; detail = error.GetType().Name; }
+                    finally
+                    {
+                        host.TraceRendererObservation(target, reason, detail ?? "evidence=present+gpu");
+                        // 没写成就放开去重 证据有效期内的下一轮还能再写
+                        if (reason != "Recorded") Interlocked.CompareExchange(ref queuedPresentProof, null, target);
+                        Interlocked.Exchange(ref activityBusy, 0);
+                    }
+                })) return;
+                host.TraceRendererObservation(target, "QueueFailed", "evidence=present+gpu");
+            }
+            catch (Exception error) { host.TraceRendererObservation(target, "QueueFailed", error.GetType().Name); }
+            Interlocked.CompareExchange(ref queuedPresentProof, null, target);
+            Interlocked.Exchange(ref activityBusy, 0);
         }
         private void TraceObservationWait(GameDetection target, long now, string reason, string detail)
         {

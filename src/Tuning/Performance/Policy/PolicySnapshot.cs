@@ -85,11 +85,6 @@ namespace PaviseApp
             }
         }
 
-        internal int BackgroundGovernanceMode
-        {
-            get { return BackgroundGovernancePolicy.Parse(ValueOf(PolicyCatalog.KeyBackgroundGovernance)); }
-        }
-
         public bool WideBackgroundScope
         {
             get

@@ -67,6 +67,8 @@ namespace PaviseApp
 
             public int QoSState = -1;
 
+            public bool OwnsIo, OwnsQos;
+
             public bool PlacementYielded;
 
             public bool PlacementTracked;
@@ -92,6 +94,8 @@ namespace PaviseApp
         private static extern uint GetProcessId(IntPtr handle);
 
         private static readonly object sync = new object();
+
+        private static bool corruptBoostReceiptLogged;
 
         private static readonly Dictionary<int, long> owned = new Dictionary<int, long>();
 
@@ -146,6 +150,58 @@ namespace PaviseApp
                 if (entry == null) return true;
                 gpuLeases[GpuLeaseKey(entry)] = entry.GpuLease;
                 return entry.GpuLease.Restore(handle, () => Native.QueryProcessIdentityState(handle, creation), () => SaveEntries(entries));
+            }
+        }
+
+        internal static bool BeginBoostResource(int pid, long creation, string action, long current)
+        {
+            lock (sync)
+            {
+                long ownerBirth;
+                if (!owned.TryGetValue(pid, out ownerBirth) || ownerBirth != creation) return false;
+                List<BoostEntry> entries = LoadEntries();
+                BoostEntry entry = entries == null ? null : FindEntry(entries, pid, creation);
+                if (entry == null) return false;
+                if (action == "GameIoPriority")
+                {
+                    if (entry.OwnsIo) return true;
+                    entry.Io = (int)current;
+                    entry.OwnsIo = true;
+                }
+                else if (action == "GameEcoQoS")
+                {
+                    if (entry.OwnsQos) return true;
+                    entry.QoSControl = (int)(current >> 32);
+                    entry.QoSState = (int)current;
+                    entry.OwnsQos = true;
+                }
+                else return false;
+                return SaveEntries(entries);
+            }
+        }
+
+        internal static bool RestoreBoostResource(int pid, long creation, string action, Func<long, bool> restore)
+        {
+            lock (sync)
+            {
+                List<BoostEntry> entries = LoadEntries();
+                if (entries == null) return false;
+                BoostEntry entry = FindEntry(entries, pid, creation);
+                if (entry == null) return true;
+                if (action == "GameIoPriority")
+                {
+                    if (!entry.OwnsIo) return true;
+                    if (!restore(entry.Io)) return false;
+                    entry.OwnsIo = false;
+                }
+                else if (action == "GameEcoQoS")
+                {
+                    if (!entry.OwnsQos) return true;
+                    if (!restore(((long)entry.QoSControl << 32) | (uint)entry.QoSState)) return false;
+                    entry.OwnsQos = false;
+                }
+                else return false;
+                return SaveEntries(entries);
             }
         }
 
@@ -618,7 +674,8 @@ namespace PaviseApp
                     }
                     bool placementRestored = !item.PlacementTracked || item.PlacementYielded || (RestoreOwnedAffinity(intPtr, affinity, item.AppliedAffinity) && RestoreOwnedAffinity(intPtr, affinity, item.PreviousAffinity));
                     // 游戏页优先级不在治理范围内 旧记录也只恢复受管的字段
-                    bool restored = SuppressionCore.RestoreValues(intPtr, item.Priority, affinity, item.Io, -1, CpuTopology.AllMask, cpuSets, item.QoSControl, item.QoSState, -1, -1, !item.PlacementTracked && !item.PlacementYielded, false, false) && placementRestored;
+                    bool restored = SuppressionCore.RestoreValues(intPtr, item.Priority, affinity, item.Io, -1, CpuTopology.AllMask, cpuSets, item.QoSControl, item.QoSState, -1, -1, !item.PlacementTracked && !item.PlacementYielded, false, false, false, false) && placementRestored;
+                    restored &= HealBoostResources(intPtr, item, list);
                     gpuLeases[GpuLeaseKey(item)] = item.GpuLease;
                     bool gpuRestored = item.GpuLease.Restore(intPtr, () => Native.QueryProcessIdentityState(intPtr, item.Creation), () => SaveEntries(list));
                     restored &= gpuRestored;
@@ -648,12 +705,34 @@ namespace PaviseApp
             Settings.SaveStr(KBoostNames, "");
             if (processedCount > 0)
             {
-                Logger.Warn(Lang.T("log.crashguard.1") + processedCount + Lang.T("log.crashguard.2"));
+                Logger.Success(() => Lang.T("log.crashguard.1") + processedCount + Lang.T("log.crashguard.2"));
             }
             if (list2.Count > 0)
             {
                 Logger.Warn(Lang.T("log.crashguard.3") + list2.Count + Lang.T("log.crashguard.4"));
             }
+        }
+
+        private static bool HealBoostResources(IntPtr handle, BoostEntry entry, List<BoostEntry> entries)
+        {
+            bool hadIo = entry.OwnsIo, hadQos = entry.OwnsQos;
+            if (hadIo)
+            {
+                int io = entry.Io >= 0 ? entry.Io : 2;
+                if (Native.QueryIoPriority(handle) == io || Native.TrySetIoPriority(handle, io) && Native.QueryIoPriority(handle) == io)
+                    entry.OwnsIo = false;
+            }
+            if (hadQos)
+            {
+                int control = Math.Max(0, entry.QoSControl), state = Math.Max(0, entry.QoSState);
+                int observedControl, observedState;
+                if (!Native.PowerThrottlingSupported || (Native.TryQueryPowerThrottling(handle, out observedControl, out observedState)
+                    && observedControl == control && observedState == state) || (Native.RestorePowerThrottling(handle, control, state)
+                    && Native.TryQueryPowerThrottling(handle, out observedControl, out observedState) && observedControl == control && observedState == state))
+                    entry.OwnsQos = false;
+            }
+            if ((hadIo != entry.OwnsIo || hadQos != entry.OwnsQos) && !SaveEntries(entries)) return false;
+            return !entry.OwnsIo && !entry.OwnsQos;
         }
 
         private static void HealPriorityOrphans(List<BoostEntry> baseline)
@@ -738,6 +817,19 @@ namespace PaviseApp
             {
                 string message;
                 if (!Settings.TryLoadStr(KBoostEntries, out message) || message == null) return null;
+                List<BoostEntry> entries = ParseLegacyEntries(message);
+                if (entries == null && !corruptBoostReceiptLogged)
+                    Logger.Error(Logger.Format("提优回执 {0} 格式无效，提优与恢复已阻断", "Boost receipt {0} has invalid data; boost and restore blocked", KBoostEntries));
+                corruptBoostReceiptLogged = entries == null;
+                return entries;
+            }
+            catch { return null; }
+        }
+
+        private static List<BoostEntry> ParseLegacyEntries(string message)
+        {
+            try
+            {
                 List<BoostEntry> list = new List<BoostEntry>();
                 HashSet<string> identities = new HashSet<string>(StringComparer.Ordinal);
                 foreach (string line in message.Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries))
@@ -750,9 +842,17 @@ namespace PaviseApp
                         if (gpuLease == null) return null;
                         Array.Resize(ref fields, fields.Length - 2);
                     }
+                    int resources = 3;
+                    if (fields.Length >= 11 && fields[fields.Length - 2] == "resources-v1")
+                    {
+                        if (!int.TryParse(fields[fields.Length - 1], out resources) || resources < 0 || resources > 3) return null;
+                        Array.Resize(ref fields, fields.Length - 2);
+                    }
                     int oldCount = fields.Length;
                     if (oldCount != 9 && oldCount != 11 && oldCount != 12 && oldCount != 14 && oldCount != 15) return null;
                     BoostEntry entry = new BoostEntry();
+                    entry.OwnsIo = (resources & 1) != 0;
+                    entry.OwnsQos = (resources & 2) != 0;
                     // 保留旧字段位置 免得后面的 GPU 字段 CPU Sets 字段和恢复归属错位 页值只占位 不参与恢复
                     int retiredPage;
                     if (!int.TryParse(fields[0], out entry.Pid) || entry.Pid <= 0
@@ -787,7 +887,8 @@ namespace PaviseApp
                 }
                 return list;
             }
-            catch { return null; }
+            catch (FormatException) { return null; }
+            catch (ArgumentException) { return null; }
         }
 
         private static bool SaveEntries(List<BoostEntry> entries)
@@ -797,7 +898,8 @@ namespace PaviseApp
             List<string> list = new List<string>();
             foreach (BoostEntry entry in entries)
             {
-                list.Add(entry.Pid + "|" + entry.Creation + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(entry.Name ?? "")) + "|" + entry.Priority + "|" + entry.Affinity + "|" + entry.Io + "|-1|" + entry.Gpu + "|" + Native.CpuSetIdsText(entry.CpuSets) + "|" + entry.QoSControl + "|" + entry.QoSState + (entry.PlacementTracked ? ("|" + (entry.PlacementYielded ? "1" : "0") + "|" + entry.AppliedAffinity + "|owned|" + entry.PreviousAffinity) : (entry.PlacementYielded ? "|1" : "")) + "|gpu-v1|" + entry.GpuLease.Encode());
+                int resources = (entry.OwnsIo ? 1 : 0) | (entry.OwnsQos ? 2 : 0);
+                list.Add(entry.Pid + "|" + entry.Creation + "|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(entry.Name ?? "")) + "|" + entry.Priority + "|" + entry.Affinity + "|" + entry.Io + "|-1|" + entry.Gpu + "|" + Native.CpuSetIdsText(entry.CpuSets) + "|" + entry.QoSControl + "|" + entry.QoSState + (entry.PlacementTracked ? ("|" + (entry.PlacementYielded ? "1" : "0") + "|" + entry.AppliedAffinity + "|owned|" + entry.PreviousAffinity) : (entry.PlacementYielded ? "|1" : "")) + "|resources-v1|" + resources + "|gpu-v1|" + entry.GpuLease.Encode());
             }
             string joinResult = string.Join("\n", list.ToArray());
             string value;

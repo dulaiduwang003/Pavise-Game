@@ -112,6 +112,14 @@ namespace PaviseApp
             ledgerSettingKey = flagKey;
         }
 
+        // 本轮停止被拒且仍在运行的服务 部分失败不回滚已暂停的部分 由调用方报告
+        private readonly List<string> refused = new List<string>();
+
+        internal string[] LastRefused()
+        {
+            lock (lk) return refused.ToArray();
+        }
+
         internal string[] CaptureConfirmedStops()
         {
             lock (lk)
@@ -152,6 +160,7 @@ namespace PaviseApp
                     {
                         return false;
                     }
+                    refused.Clear();
                     string[] namesSnapshot = names;
                     foreach (string entryText in namesSnapshot)
                     {
@@ -213,6 +222,7 @@ namespace PaviseApp
                             if (Query(entryText) == 4)
                             {
                                 receipt2.State = Phase.Settled;
+                                refused.Add(entryText);
                             }
                             if (!FlushSettled())
                             {
@@ -632,7 +642,8 @@ namespace PaviseApp
                 {
                     Name = parts[1],
                     State = phase,
-                    CanStart = (phase == Phase.Owned),
+                    // P 是停止前记的 R 是启动前记的 崩溃后服务停着都该启动回来
+                    CanStart = (phase != Phase.Settled),
                     StopObserved = (parts[2] == "1")
                 });
             }

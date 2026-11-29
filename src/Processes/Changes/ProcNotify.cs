@@ -31,6 +31,12 @@ namespace PaviseApp
 
         private Timer coalesce;
 
+        private Timer retry;
+
+        private bool connecting;
+
+        private int retryFailures;
+
         private int pending;
 
         private int accepting;
@@ -65,42 +71,117 @@ namespace PaviseApp
 
         public event Action FastStart;
 
+        public event Action<bool> AvailabilityChanged;
+
         public void Start()
         {
+            int generation;
+            lock (lifecycleSync)
+            {
+                if (Volatile.Read(ref accepting) != 0) return;
+                Interlocked.Exchange(ref accepting, 1);
+                generation = Interlocked.Increment(ref lifecycleGeneration);
+                if (connecting) return;
+                connecting = true;
+            }
+            Connect(generation);
+        }
+
+        private void Connect(int generation)
+        {
+            ManagementEventWatcher start = null, stop = null;
+            try
+            {
+                if (IsAccepting(generation))
+                    start = Watch("Win32_ProcessStartTrace", ProcessChangeKind.Started, generation);
+                if (IsAccepting(generation))
+                    stop = Watch("Win32_ProcessStopTrace", ProcessChangeKind.Stopped, generation);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn(Lang.T("log.procnotify.1") + ex.Message);
+            }
+
             lock (dispatchSync)
             {
                 lock (lifecycleSync)
                 {
-                    if (Volatile.Read(ref accepting) != 0)
+                    if (IsAccepting(generation) && start != null && stop != null)
                     {
-                        return;
-                    }
-                    int incrementResult = Interlocked.Increment(ref lifecycleGeneration);
-                    coalesce = new Timer(delegate(object state)
-                    {
-                        OnWindow(state);
-                    }, incrementResult, -1, -1);
-                    try
-                    {
-                        startW = Watch("Win32_ProcessStartTrace", ProcessChangeKind.Started, incrementResult);
-                        stopW = Watch("Win32_ProcessStopTrace", ProcessChangeKind.Stopped, incrementResult);
-                        Interlocked.Exchange(ref accepting, 1);
-                        active = true;
-                        StartFastPath();
-                    }
-                    catch (Exception ex)
-                    {
-                        active = false;
-                        Interlocked.Exchange(ref accepting, 0);
-                        Interlocked.Increment(ref lifecycleGeneration);
-                        Kill(ref startW);
-                        Kill(ref stopW);
                         DisposeTimer();
                         DrainPending();
-                        Logger.Warn(Lang.T("log.procnotify.1") + ex.Message);
+                        coalesce = new Timer(OnWindow, generation, Timeout.Infinite, Timeout.Infinite);
+                        startW = start;
+                        stopW = stop;
+                        start = stop = null;
+                        retryFailures = 0;
+                        SetActive(true);
+                        StartFastPath();
+                    }
+                    else if (IsAccepting(generation))
+                    {
+                        Interlocked.Increment(ref lifecycleGeneration);
                     }
                 }
             }
+
+            Kill(ref start);
+            Kill(ref stop);
+            lock (lifecycleSync)
+            {
+                connecting = false;
+                ScheduleRetry();
+            }
+        }
+
+        private void SetActive(bool value)
+        {
+            if (active == value) return;
+            active = value;
+            try
+            {
+                Action<bool> changed = AvailabilityChanged;
+                if (changed != null) changed(value);
+            }
+            catch { }
+        }
+
+        private void OnWatchStopped(int generation)
+        {
+            lock (lifecycleSync)
+            {
+                if (!IsAccepting(generation)) return;
+                Interlocked.Increment(ref lifecycleGeneration);
+                SetActive(false);
+                ScheduleRetry();
+            }
+        }
+
+        private void ScheduleRetry()
+        {
+            if (Volatile.Read(ref accepting) == 0 || active || connecting || retry != null) return;
+            int delay = Math.Min(60000, 1000 << retryFailures);
+            retryFailures = Math.Min(retryFailures + 1, 6);
+            retry = new Timer(RetryWatchers, lifecycleGeneration, delay, Timeout.Infinite);
+        }
+
+        private void RetryWatchers(object state)
+        {
+            int generation = (int)state;
+            ManagementEventWatcher start, stop;
+            lock (lifecycleSync)
+            {
+                if (!IsAccepting(generation) || retry == null) return;
+                retry.Dispose();
+                retry = null;
+                connecting = true;
+                start = startW;
+                stop = stopW;
+                startW = stopW = null;
+            }
+            Kill(ref start);
+            Kill(ref stop);
+            Connect(generation);
         }
 
         private bool StopFastPath()
@@ -135,7 +216,7 @@ namespace PaviseApp
                     Logger.Log(() => Lang.T("log.procnotify.2"));
                     return;
                 }
-                Logger.Log(() => Lang.T("log.procnotify.3") + etw.LastError);
+                Logger.Warn(() => Lang.T("log.procnotify.3") + etw.LastError);
                 StopFastPath();
             }
             catch
@@ -207,8 +288,10 @@ namespace PaviseApp
             managementEventWatcher.Scope.Options.EnablePrivileges = true;
             managementEventWatcher.EventArrived += delegate(object sender, EventArrivedEventArgs args)
             {
-                OnEvent(kind, args, generation);
+                if (active) OnEvent(kind, args, generation);
+                else DisposeNewEvent(args);
             };
+            managementEventWatcher.Stopped += delegate { OnWatchStopped(generation); };
             try
             {
                 managementEventWatcher.Start();
@@ -352,7 +435,7 @@ namespace PaviseApp
             {
                 return;
             }
-            if (processChange.Kind == ProcessChangeKind.Started)
+            if (processChange.Kind == ProcessChangeKind.Started && IsAccepting(generation))
             {
                 FastTrackMaybe(processChange.Name, processChange.Session);
             }
@@ -465,20 +548,30 @@ namespace PaviseApp
 
         public void Stop()
         {
+            ManagementEventWatcher start, stop;
             lock (dispatchSync)
             {
                 lock (lifecycleSync)
                 {
                     Interlocked.Exchange(ref accepting, 0);
                     Interlocked.Increment(ref lifecycleGeneration);
-                    active = false;
+                    SetActive(false);
+                    if (retry != null)
+                    {
+                        retry.Dispose();
+                        retry = null;
+                    }
+                    retryFailures = 0;
                     StopFastPath();
-                    Kill(ref startW);
-                    Kill(ref stopW);
+                    start = startW;
+                    stop = stopW;
+                    startW = stopW = null;
                     DisposeTimer();
                     DrainPending();
                 }
             }
+            Kill(ref start);
+            Kill(ref stop);
         }
 
         private bool IsAccepting(int generation)

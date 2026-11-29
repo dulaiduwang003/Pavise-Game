@@ -66,7 +66,7 @@ namespace PaviseApp
                 }
                 LolProcessSnapshot processes = LolRuntimeProcesses.Scan(root, weGame);
                 UpdateProcessState(processes);
-                Logger.Log(() => Logger.Format("英雄联盟专栏：精准净化完成，结束 {0} 个附加进程", "League tab: precise cleanup done, ended {0} add-on processes", lolCleanupResult.Count));
+                Logger.Success(() => Logger.Format("英雄联盟专栏：精准净化完成，结束 {0} 个附加进程", "League tab: precise cleanup done, ended {0} add-on processes", lolCleanupResult.Count));
                 if (!sessionReady)
                 {
                     InvalidateCredentials();
@@ -141,7 +141,7 @@ namespace PaviseApp
                             updatedUtc = DateTime.UtcNow;
                         }
                     }
-                    Logger.Log("英雄联盟专栏：大厅界面已恢复", "League tab: lobby UI restored");
+                    Logger.Success("英雄联盟专栏：大厅界面已恢复", "League tab: lobby UI restored");
                 }
                 RaiseChanged();
                 return restoreNowSucceeded;
@@ -171,7 +171,7 @@ namespace PaviseApp
             {
                 SetAction(Lang.T("lol.act.wegamestarting"));
             }
-            Logger.Log("英雄联盟专栏：已发起 WeGame 启动", "League tab: WeGame launch requested");
+            Logger.Info("英雄联盟专栏：已发起 WeGame 启动", "League tab: WeGame launch requested");
             return true;
         }
 

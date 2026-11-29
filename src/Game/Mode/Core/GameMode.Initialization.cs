@@ -90,7 +90,7 @@ namespace PaviseApp
             }
             if (CpuTopology.FavoredMask != 0)
             {
-                Logger.Log(() => Lang.T("log.gamemode.favored") + CpuTopology.DescribeMask(CpuTopology.FavoredMask) + Lang.T("log.gamemode.favored.detail") + CpuTopology.FavoredDetail);
+                Logger.Info(() => Lang.T("log.gamemode.favored") + CpuTopology.DescribeMask(CpuTopology.FavoredMask) + Lang.T("log.gamemode.favored.detail") + CpuTopology.FavoredDetail);
             }
             if (!CpuTopology.TopologySourcesAgree)
             {
@@ -102,11 +102,11 @@ namespace PaviseApp
             }
             if (CpuTopology.CpuSetPartitionRejected)
             {
-                Logger.Log(() => Lang.T("log.gamemode.8"));
+                Logger.Warn(() => Lang.T("log.gamemode.8"));
             }
             if (CpuTopology.StrictMaskUnsafe)
             {
-                Logger.Log(() => Lang.T("log.gamemode.9"));
+                Logger.Warn(() => Lang.T("log.gamemode.9"));
             }
             int result;
             exitGraceSeconds = ((int.TryParse(Settings.LoadStr("GameExitGraceSeconds", "8"), out result) && IsExitGraceChoice(result)) ? result : 8);
@@ -320,7 +320,7 @@ namespace PaviseApp
                 }
                 if (rewriteWhitelist && !SaveWhite(list))
                 {
-                    Logger.Log(() => Lang.T("log.gamemode.24"));
+                    Logger.Info(() => Lang.T("log.gamemode.24"));
                 }
             }
             catch (Exception ex)
@@ -330,7 +330,7 @@ namespace PaviseApp
                 {
                     AddWhiteNoSave(n);
                 }
-                Logger.Log(() => Lang.T("log.gamemode.25") + ex.Message);
+                Logger.Warn(() => Lang.T("log.gamemode.25") + ex.Message);
             }
             try
             {

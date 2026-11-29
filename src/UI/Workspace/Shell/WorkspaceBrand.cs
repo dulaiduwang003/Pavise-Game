@@ -198,7 +198,14 @@ namespace PaviseApp
                     catch (Exception error)
                     {
                         if (!RecoverablePaintError(error)) throw;
-                        try { Logger.RepeatedError("workspace-brand-paint", Logger.Format("工作区标志绘制失败，步骤={0}；尺寸={1}x{2}；缩放={3}；模式={4}；尝试={5}；正在重建本地绘图资源。 {6}", "Workspace brand drawing failed; stage={0}; size={1}x{2}; scale={3}; mode={4}; attempt={5}; rebuilding local drawing resources. {6}", paintStage, Width, Height, Dpi.Scale, mode, (attempt + 1), error)); } catch { }
+                        try
+                        {
+                            if (attempt == 0)
+                                Logger.RepeatedInfo("workspace-brand-paint", Logger.Format("工作区标志绘制：重建资源，步骤={0}；{1}", "Workspace brand: rebuilding resources; stage={0}; {1}", paintStage, error.GetType().Name));
+                            else
+                                Logger.Warn(Logger.Format("工作区标志使用简化绘制，步骤={0}；{1}", "Workspace brand switched to simplified drawing; stage={0}; {1}", paintStage, error));
+                        }
+                        catch { }
                         DropLogo();
                         DropTypography();
                     }

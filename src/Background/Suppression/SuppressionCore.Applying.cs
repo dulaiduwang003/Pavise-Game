@@ -24,7 +24,7 @@ namespace PaviseApp
             AntiCheatSnapshotAttempt snapshot = null;
             if ((reason & SuppressReason.AntiCheat) != 0 && !BeginAntiCheatSnapshot(pid, expectedCreation, name, level, out snapshot)) return AcquireResult.AlreadyProtected;
             try { return AcquireCore(pid, name, reason, group, level, expectedCreation, snapshot); }
-            finally { CompleteAntiCheatSnapshot(snapshot); }
+            finally { CompleteAntiCheatSnapshot(snapshot, pid, expectedCreation, name, level); }
         }
 
         // 同一个进程只能由一方写入 普通后台不碰反作弊进程 反作弊引擎也不接手普通后台还在管的进程
@@ -560,7 +560,7 @@ namespace PaviseApp
             e.SetApplied(false);
             e.SqueezeAff = 0uL;
             e.NextReconcileTicks = long.MaxValue;
-            Logger.Log(() => Logger.Format("反作弊压制 {0} 进程编号 {1} 写入被拒 本次运行不再尝试 失败环节 {2}{3}", "Anti-cheat suppression {0} pid {1} write refused, no more attempts this run, failed step {2}{3}", e.Name, pid, (string.IsNullOrEmpty(lastApplyErrorSnapshot) ? "" : lastApplyErrorSnapshot), (gaveUpRestoredValue ? Logger.Text(" 已写入的项已退回原值", " written items reverted to original values") : " rollback=pending exitRetry=scheduled")));
+            Logger.Error(() => Logger.Format("反作弊压制 {0} 进程编号 {1} 写入被拒 本次运行不再尝试 失败环节 {2}{3}", "Anti-cheat suppression {0} pid {1} write refused, no more attempts this run, failed step {2}{3}", e.Name, pid, (string.IsNullOrEmpty(lastApplyErrorSnapshot) ? "" : lastApplyErrorSnapshot), (gaveUpRestoredValue ? Logger.Text(" 已写入的项已退回原值", " written items reverted to original values") : " rollback=pending exitRetry=scheduled")));
             return true;
         }
 
@@ -995,24 +995,13 @@ namespace PaviseApp
                     int reconcileFailures = appliedEntry.ReconcileFailures;
                     appliedEntry.SetApplied(ApplyEntryLocked(processHandle, appliedEntry, pid));
                     ScheduleAfterApply(appliedEntry, appliedEntry.Applied, pid);
+                    if (!appliedEntry.Applied && TryNeutralizeUnwritableLocked(processHandle, pid, appliedEntry)) return true;
                     if (appliedEntry.Applied)
                     {
                         if (!applied && reconcileFailures > 0)
                         {
                             SuccessLogBatch.Record("reconcile-recovered", expectedName, pid, appliedEntry.Creation,
                                 "reason=" + reason + " previousFailures=" + reconcileFailures);
-                        }
-                    }
-                    else
-                    {
-                        if (TryNeutralizeUnwritableLocked(processHandle, pid, appliedEntry))
-                        {
-                            return true;
-                        }
-                        if (reconcileFailures < 3)
-                        {
-                            SuccessLogBatch.FlushPending();
-                            Logger.Log(() => Logger.Format("{0}{1}（进程编号 {2}) {3}{4}", "{0}{1}(pid {2}) {3}{4}", Lang.T("log.gamemodesweep.1"), expectedName, pid, ApplyFailureText.Of(LastApplyError), Lang.T("log.suppressioncore.11")));
                         }
                     }
                     return true;

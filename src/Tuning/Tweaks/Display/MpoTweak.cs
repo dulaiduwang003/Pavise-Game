@@ -67,7 +67,7 @@ namespace PaviseApp
                 }
                 if (hadOwnedSetting)
                 {
-                    Logger.Log(() => Lang.T("log.mpotweak.1"));
+                    Logger.Warn(() => Lang.T("log.mpotweak.1"));
                 }
                 return true;
             }

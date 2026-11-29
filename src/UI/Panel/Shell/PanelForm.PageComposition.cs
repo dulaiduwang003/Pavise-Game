@@ -252,18 +252,20 @@ namespace PaviseApp
         {
             pageLog.SetBounds(0, Theme.S(TopH), Theme.S(WinW), Theme.S(PageH));
             int contentWOffset = ContentW + RailW;
-            int pageHeaderResult = PageHeader(pageLog, Lang.T("nav.log"), Lang.Ui("v20.log.sub"), 1, true, 0, contentWOffset);
+            int pageHeaderResult = PageHeader(pageLog, Lang.Ui("log.category.diagnostics"), Lang.Ui("v20.log.sub"), 1, true, 0, contentWOffset);
             RoundPanel roundPanel = MakeConsolePanel(pageLog, 30, pageHeaderResult, contentWOffset, 64, true);
             roundPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            logActionsButton = new PillButton(Lang.Ui("log.category.actions"));
-            logActionsButton.Name = "showActionLog";
-            logActionsButton.SetBounds(Theme.S(18), Theme.S(14), Theme.S(128), Theme.S(36));
-            logActionsButton.Click += delegate { SelectLogCategory(false); };
-            logDiagnosticsButton = new PillButton(Lang.Ui("log.category.diagnostics"));
-            logDiagnosticsButton.Name = "showDiagnosticLog";
-            logDiagnosticsButton.SetBounds(Theme.S(154), Theme.S(14), Theme.S(144), Theme.S(36));
-            logDiagnosticsButton.Click += delegate { SelectLogCategory(true); };
-            roundPanel.Controls.AddRange(new Control[] { logActionsButton, logDiagnosticsButton });
+            logIssuesButton = new PillButton(Lang.Ui("log.category.issues"));
+            logIssuesButton.Name = "showLogIssues";
+            logIssuesButton.AccessibleDescription = Lang.Ui("log.issues.hint");
+            logIssuesButton.SetBounds(Theme.S(18), Theme.S(14), Theme.S(128), Theme.S(36));
+            logIssuesButton.Click += delegate { SelectLogCategory(true); };
+            logNormalButton = new PillButton(Lang.Ui("log.category.normal"));
+            logNormalButton.Name = "showLogNormal";
+            logNormalButton.AccessibleDescription = Lang.Ui("log.normal.hint");
+            logNormalButton.SetBounds(Theme.S(154), Theme.S(14), Theme.S(144), Theme.S(36));
+            logNormalButton.Click += delegate { SelectLogCategory(false); };
+            roundPanel.Controls.AddRange(new Control[] { logIssuesButton, logNormalButton });
             CardLabel(roundPanel, Lang.Ui("log.latest.session"), 320, 7, contentWOffset - 338, 24, 10.5f, true, Theme.Fg).Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             lblLogStreamHint = new Label
             {
@@ -303,9 +305,9 @@ namespace PaviseApp
                 RefreshLog(true);
             };
             PillButton exportLog = new PillButton(Lang.Ui("log.export.file"));
-            logExportButton = exportLog;
             exportLog.Name = "exportLogFile";
             exportLog.AccessibleName = Lang.Ui("log.export.file");
+            exportLog.AccessibleDescription = Lang.Ui("log.export.diagnostics.detail");
             exportLog.SetBounds(Theme.S(136), Theme.S(lowerBound), Theme.S(112), Theme.S(36));
             exportLog.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             exportLog.Click += ExportLogFile;
@@ -713,7 +715,7 @@ namespace PaviseApp
                 Lang.T("nav.graphics"),
                 Lang.T("v20.advanced.nav.system"),
                 Lang.T("v20.nav.report"),
-                Lang.T("nav.log"),
+                Lang.Ui("log.category.diagnostics"),
                 Lang.T("nav.set"),
                 Lang.T("nav.about"),
                 Lang.T("nav.processrules"),

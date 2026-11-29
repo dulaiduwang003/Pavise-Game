@@ -12,7 +12,12 @@ namespace PaviseApp
         private void RestoreAuditPagePresentation()
         {
             auditRendered = false;
-            if (Volatile.Read(ref auditBusy) != 0)
+            if (Volatile.Read(ref auditBusy) == AuditFixInProgress && auditReport != null)
+            {
+                RenderAudit(auditReport);
+                ShowAuditFixPending();
+            }
+            else if (Volatile.Read(ref auditBusy) != 0)
             {
                 ShowAuditRunning();
             }
@@ -176,9 +181,9 @@ namespace PaviseApp
             sy += 8;
             return sy;
         }
-        private void ApplyAuditMemoryCompression(bool restore)
+        private void ShowAuditMemoryCompressionOutcome(bool restore, bool done)
         {
-            if (restore ? MemCompressTweak.Restore() : MemCompressTweak.EnableCompression())
+            if (done)
             {
                 PaviseDialog.Info(this, "PAVISE AUTO", Lang.T(restore ? "log.memcompress.6" : "audit.mem.enabled"));
             }

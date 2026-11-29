@@ -20,9 +20,10 @@ namespace PaviseApp
                 criticalThreadTargetLease.Revoke();
             }
             CriticalThreadUiState criticalThreadUiState = criticalThreadUi;
-            if (criticalThreadUiState.Applied || criticalThreadUiState.Pending)
+            if (criticalThreadUiState.Applied || criticalThreadUiState.Pending || criticalThreadUiState.RenderPlacementMask != 0)
             {
                 criticalThreadUi = new CriticalThreadUiState(criticalThreadUiState.ProfileId, "recovery-pending", PerformancePolicy.Text("已停止新增绑定，正在核验原设置恢复", "Further bindings stopped; verifying restoration"), criticalThreadUiState.Enabled, false, true, criticalThreadUiState.Workers, criticalThreadUiState.SnapshotTicks, criticalThreadUiState.WorkerMask, criticalThreadUiState.CandidateMasks, criticalThreadUiState.CandidateLabels, criticalThreadUiState.SessionActive, criticalThreadUiState.RequestedWorkerAvoid, criticalThreadUiState.Coverage, criticalThreadUiState.SessionToken, criticalThreadUiState.GameSerial, criticalThreadUiState.IntentEpoch, criticalThreadUiState.TargetPid, criticalThreadUiState.TargetBirth, criticalThreadUiState.RuleSignature);
+                if (criticalThreadUiState.RenderPlacementMask != 0) NotifyCorePlacementChanged();
             }
         }
         private CriticalThreadTargetLease CreateCriticalThreadTarget(BoostPass pass, IntPtr process, CriticalThreadRule expectedRule, string expectedProfile, string expectedRawRule, ulong currentProcessMask, long expectedEpoch, long expectedSerial)
@@ -173,6 +174,49 @@ namespace PaviseApp
             }
             string nextSessionDetail = ThreadLayoutDescriptions.StrategyName(criticalThreadRule) + " · " + ThreadLayoutDescriptions.StrategyHint(criticalThreadRule);
             return new CriticalThreadUiState(profileId, "waiting-game", nextSessionDetail, true, false, false, 0, 0L, 0uL, null, null, false, criticalThreadRule.WorkerAvoidance, CriticalThreadCoverageState.None, null, 0L, 0L, 0, 0L);
+        }
+        internal void GetAffinityFailures(string profileId, out string coreFailure, out string renderFailure)
+        {
+            coreFailure = null;
+            renderFailure = null;
+            GameDetection detection = Volatile.Read(ref activeDetection);
+            GameProfile profile = detection == null ? null : detection.Profile;
+            if (!Volatile.Read(ref active) || !enabled || stopping || panicReq || Volatile.Read(ref gameGoneSinceTicks) != 0
+                || profile == null || profile.Id != profileId || !detection.RendererCandidateSelected) return;
+            long serial = Interlocked.Read(ref gameSessionStarts);
+            AutoCoreStatus coreStatus = AutoCores.Status;
+            if (coreStatus.ProfileId == profileId && coreStatus.GameSerial == serial && !coreStatus.ObservationOnly
+                && !coreStatus.AffinityVerified && !coreStatus.Unrestricted
+                && coreStatus.TargetPid == detection.RendererPid && coreStatus.TargetBirth == detection.RendererCreation)
+            {
+                switch (coreStatus.Blocked)
+                {
+                case "schedule.auto.accessdenied":
+                case "schedule.auto.processrights": coreFailure = "lib.runtime.priority.access"; break;
+                case "schedule.auto.placement": coreFailure = "lib.runtime.core.unverified"; break;
+                case "schedule.auto.affinitywrite": coreFailure = "lib.runtime.core.rejected"; break;
+                default: coreFailure = coreStatus.Blocked; break;
+                }
+            }
+            string missing;
+            CriticalRuntimeSource source = CaptureCriticalThreadSource(out missing);
+            if (source == null || source.Profile != profileId || !source.Rule.PinsRenderThread) return;
+            if (criticalThreadResidue && ReferenceEquals(source, failedCriticalRestoreOwner))
+            {
+                renderFailure = "lib.runtime.affinity.recovery";
+                return;
+            }
+            CriticalThreadUiState render = criticalThreadUi;
+            if (render != null && render.SessionActive && render.ProfileId == source.Profile && render.GameSerial == source.Serial
+                && render.TargetPid == source.Pid && render.TargetBirth == source.Birth && render.IntentEpoch == source.Epoch
+                && render.RuleSignature == source.RuleText && render.LibraryFailureKey != null)
+            {
+                renderFailure = render.LibraryFailureKey;
+                return;
+            }
+            ThreadLayoutCaptureRequest request = Volatile.Read(ref threadLayoutCapture);
+            if (request != null && ReferenceEquals(source, Volatile.Read(ref criticalSource)) && request.Identity == ThreadLayoutIdentity(source))
+                renderFailure = request.LibraryStatusKey;
         }
         // 未改动资源草案时不制造逐游戏覆盖 有改动时与策略共用同一份持久快照
         internal string SaveRenderSchedulingConfiguration(string profileId, string expected, string expectedResourceOverride,

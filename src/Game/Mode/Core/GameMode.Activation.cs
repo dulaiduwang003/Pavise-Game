@@ -26,7 +26,7 @@ namespace PaviseApp
             catch (Exception error)
             {
                 NvDriverRetry.CompleteSessionAttempt(attempt);
-                Logger.RepeatedError("nv-session-prepare", Logger.Format("NVIDIA 游戏配置准备失败： {0}", "NVIDIA game profile preparation failed: {0}", error.Message), -1L);
+                Logger.RepeatedInfo("nv-session-prepare", Logger.Format("NVIDIA 游戏配置准备失败： {0}", "NVIDIA game profile preparation failed: {0}", error.Message), -1L);
             }
         }
 
@@ -47,6 +47,8 @@ namespace PaviseApp
                     {
                         if (gameSessionStarts != attempt.Session
                             || !NvTweakTargetCurrentLocked(attempt.Pid, attempt.Birth, attempt.Generation)) return;
+                        // 只凭 GPU 入场的对局不写驱动配置
+                        if (activeDetection != null && activeDetection.RendererGpuOnlyConfirmed) { attempt.Processed = true; return; }
                     }
                     NvDrsTweaks.BeginAutomaticSession(attempt.Session);
                     string oldReceipt;
@@ -67,7 +69,7 @@ namespace PaviseApp
             catch (Exception error)
             {
                 attempt.Failed = true;
-                Logger.RepeatedError("nv-session-apply", Logger.Format("NVIDIA 游戏配置应用失败： {0}", "NVIDIA game profile apply failed: {0}", error.Message), -1L);
+                Logger.RepeatedInfo("nv-session-apply", Logger.Format("NVIDIA 游戏配置应用失败： {0}", "NVIDIA game profile apply failed: {0}", error.Message), -1L);
             }
         }
 
@@ -101,13 +103,17 @@ namespace PaviseApp
             bool reportClean = RunSessionRecoveryRoute("report-finish", delegate { ReportFinish(); return true; });
             RunSessionRecoveryRoute("power-overlay", () => !PowerOverlay.HasResidue || PowerOverlay.Restore());
             RunSessionRecoveryRoute("selfyield", delegate { SelfYield.Release(); return !SelfYield.HasResidue; });
+            bool ended;
             lock (sync)
             {
+                ended = active;
                 active = false;
                 activeGame = null;
                 firstSweep = true;
             }
+            FrameCaptureReservation.OnGameEnded();
             NotifyAntiCheatSession();
+            if (ended) NotifyCorePlacementChanged();
             SyncPerformanceAutomation();
             sessionPolicy = null;
             lock (sync)
@@ -131,6 +137,7 @@ namespace PaviseApp
             }
             ResetAdaptiveGuard();
             bool runSessionRecoveryRouteSucceeded3 = RunSessionRecoveryRoute("unboost", () => UnboostGames());
+            FrameCoordination.FinishCaptureFailures();
             EndAutoCores();
             slowEnvAtTicks = 0L;
             int deactivateCoreValue = 0;
@@ -139,15 +146,25 @@ namespace PaviseApp
                 lock (familyPolicyGate)
                 {
                     core.BeginBackgroundJournalRound();
+                    bool restored = false;
                     try
                     {
-                        core.SetResourceJobMode(-1, null);
+                        core.SetFocusedResourceJobs(false, null);
                         List<int> list = core.PidsWith(SuppressReason.Background);
                         deactivateCoreValue += core.ReleaseReason(SuppressReason.Background);
                         foreach (int item in list) if (core.IsThrottled(item)) return false;
+                        // 宽限期里已提前释放但没恢复成的进程不在上面的列表里 以实际恢复债务为准
+                        if (core.BackgroundReleasePending) return false;
+                        restored = true;
                         return true;
                     }
-                    finally { core.EndBackgroundJournalRound(false); }
+                    finally
+                    {
+                        bool cleanupPending;
+                        core.EndBackgroundJournalRound(false, out cleanupPending);
+                        if (restored && cleanupPending)
+                            Logger.Warn(Logger.Text("后台进程已恢复；恢复回执清理未完成，回执仍保留", "Background processes restored; receipt cleanup did not complete, receipts retained"));
+                    }
                 }
             });
             bool restoreEnvSucceeded = RestoreEnv();
@@ -207,10 +224,10 @@ namespace PaviseApp
                 GameNvWorkerQueue.TryQueue(QueueLegacyNvWorker, delegate
                 {
                     try { RestoreLegacyGameNvCore(); restored = true; }
-                    catch (Exception error) { Logger.Warn(Logger.Format("旧 NVIDIA 配置等待恢复： {0}", "Legacy NVIDIA recovery pending: {0}", error.Message)); }
+                    catch (Exception error) { Logger.Info(Logger.Format("旧 NVIDIA 配置等待恢复： {0}", "Legacy NVIDIA recovery pending: {0}", error.Message)); }
                 }, delegate { NvDriverRetry.CompleteLegacyRecovery(key, restored); });
             }
-            catch (Exception error) { Logger.Warn(Logger.Format("旧 NVIDIA 配置恢复入队失败： {0}", "Legacy NVIDIA recovery queue failed: {0}", error.Message)); }
+            catch (Exception error) { Logger.Info(Logger.Format("旧 NVIDIA 配置恢复入队失败： {0}", "Legacy NVIDIA recovery queue failed: {0}", error.Message)); }
         }
 
         private bool RestoreLegacyGameNv()
@@ -223,7 +240,7 @@ namespace PaviseApp
             }
             bool restored = false;
             try { RestoreLegacyGameNvCore(); restored = true; return true; }
-            catch (Exception error) { Logger.Warn(Logger.Format("旧 NVIDIA 配置等待恢复： {0}", "Legacy NVIDIA recovery pending: {0}", error.Message)); return false; }
+            catch (Exception error) { Logger.Info(Logger.Format("旧 NVIDIA 配置等待恢复： {0}", "Legacy NVIDIA recovery pending: {0}", error.Message)); return false; }
             finally { NvDriverRetry.CompleteLegacyRecovery(key, restored); }
         }
 
@@ -240,10 +257,10 @@ namespace PaviseApp
         }
 
         internal static PresentActivitySample FinishRendererPresent(ProcessActionFailureBudget budget, GameDetection candidate,
-            PresentActivityCapture capture, string failure)
+            PresentActivityCapture capture, string failure, Func<bool> canceled = null)
         {
             PresentActivitySample sample = capture != null ? capture.Finish() : PresentActivitySample.Unavailable(failure);
-            if (failure == "budget-exhausted") return sample;
+            if (failure == "budget-exhausted" || (canceled != null && canceled())) return sample;
             // 诊断读数只随告警写一次 探测结论行沿用原有的失败文本
             RecordRendererCaptureResult(budget, candidate, "present", sample.Valid,
                 sample.Diagnostics.Length == 0 ? sample.Failure : sample.Failure + Logger.Text(" 诊断[", " diagnostics[") + sample.Diagnostics + "]");
@@ -258,7 +275,9 @@ namespace PaviseApp
             if (!succeeded)
             {
                 int count = budget.Failed(candidate.RendererPid, candidate.RendererCreation, candidate.RendererPath, stage);
-                Logger.Warn(Logger.Format("渲染进程 {0} 探测失败={1}/3 进程编号={2} 原因={3}{4}", "Renderer {0} probe failure={1}/3 pid={2} reason={3}{4}", stage, count, candidate.RendererPid, failure, (count >= 3 ? Logger.Text("；该通道尝试次数已耗尽", "; attempts exhausted for this channel") : "")));
+                string line = Logger.Format("渲染进程 {0} 探测失败={1} 进程编号={2} 原因={3}{4}", "Renderer {0} probe failure={1} pid={2} reason={3}{4}", stage, count, candidate.RendererPid, failure, (count >= 3 ? Logger.Format("；该通道改为退避 约 {0} 秒后再试", "; channel backing off, next try in about {0}s", (int)ProcessActionFailureBudget.Backoff(count).TotalSeconds) : ""));
+                if (count == 3) Logger.Warn(line);
+                else Logger.Info(line);
             }
         }
 

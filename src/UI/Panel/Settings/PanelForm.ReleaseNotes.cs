@@ -36,7 +36,7 @@ namespace PaviseApp
                         return;
                     }
                     try { ShowReleaseNotes(); }
-                    catch (Exception error) { Logger.Warn(Logger.Format("更新说明展示失败： {0}", "Release notes presentation failed: {0}", error.GetType().Name)); }
+                    catch (Exception error) { Logger.Info(Logger.Format("更新说明展示失败： {0}", "Release notes presentation failed: {0}", error.GetType().Name)); }
                 }));
             }
             catch (InvalidOperationException) { releaseNotesQueued = false; }

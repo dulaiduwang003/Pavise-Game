@@ -530,7 +530,7 @@ namespace PaviseApp
                             {
                                 return GameFamilyEvidence.Empty;
                             }
-                            dictionary2.Add(value2.Key.Pid, new GameFamilyEvidence.Member(value2.Key.Creation, value2.Path));
+                            dictionary2.Add(value2.Key.Pid, new GameFamilyEvidence.Member(value2.Key.Creation, value2.Path, LaunchedByEntry(value2, item.ExecutablePath)));
                             break;
                         }
                         if (ancestors != null ? i + 1 >= ancestors.Length(liveIndex)
@@ -551,6 +551,19 @@ namespace PaviseApp
                 return new GameFamilyEvidence(dictionary);
             }
             return GameFamilyEvidence.Empty;
+        }
+
+        // 不占成员额度 工作量受成员上限乘深度上限约束
+        private bool LaunchedByEntry(Node origin, string entryPath)
+        {
+            if (string.IsNullOrEmpty(entryPath) || string.Equals(origin.Path, entryPath, StringComparison.OrdinalIgnoreCase)) return false;
+            Node current = origin;
+            for (int depth = 0; depth < MaxAncestorDepth; depth++)
+            {
+                if (current.Poisoned || !current.HasParent || !nodes.TryGetValue(current.Parent, out current) || current.Poisoned) return false;
+                if (string.Equals(current.Path, entryPath, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         private static bool Usable(ProcEntry entry, int ownerSession)

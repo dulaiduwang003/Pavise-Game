@@ -39,7 +39,7 @@ namespace PaviseApp
                     PaviseDialog.Show(this, Lang.T("notes.title") + "  " + current.Tag, stringBuilder.ToString().TrimEnd(), null, 640);
                     // 确认失败留到下次启动处理 不能每次托盘激活都重试
                     releaseNotesAutoHandled = true;
-                    if (!ReleaseNotes.MarkSeen()) Logger.Warn(Logger.Text("更新说明已展示，但版本确认状态未能保存", "Release notes shown; version acknowledgement could not be saved"));
+                    if (!ReleaseNotes.MarkSeen()) Logger.Info(Logger.Text("更新说明已展示，但版本确认状态未能保存", "Release notes shown; version acknowledgement could not be saved"));
                 }
                 finally { releaseNotesShowing = false; }
             }
@@ -129,73 +129,172 @@ namespace PaviseApp
         }
         private void OnAuditFixClick(AuditFix fix)
         {
-            if (auditBusy != 0)
+            if (!BeginAuditFix()) return;
+            RunAuditFix(fix, true, delegate(AuditFixOutcome outcome, bool restoring)
             {
-                return;
+                if (outcome == AuditFixOutcome.Failed)
+                {
+                    if (restoring) Logger.Error("体检修复项还原失败", "Checkup fix item could not be restored");
+                    else Logger.Error("体检修复项修复失败", "Checkup fix item could not be fixed");
+                }
+                else if (outcome == AuditFixOutcome.Succeeded)
+                    Logger.Info(() => restoring ? Lang.T("log.panelformauditpage.1") : Lang.T("log.panelformauditpage.2"));
+                EndAuditFix(outcome != AuditFixOutcome.Cancelled);
+            });
+        }
+        private void OnAuditFixAllClick()
+        {
+            if (BeginAuditFix())
+            {
+                RunAuditFixAll(new Queue<AuditFix>(BuildAuditFixes().Values), 0, 0);
             }
+        }
+        private const int AuditFixInProgress = 2;
+        private readonly object auditFixWriteSync = new object();
+        private volatile bool auditFixWritesClosed;
+        private enum AuditFixOutcome { Skipped, Cancelled, Failed, Succeeded }
+
+        private bool AuditFixUiClosing()
+        {
+            return auditFixWritesClosed || runtimeShutdownBusy || RealExit || base.IsDisposed || base.Disposing;
+        }
+        private bool BeginAuditFix()
+        {
+            if (auditBusy != 0 || wipeBusy != 0 || AuditFixUiClosing()) return false;
             if (!elevated)
             {
                 PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.needadmin"));
-                return;
+                return false;
             }
-            bool canFix = fix.CanFix();
-            bool canRestore = !canFix && fix.CanRevert();
-            if (!canFix && !canRestore)
+            Interlocked.Exchange(ref auditBusy, AuditFixInProgress);
+            ShowAuditFixPending();
+            return true;
+        }
+        private void ShowAuditFixPending()
+        {
+            SetAuditButtons(false);
+            lblAuditStatus.Text = PerformancePolicy.Text("正在应用修复…", "Applying the fix…");
+        }
+        private void EndAuditFix(bool refresh)
+        {
+            Interlocked.Exchange(ref auditBusy, 0);
+            if (AuditFixUiClosing()) return;
+            if (refresh)
             {
                 RefreshAuditAfterFix();
             }
             else
             {
-                if (!canRestore && fix.ConfirmKey != null && !PaviseDialog.Confirm(this, "PAVISE AUTO", Lang.T(fix.ConfirmKey), DlgKind.Warn))
-                {
-                    return;
-                }
-                try
-                {
-                    if (canRestore)
-                    {
-                        fix.Revert();
-                    }
-                    else
-                    {
-                        fix.Fix();
-                    }
-                }
-                catch
-                {
-                }
-                Logger.Log(() => canRestore ? Lang.T("log.panelformauditpage.1") : Lang.T("log.panelformauditpage.2"));
-                RefreshAuditAfterFix();
+                SetAuditButtons(true);
+                UpdateFixAllState();
+                lblAuditStatus.Text = "";
             }
         }
-        private void OnAuditFixAllClick()
+        internal bool StopAuditFixWrites(int timeoutMs)
         {
-            if (auditBusy != 0)
+            auditFixWritesClosed = true;
+            if (!Monitor.TryEnter(auditFixWriteSync, timeoutMs)) return false;
+            Monitor.Exit(auditFixWriteSync);
+            return true;
+        }
+        private void RunAuditFixAll(Queue<AuditFix> fixes, int processedCount, int failedCount)
+        {
+            if (AuditFixUiClosing())
             {
+                EndAuditFix(false);
                 return;
             }
-            if (!elevated)
+            if (fixes.Count != 0)
             {
-                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.needadmin"));
+                RunAuditFix(fixes.Dequeue(), false, delegate(AuditFixOutcome outcome, bool restoring)
+                {
+                    if (outcome == AuditFixOutcome.Succeeded) processedCount++;
+                    else if (outcome == AuditFixOutcome.Failed) failedCount++;
+                    RunAuditFixAll(fixes, processedCount, failedCount);
+                });
                 return;
-            }
-            int processedCount = 0;
-            foreach (AuditFix value in BuildAuditFixes().Values)
-            {
-                try
-                {
-                    if (value.CanFix() && (value.ConfirmKey == null || PaviseDialog.Confirm(this, "PAVISE AUTO", Lang.T(value.ConfirmKey), DlgKind.Warn)))
-                    {
-                        value.Fix();
-                        processedCount++;
-                    }
-                }
-                catch
-                {
-                }
             }
             Logger.Log(() => (processedCount > 0) ? (Lang.T("log.panelformauditpage.3") + processedCount + Lang.T("log.panelformauditpage.4")) : Lang.T("log.panelformauditpage.5"));
-            RefreshAuditAfterFix();
+            if (failedCount > 0) Logger.WarnFormat("体检一键修复 {0} 项未生效", "Checkup fix-all: {0} item(s) did not take effect", failedCount);
+            EndAuditFix(true);
+        }
+        private void RunAuditFix(AuditFix fix, bool allowRestore, Action<AuditFixOutcome, bool> completed)
+        {
+            bool canFix = false;
+            bool restoring = false;
+            try
+            {
+                canFix = fix.CanFix();
+                restoring = allowRestore && !canFix && fix.CanRevert();
+            }
+            catch
+            {
+            }
+            if (!canFix && !restoring)
+            {
+                completed(AuditFixOutcome.Skipped, false);
+                return;
+            }
+            if ((!restoring && fix.ConfirmKey != null && !ConfirmSettingsAction(fix.ConfirmKey, DlgKind.Warn)) || AuditFixUiClosing())
+            {
+                completed(AuditFixOutcome.Cancelled, restoring);
+                return;
+            }
+            Action<AuditFixOutcome> finish = delegate(AuditFixOutcome outcome)
+            {
+                if (AuditFixUiClosing())
+                {
+                    EndAuditFix(false);
+                    return;
+                }
+                if (fix.ShowOutcome != null && (outcome == AuditFixOutcome.Succeeded || outcome == AuditFixOutcome.Failed))
+                    fix.ShowOutcome(restoring, outcome == AuditFixOutcome.Succeeded);
+                completed(outcome, restoring);
+            };
+            if (!fix.UseWorker)
+            {
+                finish(ApplyAuditFix(fix, restoring));
+                return;
+            }
+            try
+            {
+                QueueUiStateWork(delegate
+                {
+                    AuditFixOutcome outcome;
+                    lock (auditFixWriteSync)
+                    {
+                        outcome = auditFixWritesClosed ? AuditFixOutcome.Cancelled : ApplyAuditFix(fix, restoring);
+                    }
+                    try
+                    {
+                        PostUiStateResult(delegate { finish(outcome); });
+                    }
+                    catch
+                    {
+                        Interlocked.Exchange(ref auditBusy, 0);
+                    }
+                });
+            }
+            catch
+            {
+                finish(AuditFixOutcome.Failed);
+            }
+        }
+        private static AuditFixOutcome ApplyAuditFix(AuditFix fix, bool restoring)
+        {
+            try
+            {
+                Func<bool> operation = restoring ? fix.RevertWithResult : fix.FixWithResult;
+                if (operation != null) return operation() ? AuditFixOutcome.Succeeded : AuditFixOutcome.Failed;
+                if (restoring) fix.Revert();
+                else fix.Fix();
+                Func<bool> stillNeeded = restoring ? fix.CanRevert : fix.CanFix;
+                if (stillNeeded == null || !stillNeeded()) return AuditFixOutcome.Succeeded;
+            }
+            catch
+            {
+            }
+            return AuditFixOutcome.Failed;
         }
         private void ShowAutoIgnoreDialog()
         {
@@ -228,6 +327,7 @@ namespace PaviseApp
                 coreProfileId = null;
                 return;
             }
+            gameMode.QueueAceCoreTopologyRefresh();
             nav.Select(12);
             coreScrollPanel.AutoScrollPosition = Point.Empty;
             SyncCorePage();
@@ -337,7 +437,7 @@ namespace PaviseApp
                     RefreshGames();
                     if (addScannedGamesResult > 0)
                     {
-                        Logger.Log(() => string.Format(Lang.T("scan.added"), addScannedGamesResult));
+                        Logger.Success(() => string.Format(Lang.T("scan.added"), addScannedGamesResult));
                     }
                     else if (lastError != null)
                     {
@@ -664,16 +764,38 @@ namespace PaviseApp
         }
         private void OnAutoToggle(object s, EventArgs e)
         {
-            if (!base.IsDisposed && swAuto != null && !swAuto.IsDisposed)
+            Toggle auto = s as Toggle;
+            if (base.IsDisposed || runtimeShutdownBusy || auto == null || auto.IsDisposed || !ReferenceEquals(auto, swAuto)) return;
+            bool desired = auto.Checked;
+            auto.SetSilently(!desired);
+            if (Interlocked.CompareExchange(ref startupTaskChanging, 1, 0) != 0) return;
+
+            auto.Enabled = false;
+            Interlocked.Increment(ref slowVersion);
+            try
             {
-                Interlocked.Increment(ref slowVersion);
-                if (ChangeStartupTask(swAuto.Checked) != 0)
+                QueueUiStateWork(delegate
                 {
-                    string lastSchtasksError = TaskHelper.LastSchtasksError;
-                    swAuto.SetSilently(QueryStartupTaskState());
-                    WarnStartupTaskFailure(lastSchtasksError);
-                }
+                    string failure;
+                    bool? state = TaskHelper.UpdateStartupTaskFromUi(desired, QueryStartupTaskState, ChangeStartupTask, out failure);
+                    try { PostUiStateResult(delegate { CompleteStartupTaskChange(state, failure); }); }
+                    catch { Interlocked.Exchange(ref startupTaskChanging, 0); }
+                });
             }
+            catch (Exception error) { CompleteStartupTaskChange(null, error.Message); }
+        }
+        private void CompleteStartupTaskChange(bool? state, string failure)
+        {
+            Interlocked.Increment(ref slowVersion);
+            Interlocked.Exchange(ref startupTaskChanging, 0);
+            if (base.IsDisposed || base.Disposing || runtimeShutdownBusy) return;
+            Toggle auto = swAuto;
+            if (auto != null && !auto.IsDisposed)
+            {
+                if (state.HasValue) auto.SetSilently(LatestStartupTaskState(state.Value));
+                auto.Enabled = true;
+            }
+            if (failure != null) WarnStartupTaskFailure(failure);
         }
         private void OnShaderClean(PillButton btn)
         {
@@ -756,7 +878,9 @@ namespace PaviseApp
                                     throw new InvalidOperationException("Shader cleanup returned no result");
                                 }
                                 arg = MeasureSettingsShaderCache();
-                                Logger.Log(() => Lang.T("log.panelformsettingspage.1") + CacheSweep.FmtBytes(result.FreedBytes) + ((result.FailedFiles > 0) ? (" " + result.FailedFiles + Lang.T("log.panelformsettingspage.2")) : ""));
+                                Func<string> cleanupSummary = () => Lang.T("log.panelformsettingspage.1") + CacheSweep.FmtBytes(result.FreedBytes) + ((result.FailedFiles > 0) ? (" " + result.FailedFiles + Lang.T("log.panelformsettingspage.2")) : "");
+                                if (result.FreedBytes > 0 && result.FailedFiles == 0) Logger.Success(cleanupSummary);
+                                else Logger.Info(cleanupSummary);
                             }
                             catch (Exception ex2)
                             {
@@ -1099,17 +1223,7 @@ namespace PaviseApp
                 paviseCore.SetAnimationEnabled(false);
             }
             DetachFormFrame();
-            foreach (Bitmap value in gameIconCache.Values)
-            {
-                try
-                {
-                    value.Dispose();
-                }
-                catch
-                {
-                }
-            }
-            gameIconCache.Clear();
+            DisposeGameIcons();
             foreach (Bitmap value2 in whiteIconCache.Values)
             {
                 if (value2 != null)
@@ -1134,32 +1248,29 @@ namespace PaviseApp
         }
         public void ShowPanel()
         {
-            if (base.InvokeRequired)
+            if (RealExit || runtimeShutdownBusy || base.IsDisposed || base.Disposing)
             {
-                BeginInvoke(new MethodInvoker(ShowPanel));
+                return;
             }
-            else if (!base.IsDisposed)
+            CancelOutro();
+            ApplyPendingDpiRebuild();
+            bool windowVisible = base.Visible && base.WindowState != FormWindowState.Minimized;
+            if (!windowVisible)
             {
-                CancelOutro();
-                ApplyPendingDpiRebuild();
-                bool windowVisible = base.Visible && base.WindowState != FormWindowState.Minimized;
-                if (!windowVisible)
-                {
-                    BeginIntro();
-                }
-                Show();
-                base.WindowState = FormWindowState.Normal;
-                Activate();
-                StartIntro();
-                SyncUiActivity();
-                SyncUiForegroundFromWindow();
-                if (windowVisible)
-                {
-                    SyncAllToggles();
-                }
-                releaseNotesAutoRequested = true;
-                QueueUnseenReleaseNotes();
+                BeginIntro();
             }
+            Show();
+            base.WindowState = FormWindowState.Normal;
+            Activate();
+            StartIntro();
+            SyncUiActivity();
+            SyncUiForegroundFromWindow();
+            if (windowVisible)
+            {
+                SyncAllToggles();
+            }
+            releaseNotesAutoRequested = true;
+            QueueUnseenReleaseNotes();
         }
         private void StartPageReveal()
         {
@@ -1244,7 +1355,7 @@ namespace PaviseApp
         private void OnFitTick(object sender, EventArgs e)
         {
             if (fitTimer != null) fitTimer.Stop();
-            if (fitting || base.IsDisposed || !base.IsHandleCreated) return;
+            if (Dpi.NoFit || fitting || base.IsDisposed || !base.IsHandleCreated) return;
             if (moveSizeLoop) { fitDeferredByDrag = true; return; }
             if (base.WindowState == FormWindowState.Minimized) return;
             int w = base.ClientSize.Width, h = base.ClientSize.Height;

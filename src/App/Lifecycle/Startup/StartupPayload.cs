@@ -27,13 +27,34 @@ namespace PaviseApp
                     throw new InvalidOperationException("Startup payload root must be isolated in self-tests");
                 return NormalizeRoot(ManagedRootForTest);
 #endif
-                string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                // 自启任务以最高权限运行这里的副本 只能放在普通用户写不了的目录
+                string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
                 if (string.IsNullOrEmpty(folderPath))
                 {
-                    throw new IOException("Local application data is unavailable");
+                    throw new IOException("Program Files is unavailable");
                 }
                 return Path.Combine(folderPath, "PaviseAuto", "Autostart");
             }
+        }
+
+        // 旧版副本放在用户可写的本地数据目录 只用来识别和清理 不再往里写
+        internal static string LegacyRoot
+        {
+            get
+            {
+#if PAVISE_SELFTEST
+                return null;
+#else
+                string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                return string.IsNullOrEmpty(folderPath) ? null : Path.Combine(folderPath, "PaviseAuto", "Autostart");
+#endif
+            }
+        }
+
+        internal static bool IsLegacyManagedExecutable(string executable)
+        {
+            string legacy = LegacyRoot;
+            return !string.IsNullOrEmpty(legacy) && IsManagedExecutable(executable, legacy);
         }
 
         internal static string Ensure(string sourceExecutable)
@@ -118,7 +139,7 @@ namespace PaviseApp
 
         internal static bool IsManagedExecutable(string executable)
         {
-            return IsManagedExecutable(executable, ManagedRoot);
+            return IsManagedExecutable(executable, ManagedRoot) || IsLegacyManagedExecutable(executable);
         }
 
         internal static bool IsManagedExecutable(string executable, string managedRoot)

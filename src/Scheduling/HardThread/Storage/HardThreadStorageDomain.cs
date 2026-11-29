@@ -105,6 +105,7 @@ namespace PaviseApp
             string key = target.SessionId.ToString("N") + (gone == HardThreadGoneReason.None ? "/live" : "/gone");
             if (!AttemptAllowed(key)) return false;
             bool settled = false;
+            string failure = null;
             try
             {
                 using (var store = new HardThreadFileStore(root))
@@ -124,9 +125,13 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Warn(Logger.Format("线程硬绑定历史回执 会话={0} 进程编号={1} 接管失败 {2}", "Thread hard-binding history receipt session={0} pid={1} takeover failed {2}", target.SessionId.ToString("N"), target.ProcessId, ex.Message));
+                failure = ex.Message;
             }
-            AttemptEnded(key, settled);
+            int failures = AttemptEnded(key, settled);
+            if (failures == AttemptLimit)
+                Logger.ErrorFormat("线程硬绑定历史回执恢复失败：会话={0} 进程编号={1} 尝试={2}/{2} {3}", "Thread hard-binding history receipt restore failed: session={0} pid={1} attempt={2}/{2} {3}", target.SessionId.ToString("N"), target.ProcessId, AttemptLimit, failure);
+            else if (failure != null)
+                Logger.InfoFormat("线程硬绑定历史回执 会话={0} 进程编号={1} 接管失败 {2}", "Thread hard-binding history receipt session={0} pid={1} takeover failed {2}", target.SessionId.ToString("N"), target.ProcessId, failure);
             return settled;
         }
 
@@ -137,12 +142,16 @@ namespace PaviseApp
             return !historicalFailures.TryGetValue(key, out failures) || failures < AttemptLimit;
         }
 
-        private static void AttemptEnded(string key, bool settled)
+        private static int AttemptEnded(string key, bool settled)
         {
+            if (settled)
+            {
+                historicalFailures.Remove(key);
+                return 0;
+            }
             int failures;
             historicalFailures.TryGetValue(key, out failures);
-            if (settled) historicalFailures.Remove(key);
-            else historicalFailures[key] = failures + 1;
+            return historicalFailures[key] = failures + 1;
         }
 
         private static HardThreadProcessFact ProcessFact(int pid)

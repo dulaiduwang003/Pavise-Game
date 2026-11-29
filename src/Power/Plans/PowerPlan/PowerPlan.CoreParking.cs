@@ -102,7 +102,7 @@ namespace PaviseApp
                 Settings.SaveStr("CoreParkTries", (tries + 1).ToString(CultureInfo.InvariantCulture));
             }
             if (tries == 2) Logger.Warn(Lang.T("log.powerplancorepark.8"));
-            else Logger.Log(() => Lang.T("log.powerplancorepark.3"));
+            else Logger.Info(() => Lang.T("log.powerplancorepark.3"));
             return false;
         }
 

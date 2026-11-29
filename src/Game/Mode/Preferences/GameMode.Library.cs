@@ -208,6 +208,10 @@ namespace PaviseApp
         private void RaiseLibraryChanged()
         {
             SyncFrameCaptureReservation();
+            NotifyCorePlacementChanged();
+        }
+        internal void NotifyCorePlacementChanged()
+        {
             Action libraryChanged = this.LibraryChanged;
             if (libraryChanged != null)
             {
@@ -292,7 +296,7 @@ namespace PaviseApp
             {
                 panicReq = true;
             }
-            Logger.Log(() => (on ? Lang.T("log.gamemodelibrary.5") : Lang.T("log.gamemodelibrary.6")) + name + (on ? Lang.T("log.gamemodelibrary.7") : Lang.T("log.gamemodelibrary.8")));
+            Logger.Success(() => (on ? Lang.T("log.gamemodelibrary.5") : Lang.T("log.gamemodelibrary.6")) + name + (on ? Lang.T("log.gamemodelibrary.7") : Lang.T("log.gamemodelibrary.8")));
             KickLibraryChanged();
             return true;
         }
@@ -368,7 +372,7 @@ namespace PaviseApp
             }
             if (setProfileOverrideSucceeded)
             {
-                if (key == ThreadBoostSelection.Key) SyncFrameCaptureReservation();
+                if (key == ThreadBoostSelection.Key || key == PolicyCatalog.KeyGameScheduling) SyncFrameCaptureReservation();
                 NotifyOverridePolicyChanged(key, PolicyCatalog.Canonical(key, value) == "1");
                 if (key == AntiCheatSuppressionPolicy.Key) NotifyAntiCheatSession();
             }
@@ -435,7 +439,7 @@ namespace PaviseApp
             }
             if (name != null)
             {
-                Logger.Log(() => Lang.T("log.gamemodelibrary.9") + name + Lang.T("log.gamemodelibrary.10") + clearProfileOverridesResult + Lang.T("log.gamemodelibrary.11"));
+                Logger.Success(() => Lang.T("log.gamemodelibrary.9") + name + Lang.T("log.gamemodelibrary.10") + clearProfileOverridesResult + Lang.T("log.gamemodelibrary.11"));
             }
             return clearProfileOverridesResult;
         }
@@ -470,7 +474,7 @@ namespace PaviseApp
                     return false;
                 }
             }
-            Logger.Log(() => Lang.T("log.gamemodelibrary.14") + nameValue2 + Lang.T("log.gamemodelibrary.15") + nameValue + Lang.T("log.gamemodelibrary.16"));
+            Logger.Success(() => Lang.T("log.gamemodelibrary.14") + nameValue2 + Lang.T("log.gamemodelibrary.15") + nameValue + Lang.T("log.gamemodelibrary.16"));
             RaiseLibraryChanged();
             return true;
         }

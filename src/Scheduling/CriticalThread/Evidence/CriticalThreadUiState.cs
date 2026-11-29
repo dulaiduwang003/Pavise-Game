@@ -10,6 +10,8 @@ namespace PaviseApp
 
         internal readonly string Detail;
 
+        internal readonly string LibraryFailureKey;
+
         internal readonly bool Enabled;
 
         internal readonly bool Applied;
@@ -41,6 +43,15 @@ namespace PaviseApp
         internal readonly string RuleSignature;
 
         internal readonly ulong WorkerMask;
+
+        internal ulong RenderPlacementMask { get; private set; }
+
+        internal CriticalThreadUiState WithoutRenderPlacement()
+        {
+            var copy = (CriticalThreadUiState)MemberwiseClone();
+            copy.RenderPlacementMask = 0;
+            return copy;
+        }
 
         internal readonly CriticalThreadBoostCoupling Coupling;
 
@@ -139,11 +150,12 @@ namespace PaviseApp
             }
         }
 
-        internal CriticalThreadUiState(string profileId, string state, string detail, bool enabled = false, bool applied = false, bool pending = false, int workers = 0, long snapshotTicks = 0L, ulong workerMask = 0uL, ulong[] candidateMasks = null, string[] candidateLabels = null, bool sessionActive = false, bool requestedWorkerAvoid = false, CriticalThreadCoverageState coverage = CriticalThreadCoverageState.None, Guid? sessionToken = null, long gameSerial = 0L, long intentEpoch = 0L, int targetPid = 0, long targetBirth = 0L, string ruleSignature = "", CriticalThreadBoostCoupling coupling = CriticalThreadBoostCoupling.Unknown, int couplingTid = 0)
+        internal CriticalThreadUiState(string profileId, string state, string detail, bool enabled = false, bool applied = false, bool pending = false, int workers = 0, long snapshotTicks = 0L, ulong workerMask = 0uL, ulong[] candidateMasks = null, string[] candidateLabels = null, bool sessionActive = false, bool requestedWorkerAvoid = false, CriticalThreadCoverageState coverage = CriticalThreadCoverageState.None, Guid? sessionToken = null, long gameSerial = 0L, long intentEpoch = 0L, int targetPid = 0, long targetBirth = 0L, string ruleSignature = "", CriticalThreadBoostCoupling coupling = CriticalThreadBoostCoupling.Unknown, int couplingTid = 0, string libraryFailureKey = null, ulong renderPlacementMask = 0)
         {
             ProfileId = profileId ?? "";
             State = state ?? "";
             Detail = detail ?? "";
+            LibraryFailureKey = libraryFailureKey;
             Coupling = coupling;
             CouplingTid = couplingTid;
             Enabled = enabled;
@@ -161,6 +173,7 @@ namespace PaviseApp
             RuleSignature = ruleSignature ?? "";
             SnapshotTicks = snapshotTicks;
             WorkerMask = workerMask;
+            RenderPlacementMask = renderPlacementMask;
             masks = ((candidateMasks == null) ? new ulong[0] : ((ulong[])candidateMasks.Clone()));
             labels = ((candidateLabels == null) ? new string[0] : ((string[])candidateLabels.Clone()));
             Candidates = masks.Length;

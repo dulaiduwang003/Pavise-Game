@@ -158,7 +158,7 @@ namespace PaviseApp
             using (var attempt = new RecoveryAttemptTrace())
             {
                 try { neutral = route.Work(); }
-                catch (Exception error) { Logger.Warn(Logger.Format("会话恢复路径 {0} 失败： {1}", "Session recovery route {0} failed: {1}", key, error.GetType().Name)); }
+                catch (Exception error) { Logger.Info(Logger.Format("会话恢复路径 {0} 失败： {1}", "Session recovery route {0} failed: {1}", key, error.GetType().Name)); }
                 finally
                 {
                     lock (gate)
@@ -183,7 +183,9 @@ namespace PaviseApp
                         {
                             route.Failures++;
                             route.Due = route.Failures >= 3 ? long.MaxValue : clock() + TimeSpan.FromSeconds(30).Ticks;
-                            Logger.Warn(Logger.Format("会话恢复路径 {0} 实际失败={1}/3；保留所有权", "Session recovery route {0} actual failure={1}/3; ownership retained", key, route.Failures));
+                            string detail = Logger.Format("会话恢复路径 {0} 实际失败={1}/3；保留所有权", "Session recovery route {0} actual failure={1}/3; ownership retained", key, route.Failures);
+                            if (route.Failures >= 3) Logger.Error(detail);
+                            else Logger.Info(detail);
                         }
                     }
                 }

@@ -629,7 +629,29 @@ namespace PaviseApp
             statusDot.Color = (gameMode.Enabled ? Theme.Accent : Theme.Dim);
             statusDot.Pulse = gameMode.Enabled && gameMode.IsActive;
             pageOverview.Controls.Add(statusDot);
-            lblStatus = CardLabel(pageOverview, gameMode.ActiveGame ?? Lang.T("workflow.game.waiting"), 0, 0, 280, 42, 14.5f, true, Theme.Fg);
+            var armedInfo = new PerformanceInfoButton
+            {
+                Name = "overviewArmedInfo",
+                AccessibleName = Lang.T("workflow.game.armed"),
+                Tag = "workspace-canvas",
+                Bg = Theme.Bg,
+                TabStop = false,
+                Visible = false
+            };
+            overviewArmedInfo = armedInfo;
+            PerformanceInformationTip.AddOwner();
+            armedInfo.MouseEnter += delegate { PerformanceInformationTip.Schedule(armedInfo, armedInfo.AccessibleDescription); };
+            armedInfo.MouseLeave += delegate { PerformanceInformationTip.Cancel(armedInfo); };
+            armedInfo.Click += delegate { PerformanceInformationTip.Show(armedInfo, armedInfo.AccessibleDescription); };
+            armedInfo.LostFocus += delegate { PerformanceInformationTip.Cancel(armedInfo); };
+            armedInfo.VisibleChanged += delegate { if (!armedInfo.Visible) PerformanceInformationTip.Cancel(armedInfo); };
+            armedInfo.Disposed += delegate
+            {
+                PerformanceInformationTip.Cancel(armedInfo);
+                PerformanceInformationTip.ReleaseOwner();
+            };
+            pageOverview.Controls.Add(armedInfo);
+            lblStatus = CardLabel(pageOverview, Lang.T("workflow.game.waiting"), 0, 0, 280, 42, 14.5f, true, Theme.Fg);
             lblStatus.Name = "overviewGameStatus";
             lblStatus.TextAlign = ContentAlignment.MiddleLeft;
             lblStatus.TextChanged += delegate

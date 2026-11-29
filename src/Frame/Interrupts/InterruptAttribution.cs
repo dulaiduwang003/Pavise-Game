@@ -205,7 +205,7 @@ namespace PaviseApp
                 if (!TakeOwnership())
                 {
                     Busy = true; FailDetail = Lang.T("irq.probe.busy");
-                    Logger.Log(() => Lang.T("log.interruptattribution.9"));
+                    Logger.Info(() => Lang.T("log.interruptattribution.9"));
                     return false;
                 }
                 try
@@ -216,7 +216,7 @@ namespace PaviseApp
                     string error;
                     if (!LoadModules(out error))
                     {
-                        FailDetail = error; Logger.Warn(Logger.Format("中断 {0}", "IRQ {0}", error));
+                        FailDetail = error; Logger.Error(Logger.Format("中断 {0}", "IRQ {0}", error));
                         BeginCleanupLocked(); return false;
                     }
                     sessionProperties = AllocProps(FlagDpc | FlagInterrupt);
@@ -248,14 +248,17 @@ namespace PaviseApp
                         if (result == ErrorAlreadyExists) sessionPending = true;
                         if (result == ErrorInvalidParameter)
                         {
-                            Logger.Log(() => Lang.T("log.interruptattribution.1"));
+                            Logger.Info(() => Lang.T("log.interruptattribution.1"));
                             FailDetail = Lang.T("irq.fail.nokernel");
                         }
                         else
                         {
-                            Logger.Warn(Lang.T("log.interruptattribution.2") + result);
                             bool elevated = false;
                             try { elevated = Native.IsElevated(); } catch { }
+                            string line = Lang.T("log.interruptattribution.2") + result;
+                            if (result == ErrorAccessDenied && !elevated) Logger.Info(line);
+                            else if (result == ErrorNoSystemResources || result == ErrorAlreadyExists) Logger.Warn(line);
+                            else Logger.Error(line);
                             FailDetail = result != ErrorAccessDenied ? Lang.T("irq.fail.start") + result
                                 : elevated ? Lang.T("irq.fail.denied") : Lang.T("irq.state.needadmin");
                         }
@@ -274,7 +277,7 @@ namespace PaviseApp
                     if (traceHandle == ulong.MaxValue || traceHandle == 0)
                     {
                         int openError = Marshal.GetLastWin32Error();
-                        Logger.Warn(Lang.T("log.interruptattribution.3") + openError);
+                        Logger.Error(Lang.T("log.interruptattribution.3") + openError);
                         FailDetail = Lang.T("irq.fail.open") + openError;
                         traceHandle = 0; BeginCleanupLocked(); return false;
                     }
@@ -407,7 +410,7 @@ namespace PaviseApp
                 interruptAttributionResult.Ok = HasMappedEvents(dpcTotal, isrTotal, interruptAttributionResult.Drivers.Count) && !interruptAttributionResult.Incomplete && !interruptAttributionResult.Lossy;
                 if (interruptAttributionResult.Lossy)
                 {
-                    Logger.Log(() => string.Format(Lang.T("log.interruptattribution.lossy"), interruptAttributionResult.EventsLost, interruptAttributionResult.BuffersLost));
+                    Logger.Warn(() => string.Format(Lang.T("log.interruptattribution.lossy"), interruptAttributionResult.EventsLost, interruptAttributionResult.BuffersLost));
                 }
                 if (interruptAttributionResult.Incomplete)
                 {
@@ -611,7 +614,9 @@ namespace PaviseApp
             {
                 stopFailures++; stopNext = now + (1000L << (stopFailures - 1));
                 incomplete = forceConsumerClose = decodeRevoked = true; cleanupError = result;
-                Logger.Warn(Logger.Format("中断采集停止失败：返回码={0} 尝试={1}/{2}；保留会话归属", "Interrupt capture stop failed: rc={0} attempt={1}/{2}; session ownership retained", result, stopFailures, CleanupAttempts));
+                string line = Logger.Format("中断采集停止失败：返回码={0} 尝试={1}/{2}；保留会话归属", "Interrupt capture stop failed: rc={0} attempt={1}/{2}; session ownership retained", result, stopFailures, CleanupAttempts);
+                if (stopFailures >= CleanupAttempts) Logger.Error(line);
+                else Logger.Info(line);
             }
         }
 
@@ -631,7 +636,9 @@ namespace PaviseApp
                 {
                     closeFailures++; closeNext = now + (1000L << (closeFailures - 1));
                     incomplete = decodeRevoked = forceConsumerClose = true; cleanupError = result;
-                    Logger.Warn(Logger.Format("中断采集消费者关闭失败：返回码={0} 尝试={1}/{2}；保留回调和原句柄", "Interrupt capture consumer close failed: rc={0} attempt={1}/{2}; callback and original handle retained", result, closeFailures, CleanupAttempts));
+                    string line = Logger.Format("中断采集消费者关闭失败：返回码={0} 尝试={1}/{2}；保留回调和原句柄", "Interrupt capture consumer close failed: rc={0} attempt={1}/{2}; callback and original handle retained", result, closeFailures, CleanupAttempts);
+                    if (closeFailures >= CleanupAttempts) Logger.Error(line);
+                    else Logger.Info(line);
                 }
             }
             bool drained = !workerStarted || consumerReturned;
@@ -648,7 +655,9 @@ namespace PaviseApp
                 if (now >= ownershipNext && ownershipFailures < CleanupAttempts && !ReleaseOwnership())
                 {
                     ownershipFailures++; ownershipNext = now + (1000L << (ownershipFailures - 1)); incomplete = true;
-                    Logger.Warn(Logger.Format("中断采集占用句柄关闭未确认：尝试={0}/{1}", "Interrupt capture ownership handle close unconfirmed: attempt={0}/{1}", ownershipFailures, CleanupAttempts));
+                    string line = Logger.Format("中断采集占用句柄关闭未确认：尝试={0}/{1}", "Interrupt capture ownership handle close unconfirmed: attempt={0}/{1}", ownershipFailures, CleanupAttempts);
+                    if (ownershipFailures >= CleanupAttempts) Logger.Error(line);
+                    else Logger.Info(line);
                 }
             }
             long due = long.MaxValue;

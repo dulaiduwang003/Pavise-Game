@@ -85,6 +85,13 @@ namespace PaviseApp
 
         internal int EndBackgroundJournalRound(bool applyJobs)
         {
+            bool cleanupPending;
+            return EndBackgroundJournalRound(applyJobs, out cleanupPending);
+        }
+
+        internal int EndBackgroundJournalRound(bool applyJobs, out bool cleanupPending)
+        {
+            cleanupPending = false;
             BackgroundJournalRound round = ActiveBackgroundJournalRound;
             if (round == null) return 0;
             try
@@ -105,7 +112,7 @@ namespace PaviseApp
                     }
                     foreach (BackgroundJournalCommit job in round.Jobs) job.Reject();
                     if (round.CleanupPending) WriteBackgroundCheckpoint(round);
-                    backgroundJournalCleanupPending = round.CleanupPending;
+                    cleanupPending = backgroundJournalCleanupPending = round.CleanupPending;
                     return round.Writes;
                 }
             }

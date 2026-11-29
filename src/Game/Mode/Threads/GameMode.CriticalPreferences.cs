@@ -16,11 +16,76 @@ namespace PaviseApp
         }
     }
 
+    internal struct CorePlacementMarkers
+    {
+        internal readonly ulong AceMask, RenderMask;
+        internal readonly bool Running;
+        internal readonly string AceMismatchKey, RenderMismatchKey;
+
+        internal CorePlacementMarkers(ulong aceMask, ulong renderMask, bool running, string aceMismatchKey, string renderMismatchKey)
+        {
+            AceMask = aceMask; RenderMask = renderMask; Running = running;
+            AceMismatchKey = aceMismatchKey; RenderMismatchKey = renderMismatchKey;
+        }
+    }
+
     internal partial class GameMode
     {
         private GameProfile criticalSessionPreference;
         private PolicySnapshot coreSessionPolicy;
         private long criticalPreferenceSerial;
+        private ulong sessionRenderCoreForecast;
+
+        internal CorePlacementMarkers ReadCorePlacementMarkers(GameProfile profile, CriticalThreadRule renderDraft = null, bool draftPreview = false, ulong? allocated = null)
+        {
+            if (profile == null) return default(CorePlacementMarkers);
+            bool running;
+            ulong render = 0;
+            string renderMismatch = null;
+            lock (sync)
+            {
+                running = active && Interlocked.Read(ref gameGoneSinceTicks) == 0 && activeDetection != null
+                    && activeDetection.Profile != null && string.Equals(activeDetection.Profile.Id, profile.Id, StringComparison.OrdinalIgnoreCase);
+                if (running)
+                {
+                    GameProfile saved = FindProfileLocked(profile.Id);
+                    CriticalThreadUiState view = criticalThreadUi;
+                    if (saved != null && PolicyResolver.For(saved).GameSchedulingOn && view != null && !view.Pending
+                        && view.RenderPlacementMask != 0 && CriticalThreadSnapshotCurrent(view, profile.Id))
+                    {
+                        render = view.RenderPlacementMask;
+                        CriticalThreadRule nextRule = PolicyResolver.GameSchedulingRule(saved);
+                        if (nextRule != null && nextRule.IsManualPin && nextRule.ManualMask != render
+                            && nextRule.Encode() != view.RuleSignature)
+                            renderMismatch = "core.marker.render.savedLater";
+                        else if (criticalPreferenceSerial == view.GameSerial && sessionRenderCoreForecast != 0 && sessionRenderCoreForecast != render)
+                            renderMismatch = "core.marker.render.liveRange";
+                    }
+                }
+            }
+            if (!running && PolicyResolver.For(profile).GameSchedulingOn)
+                render = PredictRenderCoreMask(profile, draftPreview ? renderDraft : PolicyResolver.GameSchedulingRule(profile), allocated);
+            string aceMismatch;
+            ulong ace = ReadAceCoreMarkers(profile, running, out aceMismatch);
+            return new CorePlacementMarkers(ace, render, running, aceMismatch, renderMismatch);
+        }
+
+        internal static ulong PredictRenderCoreMask(GameProfile profile, CriticalThreadRule rule, ulong? systemAllocated = null)
+        {
+            if (rule == null || !rule.PinsRenderThread) return 0;
+            ulong all = CpuTopology.AllMask;
+            ulong[] physical = CpuTopology.PhysicalCoreMasks();
+            bool trusted = IntPtr.Size == 8 && !CpuTopology.MultiGroup && CpuTopology.TopologySourcesAgree && !CpuTopology.AllMaskReconciled;
+            ulong allocated = systemAllocated ?? (AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask);
+            CriticalThreadAllowedRange scope = CriticalThreadAllowedRange.FromProfile(profile, all, physical, allocated, AutoCores.Supported, trusted);
+            if (scope.Error != null) return 0;
+            ulong allowed = scope.Mask & ~AutoCores.WholeCores(allocated, physical);
+            if (rule.IsManualPin)
+                return rule.Topology == ManualCorePlan.Stamp(all, physical) && (rule.ManualMask & allowed) == rule.ManualMask
+                    && RenderTargetShapeError(rule, rule.ManualMask) == null ? rule.ManualMask : 0;
+            string reason;
+            return ChooseSingleRenderCore(allowed, physical, out reason);
+        }
 
         private void CaptureSessionCorePreferencesLocked(GameProfile profile, PolicySnapshot policy)
         {

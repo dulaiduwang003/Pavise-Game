@@ -23,7 +23,7 @@ namespace PaviseApp
             bool runCoreSucceeded = RunCore(script, label, timeoutMs, args, out stdout, out failure);
             if (!runCoreSucceeded)
             {
-                Logger.Warn(failure);
+                Logger.Info(failure);
             }
             return runCoreSucceeded;
         }
@@ -123,7 +123,13 @@ namespace PaviseApp
                 string command = "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\r\n$OutputEncoding = [Console]::OutputEncoding\r\n$ProgressPreference = 'SilentlyContinue'\r\n" + (script ?? "") + "\r\nif (!$?) { exit 1 }\r\n";
                 string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
                 ProcessStartInfo start = new ProcessStartInfo();
-                start.FileName = "powershell.exe";
+                // 按名字启动会先搜程序目录 模块也会从用户文档目录自动加载 管理员进程只用系统路径
+                string system = Environment.SystemDirectory;
+                start.FileName = Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe");
+                start.WorkingDirectory = system;
+                string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                start.EnvironmentVariables["PSModulePath"] = Path.Combine(system, "WindowsPowerShell", "v1.0", "Modules")
+                    + (string.IsNullOrEmpty(programFiles) ? "" : ";" + Path.Combine(programFiles, "WindowsPowerShell", "Modules"));
                 start.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -Command \"& ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + encoded + "'))))\"";
                 start.UseShellExecute = false;
                 start.RedirectStandardOutput = true;

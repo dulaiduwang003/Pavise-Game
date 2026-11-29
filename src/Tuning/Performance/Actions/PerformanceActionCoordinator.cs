@@ -157,17 +157,7 @@ namespace PaviseApp
             {
                 labelOffset = labelOffset + " | " + PsRunner.NormalizeError(detail);
             }
-            switch (value)
-            {
-            case "failed":
-            case "stopped":
-            case "restore-failed":
-                Logger.Warn(labelOffset);
-                break;
-            default:
-                Logger.Info(labelOffset);
-                break;
-            }
+            Logger.Info(labelOffset);
         }
 
         internal void Queue(bool guard, bool match, bool visualMatch = false)
@@ -422,7 +412,7 @@ namespace PaviseApp
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warn(Logger.Format("性能自动化 | {0}", "Performance automation | {0}", ex.Message));
+                    Logger.Info(Logger.Format("性能自动化 | {0}", "Performance automation | {0}", ex.Message));
                 }
                 lock (gate)
                 {

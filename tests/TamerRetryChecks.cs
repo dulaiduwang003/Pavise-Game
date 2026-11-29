@@ -11,7 +11,11 @@ namespace PaviseApp
     { internal static string Text(string chinese, string english) { return chinese; } internal static string Format(string chinese, string english, params object[] args) { return string.Format(chinese, args); } internal static void Log(string chinese, string english) { Log(chinese); } internal static void LogFormat(string chinese, string english, params object[] args) { Log(string.Format(chinese, args)); } internal static void Log(System.Func<string> build) { Log(build()); }
         internal static void Log(string text) { }
         internal static void RepeatedRecovered(string key) { }
-        internal static void RepeatedError(string key, string text, long elapsed) { }
+        internal static void RepeatedWarn(string key, string text, long elapsed) { }
+        internal static void Info(string text) { Log(text); }
+        internal static void Info(Func<string> build) { Log(build()); }
+        internal static void Warn(string text) { Log(text); }
+        internal static void Error(string chinese, string english) { Log(chinese); }
     }
     internal static class Lang { internal static string Text(string chinese, string english) { return chinese; } internal static string T(string key, int language = 0) { return key; } }
     internal enum ProcessChangeKind { Started, Stopped }
@@ -114,12 +118,14 @@ namespace PaviseApp
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly List<double> attempts = new List<double>();
         private readonly List<double> releases = new List<double>();
+        private string releaseReason;
         private readonly List<long> handled = new List<long>();
         private int releaseCalls, incrementalCalls, relevantChecks;
         internal TamerLoopFixture(bool initialSignal) { kick = new RecordingEvent(initialSignal); }
         internal int LastWaitTimeout { get { return kick.LastTimeout; } }
         internal double[] Attempts { get { lock (evidenceSync) return attempts.ToArray(); } }
         internal double[] Releases { get { lock (evidenceSync) return releases.ToArray(); } }
+        internal string ReleaseReason { get { lock (evidenceSync) return releaseReason; } }
         internal long[] Handled { get { lock (evidenceSync) return handled.ToArray(); } }
         internal int ReleaseCalls { get { return Interlocked.CompareExchange(ref releaseCalls, 0, 0); } }
         internal int IncrementalCalls { get { return Interlocked.CompareExchange(ref incrementalCalls, 0, 0); } }
@@ -131,7 +137,12 @@ namespace PaviseApp
         private string CheckAffinityAdmission(int pid) { return null; }
         private AntiCheatAffinityGameContext GovernanceContext() { return Context; }
         private void ObserveRecordOnlyProcesses(object snapshot) { }
-        private bool ReleaseAll(string reason) { Interlocked.Increment(ref releaseCalls); lock (evidenceSync) releases.Add(clock.Elapsed.TotalMilliseconds); return true; }
+        private bool ReleaseAll(string reason)
+        {
+            Interlocked.Increment(ref releaseCalls);
+            lock (evidenceSync) { releaseReason = reason; releases.Add(clock.Elapsed.TotalMilliseconds); }
+            return true;
+        }
         private static int FullSweepInterval(bool eventsAvailable) { return eventsAvailable ? 60000 : 8000; }
         private void SyncAffinity(bool suspended) { }
         private void RefreshPendingAdmissionSession() { }
@@ -379,6 +390,8 @@ namespace PaviseApp
             {
                 f.Paused = true; f.InSession = false; f.EngineDebt = true; f.Start();
                 Until(() => f.Releases.Length >= 3, "Recovery debt was not retried while suspended");
+                Check(f.ReleaseReason == "当前没有受管对局" || f.ReleaseReason == "no managed match is active",
+                    "Suspended debt released after exit must give the reason it is being settled");
                 double[] times = f.Releases;
                 Check(times[1] - times[0] >= 900 && times[1] - times[0] < 1600, "First debt wake did not wait about one second");
                 Check(times[2] - times[1] >= 1900, "Debt wakes did not back off");
@@ -393,21 +406,28 @@ namespace PaviseApp
                 Console.WriteLine("suspended debt wakes bounded limit=" + TamerLoopFixture.SuspendedWakeLimit + " releases=" + f.Releases.Length);
             }
         }
-        private static void ActiveWithoutWorkBlocks(bool throws)
+        private static void ActiveWithoutWorkUsesSweepDeadline(bool throws)
         {
             using (var f = new TamerLoopFixture(!throws))
             {
                 f.EngineDebt = false;
                 f.SweepOutcome = delegate { if (throws) throw new InvalidOperationException("empty-snapshot-failure"); return true; };
                 Begin(f);
-                Until(() => f.LastWaitTimeout == Timeout.Infinite, "Active empty loop used a periodic wait");
+                if (throws)
+                {
+                    Until(() => f.Attempts.Length == 3, "Active empty loop missed a failed sweep retry");
+                    Until(() => f.LastWaitTimeout == Timeout.Infinite, "Active empty loop kept retrying after exhaustion");
+                    Gaps(f, "active empty retry bypassed its deadline");
+                    return;
+                }
+                Until(() => f.LastWaitTimeout > 5000 && f.LastWaitTimeout <= 60000, "Active empty loop missed its normal sweep deadline");
                 Thread.Sleep(100);
                 int settled = f.Iterations;
                 f.Event(1);
                 Until(() => f.Handled.Length == 1, "Active empty loop lost the immediate process event");
-                Check(f.Iterations == settled + 1 && f.LastWaitTimeout == Timeout.Infinite, "Process event left the active empty loop polling");
+                Check(f.Iterations == settled + 1 && f.LastWaitTimeout > 5000, "Process event displaced the normal sweep deadline");
                 Thread.Sleep(1500);
-                Check(f.Iterations == settled + 1 && f.Attempts.Length == 1, "Active empty loop woke without work");
+                Check(f.Iterations == settled + 1 && f.Attempts.Length == 1, "Active empty loop woke before its sweep deadline");
             }
         }
         private static int Main()
@@ -418,7 +438,7 @@ namespace PaviseApp
                 HealthyEventsAndPoke(); ConfigurationAndContextDuringFailure();
                 FailedSweepEvents(false); FailedSweepEvents(true); OverflowBackoff();
                 IncrementalFailureCompensation(); RecoveryAndStopRemainPrompt(); ExhaustionAndStablePhases(); RecordOnlyCaptureSharesBudget(); CompleteSweepEndsFailureEpisode();
-                SuspendedWithoutWorkBlocks(); SuspendedDebtWakesAreBounded(); ActiveWithoutWorkBlocks(false); ActiveWithoutWorkBlocks(true);
+                SuspendedWithoutWorkBlocks(); SuspendedDebtWakesAreBounded(); ActiveWithoutWorkUsesSweepDeadline(false); ActiveWithoutWorkUsesSweepDeadline(true);
                 Console.WriteLine("PASS TamerRetryChecks checks=" + checks + " scenarios=18 real_clock=true real_AutoResetEvent=recorded native_writes=0 product_started=false");
                 return 0;
             }

@@ -298,7 +298,7 @@ namespace PaviseApp
             Animate(false);
             try
             {
-                Logger.RepeatedError("audit-scan-paint", string.Concat(Logger.Text("体检扫描绘制失败，步骤=", "Audit scan drawing failed; stage="), paintStage, Logger.Text("；尺寸=", "; size="), base.Width, "x", base.Height, Logger.Text("；缩放=", "; scale="), Dpi.Scale, Logger.Text("；状态=", "; state="), state, Logger.Text("；阶段=", "; phase="), phase, Logger.Text("；进度=", "; progress="), progress, Logger.Text("；保留基本显示信息。 ", "; basic display retained. "), error), -1L);
+                Logger.Warn(string.Concat(Logger.Text("体检扫描绘制失败，步骤=", "Audit scan drawing failed; stage="), paintStage, Logger.Text("；尺寸=", "; size="), base.Width, "x", base.Height, Logger.Text("；缩放=", "; scale="), Dpi.Scale, Logger.Text("；状态=", "; state="), state, Logger.Text("；阶段=", "; phase="), phase, Logger.Text("；进度=", "; progress="), progress, Logger.Text("；保留基本显示信息。 ", "; basic display retained. "), error));
             }
             catch
             {

@@ -189,7 +189,7 @@ namespace PaviseApp
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log(() => Lang.T("log.fso.3") + " " + ex.Message);
+                    Logger.Info(() => Lang.T("log.fso.3") + " " + ex.Message);
                     return false;
                 }
             }
@@ -230,7 +230,7 @@ namespace PaviseApp
                     {
                         return false;
                     }
-                    Logger.Log(() => Lang.T(disableFso ? "log.fso.1" : "log.fso.2") + " " + exePath);
+                    Logger.Success(() => Lang.T(disableFso ? "log.fso.1" : "log.fso.2") + " " + exePath);
                     return true;
                 }
                 catch (Exception ex)
@@ -239,7 +239,7 @@ namespace PaviseApp
                     {
                         RollbackToken(exePath);
                     }
-                    Logger.Log(() => Lang.T("log.fso.3") + " " + ex.Message);
+                    Logger.Info(() => Lang.T("log.fso.3") + " " + ex.Message);
                     return false;
                 }
             }

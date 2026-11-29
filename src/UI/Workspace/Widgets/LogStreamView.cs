@@ -37,43 +37,23 @@ namespace PaviseApp
         }
 
         private readonly List<LogEventEntry> all = new List<LogEventEntry>();
-
-        private readonly List<LogEventEntry> shown = new List<LogEventEntry>();
-
         private readonly List<LogEventEntry> groups = new List<LogEventEntry>();
-
-        private readonly HashSet<string> expanded = new HashSet<string>(StringComparer.Ordinal);
-
-        private readonly HashSet<LogEventEntry> detailRows = new HashSet<LogEventEntry>();
 
         private string source = "";
 
         private int filter;
 
-        private bool technicalEvents;
+        private bool hasDiagnosticSession;
 
-        private bool actionEvents;
+        private bool issuesOnly;
 
-        internal bool ActionEvents
+        internal bool IssuesOnly
         {
-            get { return actionEvents; }
+            get { return issuesOnly; }
             set
             {
-                if (actionEvents == value) return;
-                actionEvents = value;
-                expanded.Clear();
-                RebuildShown(false);
-            }
-        }
-
-        internal bool TechnicalEvents
-        {
-            get { return technicalEvents; }
-            set
-            {
-                if (technicalEvents == value) return;
-                technicalEvents = value;
-                expanded.Clear();
+                if (issuesOnly == value) return;
+                issuesOnly = value;
                 RebuildShown(false);
             }
         }
@@ -115,7 +95,7 @@ namespace PaviseApp
         {
             get
             {
-                return GroupCount - GroupErrorCount;
+                return GroupCount - GroupErrorCount - GroupWarningCount;
             }
         }
 
@@ -147,11 +127,11 @@ namespace PaviseApp
         {
             get
             {
-                if (selected < 0 || selected >= shown.Count)
+                if (selected < 0 || selected >= groups.Count)
                 {
                     return "";
                 }
-                return shown[selected].Raw;
+                return groups[selected].Raw;
             }
         }
 
@@ -213,10 +193,6 @@ namespace PaviseApp
                 {
                     ErrorCount++;
                 }
-            }
-            if (list.Count == 0)
-            {
-                expanded.Clear();
             }
             RebuildShown(true);
             return true;
@@ -298,14 +274,14 @@ namespace PaviseApp
         private ViewAnchor CaptureAnchor()
         {
             int offsetValue = Math.Max(0, -base.AutoScrollPosition.Y);
-            int rowValue = Math.Min(shown.Count - 1, offsetValue / Math.Max(1, RowH));
+            int rowValue = Math.Min(groups.Count - 1, offsetValue / Math.Max(1, RowH));
             ViewAnchor viewAnchor = new ViewAnchor();
             viewAnchor.Row = rowValue;
             viewAnchor.Pixel = offsetValue % Math.Max(1, RowH);
             viewAnchor.Offset = offsetValue;
-            viewAnchor.Key = ((rowValue >= 0) ? shown[rowValue].StableKey : "");
-            viewAnchor.Raw = ((rowValue >= 0) ? shown[rowValue].Raw : "");
-            viewAnchor.SelectedKey = ((selected >= 0 && selected < shown.Count) ? shown[selected].StableKey : "");
+            viewAnchor.Key = ((rowValue >= 0) ? groups[rowValue].StableKey : "");
+            viewAnchor.Raw = ((rowValue >= 0) ? groups[rowValue].Raw : "");
+            viewAnchor.SelectedKey = ((selected >= 0 && selected < groups.Count) ? groups[selected].StableKey : "");
             viewAnchor.SelectedRaw = SelectedRaw;
             return viewAnchor;
         }
@@ -314,9 +290,9 @@ namespace PaviseApp
         {
             if (!string.IsNullOrEmpty(key))
             {
-                for (int i = 0; i < shown.Count; i++)
+                for (int i = 0; i < groups.Count; i++)
                 {
-                    if (shown[i].StableKey == key)
+                    if (groups[i].StableKey == key)
                     {
                         return i;
                     }
@@ -324,18 +300,11 @@ namespace PaviseApp
             }
             if (!string.IsNullOrEmpty(raw))
             {
-                for (int j = 0; j < shown.Count; j++)
+                for (int j = 0; j < groups.Count; j++)
                 {
-                    if (shown[j].Raw == raw)
+                    if (groups[j].Raw == raw)
                     {
                         return j;
-                    }
-                }
-                for (int k = 0; k < shown.Count; k++)
-                {
-                    if (shown[k].Raw.IndexOf(raw, StringComparison.Ordinal) >= 0)
-                    {
-                        return k;
                     }
                 }
             }
@@ -345,57 +314,10 @@ namespace PaviseApp
         private void RebuildShown(bool preserve)
         {
             ViewAnchor anchor = (preserve ? CaptureAnchor() : null);
-            List<LogEventEntry> list = new List<LogEventEntry>();
-            foreach (LogEventEntry group in groups)
-            {
-                if (expanded.Contains(group.StableKey))
-                {
-                    list.Add(group);
-                }
-            }
-            List<LogEventEntry> list2 = new List<LogEventEntry>(all);
-            list2.Reverse();
+            var chronological = new List<LogEventEntry>(all);
+            chronological.Reverse();
             groups.Clear();
-            groups.AddRange(actionEvents ? ActionLogProjection.ProjectForDisplay(list2, filter, SessionToken)
-                : technicalEvents ? ProjectTechnical(list2, filter, SessionToken)
-                : LogEventProjection.Project(list2, filter, SessionToken));
-            foreach (LogEventEntry item in list)
-            {
-                foreach (LogEventEntry group2 in groups)
-                {
-                    if (group2.IsSummary != item.IsSummary || group2.Severity != item.Severity)
-                    {
-                        continue;
-                    }
-                    bool detailMatched = false;
-                    foreach (LogEventEntry detail in group2.Details)
-                    {
-                        if (item.Raw.IndexOf(detail.Raw, StringComparison.Ordinal) >= 0)
-                        {
-                            detailMatched = true;
-                            break;
-                        }
-                    }
-                    if (detailMatched)
-                    {
-                        expanded.Add(group2.StableKey);
-                        if (group2.StableKey != item.StableKey)
-                        {
-                            expanded.Remove(item.StableKey);
-                        }
-                        break;
-                    }
-                }
-            }
-            if (expanded.Count > 128)
-            {
-                HashSet<string> present = new HashSet<string>(StringComparer.Ordinal);
-                foreach (LogEventEntry group3 in groups)
-                {
-                    present.Add(group3.StableKey);
-                }
-                expanded.RemoveWhere((string key) => !present.Contains(key));
-            }
+            groups.AddRange(ProjectTechnical(chronological));
             int groupWarningCount = (GroupErrorCount = 0);
             GroupWarningCount = groupWarningCount;
             foreach (LogEventEntry group4 in groups)
@@ -409,14 +331,15 @@ namespace PaviseApp
                     GroupErrorCount++;
                 }
             }
-            RebuildRows(anchor);
+            RestoreView(anchor);
         }
 
-        private static List<LogEventEntry> ProjectTechnical(IList<LogEventEntry> chronological, int filter, string activeSession)
+        private List<LogEventEntry> ProjectTechnical(IList<LogEventEntry> chronological)
         {
             var result = new List<LogEventEntry>();
-            string session = LogEventProjection.SelectSession(chronological, activeSession);
-            if (filter == 4 && session.Length == 0) return result;
+            string session = LogEventProjection.SelectSession(chronological, SessionToken);
+            hasDiagnosticSession = session.Length != 0;
+            if (filter == 4 && !hasDiagnosticSession) return result;
             int start = -1, end = chronological.Count;
             for (int i = 0; i < chronological.Count; i++)
             {
@@ -435,7 +358,7 @@ namespace PaviseApp
                 bool issue = entry.Severity == LogEventSeverity.Warning || entry.Severity == LogEventSeverity.Error;
                 if ((filter == 1 && !issue) || (filter == 2 && entry.Severity != LogEventSeverity.Error)
                     || (filter == 3 && entry.Module != Lang.T("auto.log.module"))
-                    || (filter == 4 && (start < 0 || entry.SessionToken != session
+                    || (filter == 4 && (issue != issuesOnly || start < 0 || entry.SessionToken != session
                         && (!issue || entry.SessionToken.Length != 0 || i < start || i >= end)))) continue;
                 string key = "raw:" + entry.SessionToken + "\u001f" + entry.Raw;
                 int occurrence;
@@ -448,32 +371,16 @@ namespace PaviseApp
             return result;
         }
 
-        private void RebuildRows(ViewAnchor anchor)
+        private void RestoreView(ViewAnchor anchor)
         {
-            shown.Clear();
-            detailRows.Clear();
-            foreach (LogEventEntry group in groups)
-            {
-                shown.Add(group);
-                if (expanded.Contains(group.StableKey))
-                {
-                    for (int i = 0; i < group.Details.Count; i++)
-                    {
-                        LogEventEntry logEventEntry = group.Details[i];
-                        logEventEntry.StableKey = "detail:" + group.StableKey + "\u001f" + i.ToString(CultureInfo.InvariantCulture) + "\u001f" + logEventEntry.Raw;
-                        shown.Add(logEventEntry);
-                        detailRows.Add(logEventEntry);
-                    }
-                }
-            }
             selected = ((anchor == null) ? (-1) : FindEntry(anchor.SelectedKey, anchor.SelectedRaw));
-            base.AutoScrollMinSize = new Size(0, Math.Max(base.ClientSize.Height, shown.Count * RowH + Theme.S(10)));
+            base.AutoScrollMinSize = new Size(0, Math.Max(base.ClientSize.Height, groups.Count * RowH + Theme.S(10)));
             if (anchor != null && anchor.Offset > 0)
             {
                 int entry = FindEntry(anchor.Key, anchor.Raw);
                 if (entry < 0)
                 {
-                    entry = Math.Min(Math.Max(0, anchor.Row), Math.Max(0, shown.Count - 1));
+                    entry = Math.Min(Math.Max(0, anchor.Row), Math.Max(0, groups.Count - 1));
                 }
                 int desiredScroll = entry * RowH + anchor.Pixel;
                 int maximumScroll = Math.Max(0, base.AutoScrollMinSize.Height - base.ClientSize.Height);
@@ -484,20 +391,6 @@ namespace PaviseApp
                 base.AutoScrollPosition = Point.Empty;
             }
             Invalidate();
-        }
-
-        internal void ToggleExpanded(int index)
-        {
-            if (index >= 0 && index < shown.Count && !detailRows.Contains(shown[index]) && shown[index].Details.Count != 0)
-            {
-                ViewAnchor anchor = CaptureAnchor();
-                string stableKey = shown[index].StableKey;
-                if (!expanded.Add(stableKey))
-                {
-                    expanded.Remove(stableKey);
-                }
-                RebuildRows(anchor);
-            }
         }
 
         internal static LogEventEntry Parse(string line)
@@ -565,7 +458,7 @@ namespace PaviseApp
             switch (value)
             {
             case LogEventSeverity.Error:
-                return Theme.Danger;
+                return Color.FromArgb(201, 52, 65);
             case LogEventSeverity.Warning:
                 return Theme.Warning;
             case LogEventSeverity.Success:
@@ -573,6 +466,12 @@ namespace PaviseApp
             default:
                 return Theme.Accent;
             }
+        }
+
+        internal static Color DiagnosticLabelColor(LogEventSeverity value, bool normalInformation)
+        {
+            return normalInformation && (value == LogEventSeverity.Info || value == LogEventSeverity.Success)
+                ? Theme.Green : SeverityColor(value);
         }
 
         internal static string SeverityCode(LogEventSeverity value)
@@ -594,11 +493,10 @@ namespace PaviseApp
         {
             base.OnMouseDown(e);
             int maxRatio = (e.Y - base.AutoScrollPosition.Y) / Math.Max(1, RowH);
-            if (maxRatio >= 0 && maxRatio < shown.Count)
+            if (maxRatio >= 0 && maxRatio < groups.Count)
             {
                 selected = maxRatio;
                 Focus();
-                ToggleExpanded(maxRatio);
                 Invalidate();
             }
         }
@@ -622,7 +520,7 @@ namespace PaviseApp
         protected override void OnSizeChanged(EventArgs e)
         {
             base.OnSizeChanged(e);
-            base.AutoScrollMinSize = new Size(0, Math.Max(base.ClientSize.Height, shown.Count * RowH + Theme.S(10)));
+            base.AutoScrollMinSize = new Size(0, Math.Max(base.ClientSize.Height, groups.Count * RowH + Theme.S(10)));
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -645,30 +543,19 @@ namespace PaviseApp
             graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             int top = base.AutoScrollPosition.Y;
             int lowerBound = Math.Max(0, -top / Math.Max(1, RowH));
-            int countLimit = Math.Min(shown.Count, lowerBound + base.ClientSize.Height / Math.Max(1, RowH) + 2);
-            if (shown.Count == 0)
+            int countLimit = Math.Min(groups.Count, lowerBound + base.ClientSize.Height / Math.Max(1, RowH) + 2);
+            if (groups.Count == 0)
             {
-                TextRenderer.DrawText(graphics, Lang.Ui((filter == 4) ? "log.latest.empty" : "rep.log.none"), Theme.UI(10f, true), base.ClientRectangle, Theme.Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                string emptyKey = "rep.log.none";
+                if (filter == 4)
+                    emptyKey = hasDiagnosticSession ? (issuesOnly ? "log.issues.empty" : "log.normal.empty") : "log.latest.empty";
+                TextRenderer.DrawText(graphics, Lang.Ui(emptyKey), Theme.UI(10f, true), base.ClientRectangle, Theme.Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }
             for (int i = lowerBound; i < countLimit; i++)
             {
-                DrawEntry(graphics, shown[i], i, top + i * RowH);
+                DrawEntry(graphics, groups[i], i, top + i * RowH);
             }
-        }
-
-        internal static LogEventSeverity DisplaySeverity(LogEventSeverity value)
-        {
-            if (value != LogEventSeverity.Warning)
-            {
-                return value;
-            }
-            return LogEventSeverity.Info;
-        }
-
-        internal LogEventSeverity VisibleSeverity(LogEventSeverity value)
-        {
-            return (technicalEvents || actionEvents) ? value : DisplaySeverity(value);
         }
 
         private void DrawEntry(Graphics g, LogEventEntry entry, int index, int y)
@@ -676,11 +563,10 @@ namespace PaviseApp
             int scaledDimension = Theme.S(8);
             int remainingRowH = RowH - Theme.S(6);
             int remainingWidth = base.ClientSize.Width - Theme.S(4);
-            bool isInDetailRows = detailRows.Contains(entry);
-            int scaledDimension2 = (isInDetailRows ? Theme.S(16) : 0);
-            Rectangle r = new Rectangle(scaledDimension + scaledDimension2, y + Theme.S(3), remainingWidth - scaledDimension * 2 - scaledDimension2, remainingRowH);
-            LogEventSeverity value = VisibleSeverity(entry.Severity);
-            Color color = SeverityColor(value);
+            Rectangle r = new Rectangle(scaledDimension, y + Theme.S(3), remainingWidth - scaledDimension * 2, remainingRowH);
+            LogEventSeverity value = entry.Severity;
+            bool normalInformation = filter == 4 && !issuesOnly;
+            Color color = DiagnosticLabelColor(value, normalInformation);
             Color baseFill = ((index == selected) ? Col.Lerp(Theme.Card, color, 0.11f) : Col.Lerp(Theme.Card, Theme.Inset, ((index & 1) == 0) ? 0.06f : 0.16f));
             using (GraphicsPath path = Theme.TechPath(r, Theme.S(8)))
             {
@@ -712,40 +598,43 @@ namespace PaviseApp
             }
             int leftOffset = r.Left + Theme.S(42);
             TextRenderer.DrawText(g, entry.Time, Theme.Mono(8f), new Rectangle(leftOffset, r.Top + Theme.S(9), Theme.S(76), Theme.S(19)), Theme.Fg, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            string date = entry.Date;
-            if (entry.RepeatCount > 1)
-            {
-                string substringResult = ((entry.FirstTime.Length >= 19) ? entry.FirstTime.Substring(11, 8) : entry.FirstTime);
-                string substringResult2 = ((entry.LastTime.Length >= 19) ? entry.LastTime.Substring(11, 8) : entry.LastTime);
-                date = substringResult + "–" + substringResult2;
-                if (entry.FirstTime.Length >= 19 && entry.LastTime.Length >= 19 && entry.FirstTime.Substring(0, 10) != entry.LastTime.Substring(0, 10))
-                {
-                    date = entry.FirstTime.Substring(5, 5) + "→" + entry.LastTime.Substring(5, 5);
-                }
-            }
-            TextRenderer.DrawText(g, date, Theme.Mono((entry.RepeatCount > 1) ? 5.5f : 6.4f), new Rectangle(leftOffset, r.Top + Theme.S(30), Theme.S(76), Theme.S(16)), Theme.Faint, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            Rectangle rectangle = new Rectangle(r.Left + Theme.S(122), r.Top + Theme.S(17), Theme.S(100), Theme.S(27));
-            using (GraphicsPath path2 = Theme.TechPath(rectangle, Theme.S(6)))
-            {
-                using (SolidBrush brush4 = new SolidBrush(Col.Alpha(color, Theme.LightMode ? 22 : 30)))
-                {
-                    g.FillPath(brush4, path2);
-                }
-                using (Pen pen4 = new Pen(Col.Alpha(color, 110)))
-                {
-                    g.DrawPath(pen4, path2);
-                }
-            }
-            TextRenderer.DrawText(g, entry.Module, Theme.UI(7.5f, true), rectangle, color, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, entry.Date, Theme.Mono(6.4f), new Rectangle(leftOffset, r.Top + Theme.S(30), Theme.S(76), Theme.S(16)), Theme.Faint, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            Rectangle moduleBadge = new Rectangle(r.Left + Theme.S(122), r.Top + Theme.S(17), Theme.S(100), Theme.S(27));
+            DrawOutlinedLabel(g, moduleBadge, entry.Module, color);
             int leftOffset2 = r.Left + Theme.S(240);
             int scaledDimension3 = Theme.S(52);
-            string message = entry.Message;
-            if (!isInDetailRows && entry.Details.Count > 0)
+            TextRenderer.DrawText(g, entry.Message, Theme.UI(8.4f, false), new Rectangle(leftOffset2, r.Top + Theme.S(10), Math.Max(40, r.Right - leftOffset2 - scaledDimension3 - Theme.S(18)), r.Height - Theme.S(18)), Theme.Fg, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+            Rectangle badge = new Rectangle(r.Right - scaledDimension3 - Theme.S(10), r.Top + Theme.S(8), scaledDimension3, Theme.S(18));
+            if (normalInformation)
             {
-                message = (expanded.Contains(entry.StableKey) ? "▾ " : "▸ ") + message;
+                DrawOutlinedLabel(g, badge, SeverityCode(value), color);
+                return;
             }
-            TextRenderer.DrawText(g, message, Theme.UI(8.4f, false), new Rectangle(leftOffset2, r.Top + Theme.S(10), Math.Max(40, r.Right - leftOffset2 - scaledDimension3 - Theme.S(18)), r.Height - Theme.S(18)), Theme.Fg, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
-            TextRenderer.DrawText(g, SeverityCode(value), Theme.Mono(6.3f), new Rectangle(r.Right - scaledDimension3 - Theme.S(10), r.Top + Theme.S(8), scaledDimension3, Theme.S(17)), color, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            TextFormatFlags alignment = TextFormatFlags.Right;
+            Font badgeFont = Theme.Mono(6.3f);
+            if (value == LogEventSeverity.Error)
+            {
+                using (GraphicsPath path = Theme.TechPath(badge, Theme.S(4)))
+                using (SolidBrush brush = new SolidBrush(color))
+                    g.FillPath(brush, path);
+                color = Color.White;
+                alignment = TextFormatFlags.HorizontalCenter;
+                badgeFont = Theme.UI(7.5f, true);
+            }
+            TextRenderer.DrawText(g, SeverityCode(value), badgeFont, badge, color, alignment | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
+        private static void DrawOutlinedLabel(Graphics graphics, Rectangle bounds, string text, Color color)
+        {
+            using (GraphicsPath path = Theme.TechPath(bounds, Theme.S(6)))
+            using (SolidBrush brush = new SolidBrush(Col.Alpha(color, Theme.LightMode ? 22 : 30)))
+            using (Pen outline = new Pen(Col.Alpha(color, 110)))
+            {
+                graphics.FillPath(brush, path);
+                graphics.DrawPath(outline, path);
+            }
+            TextRenderer.DrawText(graphics, text, Theme.UI(7.5f, true), bounds, color,
+                TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 }

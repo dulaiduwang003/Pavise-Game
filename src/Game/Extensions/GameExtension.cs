@@ -56,7 +56,7 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Log(() => Logger.Format("扩展模块启动失败 {0}", "Extension module failed to start {0}", ex.Message));
+                Logger.Error(() => Logger.Format("扩展模块启动失败 {0}", "Extension module failed to start {0}", ex.Message));
             }
         }
 
@@ -112,7 +112,7 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Log(() => Logger.Format("扩展卡片创建失败 {0}", "Extension card creation failed {0}", ex.Message));
+                Logger.Error(() => Logger.Format("扩展卡片创建失败 {0}", "Extension card creation failed {0}", ex.Message));
                 return null;
             }
         }

@@ -81,7 +81,9 @@ namespace PaviseApp
             }
             if (coreEngagedSnapshot)
             {
-                Logger.Log(() => (stopCoreIsolationSucceeded && restoreAllHardPinsSucceeded) ? Lang.T("log.autocore.released") : Lang.T("log.autocore.releasepending"));
+                if (stopCoreIsolationSucceeded && restoreAllHardPinsSucceeded)
+                    Logger.Success(() => Lang.T("log.autocore.released"));
+                else Logger.Warn(() => Lang.T("log.autocore.releasepending"));
             }
             if (stopCoreIsolationSucceeded)
             {
@@ -162,7 +164,9 @@ namespace PaviseApp
             corePlacementEvidence = "pid=" + pass.RendererPid + " creation=" + pass.RendererCreation
                 + Logger.Text(" 步骤=", " stage=") + stage + " win32=" + error + " target=0x" + pass.DesiredMask.ToString("X")
                 + Logger.Text(" 尝试=", " attempt=") + exclusiveAuditRetry.Failures + "/3 action=" + (retry ? "retry" : "stop");
-            Logger.Warn(Logger.Format("游戏亲和性维护 {0}", "Game affinity maintenance {0}", corePlacementEvidence));
+            string line = Logger.Format("游戏亲和性维护 {0}", "Game affinity maintenance {0}", corePlacementEvidence);
+            if (!retry) Logger.Warn(line);
+            else Logger.Info(line);
             return retry;
         }
         private void RecordCoreAffinity(ulong expected, ulong observed, bool readable)
@@ -224,7 +228,7 @@ namespace PaviseApp
                 int exclusiveWriteBacksSnapshot = ++exclusiveWriteBacks;
                 if (exclusiveWriteBacksSnapshot <= 3 || exclusiveWriteBacksSnapshot % 20 == 0)
                 {
-                    Logger.Log(() => Logger.Format("其他程序改动了游戏亲和性 读回 0x{0} 已改回 0x{1} 本局第 {2} 次", "Another program changed the game's affinity (read back 0x{0}); written back to 0x{1}, {2} times this session", observed.ToString("X"), pass.DesiredMask.ToString("X"), exclusiveWriteBacksSnapshot));
+                    Logger.Info(() => Logger.Format("其他程序改动了游戏亲和性 读回 0x{0} 已改回 0x{1} 本局第 {2} 次", "Another program changed the game's affinity (read back 0x{0}); written back to 0x{1}, {2} times this session", observed.ToString("X"), pass.DesiredMask.ToString("X"), exclusiveWriteBacksSnapshot));
                 }
                 return true;
             }
@@ -340,7 +344,7 @@ namespace PaviseApp
             {
                 autoCoreGovernor.Block("schedule.auto.pending");
             }
-            Logger.Log(() => string.Format(Lang.T("log.autocore.external"), observed.ToString("X")));
+            Logger.Warn(() => string.Format(Lang.T("log.autocore.external"), observed.ToString("X")));
         }
         private bool PinExclusive(IntPtr h, int pid, BoostPass pass, Snap original)
         {
@@ -506,7 +510,7 @@ namespace PaviseApp
                     if (isolatedForTest)
                     {
                         coreEngaged = true;
-                        Logger.Log(() => string.Format(Lang.T("log.autocore.engaged"), CpuTopology.DescribeMask((corePlan != null) ? corePlan.Exclusive : pass.DesiredMask)));
+                        Logger.Success(() => string.Format(Lang.T("log.autocore.engaged"), CpuTopology.DescribeMask((corePlan != null) ? corePlan.Exclusive : pass.DesiredMask)));
                         return true;
                     }
                 }
@@ -527,7 +531,7 @@ namespace PaviseApp
             if (coreIsolation.Ensure((corePlan != null) ? corePlan.Exclusive : pass.DesiredMask, pid, pass.RendererCreation, pass.DesiredMask, true))
             {
                 coreEngaged = true;
-                Logger.Log(() => string.Format(Lang.T("log.autocore.engaged"), CpuTopology.DescribeMask((corePlan != null) ? corePlan.Exclusive : pass.DesiredMask)));
+                Logger.Success(() => string.Format(Lang.T("log.autocore.engaged"), CpuTopology.DescribeMask((corePlan != null) ? corePlan.Exclusive : pass.DesiredMask)));
                 return true;
             }
             }
@@ -770,7 +774,7 @@ namespace PaviseApp
             catch (Exception ex)
             {
                 LogCorePlacement(pass, "exception", 0, intPtr, ex.GetType().Name);
-                Logger.Warn(Logger.Format("自动选核放置异常，进程编号={0} 类型={1}", "AutoCore placement exception pid={0} type={1}", pass.RendererPid, ex.GetType().Name));
+                Logger.Info(Logger.Format("自动选核放置异常，进程编号={0} 类型={1}", "AutoCore placement exception pid={0} type={1}", pass.RendererPid, ex.GetType().Name));
                 BlockAutoCores(PlacementFailureReason(pass));
             }
             finally
@@ -801,7 +805,8 @@ namespace PaviseApp
             int custom, unreadable;
             if (GameThreadAffinityAdmission.Survey(pid, original.Aff, out custom, out unreadable) && (custom > 0 || unreadable > 0))
             {
-                Logger.Log(() => string.Format(Lang.T("log.autocore.threadoverride"), pass.RendererName, custom, unreadable));
+                // 绑定照常完成 这是提示 显式记为信息 免得文本里的无法读取被定成失败
+                Logger.Info(string.Format(Lang.T("log.autocore.threadoverride"), pass.RendererName, custom, unreadable));
             }
         }
         internal const int PlacementAttemptLimit = 3;
@@ -826,7 +831,7 @@ namespace PaviseApp
                 corePlacementRetryPid = pass.RendererPid;
                 corePlacementRetryTicks = nowTicks + delaySeconds * TimeSpan.TicksPerSecond;
             }
-            Logger.Log(() => string.Format(Lang.T("log.autocore.deferred"), attempts, PlacementAttemptLimit, pass.PlacementStage, delaySeconds));
+            Logger.Info(() => string.Format(Lang.T("log.autocore.deferred"), attempts, PlacementAttemptLimit, pass.PlacementStage, delaySeconds));
             return true;
         }
         private bool PlacementRetryWaiting(int pid, long nowTicks)
@@ -1073,12 +1078,13 @@ namespace PaviseApp
             }
             if (gaveUpNow || (!mayApplyPlacement && firstFailure))
             {
-                Logger.Log(() => PlacementWarningLine(pass.RendererName, pid, unreadable, gaveUpNow));
+                if (gaveUpNow) Logger.Error(() => PlacementFailureLine(pass.RendererName, pid, unreadable, true));
+                else Logger.Info(() => PlacementFailureLine(pass.RendererName, pid, unreadable, false));
             }
             if (!newlyTracked && mayApplyPlacement)
             {
                 var placementLine = placementText;
-                Logger.Log(() => Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.gamemodeboost.19"), pass.RendererName, pid, placementLine));
+                Logger.Info(() => Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.gamemodeboost.19"), pass.RendererName, pid, placementLine));
             }
             if (pass.Exclusive && placementVerified && mayApplyPlacement)
             {

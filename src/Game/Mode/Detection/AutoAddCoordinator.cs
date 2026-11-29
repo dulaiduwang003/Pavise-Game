@@ -220,7 +220,9 @@ namespace PaviseApp
         private void RecordCaptureFailure(int pid, long creation, string path, string phase, string reason)
         {
             int count = failureBudget.Failed(pid, creation, path, "capture");
-            Logger.Warn(Logger.Format("自动入库 {0} 失败详情={1}/3 目标={2}/{3} 原因={4}{5}", "Auto-add {0} failure={1}/3 target={2}/{3} reason={4}{5}", phase, count, pid, creation, reason, (count >= 3 ? Logger.Text("；该进程身份的预算已耗尽", "; exhausted for this process identity") : Logger.Text("；等待退避", "; backing off"))));
+            string line = Logger.Format("自动入库 {0} 失败详情={1}/3 目标={2}/{3} 原因={4}{5}", "Auto-add {0} failure={1}/3 target={2}/{3} reason={4}{5}", phase, count, pid, creation, reason, (count >= 3 ? Logger.Text("；该进程身份的预算已耗尽", "; exhausted for this process identity") : Logger.Text("；等待退避", "; backing off")));
+            if (count == 3) Logger.Warn(line);
+            else Logger.Info(line);
         }
         private void Finish(GameProcessSnapshot identity, bool fullscreen, int epoch, long now)
         {
@@ -310,7 +312,9 @@ namespace PaviseApp
                 if (persistenceFailed)
                 {
                     int failed = failureBudget.Failed(pid, identity.Creation, path, "save");
-                    Logger.Warn(Logger.Format("自动入库持久保存失败={0}/3 目标={1}/{2} 原因={3}{4}", "Auto-add durable save failure={0}/3 target={1}/{2} reason={3}{4}", failed, pid, identity.Creation, error, (failed >= 3 ? Logger.Text("；已停止该进程身份的自动保存", "; automatic save stopped for this process identity") : "")));
+                    string line = Logger.Format("自动入库持久保存失败={0}/3 目标={1}/{2} 原因={3}{4}", "Auto-add durable save failure={0}/3 target={1}/{2} reason={3}{4}", failed, pid, identity.Creation, error, (failed >= 3 ? Logger.Text("；已停止该进程身份的自动保存", "; automatic save stopped for this process identity") : ""));
+                    if (failed == 3) Logger.Warn(line);
+                    else Logger.Info(line);
                 }
                 RememberReject(path, now);
                 return;
@@ -321,7 +325,7 @@ namespace PaviseApp
                 rejectUntil.Remove(path);
                 attempts.Remove(path);
             }
-            Logger.Log(() => Lang.T("log.autoadd.3") + (int)value + Lang.T("log.autoadd.4") + identity.Name + Lang.T("log.autoadd.5") + path + Lang.T("log.autoadd.6"));
+            Logger.Success(() => Lang.T("log.autoadd.3") + (int)value + Lang.T("log.autoadd.4") + identity.Name + Lang.T("log.autoadd.5") + path + Lang.T("log.autoadd.6"));
         }
         private Attempt AttemptLocked(string path, long now)
         {

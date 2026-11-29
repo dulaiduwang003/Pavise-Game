@@ -25,12 +25,14 @@ namespace PaviseApp
                 Logger.Error(Logger.Format("启动 {0}", "STARTUP {0}", ex.Message));
                 return;
             }
+            // 读任何回执之前先把设置和数据目录锁成仅管理员可写
+            if (elevated) ProtectedStorage.SecureAtStartup(Paths.Data);
             bool updateStartupGate = SelfUpdateInstaller.IsStartupUpdatePending(args) && SelfUpdateGate.TryBegin();
             bool startupTaskMatches = false;
             if (elevated)
             {
                 try { SelfUpdateInstaller.RecordLaunch(); }
-                catch (Exception error) { Logger.Warn(Logger.Format("更新启动身份不可用： {0}", "Update launch identity unavailable: {0}", error.GetType().Name)); }
+                catch (Exception error) { Logger.InfoFormat("更新启动身份不可用： {0}", "Update launch identity unavailable: {0}", error.GetType().Name); }
             }
             bool repairStartupTask = false;
             if (!elevated && TaskHelper.TaskExists())
@@ -106,17 +108,16 @@ namespace PaviseApp
                 Logger.LogPath = Path.Combine(dir, "Pavise.log");
                 Logger.WritesEnabled = Settings.Load("LogWritesEnabled", true);
                 Logger.RuntimeIdentity();
+                ProtectedStorage.FlushReport();
                 AutostartJobHandoff.LogOutcome();
                 try { SecurityProductCatalog.StartupScanOnce(); }
                 catch (SecurityProbeTerminationException error)
-                { Logger.Warn(error.Message); Environment.ExitCode = 15; return; }
+                { Logger.Error(error.Message); Environment.ExitCode = 15; return; }
                 if (repairStartupTask)
                 {
                     Logger.Log(() => Lang.T("log.program.1"));
                 }
                 Settings.Remove("EvidenceMode");
-                try { BackgroundGovernancePolicy.ResetForThisVersionOnce(); }
-                catch { }
                 LaboratorySession.Recover();
                 if (!LaboratoryManualActions.RecoverStartup()) Logger.Warn(Logger.Text("手动实验室恢复仍未完成", "Manual laboratory recovery remains pending"));
                 PowerPlan.HealFromCrash();
@@ -126,7 +127,7 @@ namespace PaviseApp
                 }
                 catch (Exception sweepError)
                 {
-                    Logger.Warn(Logger.Format("电源 事件=遗留清理 失败详情={0}", "POWER event=orphan-sweep failure={0}", sweepError.GetType().Name));
+                    Logger.InfoFormat("电源 事件=遗留清理 失败详情={0}", "POWER event=orphan-sweep failure={0}", sweepError.GetType().Name);
                 }
                 try
                 {
@@ -282,8 +283,18 @@ namespace PaviseApp
                 tamer.AffinityGameContext = gameMode.GetAntiCheatAffinityContext;
                 tamer.SessionChoice = gameMode.GetAntiCheatSessionChoice;
                 gameMode.AntiCheatSessionChanged = tamer.Poke;
+                gameMode.ReadVerifiedAceAffinity = tamer.ReadVerifiedAceCoreMask;
+                tamer.AceCoreMarkersChanged = gameMode.NotifyCorePlacementChanged;
                 gameMode.InitializeAutomation();
                 gameMode.Enabled = Settings.Load("GameModeOn", true);
+                if (gameMode.ProfileStoreReadUnavailable)
+                {
+                    // 只是暂时读不到 不清用户数据 停下已启动的部分后退出
+                    tamer.Stop();
+                    gameMode.Stop();
+                    PaviseDialog.Error(null, Lang.T("store.savefatal.title"), Lang.F("store.readbusy.body", dir));
+                    return;
+                }
                 if (gameMode.ProfileStoreSaveFailed)
                 {
                     int files;
@@ -355,9 +366,12 @@ namespace PaviseApp
                 procNotify.FastTrackEnabled = gameMode.AllowsEtwProcessStart;
                 procNotify.FastTrack = gameMode.MatchesFastGameStart;
                 procNotify.FastStart += gameMode.KickGameDetectionNow;
+                procNotify.AvailabilityChanged += delegate(bool available)
+                {
+                    gameMode.ProcessEventsAvailable = available;
+                    tamer.ProcessEventsAvailable = available;
+                };
                 procNotify.Start();
-                gameMode.ProcessEventsAvailable = procNotify.IsActive;
-                tamer.ProcessEventsAvailable = procNotify.IsActive;
                 PerformancePreset runtimeIconMode = gameMode.ActivePreset;
                 bool runtimeIconEnabled = gameMode.Enabled;
                 Icon icon3 = IconArt.MakeMultiIcon(runtimeIconMode, runtimeIconEnabled);
@@ -366,25 +380,6 @@ namespace PaviseApp
                 if (shouldShowStartupPanel)
                 {
                     panel.ShowPanel();
-                }
-                if (showEvt != null)
-                {
-                    Thread thread = new Thread((ThreadStart)delegate
-                    {
-                        while (true)
-                        {
-                            showEvt.WaitOne();
-                            try
-                            {
-                                panel.ShowPanel();
-                            }
-                            catch
-                            {
-                            }
-                        }
-                    });
-                    thread.IsBackground = true;
-                    thread.Start();
                 }
                 if (elevated)
                 {
@@ -404,6 +399,8 @@ namespace PaviseApp
                 int normalExitCompleted = 0;
                 int fatalResetPending = 0;
                 int selfUpdateStopping = 0;
+                Func<bool> panelRequestsStopping = () => Volatile.Read(ref normalExitStarted) != 0
+                    || Volatile.Read(ref resetStarted) != 0 || Volatile.Read(ref exiting);
                 bool restartAfterReset = false;
                 Action<string> reportResetProgress = delegate(string message)
                 {
@@ -492,6 +489,10 @@ namespace PaviseApp
                     {
                         succeeded = false;
                     }
+                    if (!panel.StopAuditFixWrites(120000))
+                    {
+                        succeeded = false;
+                    }
                     try
                     {
                         procNotify.Stop();
@@ -567,6 +568,10 @@ namespace PaviseApp
                     {
                         succeeded = false;
                     }
+                    if (!TaskHelper.StopStartupTaskUiChanges(8000))
+                    {
+                        succeeded = false;
+                    }
                     Volatile.Write(ref runtimeStopped, succeeded ? 1 : 0);
                     return succeeded;
                 };
@@ -633,7 +638,7 @@ namespace PaviseApp
                     {
                         try { if (transaction != null) SelfUpdateInstaller.Abort(transaction); }
                         catch (Exception cleanupError) { Logger.Warn(Logger.Format("更新中止后保留恢复状态： {0}", "Update abort retained recovery state: {0}", cleanupError.GetType().Name)); }
-                        Logger.Warn(Logger.Format("自更新已停止： {0}", "Self-update stopped: {0}", error.GetType().Name));
+                        Logger.ErrorFormat("自更新已停止： {0}", "Self-update stopped: {0}", error.GetType().Name);
                         uiDispatcher.Post(delegate
                         {
                             if (Volatile.Read(ref runtimeStopStarted) != 0)
@@ -674,7 +679,7 @@ namespace PaviseApp
                                 };
                             }
                             string finalizerFailure = null;
-                            bool finalizerStarted = report2.RuntimeStopped && report2.Failure == null && UninstallFinalizer.Launch(exePath, out finalizerFailure);
+                            bool finalizerStarted = report2.RuntimeStopped && report2.Failure == null && !report2.KeepExecutable && UninstallFinalizer.Launch(exePath, out finalizerFailure);
                             if (!uiDispatcher.Post(delegate
                             {
                                 DataOperationCompletion.CompleteUninstall(report2, finalizerStarted, finalizerFailure, delegate(bool warning, string message)
@@ -700,7 +705,7 @@ namespace PaviseApp
                     // 关闭或保存失败时 更新流程不能删除用户数据
                     if (Volatile.Read(ref selfUpdateStopping) != 0 || SelfUpdateGate.IsBusy)
                     {
-                        if (fatal) { Volatile.Write(ref fatalResetPending, 1); Logger.Warn(Logger.Text("自更新期间延后数据重置，保留用户数据", "Data reset deferred during self-update; user data retained")); }
+                        if (fatal) { Volatile.Write(ref fatalResetPending, 1); Logger.Info("自更新期间延后数据重置，保留用户数据", "Data reset deferred during self-update; user data retained"); }
                         UpdateDialog.ActivateCurrent();
                         return;
                     }
@@ -886,7 +891,7 @@ namespace PaviseApp
                 {
                     if (ShouldShowPanelForMissingTray(isAutostart, shouldShowStartupPanel))
                     {
-                        Logger.Log(() => Lang.T("log.program.10"));
+                        Logger.Warn(() => Lang.T("log.program.10"));
                         try
                         {
                             panel.ShowPanel();
@@ -1063,7 +1068,7 @@ namespace PaviseApp
                                 }
                                 if (r.Ok && r.Newer)
                                 {
-                                    Logger.Log(() => Lang.T("log.program.6") + r.Latest + Lang.T("log.program.7") + App.VersionTag + " ");
+                                    Logger.Info(() => Lang.T("log.program.6") + r.Latest + Lang.T("log.program.7") + App.VersionTag + " ");
                                     try
                                     {
                                         panel.BeginInvoke((MethodInvoker)delegate
@@ -1085,11 +1090,11 @@ namespace PaviseApp
                                 }
                                 if (r.Ok)
                                 {
-                                    Logger.Log(() => Lang.T("log.program.8") + App.VersionTag + " ");
+                                    Logger.Info(() => Lang.T("log.program.8") + App.VersionTag + " ");
                                 }
                                 else
                                 {
-                                    Logger.Warn(Lang.T("log.program.9") + r.Error);
+                                    Logger.Info(() => Lang.T("log.program.9") + r.Error);
                                 }
                             }
                         });
@@ -1102,7 +1107,7 @@ namespace PaviseApp
                 }
                 icon.DoubleClick += delegate
                 {
-                    panel.ShowPanel();
+                    if (!panelRequestsStopping()) panel.ShowPanel();
                 };
                 EventHandler acknowledgeUpdate = null;
                 acknowledgeUpdate = delegate
@@ -1135,6 +1140,8 @@ namespace PaviseApp
                     });
                 };
                 Application.Idle += acknowledgeUpdate;
+                RegisteredWaitHandle panelShowWait = showEvt == null ? null : ThreadPool.RegisterWaitForSingleObject(showEvt,
+                    delegate { uiDispatcher.PostPanelShow(panelRequestsStopping, panel.ShowPanel); }, null, Timeout.Infinite, false);
                 try
                 {
                     Application.Run();
@@ -1142,6 +1149,7 @@ namespace PaviseApp
                 finally
                 {
                     lock (startGate) exiting = true;
+                    if (panelShowWait != null) panelShowWait.Unregister(null);
                     if (Volatile.Read(ref runtimeStopped) == 0) FrameCaptureReservation.FinishAfterUiExit();
                     uiDispatcher.Dispose();
                 }

@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace PaviseApp
@@ -15,8 +16,15 @@ namespace PaviseApp
 
         private readonly ContextMenuStrip strip;
 
+        private readonly SynchronizationContext startupUi;
+        private ToolStripMenuItem autostartItem;
+        private int autostartRefreshing;
+        private int autostartChanging;
+
 #if PAVISE_SELFTEST
         internal Action<string> StartupTaskWarningForTest;
+        internal Action<Action> StartupTaskWorkForTest;
+        internal Action<Action> StartupTaskPostForTest;
 #endif
 
         private static string reserve;
@@ -38,6 +46,7 @@ namespace PaviseApp
             this.afterChange = afterChange;
             ToolStripManager.Renderer = new DarkMenuRenderer();
             strip = new ContextMenuStrip();
+            startupUi = new WindowsFormsSynchronizationContext();
             StyleDropDown(strip);
             ContextMenuStrip contextMenuStrip = strip;
             CancelEventHandler value = delegate
@@ -131,33 +140,102 @@ namespace PaviseApp
                 Settings.Save("GameModeOn", gameMode.Enabled);
                 Changed();
             }));
-            strip.Items.Add(Check(Lang.T("tm.autostart"), TaskHelper.IsStartupTaskEnabled(), delegate
-            {
-                ToggleAutostart();
-                Changed();
-            }));
+            autostartItem = Check(Lang.T("tm.autostart"), TaskHelper.IsStartupTaskEnabledCached(), delegate { ToggleAutostart(); });
+            autostartItem.Enabled = Volatile.Read(ref autostartChanging) == 0 && TaskHelper.StartupTaskStateKnown;
+            strip.Items.Add(autostartItem);
             strip.Items.Add(new ToolStripSeparator());
             strip.Items.Add(Item(Lang.T("tray.exit"), delegate
             {
                 exitApp();
             }));
+            RefreshAutostart();
+        }
+
+        private void QueueStartupTaskWork(Action work)
+        {
+#if PAVISE_SELFTEST
+            if (StartupTaskWorkForTest != null) { StartupTaskWorkForTest(work); return; }
+#endif
+            if (!ThreadPool.QueueUserWorkItem(delegate { work(); }))
+            {
+                throw new InvalidOperationException("Startup task work could not be queued");
+            }
+        }
+
+        private void PostStartupTaskResult(Action result)
+        {
+#if PAVISE_SELFTEST
+            if (StartupTaskPostForTest != null) { StartupTaskPostForTest(result); return; }
+#endif
+            startupUi.Post(delegate { result(); }, null);
+        }
+
+        private void SyncAutostartItem()
+        {
+            if (strip.IsDisposed || strip.Disposing || autostartItem == null || autostartItem.IsDisposed) return;
+            autostartItem.Checked = TaskHelper.IsStartupTaskEnabledCached();
+            autostartItem.Enabled = Volatile.Read(ref autostartChanging) == 0 && TaskHelper.StartupTaskStateKnown;
+        }
+
+        private void RefreshAutostart()
+        {
+            if (Volatile.Read(ref autostartChanging) != 0 || Interlocked.CompareExchange(ref autostartRefreshing, 1, 0) != 0) return;
+            try
+            {
+                QueueStartupTaskWork(delegate
+                {
+                    try
+                    {
+                        TaskHelper.IsStartupTaskEnabled();
+                        PostStartupTaskResult(delegate
+                        {
+                            Interlocked.Exchange(ref autostartRefreshing, 0);
+                            SyncAutostartItem();
+                        });
+                    }
+                    catch { Interlocked.Exchange(ref autostartRefreshing, 0); }
+                });
+            }
+            catch { Interlocked.Exchange(ref autostartRefreshing, 0); }
         }
 
         private void ToggleAutostart()
         {
-            if ((TaskHelper.IsStartupTaskEnabled() ? TaskHelper.DeleteStartupTask() : TaskHelper.CreateStartupTask()) != 0)
+            // 实际状态没查到前 菜单上的勾选只是默认值 用户看到的和后台取反的方向可能相反
+            if (!TaskHelper.StartupTaskStateKnown) return;
+            if (Interlocked.CompareExchange(ref autostartChanging, 1, 0) != 0) return;
+            SyncAutostartItem();
+            try
             {
-                string lastSchtasksError = TaskHelper.LastSchtasksError;
-                TaskHelper.IsStartupTaskEnabled();
-                string body = Lang.T("msg.taskfail") + (string.IsNullOrEmpty(lastSchtasksError) ? "" : ("\r\n\r\n" + lastSchtasksError));
+                QueueStartupTaskWork(delegate
+                {
+                    string failure;
+                    TaskHelper.UpdateStartupTaskFromUi(null, TaskHelper.IsStartupTaskEnabled,
+                        enabled => enabled ? TaskHelper.CreateStartupTask() : TaskHelper.DeleteStartupTask(), out failure);
+                    try { PostStartupTaskResult(delegate { CompleteAutostartChange(failure); }); }
+                    catch { Interlocked.Exchange(ref autostartChanging, 0); }
+                });
+            }
+            catch (Exception error) { CompleteAutostartChange(error.Message); }
+        }
+
+        private void CompleteAutostartChange(string failure)
+        {
+            Interlocked.Exchange(ref autostartChanging, 0);
+            if (strip.IsDisposed || strip.Disposing) return;
+            SyncAutostartItem();
+            if (failure != null)
+            {
+                string body = Lang.T("msg.taskfail") + (string.IsNullOrEmpty(failure) ? "" : ("\r\n\r\n" + failure));
 #if PAVISE_SELFTEST
                 if (StartupTaskWarningForTest == null)
                     throw new InvalidOperationException("Startup task warning was not mocked");
                 StartupTaskWarningForTest(body);
-                return;
-#endif
+#else
                 PaviseDialog.Warn(null, "PAVISE AUTO", body);
+#endif
             }
+            Changed();
         }
     }
 }

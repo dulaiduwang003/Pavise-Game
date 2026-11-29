@@ -7,20 +7,45 @@ using System.Threading;
 
 namespace PaviseApp
 {
+    internal struct AntiCheatAffinityPlacement
+    {
+        internal readonly int Group;
+        internal readonly ulong ProtectedMask, GameDomainMask, AvoidMask;
+
+        internal AntiCheatAffinityPlacement(int group, ulong protectedMask, ulong gameDomainMask, ulong avoidMask)
+        {
+            Group = group;
+            ProtectedMask = protectedMask;
+            GameDomainMask = gameDomainMask;
+            AvoidMask = avoidMask;
+        }
+
+        internal AntiCheatAffinityChoice Select(AntiCheatAffinitySnapshot topology, ushort group, ulong allowed, int coreLimit)
+        {
+            return AntiCheatAffinityTopology.Select(topology, group, allowed,
+                Group == group ? ProtectedMask : 0, Group == group ? GameDomainMask : 0,
+                coreLimit, Group == group ? AvoidMask : 0);
+        }
+    }
+
     internal sealed class AntiCheatAffinityGameContext
     {
         internal readonly int Pid;
         internal readonly long Birth, Session;
-        internal readonly int Group;
-        internal readonly ulong ProtectedMask, GameDomainMask;
-        // 优先避让游戏配置的核心范围
-        internal readonly ulong AvoidMask;
+        internal readonly AntiCheatAffinityPlacement Placement;
+        internal int Group { get { return Placement.Group; } }
+        internal ulong ProtectedMask { get { return Placement.ProtectedMask; } }
+        internal ulong GameDomainMask { get { return Placement.GameDomainMask; } }
+        internal ulong AvoidMask { get { return Placement.AvoidMask; } }
         internal readonly HashSet<int> GameAncestors;
         internal readonly ProcessSnapshot Processes;
         internal AntiCheatAffinityGameContext(int pid, long birth, long session, int group, ulong protectedMask, ulong gameDomainMask, HashSet<int> gameAncestors = null, ProcessSnapshot processes = null,
             ulong avoidMask = 0)
-        { Pid = pid; Birth = birth; Session = session; Group = group; ProtectedMask = protectedMask; GameDomainMask = gameDomainMask; GameAncestors = gameAncestors; Processes = processes; AvoidMask = avoidMask; }
-        internal string Key { get { return Pid + ":" + Birth + ":" + Session; } }
+            : this(pid, birth, session, new AntiCheatAffinityPlacement(group, protectedMask, gameDomainMask, avoidMask), gameAncestors, processes) { }
+        internal AntiCheatAffinityGameContext(int pid, long birth, long session, AntiCheatAffinityPlacement placement, HashSet<int> gameAncestors, ProcessSnapshot processes)
+        { Pid = pid; Birth = birth; Session = session; Placement = placement; GameAncestors = gameAncestors; Processes = processes; }
+        internal string Key { get { return SessionKey(Pid, Birth, Session); } }
+        internal static string SessionKey(int pid, long birth, long session) { return pid + ":" + birth + ":" + session; }
     }
 
     internal sealed class AntiCheatAffinityTarget
@@ -40,6 +65,7 @@ namespace PaviseApp
         internal readonly bool Bound, Pending;
         internal readonly int Pid;
         internal readonly long Birth;
+        internal ulong VerifiedMask { get { return !Pending && (Bound || Code == "already-matched") ? Mask : 0; } }
         internal AntiCheatAffinityView(AntiCheatAffinityTarget target, string code, string detail, bool bound, bool pending, ushort group, ulong mask, string kind)
         { Group = target.Group; Name = target.Name; Pid = target.Pid; Birth = target.Birth; Code = code; Detail = detail; Bound = bound; Pending = pending; ProcessorGroup = group; Mask = mask; Kind = kind; }
     }
@@ -69,6 +95,7 @@ namespace PaviseApp
         private readonly Func<AntiCheatAffinityTarget, AntiCheatAffinityGameContext, string> admission;
         private readonly Func<long> nowMilliseconds;
         private readonly Dictionary<string, TargetState> targets = new Dictionary<string, TargetState>(StringComparer.Ordinal);
+        private readonly Dictionary<ushort, ulong> sharedPools = new Dictionary<ushort, ulong>();
         private volatile AntiCheatAffinityView[] views = new AntiCheatAffinityView[0];
         private AntiCheatAffinitySnapshot topology;
         private string session;
@@ -81,6 +108,8 @@ namespace PaviseApp
         private readonly Dictionary<string, PreparationAttempt> preparationAttempts = new Dictionary<string, PreparationAttempt>(StringComparer.Ordinal);
         private readonly Dictionary<string, int> discoveryFailures = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly Dictionary<string, long> nextLogs = new Dictionary<string, long>(StringComparer.Ordinal);
+        // 只在这个目标自己的状态变化时记 别的目标变化不重复输出它
+        private readonly Dictionary<string, string> loggedViews = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly object sync = new object();
         private readonly object revocationGate = new object();
         private readonly Dictionary<string, int> revokedGroups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -138,6 +167,19 @@ namespace PaviseApp
             finally { Native.CloseHandle(handle); }
         }
 
+        internal ulong VerifiedAceCoreMask(string gameSession)
+        {
+            lock (sync)
+            {
+                if (session != gameSession || GroupRevoked("ACE")) return 0;
+                ulong mask = 0;
+                foreach (AntiCheatAffinityView view in views)
+                    if (view.ProcessorGroup == 0 && string.Equals(view.Group, "ACE", StringComparison.OrdinalIgnoreCase))
+                        mask |= view.VerifiedMask;
+                return mask;
+            }
+        }
+
         internal bool MaintainsTarget(int pid, long birth)
         {
             lock (sync)
@@ -177,7 +219,7 @@ namespace PaviseApp
                 if (all)
                 {
                     restored = ReleaseAllTargets();
-                    if (restored) { targets.Clear(); }
+                    if (restored) { targets.Clear(); sharedPools.Clear(); }
                 }
                 else foreach (string key in new List<string>(targets.Keys))
                 {
@@ -243,6 +285,13 @@ namespace PaviseApp
                 if (present.Contains(key)) continue;
                 if (old.Identity == null || Release(old.Identity)) targets.Remove(key);
             }
+            foreach (ushort group in new List<ushort>(sharedPools.Keys))
+                if (!PoolStillAvailable(topology, group, sharedPools[group], context.Group == group ? context.ProtectedMask : 0))
+                {
+                    bool ownedAffinity = targets.Values.Any(t => t.Identity != null
+                        && t.Group == group && lease.HasAppliedOwnership(t.Identity));
+                    if (!ownedAffinity) sharedPools.Remove(group);
+                }
             List<AntiCheatAffinityView> next = new List<AntiCheatAffinityView>();
             foreach (AntiCheatAffinityTarget target in current)
             {
@@ -271,6 +320,7 @@ namespace PaviseApp
                 ulong protectedMask = context.Group == state.Group ? context.ProtectedMask : 0;
                 ulong domainMask = context.Group == state.Group ? context.GameDomainMask : 0;
                 ulong avoidMask = context.Group == state.Group ? context.AvoidMask : 0;
+                ulong sharedMask;
                 bool owned = lease.HasAppliedOwnership(state.Identity);
                 if (pausedTargets != null && pausedTargets.Contains(target.Pid))
                 {
@@ -288,15 +338,22 @@ namespace PaviseApp
                     && !PoolStillAvailable(topology, state.Group, state.Choice.Mask, protectedMask))
                 {
                     if (!Release(state.Identity)) { next.Add(View(state, "recovery-pending", "topology-changed", false, true)); continue; }
+                    if (sharedPools.TryGetValue(state.Group, out sharedMask) && sharedMask == state.Choice.Mask)
+                        sharedPools.Remove(state.Group);
                     state.Choice = null; state.Failure = null; owned = false;
                 }
+                // 保护范围变化后 仍合法的核心池保持不变 避免反复恢复与绑定
                 if (state.Choice != null && state.Choice.Applicable && state.Protected != protectedMask
                     && state.Domain == domainMask && state.Avoid == avoidMask
+                    && sharedPools.TryGetValue(state.Group, out sharedMask) && sharedMask == state.Choice.Mask
                     && PoolStillAvailable(topology, state.Group, state.Choice.Mask, protectedMask)) state.Protected = protectedMask;
                 if (state.Choice != null && (state.Protected != protectedMask || state.Domain != domainMask || state.Avoid != avoidMask
+                    || (state.Choice.Applicable && (!sharedPools.TryGetValue(state.Group, out sharedMask) || sharedMask != state.Choice.Mask))
                     || (refreshed && state.Choice.Applicable && !PoolStillAvailable(topology, state.Group, state.Choice.Mask, protectedMask))))
                 {
                     if (!Release(state.Identity)) { next.Add(View(state, "recovery-pending", "game-layout-changed", false, true)); continue; }
+                    if (sharedPools.TryGetValue(state.Group, out sharedMask) && sharedMask == state.Choice.Mask)
+                        sharedPools.Remove(state.Group);
                     state.Choice = null; state.Failure = null;
                     topology = capture(); capturedAt = nowMilliseconds();
                 }
@@ -333,7 +390,9 @@ namespace PaviseApp
                         if (!prepare(target.Pid, target.Birth, target.Name))
                         {
                             preparation.Failures++; preparation.Next = nowMilliseconds() + 30000;
-                            Logger.Warn(Logger.Format("反作弊亲和性准备：目标={0} 失败详情={1}/3；保留恢复状态", "Anti-cheat affinity preparation: target={0} failure={1}/3; recovery retained", target.Key, preparation.Failures));
+                            string message = Logger.Format("反作弊亲和性准备：目标={0} 失败详情={1}/3；保留恢复状态", "Anti-cheat affinity preparation: target={0} failure={1}/3; recovery retained", target.Key, preparation.Failures);
+                            if (preparation.Failures == 3) Logger.Error(message);
+                            else Logger.Info(message);
                             next.Add(View(state, "handoff-pending", "previous-placement-recovery", false, true)); continue;
                         }
                         state.Prepared = true;
@@ -343,9 +402,14 @@ namespace PaviseApp
                     state.Protected = context.Group == state.Group ? context.ProtectedMask : 0;
                     state.Domain = context.Group == state.Group ? context.GameDomainMask : 0;
                     state.Avoid = context.Group == state.Group ? context.AvoidMask : 0;
-                    state.Choice = AntiCheatAffinityTopology.Select(topology, state.Group, state.Allowed, state.Protected, state.Domain, coreLimit, state.Avoid);
+                    ulong allowed = state.Allowed;
+                    if (sharedPools.TryGetValue(state.Group, out sharedMask)) allowed &= sharedMask;
+                    state.Choice = context.Placement.Select(topology, state.Group, allowed, coreLimit);
+                    if (state.Choice.Applicable && sharedPools.TryGetValue(state.Group, out sharedMask) && state.Choice.Mask != sharedMask)
+                        state.Choice = new AntiCheatAffinityChoice { Reason = "shared-pool-unavailable" };
                     if (!state.Choice.Applicable)
                     { discoveryFailures[discoveryKey] = failedDiscovery + 1; state.Failure = state.Choice.Reason; next.Add(View(state, "unavailable", state.Failure, false, false)); continue; }
+                    if (!sharedPools.ContainsKey(state.Group)) sharedPools[state.Group] = state.Choice.Mask;
                 }
                 // 停用请求先撤销本轮资格 发现 准备和拓扑读取结束后不得再提交旧代写入
                 AntiCheatAffinityResult result;
@@ -379,12 +443,14 @@ namespace PaviseApp
             ulong covered = 0;
             foreach (AntiCheatAffinityCore core in snapshot.Cores)
             {
-                if (core == null || core.Group != group) return false;
-                ulong allocated = core.AllocatedMask != 0 ? core.AllocatedMask : core.Allocated ? core.Mask : 0;
-                if ((mask & (protectedMask | allocated)) != 0) return false;
+                if (core == null) return false;
+                if (core.Group != group || (core.Mask & mask) == 0) continue;
+                if ((core.Mask & mask) != core.Mask || core.Allocated || core.Favored || (core.Mask & protectedMask) != 0) return false;
+                // 已准入核心仅因空闲而停泊时 不撤销当前放置 避免每次停泊切换都触发重新绑定
+
                 covered |= core.Mask;
             }
-            return mask != 0 && (mask & (mask - 1)) == 0 && (covered & mask) == mask && (covered & (covered - 1)) != 0;
+            return mask != 0 && covered == mask;
         }
 
         private void Publish(AntiCheatAffinityView[] next)
@@ -396,9 +462,13 @@ namespace PaviseApp
                 foreach (AntiCheatAffinityView view in next)
                 {
                     string key = view.Name + "|" + view.Pid;
+                    string signature = view.Code + ":" + view.Detail + ":" + view.ProcessorGroup + ":" + view.Mask;
+                    string logged;
+                    if (loggedViews.TryGetValue(key, out logged) && logged == signature) continue;
                     long due;
                     if (nextLogs.TryGetValue(key, out due) && nowMilliseconds() < due) continue;
                     nextLogs[key] = nowMilliseconds() + 30000;
+                    loggedViews[key] = signature;
                     Logger.Info(Logger.Format("反作弊亲和性 {0} 进程编号={1} {2} {3} 处理器组={4} 掩码=0x{5}", "AC AFFINITY {0} pid={1} {2} {3} group={4} mask=0x{5}", view.Name, view.Pid, view.Code, view.Detail, view.ProcessorGroup, view.Mask.ToString("X", CultureInfo.InvariantCulture)));
                 }
         }
@@ -412,7 +482,7 @@ namespace PaviseApp
         private bool StopCore()
         {
             bool ok = ReleaseAllTargets();
-            if (ok) { targets.Clear(); topology = null; session = null; lock (revocationGate) revokedGroups.Clear(); Publish(new AntiCheatAffinityView[0]); }
+            if (ok) { targets.Clear(); sharedPools.Clear(); topology = null; session = null; lock (revocationGate) revokedGroups.Clear(); Publish(new AntiCheatAffinityView[0]); }
             else Publish(targets.Values.Select(t => View(t, "recovery-pending", "restoration-unverified", false, true)).ToArray());
             return ok;
         }
@@ -451,8 +521,12 @@ namespace PaviseApp
 
         private static string KindText(string kind)
         {
-            if (kind == "logical-processor") return PerformancePolicy.Text("单个逻辑处理器", "One logical processor");
-            return PerformancePolicy.Text("尚无目标核心", "No selected processor");
+            if (kind.StartsWith("single-", StringComparison.Ordinal))
+                return PerformancePolicy.Text("单物理核 · ", "One physical core · ") + KindText(kind.Substring(7));
+            if (kind == "efficiency") return PerformancePolicy.Text("能效核池", "Efficiency cores");
+            if (kind == "auxiliary") return PerformancePolicy.Text("辅助物理核", "Auxiliary physical cores");
+            if (kind == "alternate-cache-domain") return PerformancePolicy.Text("其他共享缓存域", "Alternate shared-cache domain");
+            return PerformancePolicy.Text("尚无目标核池", "No selected core pool");
         }
 
         private static string Explain(string code, string detail)

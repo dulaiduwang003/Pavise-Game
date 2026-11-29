@@ -55,11 +55,12 @@ namespace PaviseApp
             }
             try
             {
+                FinishInitialAffinityAttempt(criticalSource);
                 bool withdrawCriticalThreadsLockedSucceeded = WithdrawCriticalThreadsLocked("stopped by " + caller);
                 if (withdrawCriticalThreadsLockedSucceeded)
                 {
                     FinishCriticalDiagnosticLogs();
-                    EndThreadLayoutDiagnostics(Logger.Text("功能停止：", "feature stopped: ") + caller, true);
+                    EndThreadLayoutDiagnostics();
                     criticalSource = null;
                 }
                 ResetCriticalRoles();
@@ -93,7 +94,7 @@ namespace PaviseApp
             criticalSource = null;
             return true;
         }
-        private void PublishCriticalThreadState(CriticalRuntimeSource source, string state, string detail, bool applied = false, bool pending = false, int workers = 0, long observed = 0L, CriticalThreadCoverageState coverage = CriticalThreadCoverageState.None, bool logState = true)
+        private void PublishCriticalThreadState(CriticalRuntimeSource source, string state, string detail, bool applied = false, bool pending = false, int workers = 0, long observed = 0L, CriticalThreadCoverageState coverage = CriticalThreadCoverageState.None, bool logState = true, string libraryFailureKey = null, ulong renderPlacementMask = 0)
         {
             if (source == null)
             {
@@ -104,14 +105,30 @@ namespace PaviseApp
             bool threadBoost;
             lock (sync) threadBoost = PolicyResolver.For(CriticalPreferenceProfileLocked(source.Profile)).ThreadBoostOn;
             CriticalThreadBoostCoupling coupling = threadBoost ? CriticalThreadBoostCoupling.Classic : CriticalThreadBoostCoupling.BoostOff;
-            CriticalThreadUiState view = new CriticalThreadUiState(source.Profile, state, detail, true, applied, pending, workers, observed, (criticalPlan == null) ? 0 : criticalPlan.Workers, (applied && criticalPlan != null) ? criticalPlan.Choices.Select((HardThreadChoice x) => x.Mask).ToArray() : null, applied ? criticalChoiceLabels : null, true, source.Rule.WorkerAvoidance, coverage, source.Token, source.Serial, source.Epoch, source.Pid, source.Birth, source.RuleText, coupling, sameTid);
+            CriticalThreadUiState view = new CriticalThreadUiState(source.Profile, state, detail, true, applied, pending, workers, observed, (criticalPlan == null) ? 0 : criticalPlan.Workers, (applied && criticalPlan != null) ? criticalPlan.Choices.Select((HardThreadChoice x) => x.Mask).ToArray() : null, applied ? criticalChoiceLabels : null, true, source.Rule.WorkerAvoidance, coverage, source.Token, source.Serial, source.Epoch, source.Pid, source.Birth, source.RuleText, coupling, sameTid, libraryFailureKey, renderPlacementMask);
+            bool placementChanged = false;
             lock (sync)
             {
                 if (pending || CriticalThreadSnapshotCurrent(view, source.Profile))
                 {
+                    CriticalThreadUiState previous = criticalThreadUi;
+                    placementChanged = previous == null ? view.RenderPlacementMask != 0
+                        : previous.RenderPlacementMask != view.RenderPlacementMask
+                            || view.RenderPlacementMask != 0 && previous.SessionToken != view.SessionToken;
                     criticalThreadUi = view;
                 }
             }
+            if (placementChanged) NotifyCorePlacementChanged();
+        }
+        private void ClearVerifiedRenderPlacement()
+        {
+            lock (sync)
+            {
+                CriticalThreadUiState view = criticalThreadUi;
+                if (view == null || view.RenderPlacementMask == 0) return;
+                criticalThreadUi = view.WithoutRenderPlacement();
+            }
+            NotifyCorePlacementChanged();
         }
         private void LogCriticalThreadState(string state, string detail)
         {

@@ -28,6 +28,8 @@ namespace PaviseApp
             if (pid <= 4 || creation <= 0 || pressedSince <= 0) return found;
             ProcessSnapshot snapshot = ProcessSnapshotSource.Capture(session, SnapshotReuseMs);
             if (snapshot == null || snapshot.Entries == null) return found;
+            ProcEntry root = snapshot.Find(pid);
+            if (root == null || root.Creation != creation) return found;
             Dictionary<int, List<ProcEntry>> children;
             lock (gate)
             {

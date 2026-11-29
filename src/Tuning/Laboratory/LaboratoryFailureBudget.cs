@@ -35,7 +35,12 @@ namespace PaviseApp
             entry.Failures = Math.Min(maximum, entry.Failures + 1);
             entry.Due = completedAt + TimeSpan.FromSeconds(entry.Failures == 1 ? 30 : 60).Ticks;
             if (entry.Failures != previous && (entry.Failures == 1 || entry.Failures == maximum))
-                Logger.Warn(Logger.Format("实验室 {0} 动作={1} 会话={2} 失败详情={3}/{4}{5}", "Laboratory {0} action={1} session={2} failure={3}/{4}{5}", owner, identity, session, entry.Failures, maximum, (entry.Failures == maximum ? Logger.Text("；预算已耗尽，保留恢复所有权", "; exhausted; recovery ownership retained") : Logger.Text("；等待退避", "; backing off"))));
+            {
+                bool exhausted = entry.Failures == maximum;
+                string message = Logger.Format("实验室 {0} 动作={1} 会话={2} 失败详情={3}/{4}{5}", "Laboratory {0} action={1} session={2} failure={3}/{4}{5}", owner, identity, session, entry.Failures, maximum, (exhausted ? Logger.Text("；预算已耗尽，保留恢复所有权", "; exhausted; recovery ownership retained") : Logger.Text("；等待退避", "; backing off")));
+                if (exhausted) Logger.Error(message);
+                else Logger.Info(message);
+            }
         }
         internal void Neutral(string identity) { entries.Remove(identity); }
     }

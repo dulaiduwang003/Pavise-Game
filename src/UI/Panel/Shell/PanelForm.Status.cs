@@ -97,6 +97,11 @@ namespace PaviseApp
         }
         private void UpdateFixAllState()
         {
+            if (Volatile.Read(ref auditBusy) != 0)
+            {
+                btnAuditFixAll.Enabled = false;
+                return;
+            }
             int processedCount = 0;
             foreach (AuditFix value in BuildAuditFixes().Values)
             {
@@ -312,6 +317,7 @@ namespace PaviseApp
                     AutoCoreStatus status = AutoCores.Status;
                     GameProfile gameProfile = CorePageProfile();
                     SyncCoreEditor(gameProfile);
+                    SyncCorePlacementMarkers(gameProfile);
                     bool isolationPending = status.Pending || CoreIsolationClient.State == "schedule.isolation.pending";
                     bool sameProfile = gameProfile != null && status.ProfileId == gameProfile.Id;
                     lblCoreState.Text = Lang.T(isolationPending ? "schedule.auto.state.pending" : ((sameProfile && status.Blocked != null) ? "schedule.auto.state.blocked" : "schedule.manual.mode"));
@@ -335,6 +341,14 @@ namespace PaviseApp
                 LayoutCorePage();
             }
         }
+        private void SyncCorePlacementMarkers(GameProfile profile)
+        {
+            if (coreEditMatrix == null || coreEditMatrix.IsDisposed) return;
+            CorePlacementMarkers markers = gameMode.ReadCorePlacementMarkers(profile, allocated: coreEditMatrix.DisabledMask);
+            ApplyCorePlacementMarkers(coreEditMatrix, markers);
+            if (coreMatrix != null && !coreMatrix.IsDisposed) ApplyCorePlacementMarkers(coreMatrix, markers);
+        }
+
         private void SyncCoreShortcuts()
         {
             if (coreQuickPanel == null)
@@ -539,66 +553,15 @@ namespace PaviseApp
         }
         private void SyncPerformanceTuningEnvironment()
         {
-            if (swPerformanceEnvironmentBundle == null || swPerformanceEnvironmentBundle.IsDisposed || cardPerformanceEnvironmentBundle == null || cardPerformanceEnvironmentBundle.IsDisposed)
+            if (systemEnhancementAdjust == null || systemEnhancementAdjust.IsDisposed
+                || cardPerformanceEnvironmentBundle == null || cardPerformanceEnvironmentBundle.IsDisposed)
             {
                 return;
             }
-            EnvironmentTuningObservation cachedEnvironmentTuning = CachedEnvironmentTuning;
-            bool environmentBundleBusySucceeded = PerformanceTuning.EnvironmentBundleBusy();
-            bool environmentEnabled = environmentBundleOverride ?? (cachedEnvironmentTuning != null && cachedEnvironmentTuning.BundleOn);
-            string bundleState = (environmentBundleBusySucceeded ? "working" : ((cachedEnvironmentTuning == null) ? "unverified" : cachedEnvironmentTuning.BundleState));
-            swPerformanceEnvironmentBundle.SetSilently(environmentEnabled);
-            swPerformanceEnvironmentBundle.Enabled = cachedEnvironmentTuning != null && !environmentBundleBusySucceeded;
-            string descValue = ((cachedEnvironmentTuning == null) ? EnvironmentBundlePerformanceDetail() : cachedEnvironmentTuning.BundleDetail);
-            if (cardPerformanceEnvironmentBundle.Desc != descValue)
-            {
-                SettingCard settingCard = cardPerformanceEnvironmentBundle;
-                settingCard.Desc = descValue;
-                swPerformanceEnvironmentBundle.AccessibleDescription = descValue;
-                if (settingCard is PerformanceFeatureCard)
-                {
-                    ((PerformanceFeatureGrid)settingCard.Parent).Reflow();
-                }
-                else
-                {
-                    int expandedHeightValue = Theme.S(FullTextCardHeight(descValue, ScrollContentW, swPerformanceEnvironmentBundle, 100) + 17);
-                    int expandedHeight = (settingCard.Collapsible ? settingCard.ExpandedHeight : settingCard.Height);
-                    Dictionary<Control, int> value;
-                    if (settingCard.Parent != null && stackBase.TryGetValue(settingCard.Parent, out value))
-                    {
-                        int syncPerformanceTuningEnvironmentValue = value[settingCard];
-                        foreach (Control item in new List<Control>(value.Keys))
-                        {
-                            if (value[item] > syncPerformanceTuningEnvironmentValue)
-                            {
-                                value[item] += expandedHeightValue - expandedHeight;
-                            }
-                        }
-                    }
-                    settingCard.ExpandedHeight = expandedHeightValue;
-                    settingCard.Height = ((settingCard.Collapsible && !settingCard.Expanded) ? settingCard.CollapsedHeight : expandedHeightValue);
-                    if (settingCard.Parent != null)
-                    {
-                        RestackCards(settingCard.Parent);
-                    }
-                }
-            }
-            SettingCard settingCard2 = cardPerformanceEnvironmentBundle;
-            string labelResult = ((environmentBundleBusySucceeded || cachedEnvironmentTuning == null) ? PerformanceTuning.Label(bundleState) : cachedEnvironmentTuning.BundleLabel);
-            Color ink;
-            switch (bundleState)
-            {
-            default:
-                ink = (environmentEnabled ? Theme.Accent : Theme.Dim);
-                break;
-            case "failed":
-            case "stopped":
-            case "restore-failed":
-            case "partial":
-                ink = Theme.Warning;
-                break;
-            }
-            settingCard2.SetStatus(labelResult, ink);
+            string summary = SystemEnhancementSummary();
+            if (cardPerformanceEnvironmentBundle.Desc == summary) return;
+            systemEnhancementAdjust.AccessibleDescription = summary;
+            cardPerformanceEnvironmentBundle.Desc = summary;
         }
         private void RefreshGames()
         {
@@ -719,7 +682,7 @@ namespace PaviseApp
                     catch
                     {
                         int failures = runningObservationFailures.Failed(0, observationSession, observationKey, "running");
-                        Logger.Warn(Logger.Format("游戏库运行状态观测失败={0}/3", "Library running observation failure={0}/3", failures));
+                        Logger.Info(Logger.Format("游戏库运行状态观测失败={0}/3", "Library running observation failure={0}/3", failures));
                     }
                     try
                     {
@@ -747,7 +710,7 @@ namespace PaviseApp
             catch
             {
                 int failures = runningObservationFailures.Failed(0, observationSession, observationKey, "running");
-                Logger.Warn(Logger.Format("游戏库运行状态观测入队失败={0}/3", "Library running observation queue failure={0}/3", failures));
+                Logger.Info(Logger.Format("游戏库运行状态观测入队失败={0}/3", "Library running observation queue failure={0}/3", failures));
                 ReleaseGameRunningRefresh();
             }
         }
@@ -782,7 +745,6 @@ namespace PaviseApp
             {
                 return;
             }
-            ConfigureLogView();
             SyncLogHint();
             logStream.SessionToken = gameMode.AutomationSession;
             long version = Logger.Version;
@@ -801,21 +763,44 @@ namespace PaviseApp
         {
             if (lblLogStreamHint != null)
             {
-                bool writesEnabled = Logger.WritesEnabled;
-                lblLogStreamHint.Text = writesEnabled ? Lang.Ui(logDiagnostics ? "log.diagnostics.hint" : "log.actions.hint") : Lang.Ui("v20.log.paused");
-                lblLogStreamHint.ForeColor = (writesEnabled ? Theme.Faint : LogStreamView.SeverityColor(LogEventSeverity.Warning));
+                bool paused = !Logger.WritesEnabled;
+                lblLogStreamHint.Text = paused ? Lang.Ui("v20.log.paused") : "";
+                lblLogStreamHint.ForeColor = LogStreamView.SeverityColor(LogEventSeverity.Warning);
+                lblLogStreamHint.Visible = paused;
             }
         }
+        private void RefreshOverviewGameStatus()
+        {
+            if (lblStatus == null || lblStatus.IsDisposed || overviewArmedInfo == null || overviewArmedInfo.IsDisposed) return;
+            string activeName, armedName;
+            gameMode.GetOverviewGameNames(out activeName, out armedName);
+            bool armed = !string.IsNullOrEmpty(armedName);
+            string status = activeName ?? Lang.T(armed ? "workflow.game.armed" : "workflow.game.waiting");
+            string details = armed ? Lang.F("workflow.game.armed.hint", armedName) : "";
+            if (lblStatus.Text != status)
+            {
+                lblStatus.Text = status;
+                FitLabelFont(lblStatus, true, 14.5f, 9.5f);
+            }
+            overviewArmedInfo.TabStop = armed;
+            statusDot.Visible = !armed;
+            overviewArmedInfo.Visible = armed;
+            if (overviewArmedInfo.AccessibleDescription != details)
+            {
+                lblStatus.AccessibleDescription = details;
+                overviewArmedInfo.AccessibleDescription = details;
+                PerformanceInformationTip.Cancel(overviewArmedInfo);
+                if (armed && overviewArmedInfo.Visible && overviewArmedInfo.IsHandleCreated
+                    && overviewArmedInfo.ClientRectangle.Contains(overviewArmedInfo.PointToClient(Cursor.Position)))
+                    PerformanceInformationTip.Schedule(overviewArmedInfo, details);
+            }
+        }
+
         private void RefreshOverviewAttention()
         {
             if (lblStatus != null && !lblStatus.IsDisposed && gameMode != null)
             {
-                string textValue = gameMode.ActiveGame ?? Lang.T("workflow.game.waiting");
-                if (lblStatus.Text != textValue)
-                {
-                    lblStatus.Text = textValue;
-                    FitLabelFont(lblStatus, true, 14.5f, 9.5f);
-                }
+                RefreshOverviewGameStatus();
                 bool pulseValue = gameMode.Enabled && gameMode.IsActive;
                 statusDot.Color = ((!gameMode.Enabled) ? Theme.Dim : (pulseValue ? Theme.Green : Theme.Accent));
                 statusDot.Pulse = pulseValue;
@@ -970,9 +955,10 @@ namespace PaviseApp
                             {
                                 if (!base.IsDisposed && UiActive && object.ReferenceEquals(auto, swAuto) && object.ReferenceEquals(shader, cardShader))
                                 {
-                                    if (version == Volatile.Read(ref slowVersion) && auto != null && !auto.IsDisposed && taskKnown)
+                                    if (version == Volatile.Read(ref slowVersion) && Volatile.Read(ref startupTaskChanging) == 0 && auto != null && !auto.IsDisposed)
                                     {
-                                        auto.SetSilently(task);
+                                        if (taskKnown) auto.SetSilently(LatestStartupTaskState(task));
+                                        auto.Enabled = true;
                                     }
                                     if (shader != null && !shader.IsDisposed && !ShaderCleanupBusy && shaderBytes >= 0)
                                     {
@@ -1322,7 +1308,8 @@ namespace PaviseApp
 #endif
         private void SyncUiActivity()
         {
-            bool shouldRunUi = ShouldRunUi(base.IsHandleCreated && !base.IsDisposed && base.Visible, base.WindowState);
+            bool shouldRunUi = !runtimeShutdownBusy && !RealExit
+                && ShouldRunUi(base.IsHandleCreated && !base.IsDisposed && !base.Disposing && base.Visible, base.WindowState);
 #if PAVISE_SELFTEST
             if (SuppressUiWorkersForTest) shouldRunUi = false;
 #endif
@@ -1378,19 +1365,14 @@ namespace PaviseApp
             {
                 return;
             }
-            if (lblStatus != null)
-            {
-                string textValue = gameMode.ActiveGame ?? Lang.T("workflow.game.waiting");
-                if (lblStatus.Text != textValue)
-                {
-                    lblStatus.Text = textValue;
-                    FitLabelFont(lblStatus, true, 14.5f, 9.5f);
-                }
-            }
             bool frozenValue = gameMode.Enabled && gameMode.IsActive;
             if (curPage == pageOverview)
             {
                 RefreshOverviewAttention();
+            }
+            else
+            {
+                RefreshOverviewGameStatus();
             }
             UiClock.Frozen = frozenValue;
             if (statusDot != null)

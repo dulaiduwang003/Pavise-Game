@@ -99,7 +99,7 @@ namespace PaviseApp
                     else if (quiet) delay = QuietDelayMs;
                     if (pause(stop, delay)) return;
                     try { signal(); }
-                    catch (Exception error) { Logger.RepeatedError("power-scheme-guard", Logger.Format("电源守护：触发核对未完成： {0}", "Power guard: triggered check did not complete: {0}", error.Message)); }
+                    catch (Exception error) { Logger.RepeatedInfo("power-scheme-guard", Logger.Format("电源守护：触发核对未完成： {0}", "Power guard: triggered check did not complete: {0}", error.Message)); }
                 }
             }
             finally

@@ -256,7 +256,7 @@ namespace PaviseApp
                     ActionFailureStore.Trip(action, "system", reason);
                     envFused.Add(key);
                 }
-                Logger.Warn(EnvLabel(key) + Logger.Text("：执行失败，本阶段停止应用并核验恢复。", ": apply failed; this phase stopped applying and is verifying the restore."));
+                Logger.Error(EnvLabel(key) + Logger.Text("：执行失败，本阶段停止应用并核验恢复。", ": apply failed; this phase stopped applying and is verifying the restore."));
                 bool skipped4;
                 string reason4;
                 bool runEnvStepRestoreSucceeded3 = RunEnvStepRestore(session, key, restore, out skipped4, out reason4);
@@ -705,7 +705,7 @@ namespace PaviseApp
             if (!standbyCleanerOptionsValid)
             {
                 standbyCleanerOn = false;
-                Logger.Log(() => Lang.T("standbycleaner.config.invalid"));
+                Logger.Error(() => Lang.T("standbycleaner.config.invalid"));
             }
             standbyCleaner = new StandbyCleanerRunner(new StandbyCleanerEngine(new StandbyMemoryControl()), OnStandbyCleanerFault);
         }
@@ -840,7 +840,7 @@ namespace PaviseApp
                 }
                 ActionFailureStore.Trip("GmStandbyCleanerV2", "system", string.Concat(result, " | 0x", nativeStatus.ToString("X8", CultureInfo.InvariantCulture)));
             }
-            Logger.Warn(string.Concat(Lang.T("log.gamemodeenv.9"), EnvLabel("standby"), Lang.T("log.gamemodeenv.10"), "1", Lang.T("log.gamemodeenv.11"), " [", result, ", 0x", nativeStatus.ToString("X8", CultureInfo.InvariantCulture), "]"));
+            Logger.Error(string.Concat(Lang.T("log.gamemodeenv.9"), EnvLabel("standby"), Lang.T("log.gamemodeenv.10"), "1", Lang.T("log.gamemodeenv.11"), " [", result, ", 0x", nativeStatus.ToString("X8", CultureInfo.InvariantCulture), "]"));
             RequestPolicyApply("OnStandbyCleanerFault");
         }
         private bool PerformanceScopeAllows(string imagePath)

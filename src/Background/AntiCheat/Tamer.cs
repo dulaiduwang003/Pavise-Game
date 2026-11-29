@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
@@ -75,7 +75,7 @@ namespace PaviseApp
             {
                 captureRetryPhase.CaptureFailures++;
                 captureRetryPhase.CaptureNotBefore = DateTime.UtcNow.AddMilliseconds(FailedSweepRetryMs).Ticks;
-                Logger.Log(() => Logger.Format("反作弊引擎快照：尝试={0}/3；观察与扫描共用失败采样预算", "Anti-cheat engine snapshot: attempt={0}/3; failed capture shared by observation and sweep", captureRetryPhase.CaptureFailures));
+                Logger.Info(() => Logger.Format("反作弊引擎快照：尝试={0}/3；观察与扫描共用失败采样预算", "Anti-cheat engine snapshot: attempt={0}/3; failed capture shared by observation and sweep", captureRetryPhase.CaptureFailures));
             }
             else { captureRetryPhase.CaptureFailures = 0; captureRetryPhase.CaptureNotBefore = 0; }
             return iterationSnapshot;
@@ -157,17 +157,39 @@ namespace PaviseApp
         {
             if (request == null) return;
             string key = request.Pid + ":" + request.Birth;
-            if (context == null || !IsGroupEnabled(request.Group) || request.ServicePid <= 0 || request.ServiceBirth <= 0
-                || (reason != "running-services-unavailable" && reason != "process-not-in-running-services"))
+            if (context == null || !IsGroupEnabled(request.Group) || request.ServicePid <= 0 || request.ServiceBirth <= 0)
+            { pendingAdmissions.Remove(key); return; }
+            if (reason == "image-path-unavailable")
+            {
+                pendingAdmissions.Remove(key);
+                GovernanceRead image = GovernanceReadOf(request.ServicePid, request.ServiceBirth);
+                if (!image.ImageAdmissionWarned)
+                {
+                    image.ImageAdmissionWarned = true;
+                    Logger.Warn(Logger.Format("反作弊服务映像路径不可用，跳过准入：目标={0} 进程编号={1}/{2} 服务编号={3}/{4}",
+                        "Anti-cheat service image path unavailable; admission skipped: target={0} pid={1}/{2} servicePid={3}/{4}",
+                        request.Name, request.Pid, request.Birth, request.ServicePid, request.ServiceBirth));
+                }
+                return;
+            }
+            if (reason != "running-services-unavailable" && reason != "process-not-in-running-services")
             { pendingAdmissions.Remove(key); return; }
             foreach (string old in new List<string>(pendingAdmissions.Keys))
                 if (pendingAdmissions[old].Request.Pid == request.Pid && old != key) pendingAdmissions.Remove(old);
             string serviceKey = request.ServicePid + ":" + request.ServiceBirth;
-            admissionServiceReads[serviceKey] = GovernanceReadOf(request.ServicePid, request.ServiceBirth);
+            GovernanceRead read = GovernanceReadOf(request.ServicePid, request.ServiceBirth);
+            admissionServiceReads[serviceKey] = read;
             int attempts;
             string budgetKey = context.Key + "|" + key;
             admissionAttempts.TryGetValue(budgetKey, out attempts);
-            if (attempts >= AdmissionAttemptLimit) { pendingAdmissions.Remove(key); return; }
+            if (attempts >= AdmissionAttemptLimit)
+            {
+                if (pendingAdmissions.Remove(key) && read.ServiceFailures > 0)
+                    Logger.Warn(Logger.Format("反作弊服务表未核实，已停止准入重试：目标={0} 进程编号={1}/{2} 服务编号={3}/{4} 尝试={5}/{6} 查询失败={7} 原因={8}",
+                        "Anti-cheat service table unverified; admission retries stopped: target={0} pid={1}/{2} servicePid={3}/{4} attempt={5}/{6} queryFailures={7} reason={8}",
+                        request.Name, request.Pid, request.Birth, request.ServicePid, request.ServiceBirth, attempts, AdmissionAttemptLimit, read.ServiceFailures, reason));
+                return;
+            }
             if (pendingAdmissions.ContainsKey(key)) return;
             if (attempts == 0) admissionAttempts[budgetKey] = 1;
             sweepEventBirths[request.Pid] = request.Birth;
@@ -258,6 +280,40 @@ namespace PaviseApp
         internal Func<ProcessSnapshot> CaptureProcesses = ProcessSnapshotSource.Capture;
         internal Func<List<KeyValuePair<string, int>>> QueryServices = SvcQuery.RunningServices;
         private AntiCheatAffinityRuntime affinityRuntime;
+        internal Action AceCoreMarkersChanged;
+
+        private sealed class AceCoreMarkers
+        {
+            internal readonly string Session, Jobs;
+            internal readonly ulong Mask;
+            internal AceCoreMarkers(string session, ulong mask, string jobs) { Session = session; Mask = mask; Jobs = jobs; }
+        }
+
+        private volatile AceCoreMarkers aceCoreMarkers = new AceCoreMarkers(null, 0, "");
+
+        internal ulong ReadVerifiedAceCoreMask(string session)
+        {
+            AceCoreMarkers placement = aceCoreMarkers;
+            return placement.Session == session ? placement.Mask : 0;
+        }
+
+        private void PublishAceCoreMarkers(AntiCheatAffinityGameContext context, List<AntiCheatAffinityTarget> targets = null)
+        {
+            string session = context == null ? null : context.Key;
+            ulong mask = context == null ? 0 : affinityRuntime.VerifiedAceCoreMask(session);
+            List<string> jobs = new List<string>();
+            if (context != null)
+                foreach (AntiCheatAffinityTarget target in targets)
+                    if (string.Equals(target.Group, "ACE", StringComparison.OrdinalIgnoreCase) && core.AntiCheatJobLocked(target.Pid, target.Birth))
+                        jobs.Add(target.Key);
+            jobs.Sort(StringComparer.Ordinal);
+            string membership = string.Join(";", jobs);
+            AceCoreMarkers previous = aceCoreMarkers;
+            if (previous.Session == session && previous.Mask == mask && previous.Jobs == membership) return;
+            aceCoreMarkers = new AceCoreMarkers(session, mask, membership);
+            Action changed = AceCoreMarkersChanged;
+            if (changed != null) changed();
+        }
         private bool affinityFastWake;
         private long nextAuditTicks;
         private int auditResetRequested;
@@ -389,7 +445,7 @@ namespace PaviseApp
                 }
                 if (changed) Interlocked.Exchange(ref auditResetRequested, 1);
                 if (changed) Interlocked.Increment(ref admissionGeneration);
-                if (changed) Logger.Log(() => Logger.Format("反作弊分组 {0} {1}", "Anti-cheat group {0} {1}", key, (on ? Logger.Text("开启压制", "suppression on") : Logger.Text("关闭并恢复", "off and restored"))));
+                if (changed) Logger.Info(() => Logger.Format("反作弊分组 {0} {1}", "Anti-cheat group {0} {1}", key, (on ? Logger.Text("开启压制", "suppression on") : Logger.Text("关闭压制", "suppression off"))));
                 return true;
             }
             return false;
@@ -530,6 +586,7 @@ namespace PaviseApp
                 Interlocked.Increment(ref loopIterations);
                 bool suspended = true;
                 bool engineWork = true;
+                bool periodicSweep = false;
                 try
                 {
                     lock (engineSync)
@@ -557,6 +614,7 @@ namespace PaviseApp
                         }
                         wasInSession = inSession;
                         suspended = Paused || panicCooldown;
+                        periodicSweep = inSession && (SessionChoice == null || governanceContextKey != null);
                         if (!suspended) RetryPendingAdmissions();
                         if (!suspended)
                         {
@@ -568,11 +626,17 @@ namespace PaviseApp
                         if (suspended)
                         {
                             // 没有在管对象和恢复债务时不必释放 空闲时不碰任何进程
-                            if (HasEngineWork()) ReleaseAll(Paused ? Logger.Text("本局未开启", "not enabled this session") : Logger.Text("紧急恢复冷却", "emergency restore cooldown"));
+                            if (HasEngineWork())
+                            {
+                                string reason = !Paused ? Logger.Text("紧急恢复冷却", "emergency restore cooldown")
+                                    : inSession ? Logger.Text("当前对局已关闭 ACE 压制", "ACE suppression disabled for the current match")
+                                    : Logger.Text("当前没有受管对局", "no managed match is active");
+                                ReleaseAll(reason);
+                            }
                         }
                         // 只有执行失败才消耗阶段预算 Poke 不能重置预算或截止时间
                         else if (retryPhase.Failures < 3 && ticks >= failedSweepRetryNotBefore
-                            && (phaseChanged || (fullSweep && retryPhase.Failures == 0) || (retryPhase.Failures > 0 && ticks >= nextFullSweepTicks) || (overflowSweep && ticks >= nextOverflowSweepTicks)))
+                            && (phaseChanged || (fullSweep && retryPhase.Failures == 0) || ((periodicSweep || retryPhase.Failures > 0) && ticks >= nextFullSweepTicks) || (overflowSweep && ticks >= nextOverflowSweepTicks)))
                         {
                             bool sweepSucceeded = false;
                             try
@@ -601,7 +665,9 @@ namespace PaviseApp
                                     retryPhase.Failures++;
                                     failedSweepRetryNotBefore = retryPhase.Failures >= 3 ? DateTime.MaxValue.Ticks : DateTime.UtcNow.AddMilliseconds(FailedSweepRetryMs).Ticks;
                                     retryPhase.NotBefore = failedSweepRetryNotBefore;
-                                    Logger.Log(() => Logger.Format("反作弊引擎扫描恢复：阶段={0} 尝试={1}/3; {2}", "Anti-cheat engine sweep restore: phase={0} attempt={1}/3; {2}", sweepPhaseKey, retryPhase.Failures, (retryPhase.Failures >= 3 ? Logger.Text("已停止主动重试，进程事件继续运行", "further retries stopped; process events keep running") : "backoff")));
+                                    string message = Logger.Format("反作弊引擎扫描恢复：阶段={0} 尝试={1}/3; {2}", "Anti-cheat engine sweep restore: phase={0} attempt={1}/3; {2}", sweepPhaseKey, retryPhase.Failures, (retryPhase.Failures >= 3 ? Logger.Text("已停止主动重试，进程事件继续运行", "further retries stopped; process events keep running") : "backoff"));
+                                    if (retryPhase.Failures >= 3) Logger.Warn(message);
+                                    else Logger.Info(message);
                                     nextFullSweepTicks = failedSweepRetryNotBefore;
                                     // 快照失败后 将已取出的事件重新入队 交给有界队列按原预算重试
                                     if (changes != null && changes.Count > 0)
@@ -638,7 +704,7 @@ namespace PaviseApp
                 }
                 catch (Exception ex)
                 {
-                    Logger.RepeatedError("Tamer", Logger.Format("反作弊压制异常 {0}: {1}", "Anti-cheat suppression exception {0}: {1}", ex.GetType().Name, ex.Message), -1L);
+                    Logger.RepeatedWarn("Tamer", Logger.Format("反作弊压制异常 {0}: {1}", "Anti-cheat suppression exception {0}: {1}", ex.GetType().Name, ex.Message), -1L);
                     engineWork = HasEngineWork();
                 }
                 int millisecondsTimeout;
@@ -670,6 +736,13 @@ namespace PaviseApp
                             if (overflowDue > now && overflowDue < due) due = overflowDue;
                         }
                         millisecondsTimeout = (int)Math.Min(int.MaxValue, Math.Max(1L, (due - now + 9999) / 10000));
+                    }
+                    long sweepDeadline = Math.Max(nextFullSweepTicks, failedSweepRetryNotBefore);
+                    if (periodicSweep && sweepDeadline > 0L && sweepDeadline < DateTime.MaxValue.Ticks)
+                    {
+                        int sweepTimeout = (int)Math.Min(int.MaxValue, Math.Max(1L, (sweepDeadline - DateTime.UtcNow.Ticks + 9999) / 10000));
+                        if (millisecondsTimeout == Timeout.Infinite || sweepTimeout < millisecondsTimeout)
+                            millisecondsTimeout = sweepTimeout;
                     }
                 }
                 kick.WaitOne(millisecondsTimeout);
@@ -757,10 +830,11 @@ namespace PaviseApp
                 if (!audited.Contains(target.Pid) || pausedTargets.Contains(target.Pid)) continue;
                 ulong mask = 0;
                 foreach (AntiCheatAffinityView view in views)
-                    if (view.Pid == target.Pid && view.Birth == target.Birth && view.Mask != 0 && (view.Mask & (view.Mask - 1)) == 0
-                        && (view.Bound || view.Code == "already-matched")) { mask = view.Mask; break; }
+                    if (view.Pid == target.Pid && view.Birth == target.Birth && view.VerifiedMask != 0)
+                    { mask = view.VerifiedMask; break; }
                 core.EnsureAntiCheatJob(target.Pid, target.Birth, mask);
             }
+            PublishAceCoreMarkers(context, targets);
             nextAuditTicks = 0;
             foreach (string key in new List<string>(nextTargetAudits.Keys))
                 if (!current.Contains(key)) nextTargetAudits.Remove(key);
@@ -810,8 +884,15 @@ namespace PaviseApp
         // 对局刚开始时上下文还没稳定 只做有限次数的唤醒等它就绪
         private int ContextWait()
         {
-            if (SessionChoice == null || governanceContextKey != null || contextWakes >= ContextWakeLimit) return Timeout.Infinite;
-            return contextWakes++ < 10 ? 1000 : ProcessAuditIntervalMs;
+            if (SessionChoice == null || governanceContextKey != null) return Timeout.Infinite;
+            if (contextWakes < ContextWakeLimit) return contextWakes++ < 10 ? 1000 : ProcessAuditIntervalMs;
+            if (contextWakes == ContextWakeLimit)
+            {
+                contextWakes++;
+                Logger.Error("游戏上下文未就绪 已停止等待 本局未压制 ACE",
+                    "Stopped waiting for the game context because it was not ready. ACE suppression was not applied this session.");
+            }
+            return Timeout.Infinite;
         }
 
         private sealed class GovernanceRead
@@ -822,6 +903,7 @@ namespace PaviseApp
             internal string Path;
             internal int PathFailures;
             internal long NextPathRead;
+            internal bool ImageAdmissionWarned;
         }
 
         private readonly Dictionary<string, GovernanceRead> governanceReads = new Dictionary<string, GovernanceRead>(StringComparer.Ordinal);
@@ -882,7 +964,7 @@ namespace PaviseApp
             {
                 read.ServiceFailures++;
                 read.NextServiceQuery = now + TimeSpan.FromMilliseconds(ProcessAuditIntervalMs).Ticks;
-                Logger.Warn(Logger.Format("反作弊服务表读取失败：进程编号={0} 尝试={1}/3{2}", "Anti-cheat service table read failed: pid={0} attempt={1}/3{2}", pid, read.ServiceFailures, (read.ServiceFailures >= 3 ? Logger.Text("；该进程只保护", "; this process is protected only") : "")));
+                Logger.Info(Logger.Format("反作弊服务表读取失败：进程编号={0} 失败次数={1}", "Anti-cheat service table read failed: pid={0} failures={1}", pid, read.ServiceFailures));
                 return read.Services;
             }
             var rows = new List<KeyValuePair<string, int>>();
@@ -906,7 +988,7 @@ namespace PaviseApp
             {
                 read.PathFailures++;
                 read.NextPathRead = now + TimeSpan.FromSeconds(2 * read.PathFailures).Ticks;
-                Logger.Warn(Logger.Format("反作弊映像路径读取失败：进程编号={0} 尝试={1}/3{2}", "Anti-cheat image path read failed: pid={0} attempt={1}/3{2}", pid, read.PathFailures, (read.PathFailures >= 3 ? Logger.Text("；该进程只保护", "; this process is protected only") : "")));
+                Logger.Info(Logger.Format("反作弊映像路径读取失败：进程编号={0} 尝试={1}/3", "Anti-cheat image path read failed: pid={0} attempt={1}/3", pid, read.PathFailures));
                 return null;
             }
             return read.Path = path;
@@ -1306,31 +1388,32 @@ namespace PaviseApp
             {
                 string evidence;
                 if (core.TryReadAntiCheatEvidence(request.Pid, request.Birth, out evidence))
-                    Logger.Log(() => Logger.Format("压制 {0} 进程编号 {1} | {2}", "Suppress {0} pid {1} | {2}", request.Name, request.Pid, evidence));
+                    Logger.Success(() => Logger.Format("压制 {0} 进程编号 {1} | {2}", "Suppress {0} pid {1} | {2}", request.Name, request.Pid, evidence));
                 else
-                    Logger.Warn(Logger.Format("反作弊压制后的状态未能核验：{0} 进程编号={1}；{2}", "Anti-cheat post-suppression state could not be verified: {0} pid={1}; {2}", request.Name, request.Pid, evidence));
+                    Logger.Info(Logger.Format("反作弊压制后的状态未能核验：{0} 进程编号={1}；{2}", "Anti-cheat post-suppression state could not be verified: {0} pid={1}; {2}", request.Name, request.Pid, evidence));
             }
             else if (request.Result == AcquireResult.NewlyProtected && request.FailureDetail != "self-protected")
             {
-                Logger.Log(() => Logger.Format("打开 {0} 进程编号 {1} 未压制：句柄受内核保护", "Open {0} pid {1} not suppressed: handle is kernel-protected", request.Name, request.Pid));
+                Logger.Info(() => Logger.Format("打开 {0} 进程编号 {1} 未压制：句柄受内核保护", "Open {0} pid {1} not suppressed: handle is kernel-protected", request.Name, request.Pid));
             }
             else if (request.Result == AcquireResult.ApplyFailed)
             {
-                Logger.Log(() => Logger.Format("压制 {0} 进程编号 {1} 未完全生效{2} 已保留快照 将按退避计划重试", "Suppress {0} pid {1} not fully applied{2}; snapshot kept, will try again per the backoff plan", request.Name, request.Pid, (string.IsNullOrEmpty(request.FailureDetail) ? "" : (Logger.Text(" 失败环节 ", " failed step ") + request.FailureDetail))));
+                Logger.Info(() => Logger.Format("压制 {0} 进程编号 {1} 未完全生效{2} 已保留快照 将按退避计划重试", "Suppress {0} pid {1} not fully applied{2}; snapshot kept, will try again per the backoff plan", request.Name, request.Pid, (string.IsNullOrEmpty(request.FailureDetail) ? "" : (Logger.Text(" 失败环节 ", " failed step ") + request.FailureDetail))));
             }
         }
 
         private bool ReleaseAll(string reason)
         {
+            PublishAceCoreMarkers(null);
             pendingAdmissions.Clear();
             if (!core.ReleaseAntiCheatJobs()) return false;
             bool affinityRestored = affinityRuntime == null || affinityRuntime.Stop();
-            int releaseReasonResult = core.ReleaseReason(SuppressReason.AntiCheat);
+            int settled = core.ReleaseReason(SuppressReason.AntiCheat);
             core.RetryAntiCheatResourceRecovery();
             nextTargetAudits.Clear(); nextAuditTicks = 0;
-            if (releaseReasonResult > 0)
+            if (settled > 0)
             {
-                Logger.Log(() => Logger.Format("反作弊压制解除 {0} restoredProcessCount={1} 个进程", "Anti-cheat suppression released {0} restoredProcessCount={1} processes", reason, releaseReasonResult));
+                Logger.Info(() => Logger.Format("ACE 压制停止 原因={0} 已结清的进程记录数={1}", "ACE suppression stopped reason={0} settledProcessCount={1}", reason, settled));
             }
             return affinityRestored && !core.AnyWith(SuppressReason.AntiCheat) && !core.AntiCheatResourceRecoveryPending;
         }

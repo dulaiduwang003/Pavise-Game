@@ -497,8 +497,12 @@ namespace PaviseApp
                     RecoveryAttemptTrace.Exhausted(entry.RecoveryExitPhase ? (Func<bool>)null : () => Native.WaitForSingleObject(entry.Process, 0) == 0);
                 else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromSeconds(1));
                 if (entry.RecoveryOrderingObservations == 1 || entry.RecoveryOrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit)
-                    Logger.Warn(Logger.Format("游戏亲和性恢复顺序：目标={0}/{1} 观测={2}/{3} 原因={4}{5}", "Game affinity recovery ordering: target={0}/{1} observation={2}/{3} reason={4}{5}", entry.Pid, entry.Birth, entry.RecoveryOrderingObservations, GameAffinityJobRecord.RecoveryOrderingObservationLimit, reason, (entry.RecoveryOrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit
-                            ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : "")));
+                {
+                    string message = Logger.Format("游戏亲和性恢复顺序：目标={0}/{1} 观测={2}/{3} 原因={4}{5}", "Game affinity recovery ordering: target={0}/{1} observation={2}/{3} reason={4}{5}", entry.Pid, entry.Birth, entry.RecoveryOrderingObservations, GameAffinityJobRecord.RecoveryOrderingObservationLimit, reason, (entry.RecoveryOrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit
+                            ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : ""));
+                    if (entry.RecoveryOrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit) Logger.Error(message);
+                    else Logger.Info(message);
+                }
             }
             else
             {
@@ -510,7 +514,9 @@ namespace PaviseApp
                 if (entry.RecoveryAttempts >= 3)
                     RecoveryAttemptTrace.Exhausted(entry.RecoveryExitPhase ? (Func<bool>)null : () => Native.WaitForSingleObject(entry.Process, 0) == 0);
                 else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromTicks(entry.NextRecovery - AutoCores.NowTicks));
-                Logger.Warn(Logger.Format("游戏亲和性恢复：目标={0}/{1} 尝试={2}/3 原因={3}{4}", "Game affinity recovery: target={0}/{1} attempt={2}/3 reason={3}{4}", entry.Pid, entry.Birth, entry.RecoveryAttempts, reason, (entry.RecoveryAttempts == 3 ? Logger.Text("；已停止主动重试，保留回执和句柄", "; active retries stopped; receipt and handles retained") : Logger.Text("；恢复尚未完成", "; restoration pending"))));
+                string message = Logger.Format("游戏亲和性恢复：目标={0}/{1} 尝试={2}/3 原因={3}{4}", "Game affinity recovery: target={0}/{1} attempt={2}/3 reason={3}{4}", entry.Pid, entry.Birth, entry.RecoveryAttempts, reason, (entry.RecoveryAttempts == 3 ? Logger.Text("；已停止主动重试，保留回执和句柄", "; active retries stopped; receipt and handles retained") : Logger.Text("；恢复尚未完成", "; restoration pending")));
+                if (entry.RecoveryAttempts == 3) Logger.Error(message);
+                else Logger.Info(message);
             }
             return restored;
         }
@@ -627,9 +633,14 @@ namespace PaviseApp
                     orphanReadFailures++;
                     orphanReadNext = now + TimeSpan.FromSeconds(4 * orphanReadFailures).Ticks;
                     RecoveryAttemptTrace.FailureSchedule(orphanReadFailures, 3, DateTime.UtcNow.Ticks + orphanReadNext - now);
-                    Logger.Warn(Logger.Format("游戏亲和性遗留回执读取失败={0}/3；保留恢复状态", "Game affinity orphan receipt read failure={0}/3; recovery retained", orphanReadFailures));
+                    string message = Logger.Format("游戏亲和性遗留回执读取失败={0}/3；保留恢复状态", "Game affinity orphan receipt read failure={0}/3; recovery retained", orphanReadFailures);
+                    if (orphanReadFailures == 3) Logger.Error(message);
+                    else Logger.Info(message);
                     reason = "receipt-unreadable"; return false;
                 }
+                // 预算只算连续失败 读成一次就清零
+                orphanReadFailures = 0;
+                orphanReadNext = 0;
                 int self;
                 using (Process current = System.Diagnostics.Process.GetCurrentProcess()) self = current.Id;
                 bool all = true;
@@ -675,8 +686,12 @@ namespace PaviseApp
                             if (budget.OrderingObservations >= GameAffinityJobRecord.RecoveryOrderingObservationLimit) ReportOrphanExhausted(record, budget);
                             else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromTicks(budget.Next - AutoCores.NowTicks));
                             if (budget.OrderingObservations == 1 || budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit)
-                                Logger.Warn(Logger.Format("游戏亲和性遗留所有者顺序：回执={0} 观测={1}/{2} 原因={3}{4}", "Game affinity orphan owner ordering: receipt={0} observation={1}/{2} reason={3}{4}", record.Name, budget.OrderingObservations, GameAffinityJobRecord.RecoveryOrderingObservationLimit, reason, (budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit
-                                        ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : "")));
+                            {
+                                string message = Logger.Format("游戏亲和性遗留所有者顺序：回执={0} 观测={1}/{2} 原因={3}{4}", "Game affinity orphan owner ordering: receipt={0} observation={1}/{2} reason={3}{4}", record.Name, budget.OrderingObservations, GameAffinityJobRecord.RecoveryOrderingObservationLimit, reason, (budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit
+                                        ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : ""));
+                                if (budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit) Logger.Warn(message);
+                                else Logger.Info(message);
+                            }
                         }
                         else
                         {
@@ -684,7 +699,9 @@ namespace PaviseApp
                             budget.Next = AutoCores.NowTicks + TimeSpan.FromSeconds(4 * budget.Failures).Ticks;
                             if (budget.Failures >= 3) ReportOrphanExhausted(record, budget);
                             else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromTicks(budget.Next - AutoCores.NowTicks));
-                            Logger.Warn(Logger.Format("游戏亲和性遗留所有者身份：回执={0} 失败详情={1}/3 原因={2}{3}", "Game affinity orphan owner identity: receipt={0} failure={1}/3 reason={2}{3}", record.Name, budget.Failures, reason, (budget.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : "")));
+                            string message = Logger.Format("游戏亲和性遗留所有者身份：回执={0} 失败详情={1}/3 原因={2}{3}", "Game affinity orphan owner identity: receipt={0} failure={1}/3 reason={2}{3}", record.Name, budget.Failures, reason, (budget.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : ""));
+                            if (budget.Failures == 3) Logger.Error(message);
+                            else Logger.Info(message);
                         }
                         continue;
                     }
@@ -702,8 +719,12 @@ namespace PaviseApp
                             ReportOrphanExhausted(record, budget);
                         else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromSeconds(1));
                         if (budget.OrderingObservations == 1 || budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit)
-                            Logger.Warn(Logger.Format("游戏亲和性遗留顺序检查：回执={0} 观测={1}/{2} 原因={3}{4}", "Game affinity orphan ordering: receipt={0} observation={1}/{2} reason={3}{4}", record.Name, budget.OrderingObservations, GameAffinityJobRecord.RecoveryOrderingObservationLimit, reason, (budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit
-                                    ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : "")));
+                        {
+                            string message = Logger.Format("游戏亲和性遗留顺序检查：回执={0} 观测={1}/{2} 原因={3}{4}", "Game affinity orphan ordering: receipt={0} observation={1}/{2} reason={3}{4}", record.Name, budget.OrderingObservations, GameAffinityJobRecord.RecoveryOrderingObservationLimit, reason, (budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit
+                                    ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : ""));
+                            if (budget.OrderingObservations == GameAffinityJobRecord.RecoveryOrderingObservationLimit) Logger.Error(message);
+                            else Logger.Info(message);
+                        }
                     }
                     else if (!restored)
                     {
@@ -712,7 +733,9 @@ namespace PaviseApp
                         budget.Next = AutoCores.NowTicks + TimeSpan.FromSeconds(4 * budget.Failures).Ticks;
                         if (budget.Failures >= 3) ReportOrphanExhausted(record, budget);
                         else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromTicks(budget.Next - AutoCores.NowTicks));
-                        Logger.Warn(Logger.Format("游戏亲和性遗留恢复：回执={0} 失败详情={1}/3 原因={2}{3}", "Game affinity orphan recovery: receipt={0} failure={1}/3 reason={2}{3}", record.Name, budget.Failures, reason, (budget.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留回执", "; active attempts stopped; receipt retained") : "")));
+                        string message = Logger.Format("游戏亲和性遗留恢复：回执={0} 失败详情={1}/3 原因={2}{3}", "Game affinity orphan recovery: receipt={0} failure={1}/3 reason={2}{3}", record.Name, budget.Failures, reason, (budget.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留回执", "; active attempts stopped; receipt retained") : ""));
+                        if (budget.Failures == 3) Logger.Error(message);
+                        else Logger.Info(message);
                     }
                 }
                 return all;

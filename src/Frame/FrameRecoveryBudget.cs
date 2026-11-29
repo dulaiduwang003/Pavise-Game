@@ -129,7 +129,7 @@ namespace PaviseApp
                         budget.Failures++;
                         budget.Due = Clock() + TimeSpan.FromSeconds(30).Ticks;
                         ReportSchedule(scope, admittedOwner, budget);
-                        if (budget.Failures == 3) Logger.Log(() => Logger.Format("线程协同恢复连续失败三次后暂停： {0}；保留恢复所有权", "FRAME recovery paused after 3 failures: {0}; recovery ownership retained", scope));
+                        if (budget.Failures == 3) Logger.Error(() => Logger.Format("线程协同恢复连续失败三次后暂停： {0}；保留恢复所有权", "FRAME recovery paused after 3 failures: {0}; recovery ownership retained", scope));
                     }
                 }
             }

@@ -51,7 +51,6 @@ namespace PaviseApp
         private sealed class AntiCheatSnapshotBudget
         {
             internal int Failures, InFlight;
-            internal long NextLog;
         }
         private sealed class AntiCheatSnapshotAttempt
         {
@@ -84,28 +83,25 @@ namespace PaviseApp
                     if (antiCheatSnapshotBudgets.Count >= 1024) return false;
                     antiCheatSnapshotBudgets[key] = budget = new AntiCheatSnapshotBudget();
                 }
-                if (budget.Failures + budget.InFlight >= 3)
-                {
-                    if (DateTime.UtcNow.Ticks >= budget.NextLog)
-                    {
-                        budget.NextLog = DateTime.UtcNow.AddSeconds(30).Ticks;
-                        Logger.Log(() => Logger.Format("反作弊首次快照暂停：目标={0}/{1} 档位={2}；本阶段失败或在途预算已满", "Anti-cheat first snapshot paused: target={0}/{1} level={2}; this phase's failure or in-flight budget is full", name, expectedBirth, level));
-                    }
-                    return false;
-                }
+                if (budget.Failures + budget.InFlight >= 3) return false;
                 budget.InFlight++;
                 attempt = new AntiCheatSnapshotAttempt { Budget = budget };
                 return true;
             }
         }
 
-        private void CompleteAntiCheatSnapshot(AntiCheatSnapshotAttempt attempt)
+        private void CompleteAntiCheatSnapshot(AntiCheatSnapshotAttempt attempt, int pid, long birth, string name, SuppressionLevel level)
         {
             if (attempt == null) return;
             lock (sync)
             {
                 attempt.Budget.InFlight--;
-                if (!attempt.Completed) attempt.Budget.Failures = Math.Min(3, attempt.Budget.Failures + 1);
+                if (attempt.Completed) return;
+                int failures = Math.Min(3, attempt.Budget.Failures + 1);
+                attempt.Budget.Failures = failures;
+                string message = Logger.Format("反作弊首次快照失败：目标={0} 进程编号={1}/{2} 档位={3} 尝试={4}/3", "Anti-cheat first snapshot failed: target={0} pid={1}/{2} level={3} attempts={4}/3", name, pid, birth, level, failures);
+                if (failures == 3) Logger.Error(message);
+                else Logger.Info(message);
             }
         }
 
@@ -325,9 +321,19 @@ namespace PaviseApp
             if (DateTime.UtcNow.Ticks >= state.NextLog)
             {
                 state.NextLog = DateTime.UtcNow.AddSeconds(30).Ticks;
-                Logger.Log(() => Logger.Format("反作弊资源维护暂停：目标={0}/{1} 阶段={2}；保留原目标及恢复归属，退避={3}秒", "Anti-cheat resource maintenance paused: target={0}/{1} phase={2}; original target and restore ownership kept, backoff={3}s", entry.Name, entry.Creation, detail, delay));
+                Logger.RepeatedInfo("ACE resource maintenance/" + entry.AntiCheatPid + "/" + entry.Creation,
+                    Logger.Format("反作弊资源维护暂停：目标={0}/{1} 阶段={2}；保留原目标及恢复归属，退避={3}秒", "Anti-cheat resource maintenance paused: target={0}/{1} phase={2}; original target and restore ownership kept, backoff={3}s", entry.Name, entry.Creation, detail, delay));
             }
             return false;
+        }
+
+        private void RecordAntiCheatFieldApplyFailure(Entry entry, AntiCheatResourceField field, string detail)
+        {
+            LastApplyError = detail;
+            if (!field.Acquired && field.Failures == 3)
+                Logger.Error(Logger.Format("反作弊资源首次应用预算已耗尽：目标={0} 进程编号={1}/{2} 档位={3} 字段={4} 原因={5}",
+                    "Anti-cheat resource initial apply budget exhausted: target={0} pid={1}/{2} plan={3} field={4} reason={5}",
+                    entry.Name, entry.AntiCheatPid, entry.Creation, field.Plan, field.Kind, detail));
         }
 
         private bool ApplyAntiCheatResources(IntPtr handle, Entry entry)
@@ -394,7 +400,7 @@ namespace PaviseApp
                     if (!maintaining) field.Failures = Math.Min(3, field.Failures + 1);
                     // 已接管字段读失败不会改变持久状态 先前未提交的日志仍须沿用原耐久重试
                     if ((!maintaining || entry.AntiCheatResourceJournalPending) && !SaveAntiCheatResourceJournal(entry)) LastApplyError = "resource-read-budget-journal";
-                    complete = false; LastApplyError = "resource-read-unknown:" + kind; continue;
+                    complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-read-unknown:" + kind); continue;
                 }
                 if (field.Original < 0 || field.Phase == 'N') field.Original = observed;
                 if (kind == 3) desired = MergeAntiCheatQos(observed, desired);
@@ -406,18 +412,18 @@ namespace PaviseApp
                 if (!SaveAntiCheatResourceJournal(entry))
                 {
                     field.Phase = previousPhase; field.Expected = previousExpected; field.Previous = previousBefore;
-                    SaveAntiCheatResourceJournal(entry); complete = false; LastApplyError = "resource-intent-journal:" + kind; continue;
+                    SaveAntiCheatResourceJournal(entry); complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-intent-journal:" + kind); continue;
                 }
                 long fresh;
                 if (!AntiCheatAdmissionCurrent(handle, entry, epoch) || !ReadAntiCheatResource(handle, kind, out fresh) || fresh != observed)
                 {
                     field.Phase = previousPhase; field.Expected = previousExpected; field.Previous = previousBefore; SaveAntiCheatResourceJournal(entry);
-                    complete = false; LastApplyError = "resource-prewrite-drift-or-revoked:" + kind; continue;
+                    complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-prewrite-drift-or-revoked:" + kind); continue;
                 }
                 if (!AntiCheatAdmissionCurrent(handle, entry, epoch))
                 {
                     field.Phase = previousPhase; field.Expected = previousExpected; field.Previous = previousBefore; SaveAntiCheatResourceJournal(entry);
-                    complete = false; LastApplyError = "resource-forward-revoked:" + kind; continue;
+                    complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-forward-revoked:" + kind); continue;
                 }
                 bool wrote = WriteAntiCheatResource(handle, kind, desired, true);
                 int error = wrote ? 0 : Marshal.GetLastWin32Error();
@@ -432,17 +438,17 @@ namespace PaviseApp
                 }
                 long after;
                 if (!wrote)
-                { complete = false; LastApplyError = "resource-api-or-readback:" + kind + ":" + error + Logger.Text(" 阶段=写入调用未成功", " phase=write call failed"); continue; }
+                { complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-api-or-readback:" + kind + ":" + error + Logger.Text(" 阶段=写入调用未成功", " phase=write call failed")); continue; }
                 if (!ReadAntiCheatResourceSettled(handle, kind, desired, out after))
-                { complete = false; LastApplyError = "resource-api-or-readback:" + kind + Logger.Text(":0 阶段=写后读取失败；写入调用已返回成功，尚未确认生效", ":0 phase=post-write read failed; write call returned success, effect not yet confirmed"); continue; }
+                { complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-api-or-readback:" + kind + Logger.Text(":0 阶段=写后读取失败；写入调用已返回成功，尚未确认生效", ":0 phase=post-write read failed; write call returned success, effect not yet confirmed")); continue; }
                 if (!AntiCheatResourceMatches(kind, after, desired))
-                { complete = false; LastApplyError = "resource-api-or-readback:" + kind + Logger.Text(":0 阶段=写后值不匹配 目标=0x", ":0 phase=post-write value mismatch target=0x") + desired.ToString("X") + Logger.Text(" 读回=0x", " readback=0x") + after.ToString("X"); continue; }
+                { complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-api-or-readback:" + kind + Logger.Text(":0 阶段=写后值不匹配 目标=0x", ":0 phase=post-write value mismatch target=0x") + desired.ToString("X") + Logger.Text(" 读回=0x", " readback=0x") + after.ToString("X")); continue; }
                 if (EntryIdentity(handle, entry) != 0)
-                { complete = false; LastApplyError = "resource-api-or-readback:" + kind + Logger.Text(":0 阶段=写后目标身份未确认", ":0 phase=post-write target identity unconfirmed"); continue; }
+                { complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-api-or-readback:" + kind + Logger.Text(":0 阶段=写后目标身份未确认", ":0 phase=post-write target identity unconfirmed")); continue; }
                 field.Expected = after; field.Phase = 'A';
                 bool acquiredBefore = field.Acquired;
                 field.Acquired = true;
-                if (!SaveAntiCheatResourceJournal(entry)) { field.Acquired = acquiredBefore; field.Phase = 'P'; complete = false; LastApplyError = "resource-commit-journal:" + kind; continue; }
+                if (!SaveAntiCheatResourceJournal(entry)) { field.Acquired = acquiredBefore; field.Phase = 'P'; complete = false; RecordAntiCheatFieldApplyFailure(entry, field, "resource-commit-journal:" + kind); continue; }
                 // 只归还本次成功的预扣 此前首次失败不能因成功观察或配置往返清零
                 if (!maintaining) { field.Failures--; SaveAntiCheatResourceJournal(entry); }
                 else corrected.Add(kind == 0 ? Logger.Text("CPU优先级", "CPU priority") : kind == 1 ? Logger.Text("I/O优先级", "I/O priority") : kind == 2 ? Logger.Text("内存页优先级", "memory page priority") : Logger.Text("EcoQoS与计时器策略", "EcoQoS and timer policy"));
@@ -450,7 +456,7 @@ namespace PaviseApp
             if (corrected.Count > 0 && DateTime.UtcNow.Ticks >= state.NextCorrectionLog)
             {
                 state.NextCorrectionLog = DateTime.UtcNow.AddSeconds(30).Ticks;
-                Logger.Log(() => Logger.Format("反作弊资源回写已纠正并读回：目标={0}/{1} 字段={2}{3}", "Anti-cheat resource write-back corrected and read back: target={0}/{1} fields={2}{3}", entry.Name, entry.Creation, string.Join(Logger.Text("、", ", "), corrected.ToArray()), (complete ? Logger.Text("；整档已核验", "; whole level verified") : Logger.Text("；其余字段仍待核验", "; remaining fields still awaiting verification"))));
+                Logger.Info(() => Logger.Format("反作弊资源回写已纠正并读回：目标={0}/{1} 字段={2}{3}", "Anti-cheat resource write-back corrected and read back: target={0}/{1} fields={2}{3}", entry.Name, entry.Creation, string.Join(Logger.Text("、", ", "), corrected.ToArray()), (complete ? Logger.Text("；整档已核验", "; whole level verified") : Logger.Text("；其余字段仍待核验", "; remaining fields still awaiting verification"))));
             }
             if (!complete) return PauseAntiCheatResources(entry, LastApplyError);
             state.MaintenanceFailures = 0;
@@ -566,8 +572,7 @@ namespace PaviseApp
                     if (job.Length != 4 || job[2].Length != 1 || (job[3] != "0" && job[3] != "1")) return null;
                     state.JobName = Encoding.UTF8.GetString(Convert.FromBase64String(job[0]));
                     if (state.JobName.Length == 0) state.JobName = null;
-                    if (!ulong.TryParse(job[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out state.JobMask)
-                        || (state.JobMask & (state.JobMask - 1)) != 0) return null;
+                    if (!ulong.TryParse(job[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out state.JobMask)) return null;
                     state.JobPhase = job[2][0]; state.JobRejected = job[3] == "1";
                     if (state.JobPhase != 'N' && state.JobPhase != 'P' && state.JobPhase != 'A' && state.JobPhase != 'S') return null;
                     if ((state.JobPhase == 'P' || state.JobPhase == 'A') && state.JobName == null) return null;

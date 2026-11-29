@@ -29,6 +29,7 @@ namespace PaviseApp
             messages.Add("uninstall.done", new string[2] { "还原与数据清理已完成。", "Restoration and data cleanup are complete." });
             messages.Add("uninstall.partial", new string[2] { "已完成可执行的卸载清理，跳过 {0} 个未完成项目。未完成的恢复记录已保留。", "Available uninstall work is complete; {0} unfinished items were skipped. Pending recovery records are retained." });
             messages.Add("uninstall.selfdelete", new string[2] { "关闭此提示后退出，本体与托管启动副本将自动删除。", "Close this message to exit. This executable and managed startup copies will be deleted automatically." });
+            messages.Add("uninstall.keepexe", new string[2] { "系统改动或开机启动还没全部清理，程序已保留。请重新打开 Pavise 再卸载一次，会按保留的记录重试还原。", "Some system changes or the startup registration were not cleaned up, so the app was kept. Open Pavise and uninstall again to retry with the retained records." });
             messages.Add("uninstall.manualdelete", new string[2] { "未能安排本体删除，请退出后手动删除程序。原因：{0}", "Executable deletion could not be scheduled. Delete the app manually after exit. Reason: {0}" });
             messages.Add("uninstall.failed", new string[2] { "卸载未开始清理：{0}\r\n\r\n后台尚未确认停止，数据和恢复记录保留。程序将退出。", "Uninstall cleanup did not start: {0}\r\n\r\nBackground shutdown was not confirmed. Data and recovery records are retained. The app will exit." });
             messages.Add("uninstall.taskfail", new string[2] { "开机任务未能删除或确认：{0}", "Could not remove or verify the startup task: {0}" });

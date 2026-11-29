@@ -147,7 +147,7 @@ namespace PaviseApp
                 }
                 catch
                 {
-                    adapters = UnverifiedInventory();
+                    adapters = null;
                 }
 
                 lock (restartLock)
@@ -157,11 +157,16 @@ namespace PaviseApp
                     if (adapters == null)
                     {
                         if (cached == null) cached = unverifiedEmpty;
-                        return;
                     }
-                    if (Stopwatch.GetTimestamp() < restartSettleUntil && !IncludesPreviousAdapters(adapters, previous)) return;
-                    cached = CopyAdapters(adapters);
+                    else
+                    {
+                        if (Stopwatch.GetTimestamp() < restartSettleUntil && !IncludesPreviousAdapters(adapters, previous)) return;
+                        cached = CopyAdapters(adapters);
+                    }
                 }
+                if (adapters != null) Logger.RepeatedRecovered("gpu-inventory");
+                else if (CachedReadFailed) Logger.RepeatedWarn("gpu-inventory", Logger.Text("GPU 清单读取失败，没有已核实的缓存", "GPU inventory read failed; no verified inventory is cached"));
+                else Logger.RepeatedInfo("gpu-inventory", Logger.Text("GPU 清单暂无法核实，保留现有缓存。", "GPU inventory could not be verified. Keeping the cached inventory."));
             }
         }
 
@@ -353,10 +358,10 @@ namespace PaviseApp
         {
             List<string> instances;
             Dictionary<string, int> buses = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            if (!TryReadPresentInstances(buses, out instances)) return UnverifiedInventory();
+            if (!TryReadPresentInstances(buses, out instances)) return null;
             GpuDriverBinding[] bindings;
             if (!GpuInventoryDiscovery.TryMapPresent(instances, ReadCurrentDriver, out bindings))
-                return UnverifiedInventory();
+                return null;
             if (bindings.Length == 0) return empty;
             Dictionary<string, bool> dictionary2 = DxCoreGpuProbe.CollectIntegrated();
             List<GpuAdapter> list = new List<GpuAdapter>();
@@ -366,7 +371,7 @@ namespace PaviseApp
                 {
                     if (registryKey == null)
                     {
-                        return UnverifiedInventory();
+                        return null;
                     }
                     foreach (GpuDriverBinding binding in bindings)
                     {
@@ -374,18 +379,18 @@ namespace PaviseApp
                         {
                             if (registryKey2 == null)
                             {
-                                return UnverifiedInventory();
+                                return null;
                             }
                             string hardwareId = registryKey2.GetValue("MatchingDeviceId") as string;
                             if (!GpuInventoryDiscovery.MatchesInstance(binding.InstanceId, hardwareId))
                             {
-                                return UnverifiedInventory();
+                                return null;
                             }
                             string driverName = registryKey2.GetValue("DriverDesc") as string;
                             string compactResult = Compact(driverName);
                             if (compactResult.Length == 0)
                             {
-                                return UnverifiedInventory();
+                                return null;
                             }
                             GpuVendor vendor = VendorOf(hardwareId);
                             long videoMemoryBytes = VideoMemoryBytes(registryKey2);
@@ -400,7 +405,7 @@ namespace PaviseApp
                             if (!driverReported.HasValue && !degradeLogged)
                             {
                                 degradeLogged = true;
-                                Logger.Log(() => Lang.T("log.gpuinventory.6") + compactResult);
+                                Logger.Warn(() => Lang.T("log.gpuinventory.6") + compactResult);
                             }
                             list.Add(new GpuAdapter
                             {
@@ -420,7 +425,7 @@ namespace PaviseApp
             }
             catch
             {
-                return UnverifiedInventory();
+                return null;
             }
             return list.ToArray();
         }
@@ -429,12 +434,6 @@ namespace PaviseApp
         {
             using (RegistryKey key = Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Enum\\" + instanceId))
                 return key == null ? null : key.GetValue("Driver") as string;
-        }
-
-        private static GpuAdapter[] UnverifiedInventory()
-        {
-            Logger.Warn(Logger.Text("GPU 清单暂无法核实，保留现有缓存。", "GPU inventory could not be verified. Keeping the cached inventory."));
-            return null;
         }
 
         private static long VideoMemoryBytes(RegistryKey key)

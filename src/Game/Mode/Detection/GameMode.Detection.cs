@@ -158,7 +158,7 @@ namespace PaviseApp
             ulong io;
             if (!Native.QueryProcessSample(h, out currentCreation, out cpu, out io))
             {
-                Logger.Warn(Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.gamemodeboost.5"), pass.RendererName, pid, Lang.T("log.gamemodeboost.6")));
+                Logger.RepeatedInfo("boost-identity", Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.gamemodeboost.5"), pass.RendererName, pid, Lang.T("log.gamemodeboost.6")));
                 return false;
             }
             if (!RendererIdentityMatches(pass.RendererPid, pass.RendererCreation, pass.RendererName, pid, currentCreation, actualName))
@@ -194,14 +194,19 @@ namespace PaviseApp
         }
         private bool TryLearnConfirmedRenderer(GameDetection hit, Func<bool> stillCurrent)
         {
-            if (hit == null || hit.Profile == null || !hit.RendererCandidateSelected || !hit.RendererLearnable || hit.RendererSafetyOnly || hit.RequiresGpuConfirm || hit.Profile.ForceTrigger || hit.RendererPid <= 0 || hit.RendererCreation <= 0)
+            if (hit == null || hit.Profile == null || hit.Profile.ForceTrigger || !hit.RendererCandidateSelected || !hit.RendererLearnable
+                || hit.RendererSafetyOnly || hit.RequiresGpuConfirm || !RendererPresentProofCurrent(hit) || !VerifyRendererCandidate(hit))
             {
                 return false;
             }
-            return TryLearnRendererCore(hit.Profile.Id, hit.RendererPath, hit.RendererName, hit.Profile, stillCurrent);
+            return TryLearnRendererCore(hit, stillCurrent);
         }
-        private bool TryLearnRendererCore(string profileId, string rendererPath, string rendererName, GameProfile observedProfile, Func<bool> stillCurrent)
+        private bool TryLearnRendererCore(GameDetection observed, Func<bool> stillCurrent)
         {
+            GameProfile observedProfile = observed.Profile;
+            string profileId = observedProfile.Id;
+            string rendererPath = observed.RendererPath;
+            string rendererName = observed.RendererName;
             if (string.IsNullOrWhiteSpace(profileId) || string.IsNullOrWhiteSpace(rendererPath) || string.IsNullOrWhiteSpace(rendererName))
             {
                 return false;
@@ -222,6 +227,8 @@ namespace PaviseApp
             {
                 return false;
             }
+            if (observed.RendererPresentProofFile == null || !observed.RendererPresentProofFile.Same(RendererFileStamp.Read(executablePathValue)))
+                return false;
             string rootValue = ResolveLibraryInstallRoot(executablePathValue, GameScan.InferGameRoot(executablePathValue));
             if (rootValue != null && !FamilyBoundary.UnderRoot(executablePathValue, rootValue))
             {
@@ -231,12 +238,14 @@ namespace PaviseApp
             string sourceDescription;
             lock (sync)
             {
-                if (stopping || ProfileStoreSaveFailed || (stillCurrent != null && !stillCurrent()))
+                if (stopping || ProfileStoreSaveFailed || !RendererPresentProofCurrent(observed)
+                    || (stillCurrent != null && !stillCurrent()))
                 {
                     return false;
                 }
                 GameProfile gameProfile = FindProfileLocked(profileId);
-                if (gameProfile == null || gameProfile.ForceTrigger || RendererPathClaimedLocked(gameProfile, executablePathValue))
+                if (!RendererHandoffTracker.SameProfile(gameProfile, observedProfile) || gameProfile.ForceTrigger
+                    || RendererPathClaimedLocked(gameProfile, executablePathValue))
                 {
                     return false;
                 }
@@ -246,11 +255,7 @@ namespace PaviseApp
                     rootValue = restrictFallbackResult;
                 }
                 bool valuesEqual = string.Equals(gameProfile.ExecutablePath, executablePathValue, StringComparison.OrdinalIgnoreCase);
-                if (RegisteredRendererProtected(gameProfile, executablePathValue))
-                {
-                    return false;
-                }
-                if (!valuesEqual && observedProfile != null && (!string.Equals(gameProfile.ExecutablePath, observedProfile.ExecutablePath, StringComparison.OrdinalIgnoreCase) || !string.Equals(gameProfile.Root, observedProfile.Root, StringComparison.OrdinalIgnoreCase)))
+                if (RegisteredRendererProtected(gameProfile, executablePathValue) && !observed.RendererLinkedToEntry)
                 {
                     return false;
                 }
@@ -280,12 +285,15 @@ namespace PaviseApp
                 PublishGameProcessNames();
                 if (!valuesEqual)
                 {
+                    RendererObservationStore store = rendererObservations;
+                    if (store != null && !string.IsNullOrEmpty(gameProfile.ExecutablePath))
+                        store.MarkEntryOnly(profileId, gameProfile.ExecutablePath, executablePathValue);
                     ForgetRendererObservation(profileId);
                 }
                 name = gameProfile2.Name;
                 sourceDescription = gameProfile2.SourceDescription(executablePathValue);
             }
-            Logger.Log(() => Logger.Format("{0}{1}{2}{3}{4}{5}；来源={6}", "{0}{1}{2}{3}{4}{5}; source={6}", Lang.T("log.gamemodelibrary.2"), name, Lang.T("log.gamemodelibrary.3"), fileNameWithoutExtension, Lang.T("log.gamemodelibrary.4"), executablePathValue, sourceDescription));
+            Logger.Success(() => Logger.Format("{0}{1}{2}{3}{4}{5}；来源={6}", "{0}{1}{2}{3}{4}{5}; source={6}", Lang.T("log.gamemodelibrary.2"), name, Lang.T("log.gamemodelibrary.3"), fileNameWithoutExtension, Lang.T("log.gamemodelibrary.4"), executablePathValue, sourceDescription));
             ExeLaunchSettings.Invalidate();
             RequestFullGameDetection();
             RaiseLibraryChanged();
@@ -297,9 +305,31 @@ namespace PaviseApp
             RendererObservationStore store = rendererObservations;
             return store != null && profile != null && !string.IsNullOrEmpty(profile.ExecutablePath) && !string.IsNullOrEmpty(candidatePath)
                 && !string.Equals(profile.ExecutablePath, candidatePath, StringComparison.OrdinalIgnoreCase)
-                && store.Knows(profile.Id, profile.ExecutablePath) && File.Exists(profile.ExecutablePath);
+                && store.KnowsPresentProof(profile.Id, profile.ExecutablePath) && File.Exists(profile.ExecutablePath);
         }
-        // 确认记录只在该 exe 真正渲染过（GPU 3D 负载达标）后写入 文件更新即失效 所以加入游戏库的工具或启动器拿不到它
+        // 替换已确认的渲染进程须有 GPU 3D 证据 未确认的启动器仍按普通候选处理
+        // 曾被纠正取代的入口进程同样要过 GPU 门槛 大厅里的启动器过不了 真在渲染的仍能入场
+        internal bool RendererGpuProofRequired(GameDetection candidate)
+        {
+            return candidate != null && (RegisteredRendererProtected(candidate.Profile, candidate.RendererPath)
+                || candidate.Profile != null && !candidate.Profile.ForceTrigger && EntryOnlyRenderer(candidate));
+        }
+        // 只凭 GPU 的入场不能顶掉本卡片正在对局里的渲染进程
+        private bool GpuOnlyWouldReplaceRenderer(GameDetection selected)
+        {
+            lock (sync)
+            {
+                GameDetection active = activeDetection;
+                return active != null && active.Profile != null && string.Equals(active.Profile.Id, selected.Profile.Id, StringComparison.OrdinalIgnoreCase)
+                    && !RendererHandoffTracker.SameIdentity(active, selected);
+            }
+        }
+        private bool EntryOnlyRenderer(GameDetection candidate)
+        {
+            RendererObservationStore store = rendererObservations;
+            return store != null && store.IsEntryOnly(candidate.Profile.Id, candidate.RendererPath);
+        }
+        // 只认 Pavise 自己用画面提交和 GPU 3D 取证过的登记 exe 且文件未变 用户选的 exe 本身不算
         internal bool VerifiedGameExecutable(GameDetection candidate)
         {
             RendererObservationStore store = rendererObservations;
@@ -307,12 +337,7 @@ namespace PaviseApp
             string path = candidate == null ? null : candidate.RendererPath;
             return store != null && profile != null && !string.IsNullOrEmpty(path)
                 && string.Equals(path, profile.ExecutablePath, StringComparison.OrdinalIgnoreCase)
-                && store.HasUnchanged(profile.Id, path);
-        }
-        // 替换已确认的渲染进程须有 GPU 3D 证据 未确认的启动器仍按普通候选处理
-        internal bool RendererGpuProofRequired(GameDetection candidate)
-        {
-            return candidate != null && RegisteredRendererProtected(candidate.Profile, candidate.RendererPath);
+                && store.HasUnchangedPresentProof(profile.Id, path);
         }
         // 普通候选须同时取得画面提交和 GPU 3D 证据 前台 全屏及入库本身不构成入场依据
         // 强制触发和本局已确认的渲染进程除外 避免加载或菜单低负载反复启停会话
@@ -323,8 +348,7 @@ namespace PaviseApp
             {
                 return candidate;
             }
-            // 已用画面提交和 GPU 3D 负载确认过的游戏本体直接入场 不等加载画面过去再取证
-            // 只认登记的 exe 且文件未变 网页 启动器和同目录其他程序路径不同 照常取证
+            // 取证过的游戏本体直接入场 不等加载画面过去再取证
             if (VerifiedGameExecutable(candidate))
             {
                 candidate.Evidence = Lang.T("detect.learned");
@@ -345,8 +369,27 @@ namespace PaviseApp
             Func<KeyValuePair<IDictionary<int, double>, PresentActivitySample>> sampleWindow,
             out IDictionary<int, double> utilization, out PresentActivitySample presents)
         {
+            bool consecutivePresentProof;
+            ObserveEntryWindowsWithProof(candidate, gpuRequired, canceled, sampleWindow, out utilization, out presents, out consecutivePresentProof);
+        }
+
+        internal static void ObserveEntryWindowsWithProof(GameDetection candidate, bool gpuRequired, Func<bool> canceled,
+            Func<KeyValuePair<IDictionary<int, double>, PresentActivitySample>> sampleWindow,
+            out IDictionary<int, double> utilization, out PresentActivitySample presents, out bool consecutivePresentProof)
+        {
+            bool consecutiveGpuOnly;
+            ObserveEntryWindowsWithEvidence(candidate, gpuRequired, canceled, sampleWindow, out utilization, out presents, out consecutivePresentProof, out consecutiveGpuOnly);
+        }
+
+        // 两窗都拿到画面提交证据 或者两窗的画面提交采集都用不了而 GPU 证据成立 后者只给本局
+        internal static void ObserveEntryWindowsWithEvidence(GameDetection candidate, bool gpuRequired, Func<bool> canceled,
+            Func<KeyValuePair<IDictionary<int, double>, PresentActivitySample>> sampleWindow,
+            out IDictionary<int, double> utilization, out PresentActivitySample presents, out bool consecutivePresentProof, out bool consecutiveGpuOnly)
+        {
             utilization = null;
             presents = null;
+            consecutivePresentProof = consecutiveGpuOnly = false;
+            bool presentStreak = true, gpuStreak = true;
             for (int window = 1; window <= EntryProofWindows && !canceled(); window++)
             {
                 KeyValuePair<IDictionary<int, double>, PresentActivitySample> sample = sampleWindow();
@@ -354,9 +397,16 @@ namespace PaviseApp
                 presents = sample.Value;
                 double gpu, fps;
                 RendererProof proof = RendererHandoffTracker.ResolveEvidence(candidate, utilization, presents, gpuRequired, out gpu, out fps);
-                if (proof != RendererProof.Present && proof != RendererProof.Gpu)
+                presentStreak &= proof == RendererProof.Present;
+                gpuStreak &= proof == RendererProof.Gpu && (presents == null || presents.ChannelUnavailable);
+                if (!presentStreak && !gpuStreak)
                 {
                     break;
+                }
+                if (window == EntryProofWindows && !canceled())
+                {
+                    consecutivePresentProof = presentStreak;
+                    consecutiveGpuOnly = gpuStreak;
                 }
             }
         }
@@ -488,6 +538,7 @@ namespace PaviseApp
             lock (sync)
             {
                 Interlocked.Increment(ref rendererHandoffEpoch);
+                Volatile.Write(ref threadCaptureForeground, null);
                 RendererHandoffTracker rendererHandoffTracker = rendererHandoff;
                 if (rendererHandoffTracker != null)
                 {
@@ -506,13 +557,11 @@ namespace PaviseApp
         }
         private bool VerifyRendererCandidate(GameDetection candidate)
         {
+            if (candidate == null || candidate.RendererPid <= 0 || candidate.RendererCreation <= 0)
+                return false;
 #if PAVISE_SELFTEST
             if (RendererTestIdentity != null) return RendererTestIdentity(candidate);
 #endif
-            if (candidate == null || candidate.RendererPid <= 0 || candidate.RendererCreation <= 0)
-            {
-                return false;
-            }
             GameProcessSnapshot identity;
             if (GameSessionDetector.TryCaptureProcessIdentity(candidate.RendererPid, selfSession, out identity) && identity.Creation == candidate.RendererCreation && string.Equals(identity.Name, candidate.RendererName, StringComparison.OrdinalIgnoreCase))
             {
@@ -541,6 +590,8 @@ namespace PaviseApp
         }
         private BackgroundReleaseState ReleaseRendererBackground(GameDetection candidate)
         {
+            if (core.FocusedBackgroundOwnsResources(candidate.RendererPid, candidate.RendererCreation, candidate.RendererName, candidate.RendererPath))
+                return BackgroundReleaseState.Ready;
             BackgroundReleaseState backgroundReleaseState = core.ReleaseBackgroundForRenderer(candidate.RendererPid, candidate.RendererCreation, candidate.RendererName);
             if (backgroundReleaseState == BackgroundReleaseState.IdentityMismatch && VerifyRendererCandidate(candidate) && core.DiscardReusedRendererTracking(candidate.RendererPid, candidate.RendererCreation, candidate.RendererName))
             {
@@ -562,7 +613,8 @@ namespace PaviseApp
             }
             long nowMs = RendererNowMs();
             GameDetection gameDetection = stickyDetection;
-            if (gameDetection != null && gameDetection.Profile != null && !RendererHandoffTracker.SameProfile(gameDetection.Profile, RendererProfile(library, gameDetection.Profile.Id)))
+            if (gameDetection != null && gameDetection.Profile != null
+                && !RendererHandoffTracker.SameProfile(gameDetection.Profile, RendererProfile(library, gameDetection.Profile.Id)))
             {
                 ClearSticky();
                 InvalidateRendererHandoff();
@@ -570,7 +622,8 @@ namespace PaviseApp
                 epoch = Volatile.Read(ref rendererHandoffEpoch);
             }
             GameDetection current = Handoff.Current;
-            if (current != null && (current.Profile == null || !RendererHandoffTracker.SameProfile(current.Profile, RendererProfile(library, current.Profile.Id))))
+            if (current != null && (current.Profile == null
+                || !RendererHandoffTracker.SameProfile(current.Profile, RendererProfile(library, current.Profile.Id))))
             {
                 Handoff.Clear();
             }
@@ -610,7 +663,7 @@ namespace PaviseApp
                         RendererProbes.TryStartHandoffProbe(epoch);
                         if (Handoff.TakeUncertainNotice(nowMs))
                         {
-                            Logger.Log(() => Lang.T("log.renderer.unconfirmed") + current.RendererName);
+                            Logger.Info(() => Lang.T("log.renderer.unconfirmed") + current.RendererName);
                         }
                     }
                 }
@@ -661,8 +714,7 @@ namespace PaviseApp
         internal static RendererProbeTicket TryBeginRendererProbe(ProcessActionFailureBudget budget, RendererHandoffTracker tracker,
             GameDetection candidate, long nowMs)
         {
-            // GPU 数据是两种入场证明的共同前提 该通道耗尽后不再启动无法判定的系统 Present 观察
-            // Present 耗尽仍可使用独立 GPU 证明 因此不在这里阻止它
+            // GPU 数据是两种入场证明的共同前提 画面提交通道用尽时仍可只凭 GPU 给本局入场
             if (candidate == null || !budget.Allowed(candidate.RendererPid, candidate.RendererCreation, candidate.RendererPath, "gpu")
                 || !budget.Allowed(candidate.RendererPid, candidate.RendererCreation, candidate.RendererPath, "probe")) return null;
             return tracker.BeginProbe(nowMs);
@@ -688,7 +740,8 @@ namespace PaviseApp
         }
         private bool FinalizeRendererSelection(GameDetection selected, int expectedEpoch)
         {
-            if (selected == null || selected.Profile == null || !selected.RendererCandidateSelected || selected.RequiresGpuConfirm || selected.RendererSafetyOnly || stopping || !enabled || panicReq || ProfileStoreSaveFailed || expectedEpoch != Volatile.Read(ref rendererHandoffEpoch) || !VerifyRendererCandidate(selected) || !RendererCommitEvidenceCurrent(selected, expectedEpoch))
+            if (selected == null || selected.Profile == null || !selected.RendererCandidateSelected || selected.RequiresGpuConfirm || selected.RendererSafetyOnly || stopping || !enabled || panicReq || ProfileStoreSaveFailed || expectedEpoch != Volatile.Read(ref rendererHandoffEpoch) || !VerifyRendererCandidate(selected) || !RendererCommitEvidenceCurrent(selected, expectedEpoch)
+                || selected.RendererGpuOnlyConfirmed && GpuOnlyWouldReplaceRenderer(selected))
             {
                 return false;
             }
@@ -702,18 +755,14 @@ namespace PaviseApp
             {
                 return false;
             }
-            GameDetection current = Handoff.Current;
-            bool rendererChanged = current != null && !RendererHandoffTracker.SameIdentity(current, selected);
-            bool registeredKept = RegisteredRendererProtected(gameProfile2, selected.RendererPath);
+            bool registeredKept = RegisteredRendererProtected(gameProfile2, selected.RendererPath) && !selected.RendererLinkedToEntry;
             if (registeredKept)
             {
                 NoteRegisteredRendererKept(gameProfile2, selected);
             }
-            if (!registeredKept && !gameProfile2.ForceTrigger && !rendererChanged && selected.RendererLearnable)
+            if (!registeredKept && !gameProfile2.ForceTrigger && selected.RendererLearnable && selected.RendererPresentConfirmed)
             {
-                GameDetection gameDetection = RendererHandoffTracker.Copy(selected);
-                gameDetection.RendererLearnable = true;
-                if (!TryLearnConfirmedRenderer(gameDetection, () => RendererCommitEvidenceCurrent(selected, expectedEpoch)))
+                if (!TryLearnConfirmedRenderer(selected, () => RendererCommitEvidenceCurrent(selected, expectedEpoch)))
                 {
                     return false;
                 }
@@ -750,11 +799,15 @@ namespace PaviseApp
             {
                 return RendererEpochCurrent(epoch);
             }
-            if (selected.RendererGpuProofExpiresMs > 0)
+            bool explicitlyForced = selected.Profile.ForceTrigger && selected.RendererUserSelected
+                && string.Equals(selected.Profile.ExecutablePath, selected.RendererPath, StringComparison.OrdinalIgnoreCase);
+            if (!explicitlyForced && !VerifiedGameExecutable(selected))
             {
+                if (!selected.RendererPresentConfirmed && !selected.RendererGpuOnlyConfirmed || selected.RendererGpuProofExpiresMs <= 0) return false;
                 long rendererNowMsResult = RendererNowMs();
-                GameDetection a = Handoff.Confirmed(rendererNowMsResult);
-                if (rendererNowMsResult > selected.RendererGpuProofExpiresMs || !RendererHandoffTracker.SameIdentity(a, selected))
+                GameDetection confirmed = Handoff.Confirmed(rendererNowMsResult);
+                if (rendererNowMsResult > selected.RendererGpuProofExpiresMs || !RendererHandoffTracker.SameIdentity(confirmed, selected)
+                    || !confirmed.RendererPresentConfirmed && !confirmed.RendererGpuOnlyConfirmed)
                 {
                     return false;
                 }
@@ -769,6 +822,11 @@ namespace PaviseApp
             }
             return RendererEpochCurrent(epoch);
         }
+        private bool RendererPresentProofCurrent(GameDetection selected)
+        {
+            return selected.RendererPresentConfirmed && RendererForegroundPid() == selected.RendererPid
+                && Handoff.HasCurrentPresentProof(selected, RendererNowMs());
+        }
         private void CompleteRendererSelection(GameDetection selected)
         {
             GameDetection current = Handoff.Current;
@@ -776,7 +834,7 @@ namespace PaviseApp
             {
                 if (current.RequiresGpuConfirm)
                 {
-                    Logger.Log(() => Logger.Format("{0}{1} / {2} 进程编号 {3} / {4}", "{0}{1} / {2} pid {3} / {4}", Lang.T("log.renderer.confirmed"), selected.Profile.Name, selected.RendererName, selected.RendererPid, selected.Evidence));
+                    Logger.Info(() => Logger.Format("{0}{1} / {2} 进程编号 {3} / {4}", "{0}{1} / {2} pid {3} / {4}", Lang.T("log.renderer.confirmed"), selected.Profile.Name, selected.RendererName, selected.RendererPid, selected.Evidence));
                 }
                 Handoff.Clear();
             }
@@ -815,11 +873,13 @@ namespace PaviseApp
             {
                 return false;
             }
-            if (!stopping && rendererObservationStore.NeedsValidation(profile.Id, profile.ExecutablePath, DateTime.UtcNow.Ticks))
+            if (!stopping && (profile.ForceTrigger || rendererObservationStore.KnowsPresentProof(profile.Id, profile.ExecutablePath))
+                && rendererObservationStore.NeedsValidation(profile.Id, profile.ExecutablePath, DateTime.UtcNow.Ticks))
             {
                 RendererProbes.QueueObservationValidation();
             }
-            return rendererObservationStore.Has(profile.Id, profile.ExecutablePath);
+            return profile.ForceTrigger ? rendererObservationStore.Has(profile.Id, profile.ExecutablePath)
+                : rendererObservationStore.HasPresentProof(profile.Id, profile.ExecutablePath);
         }
         private void ForgetRendererObservation(string profileId)
         {
@@ -870,6 +930,7 @@ namespace PaviseApp
                     && samePowerProfile);
             if (!samePowerIdentity)
             {
+                Volatile.Write(ref threadCaptureForeground, null);
                 if (!samePowerProfile)
                 {
                     powerSessionEnding = true;
@@ -880,9 +941,9 @@ namespace PaviseApp
             {
                 RevokeCriticalThreadIntent("SetActiveDetectionLocked");
             }
-            if (activeDetection == null)
+            if (detection != null && (activeDetection == null || !samePowerProfile))
             {
-                gameSessionStarts++;
+                Interlocked.Increment(ref gameSessionStarts);
             }
             activeDetection = detection;
         }

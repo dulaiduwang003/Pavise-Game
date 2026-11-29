@@ -8,12 +8,133 @@ namespace PaviseApp
 {
     internal partial class GameMode
     {
+        private BoostPass priorityFailureOwner, threadBoostFailureOwner;
+        private string priorityFailureKey;
+        private int focusRendererPid;
+        private long focusRendererCreation;
+
+        private bool PrepareFocusedBackground(ProcEntry process)
+        {
+            Snap snapshot;
+            lock (sync)
+            {
+                if (activeDetection != null && activeDetection.RendererCandidateSelected
+                    && activeDetection.RendererPid == process.Pid && activeDetection.RendererCreation == process.Creation)
+                {
+                    focusRendererPid = process.Pid;
+                    focusRendererCreation = process.Creation;
+                }
+                if (!gameBoost.TryGetValue(process.Pid, out snapshot) || snapshot.Creation != process.Creation
+                    || snapshot.ResourcesYielded) return true;
+            }
+            if (!RunBoostRecovery(process.Pid, snapshot.Creation, "focus-resources",
+                () => RestoreBoostProcess(process.Pid, snapshot, true))) return false;
+            lock (sync)
+            {
+                Snap current;
+                if (!gameBoost.TryGetValue(process.Pid, out current) || current.Creation != snapshot.Creation) return false;
+                current.ResourcesYielded = true;
+                gameBoost[process.Pid] = current;
+                boostResourceSelections.Remove(process.Pid);
+                boostStateVerified.Remove(process.Pid);
+                gameBoostNextAudit.Remove(process.Pid);
+            }
+            return true;
+        }
+
+        private void SyncFocusResourceOwnership(BoostPass pass)
+        {
+            int pid = pass.RendererPid;
+            long creation = pass.RendererCreation;
+            if (pid <= 0 || creation <= 0) return;
+            string path;
+            bool transferring, yielded;
+            lock (sync)
+            {
+                Snap snapshot;
+                transferring = focusRendererPid == pid && focusRendererCreation == creation;
+                yielded = gameBoost.TryGetValue(pid, out snapshot) && snapshot.Creation == creation && snapshot.ResourcesYielded;
+                path = activeDetection != null && activeDetection.RendererPid == pid && activeDetection.RendererCreation == creation
+                    ? activeDetection.RendererPath : null;
+            }
+            bool focused = core.FocusedBackgroundOwnsResources(pid, creation, pass.RendererName, path);
+            if (!transferring && !yielded && !focused) return;
+            pass.FocusOwnsResources = focused || core.BackgroundResourcesPending(pid, creation)
+                || transferring && core.FocusTargetSelected(pid, pass.RendererName, path);
+            if (pass.FocusOwnsResources)
+            {
+                pass.CpuBoost = pass.IoBoost = pass.GpuBoost = pass.QosBoost = false;
+                return;
+            }
+            lock (sync)
+            {
+                Snap snapshot;
+                if (gameBoost.TryGetValue(pid, out snapshot) && snapshot.Creation == creation && snapshot.ResourcesYielded)
+                {
+                    snapshot.ResourcesYielded = false;
+                    gameBoost[pid] = snapshot;
+                    gameBoostNextAudit.Remove(pid);
+                }
+                if (focusRendererPid == pid && focusRendererCreation == creation)
+                {
+                    focusRendererPid = 0;
+                    focusRendererCreation = 0;
+                    gameBoostNextAudit.Remove(pid);
+                    boostStateVerified.Remove(pid);
+                }
+            }
+        }
+
+        private void PublishPriorityFailure(BoostPass pass)
+        {
+            lock (sync)
+            {
+                priorityFailureKey = pass.PriorityFailureKey;
+                priorityFailureOwner = priorityFailureKey == null ? null : pass;
+            }
+        }
+
+        internal void GetPriorityFailureKeys(string profileId, out string performanceKey, out string threadKey)
+        {
+            lock (sync)
+            {
+                performanceKey = null;
+                threadKey = null;
+                if (!enabled || !active || stopping || panicReq || gameGoneSinceTicks != 0 || activeDetection == null
+                    || activeDetection.Profile == null || !activeDetection.RendererCandidateSelected
+                    || !string.Equals(profileId, activeDetection.Profile.Id, StringComparison.OrdinalIgnoreCase)) return;
+                if (PriorityFailureMatchesLocked(priorityFailureOwner, profileId))
+                    performanceKey = priorityFailureKey;
+                if (PriorityFailureMatchesLocked(threadBoostFailureOwner, profileId))
+                {
+                    int pid = threadBoostFailureOwner.RendererPid;
+                    long birth = threadBoostFailureOwner.RendererCreation;
+                    if (!LaneFallbackFor(pid, birth) || RenderLane.StateFor(pid, birth) != LaneState.Unavailable)
+                        threadKey = FrameCoordination.FinalFailureKey(pid, birth);
+                    threadKey = threadKey ?? "lib.runtime.thread.stopped";
+                }
+            }
+        }
+
+        private bool PriorityFailureMatchesLocked(BoostPass owner, string profileId)
+        {
+            return owner != null && owner.SessionSerial == gameSessionStarts
+                && string.Equals(owner.ProfileId, profileId, StringComparison.OrdinalIgnoreCase)
+                && owner.RendererPid == activeDetection.RendererPid && owner.RendererCreation > 0
+                && owner.RendererCreation == activeDetection.RendererCreation;
+        }
+
         private void Boost(ProcessSnapshot all)
         {
             BoostPass boostPass = PrepareBoostPass();
             // 游戏线程提优要先确认没有未结清的硬绑定恢复 读取自带限频 开关关着时不读
             if (boostPass.ClassicThreadBoost) RefreshThreadBoostRecoveryAdmission();
             SyncFrameCoordination(boostPass);
+            lock (sync)
+            {
+                threadBoostFailureOwner = boostPass.ThreadBoostStopped ? boostPass : null;
+                if (!boostPass.CpuBoost) priorityFailureOwner = null;
+            }
             if (boostPass.Exclusive)
             {
                 boostPass.DesiredMask = coreGameMask;
@@ -48,7 +169,8 @@ namespace PaviseApp
                 {
                     return;
                 }
-                IntPtr intPtr = OpenBoostHandle(pid, boostPass);
+                boostPass.PriorityFailureKey = null;
+                IntPtr intPtr = OpenBoostHandle(procEntry, boostPass);
                 if (intPtr == IntPtr.Zero)
                 {
                     return;
@@ -68,6 +190,9 @@ namespace PaviseApp
                             bool isolationVerified = boostPass.Exclusive && coreEngaged && coreAffinityVerified;
                             string placementText = (isolationVerified ? (Lang.T("t.gamemodeboost.18") + CpuTopology.CountSetBits(boostPass.DesiredMask) + Lang.T("t.gamemodeboost.16")) : Lang.T("t.gamemodeboost.17"));
                             bool ecoCleared = SyncGameQos(intPtr, pid, boostPass);
+                            if (boostPass.CpuBoost && boostPass.WriteDenied)
+                                boostPass.PriorityFailureKey = "lib.runtime.priority.access";
+                            PublishPriorityFailure(boostPass);
                             EngageLaneAndReport(intPtr, pid, currentCreation, boostPass, stateOk, firstVerified, gpuOk, ecoCleared, placementText, isolationVerified);
                             ApplyGameTweaks(intPtr, pid, boostPass, needTweak);
                         }
@@ -81,7 +206,7 @@ namespace PaviseApp
             catch (Exception error)
             {
                 // 单个动作失败不打断本轮 重复异常由日志限频
-                Logger.RepeatedError("game-boost-pass", Logger.Format("游戏提优本轮未完成： {0} {1}", "Game boost pass did not complete: {0} {1}", error.GetType().Name, error.Message));
+                Logger.RepeatedInfo("game-boost-pass", Logger.Format("游戏提优本轮未完成： {0} {1}", "Game boost pass did not complete: {0} {1}", error.GetType().Name, error.Message));
             }
         }
         private BoostPass PrepareBoostPass()
@@ -103,6 +228,8 @@ namespace PaviseApp
             {
                 if (activeDetection != null && activeDetection.RendererCandidateSelected)
                 {
+                    boostPass.SessionSerial = gameSessionStarts;
+                    boostPass.ProfileId = activeDetection.Profile == null ? null : activeDetection.Profile.Id;
                     boostPass.RendererPid = activeDetection.RendererPid;
                     boostPass.RendererCreation = activeDetection.RendererCreation;
                     boostPass.RendererName = activeDetection.RendererName;
@@ -110,6 +237,7 @@ namespace PaviseApp
             }
             // 名单只保留历史观测 本次进程能力由当前句柄核验 各动作仍使用原有有限失败预算
             boostPass.WriteDenied = false;
+            SyncFocusResourceOwnership(boostPass);
             RenderLane.SyncAutomaticPhase(Interlocked.Read(ref gameSessionStarts), boostPass.RendererPid, boostPass.RendererCreation, "lane:" + boostPass.ClassicThreadBoost);
             StepAutoCores(boostPass);
             AutoCorePlan autoCorePlan = corePlan;
@@ -198,8 +326,9 @@ namespace PaviseApp
                 UnboostGames(pass.RendererPid, pass.RendererCreation, pass.RendererName);
             }
         }
-        private IntPtr OpenBoostHandle(int pid, BoostPass pass)
+        private IntPtr OpenBoostHandle(ProcEntry process, BoostPass pass)
         {
+            int pid = process.Pid;
             IntPtr intPtr = Native.OpenProcess(12800, false, pid);
             if (intPtr == IntPtr.Zero)
             {
@@ -211,12 +340,9 @@ namespace PaviseApp
                 }
                 if (wasAdded)
                 {
-                    Logger.Log(() => Logger.Format("{0}{1} 进程编号 {2}{3}；阶段=OpenProcess requested=0x3200 win32={4}", "{0}{1} pid {2}{3}; phase=OpenProcess requested=0x3200 win32={4}", Lang.T("log.gamemodeboost.3"), pass.RendererName, pid, Lang.T("log.gamemodeboost.4"), openError));
+                    Logger.Info(() => Logger.Format("{0}{1} 进程编号 {2}{3}；阶段=OpenProcess requested=0x3200 win32={4}", "{0}{1} pid {2}{3}; phase=OpenProcess requested=0x3200 win32={4}", Lang.T("log.gamemodeboost.3"), pass.RendererName, pid, Lang.T("log.gamemodeboost.4"), openError));
                 }
-                if (openError == 5)
-                {
-                    ProtectedGameRoster.Remember(pass.RendererName);
-                }
+                if (openError == 5) ProtectedGameRoster.Remember(pass.RendererName);
             }
             return intPtr;
         }
@@ -474,7 +600,7 @@ namespace PaviseApp
             }
             else if (processedCount > 0)
             {
-                Logger.Log(() => Lang.T("log.gamemodeboost.57") + processedCount);
+                Logger.Info(() => Lang.T("log.gamemodeboost.57") + processedCount);
             }
             return processedCount;
         }

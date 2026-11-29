@@ -287,7 +287,6 @@ namespace PaviseApp
             new Fragment("STARTUP event=retired-cpu-cap-receipts result=removed", "启动 事件=旧CPU限制回执 结果=已移除"),
             new Fragment("STARTUP event=retired-cpu-cap-receipts result=retained", "启动 事件=旧CPU限制回执 结果=已保留"),
             new Fragment("SUPPRESSION success continuation part=", "后台压制成功，续批编号="),
-            new Fragment("Scheduling capture limited; switching to presenter-only capture", "调度采样受限，改用仅画面提交者采样"),
             new Fragment("Security startup inspection exhausted attempt=1/1; no runtime retry: ", "启动安全检查次数已耗尽，尝试=1/1；运行期间不重试： "),
             new Fragment("Security startup inspection sealed products=", "启动安全清单已封存，产品数="),
             new Fragment("Self-update stopped: ", "自更新已停止： "),
@@ -358,7 +357,7 @@ namespace PaviseApp
             { "restore-pending-reboot", "恢复待重启" }, { "ready", "已就绪" }, { "pending", "待确认" },
             { "failed", "执行失败" }, { "stopped", "已停止" }, { "unverified", "未核验" },
             { "timer-unverified", "计时器未核验" }, { "on", "开启" }, { "off", "关闭" },
-            { "configured", "已配置" }, { "fso-configured", "全屏优化已配置" }, { "cfg-configured", "控制流防护已配置" }, { "pending-reboot", "等待重启" },
+            { "configured", "已配置" }, { "fso-configured", "全屏优化已配置" }, { "cfg-configured", "控制流防护已配置" }, { "cfg-external", "控制流防护由外部设置" }, { "pending-reboot", "等待重启" },
             { "timer-requested", "计时器已请求" }, { "timer-locked", "计时器已锁定" }, { "timer-limited", "计时器受限" },
             { "unsupported", "不受支持" }, { "unchanged", "无需修改" }, { "canceled", "已取消" },
             { "skipped", "已跳过" }, { "waiting", "等待中" }, { "exhausted", "预算已耗尽" },
@@ -421,6 +420,7 @@ namespace PaviseApp
         // 写日志和读取日志共用固定表达式 避免争用运行库的全局表达式缓存
         private static readonly Regex ProtectedPath = new Regex(@"https?://[^\s]+|[A-Za-z]:[\\/][^\r\n|]*");
         private static readonly Regex PathPrefix = new Regex(@"https?://|[A-Za-z]:[\\/]");
+        private static readonly Regex ZeroErrorCode = new Regex(@"(?<!\w)(?:error(?:code)?|错误(?:码)?)\s*=\s*(?:0x0+|0+)(?=$|[\s,;|\)\]，；])");
 
         private static Vocabulary ChineseVocabulary()
         {
@@ -759,7 +759,7 @@ namespace PaviseApp
 
         private static LogEventSeverity Classify(string text)
         {
-            string toLowerInvariantResult = (text ?? "").ToLowerInvariant();
+            string toLowerInvariantResult = ZeroErrorCode.Replace((text ?? "").ToLowerInvariant(), "");
             if (HasAny(toLowerInvariantResult, "失败", "异常", "错误", "未能", "无法", "fail", "error", "exception", "denied"))
             {
                 return LogEventSeverity.Error;

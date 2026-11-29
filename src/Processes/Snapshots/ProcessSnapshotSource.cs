@@ -78,9 +78,12 @@ namespace PaviseApp
         private static int queryFailures;
         private static bool QueryFailed(string reason)
         {
-            queryFailures++;
-            queryAfter = AutoCores.NowTicks + TimeSpan.FromSeconds(30).Ticks;
-            Logger.Warn(Logger.Format("进程快照来源失败，阶段={0} 尝试={1}/3: {2}{3}", "Process snapshot source failed phase={0} attempt={1}/3: {2}{3}", queryFailureCycle, queryFailures, reason, (queryFailures >= 3 ? Logger.Text("；来源未知，本阶段停止原生查询", "; source unknown; native queries stopped for this phase") : "")));
+            if (queryFailures < 3) queryFailures++;
+            // 快照停了就看不到游戏退出 退局恢复也跟着停 用完预算后降为低频重试 不永久停
+            queryAfter = AutoCores.NowTicks + TimeSpan.FromSeconds(queryFailures >= 3 ? 300 : 30).Ticks;
+            string detail = Logger.Format("进程快照来源失败，阶段={0} 尝试={1}/3: {2}{3}", "Process snapshot source failed phase={0} attempt={1}/3: {2}{3}", queryFailureCycle, queryFailures, reason, (queryFailures >= 3 ? Logger.Text("；改为每 5 分钟重试", "; retrying every 5 minutes") : ""));
+            if (queryFailures >= 3) Logger.RepeatedWarn("process-snapshot-source", detail);
+            else Logger.Info(detail);
             return false;
         }
 
@@ -207,7 +210,7 @@ namespace PaviseApp
         {
             long cycle = PerformanceTuning.RecoveryCycleSerial;
             if (cycle > queryFailureCycle) { queryFailureCycle = cycle; queryFailures = 0; queryAfter = 0; }
-            if (queryFailures >= 3 || AutoCores.NowTicks < queryAfter) return false;
+            if (AutoCores.NowTicks < queryAfter) return false;
             sharedBufferTakenTicks = 0L;
             sharedBufferUsed = 0;
             try
@@ -226,6 +229,9 @@ namespace PaviseApp
                     case 0:
                         sharedBufferUsed = ((ret > 0 && ret <= sharedBufferBytes) ? ret : sharedBufferBytes);
                         sharedBufferTakenTicks = AutoCores.NowTicks;
+                        if (queryFailures != 0) Logger.RepeatedRecovered("process-snapshot-source");
+                        queryFailures = 0;
+                        queryAfter = 0;
                         return true;
                     default:
                         return QueryFailed("NtQuerySystemInformation status=" + status);

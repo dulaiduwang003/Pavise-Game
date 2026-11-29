@@ -41,13 +41,12 @@ namespace PaviseApp
             }
         }
 
-        internal void SetResourceJobMode(int mode, IReadOnlyDictionary<int, string> focusedPrograms)
+        internal void SetFocusedResourceJobs(bool enabled, IReadOnlyDictionary<int, string> focusedPrograms)
         {
             lock (sync)
             {
-                resourceJobMode = mode;
                 focusTargets.Clear();
-                if (mode == BackgroundGovernancePolicy.Aggressive && focusedPrograms != null)
+                if (enabled && focusedPrograms != null)
                 {
                     foreach (KeyValuePair<int, string> target in focusedPrograms)
                         if (target.Key > 4 && !string.IsNullOrEmpty(target.Value)) focusTargets[target.Key] = target.Value;
@@ -91,12 +90,11 @@ namespace PaviseApp
                 foreach (KeyValuePair<int, Entry> item in map)
                 {
                     Entry entry = item.Value;
-                    if (entry.ResourceJobName == null) continue;
-                    if (mode == BackgroundGovernancePolicy.Aggressive && !IsFocusTarget(entry, item.Key)
-                        && LiveOrdinaryResourceJob(entry, item.Key)) continue;
-                    if (ReleaseOrdinaryResourceJobLocked(entry, item.Key, false)) changed = true;
+                    if (entry.ResourceJobName == null || entry.ResourceJobOnlyIo || entry.ResourceJobRestoringProcess) continue;
+                    if (ReleaseLegacyResourceJobLocked(entry, item.Key, false)) changed = true;
                 }
                 if (changed) SaveBackgroundResourceCleanup();
+                PruneFocusIndividualAnchors(platform);
             }
         }
 
@@ -123,14 +121,71 @@ namespace PaviseApp
 
         private bool IsFocusTarget(Entry entry, int pid)
         {
-            return resourceJobMode == BackgroundGovernancePolicy.Aggressive && focusTargets.ContainsKey(pid)
+            return focusTargets.ContainsKey(pid)
                 && entry != null && (entry.Reasons & SuppressReason.Background) != 0
                 && (entry.Reasons & SuppressReason.AntiCheat) == 0 && !AntiCheatCatalog.IsAntiCheatLikeName(entry.Name);
         }
 
+        internal bool FocusTargetSelected(int pid, string name, string path)
+        {
+            lock (sync) return FocusIdentityMatches(pid, name, path);
+        }
+
+        private bool FocusIdentityMatches(int pid, string name, string path)
+        {
+            string key;
+            return focusTargets.TryGetValue(pid, out key)
+                && string.Equals(key, BackgroundFocusItem.Identity(name, path), StringComparison.Ordinal);
+        }
+
+        internal bool FocusedBackgroundOwnsResources(int pid, long creation, string name, string path)
+        {
+            lock (sync)
+            {
+                Entry entry;
+                if (creation <= 0 || !map.TryGetValue(pid, out entry) || entry.Creation != creation
+                    || entry.Reasons != SuppressReason.Background || !SameName(entry.Name, name)
+                    || entry.BackgroundReleaseDebt || entry.BackgroundRestorePending || entry.BackgroundPlacementOwned
+                    || entry.ResourceJobName != null || HasAntiCheatResources(entry) || entry.AntiCheatResourceRemovalPending || entry.AntiCheatResourceJournalPending
+                    || !FocusIdentityMatches(pid, name, path)) return false;
+                return entry.FocusJob == null || FocusResourceJobMatches(entry, pid, false);
+            }
+        }
+
+        internal bool BackgroundResourcesPending(int pid, long creation)
+        {
+            lock (sync)
+            {
+                Entry entry;
+                return map.TryGetValue(pid, out entry) && entry.Creation == creation
+                    && ((entry.Reasons & SuppressReason.Background) != 0 || entry.BackgroundReleaseDebt
+                        || entry.BackgroundRestorePending || entry.FocusJob != null);
+            }
+        }
+
+        internal bool ReadFocusOriginals(int pid, long creation, ref uint priority, ref int io, ref int gpu,
+            ref int qosControl, ref int qosState)
+        {
+            lock (sync)
+            {
+                Entry entry;
+                if (!map.TryGetValue(pid, out entry) || entry.Creation != creation || entry.OrigIo < 0) return false;
+                uint originalPriority = entry.OrigPri;
+                if (originalPriority == 0 && entry.FocusJob != null) originalPriority = entry.FocusJob.Priority;
+                if (originalPriority == 0 || originalPriority == uint.MaxValue
+                    || Native.PowerThrottlingSupported && (entry.OrigQoSControl < 0 || entry.OrigQoSState < 0)) return false;
+                priority = originalPriority;
+                io = entry.OrigIo;
+                if (entry.OrigGpu >= 0) gpu = entry.OrigGpu;
+                qosControl = entry.OrigQoSControl;
+                qosState = entry.OrigQoSState;
+                return true;
+            }
+        }
+
         private bool FocusMembersStayEligible(IResourceJobPlatform platform, string key, FocusResourceJob job)
         {
-            bool eligible = resourceJobMode == BackgroundGovernancePolicy.Aggressive;
+            bool eligible = true;
             var exited = new List<int>();
             foreach (KeyValuePair<int, long> member in job.Members)
             {
@@ -157,7 +212,7 @@ namespace PaviseApp
                 && job.Members.TryGetValue(pid, out creation) && creation == entry.Creation;
         }
 
-        private bool FocusResourceJobMatches(Entry entry, int pid)
+        private bool FocusResourceJobMatches(Entry entry, int pid, bool acceptFailed = true)
         {
             if (entry.ResourceJobName != null) return false;
             string key = focusTargets[pid];
@@ -167,7 +222,7 @@ namespace PaviseApp
             FocusResourceJob job;
             long creation;
             return focusResourceJobs.TryGetValue(key, out job)
-                && ((job.Failed.TryGetValue(pid, out creation) && creation == entry.Creation) || FocusMemberApplied(entry, pid, job));
+                && ((acceptFailed && job.Failed.TryGetValue(pid, out creation) && creation == entry.Creation) || FocusMemberApplied(entry, pid, job));
         }
 
         private void EnsureFocusResourceJob(IResourceJobPlatform platform, Entry entry, int pid)
@@ -228,14 +283,14 @@ namespace PaviseApp
         private void PrepareIndividualFocusJob(IResourceJobPlatform platform, FocusResourceJob aggregate, Entry entry, int pid,
             IntPtr process, uint priority, bool ordinaryPriority, string groupFailure)
         {
-            ResourceJob own;
-            if (resourceJobs.TryGetValue(pid, out own) && own.Creation != entry.Creation)
+            FocusIndividualAnchor own;
+            if (focusIndividualAnchors.TryGetValue(pid, out own) && own.Creation != entry.Creation)
             {
-                platform.Close(own.Job);
-                resourceJobs.Remove(pid);
+                platform.Close(own.Handle);
+                focusIndividualAnchors.Remove(pid);
                 own = null;
             }
-            if (own == null || own.Job == IntPtr.Zero)
+            if (own == null || own.Handle == IntPtr.Zero)
             {
                 string name = ResourceJobPrefix + Guid.NewGuid().ToString("N") + "." + pid + "." + entry.Creation;
                 string reason;
@@ -245,13 +300,13 @@ namespace PaviseApp
                     SkipFocusJobMember(aggregate, entry, pid, reason ?? "own-create");
                     return;
                 }
-                own = new ResourceJob { Name = name, Job = handle, Pid = pid, Creation = entry.Creation };
-                resourceJobs[pid] = own;
+                own = new FocusIndividualAnchor { Name = name, Handle = handle, Creation = entry.Creation };
+                focusIndividualAnchors[pid] = own;
             }
             FocusResourceJob individual;
             if (!focusIndividualJobs.TryGetValue(pid, out individual) || individual.Name != own.Name)
             {
-                individual = new FocusResourceJob { Name = own.Name, Handle = own.Job, IndividualPid = pid };
+                individual = new FocusResourceJob { Name = own.Name, Handle = own.Handle, IndividualPid = pid };
                 focusIndividualJobs[pid] = individual;
             }
             if (individual.ReleasePending) return;
@@ -339,7 +394,7 @@ namespace PaviseApp
             var limits = new ResourceJobLimits
             {
                 CpuRate = BackgroundGovernancePolicy.FocusCpuRate(BackgroundResourceJobPlatform.LogicalProcessorCount),
-                IoBandwidth = BackgroundGovernancePolicy.AggressiveIoBandwidth,
+                IoBandwidth = BackgroundGovernancePolicy.FocusIoBandwidth,
                 LockIdle = true,
             };
             string reason;
@@ -437,14 +492,21 @@ namespace PaviseApp
             catch (Exception error)
             {
                 job.SkipDisk = true;
-                LogResourceIoSkipped(entry, "exception:" + error.GetType().Name);
+                LogFocusIoSkipped(entry, "exception:" + error.GetType().Name);
                 return;
             }
             job.SkipDisk = true;
             job.DiskOwned = false;
             SetFocusDiskReceipt(job, false);
             SaveBackgroundResourceCleanup();
-            LogResourceIoSkipped(entry, reason);
+            LogFocusIoSkipped(entry, reason);
+        }
+
+        private void LogFocusIoSkipped(Entry entry, string reason)
+        {
+            if (!resourceJobReasonsLogged.Add("disk-limit:" + reason)) return;
+            Logger.Info(Logger.Format("重点压制磁盘限速已跳过，其他限制继续生效。进程={0} 原因={1}",
+                "Focused suppression skipped the disk cap and kept its other limits. Process={0} reason={1}", entry.Name, reason));
         }
 
         private void SetFocusDiskReceipt(FocusResourceJob job, bool disk)

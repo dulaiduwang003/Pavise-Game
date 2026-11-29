@@ -108,7 +108,11 @@ namespace PaviseApp
                                     RecoveryAttemptTrace.Exhausted(current.RestoreExitPhase ? (Func<bool>)null : () => Native.WaitForSingleObject(current.RestoreHandle, 0) == 0);
                                 else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromSeconds(1));
                                 if (current.RestoreOrderingObservations == 1 || orderingExhausted)
-                                    Logger.Warn(Logger.Format("硬亲和性恢复顺序：目标={0}/{1} 观测={2}/{3}{4}", "Hard affinity recovery ordering: target={0}/{1} observation={2}/{3}{4}", pid, current.Creation, current.RestoreOrderingObservations, HardPinOrderingObservationLimit, (orderingExhausted ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : Logger.Text("；等待线程恢复", "; waiting for thread recovery"))));
+                                {
+                                    string line = Logger.Format("硬亲和性恢复顺序：目标={0}/{1} 观测={2}/{3}{4}", "Hard affinity recovery ordering: target={0}/{1} observation={2}/{3}{4}", pid, current.Creation, current.RestoreOrderingObservations, HardPinOrderingObservationLimit, (orderingExhausted ? Logger.Text("；已停止主动尝试，保留回执和句柄", "; active attempts stopped; receipt and handles retained") : Logger.Text("；等待线程恢复", "; waiting for thread recovery")));
+                                    if (orderingExhausted) Logger.Error(line);
+                                    else Logger.Info(line);
+                                }
                             }
                             else if (!restored)
                             {
@@ -119,7 +123,9 @@ namespace PaviseApp
                                 if (current.RestoreAttempts >= 3)
                                     RecoveryAttemptTrace.Exhausted(current.RestoreExitPhase ? (Func<bool>)null : () => Native.WaitForSingleObject(current.RestoreHandle, 0) == 0);
                                 else RecoveryAttemptTrace.DeferredFor(TimeSpan.FromTicks(current.NextRestore - AutoCores.NowTicks));
-                                Logger.Warn(Logger.Format("硬亲和性恢复：目标={0}/{1} 尝试={2}/3; {3}", "Hard affinity recovery: target={0}/{1} attempt={2}/3; {3}", pid, current.Creation, current.RestoreAttempts, (current.RestoreAttempts >= 3 ? Logger.Text("已停止主动重试，保留回执和句柄", "active retries stopped; receipt and handle retained") : Logger.Text("等待还原", "restoration pending"))));
+                                string line = Logger.Format("硬亲和性恢复：目标={0}/{1} 尝试={2}/3; {3}", "Hard affinity recovery: target={0}/{1} attempt={2}/3; {3}", pid, current.Creation, current.RestoreAttempts, (current.RestoreAttempts >= 3 ? Logger.Text("已停止主动重试，保留回执和句柄", "active retries stopped; receipt and handle retained") : Logger.Text("等待还原", "restoration pending")));
+                                if (current.RestoreAttempts >= 3) Logger.Error(line);
+                                else Logger.Info(line);
                             }
                         }
                     }
@@ -251,25 +257,17 @@ namespace PaviseApp
                         if (restored) SetBoostActionRecovery(pid, action, false);
                         return restored;
                     }
-                    long original;
-                    if (!TryOriginalBoostAction(pid, action, out original))
+                    bool resourceRestored = CrashGuard.RestoreBoostResource(pid, creation, action, original =>
                     {
-                        return false;
-                    }
-                    long? boostAction = ReadBoostAction(action, handle);
-                    if (!boostAction.HasValue)
-                    {
-                        return false;
-                    }
-                    bool writeSucceeded = boostAction.Value == original || WriteBoostAction(action, handle, original) == 0;
-                    long? boostAction2 = ReadBoostAction(action, handle);
-                    int boostActionIdentityResult = BoostActionIdentity(handle, creation);
-                    bool restoreVerified = boostActionIdentityResult == 1 || (boostActionIdentityResult == 0 && writeSucceeded && boostAction2.HasValue && boostAction2.Value == original);
-                    if (restoreVerified)
-                    {
-                        SetBoostActionRecovery(pid, action, false);
-                    }
-                    return restoreVerified;
+                        long? current = ReadBoostAction(action, handle);
+                        if (!current.HasValue) return false;
+                        bool written = current.Value == original || WriteBoostAction(action, handle, original) == 0;
+                        long? verified = ReadBoostAction(action, handle);
+                        int identity = BoostActionIdentity(handle, creation);
+                        return identity == 1 || (identity == 0 && written && verified == original);
+                    });
+                    if (resourceRestored) SetBoostActionRecovery(pid, action, false);
+                    return resourceRestored;
                 }
                 }
             }
@@ -286,7 +284,8 @@ namespace PaviseApp
                 foreach (KeyValuePair<int, Snap> item in gameBoost)
                 {
                     string value;
-                    if (boostActionTargets.TryGetValue(item.Key, out value) && string.Equals(value, target, StringComparison.OrdinalIgnoreCase))
+                    if (!item.Value.ResourcesYielded && boostActionTargets.TryGetValue(item.Key, out value)
+                        && string.Equals(value, target, StringComparison.OrdinalIgnoreCase))
                     {
                         list.Add(item);
                     }
@@ -402,7 +401,7 @@ namespace PaviseApp
                         }
                         catch (Exception ex2)
                         {
-                            Logger.RepeatedError("critical-history-recovery", Logger.Format("历史线程恢复仍未确认： {0}", "Historical thread recovery is still unconfirmed: {0}", ex2.Message), -1L);
+                            Logger.RepeatedInfo("critical-history-recovery", Logger.Format("历史线程恢复仍未确认： {0}", "Historical thread recovery is still unconfirmed: {0}", ex2.Message), -1L);
                         }
                     }, delegate
                     {
@@ -416,10 +415,17 @@ namespace PaviseApp
                 }
                 catch (Exception ex)
                 {
-                    Logger.RepeatedError("critical-history-queue", Logger.Format("线程恢复无法入队： {0}", "Thread recovery could not be queued: {0}", ex.Message), -1L);
+                    Logger.RepeatedInfo("critical-history-queue", Logger.Format("线程恢复无法入队： {0}", "Thread recovery could not be queued: {0}", ex.Message), -1L);
                 }
             }
         }
+        private volatile CriticalRuntimeSource failedCriticalRestoreOwner;
+
+        private void PublishCriticalRestoreFailure(string detail)
+        {
+            PublishCriticalThreadState(criticalSource, "recovery-pending", detail, false, true, 0, 0L);
+        }
+
         private bool RestoreCriticalThreadsCore()
         {
             if (!Monitor.IsEntered(criticalProcessGate))
@@ -439,6 +445,7 @@ namespace PaviseApp
                 }
                 // 本地预留债务不能阻塞自身恢复 也不能阻塞独立的历史恢复线程
                 criticalThreadResidue = !priorityClean || !isolationClean;
+                if (!criticalThreadResidue) failedCriticalRestoreOwner = null;
                 return priorityClean && isolationClean && !CriticalThreadHistoricalRecoveryDebt(false);
             }
             if (criticalOriginalTarget != null)
@@ -448,14 +455,14 @@ namespace PaviseApp
             if (!criticalRestorationConfirmed && !criticalSession.Restore())
             {
                 criticalThreadResidue = true;
-                PublishCriticalThreadState(criticalSource, "recovery-pending", criticalSession.Detail, false, true, 0, 0L);
+                PublishCriticalRestoreFailure(criticalSession.Detail);
                 return false;
             }
             criticalRestorationConfirmed = true;
             if (!StopCriticalCoreIsolation())
             {
                 criticalThreadResidue = true;
-                PublishCriticalThreadState(criticalSource, "recovery-pending", "Thread placement restored; core isolation restoration is pending: " + criticalCoreIsolationError, false, true, 0, 0L);
+                PublishCriticalRestoreFailure("Thread placement restored; core isolation restoration is pending: " + criticalCoreIsolationError);
                 return false;
             }
             try
@@ -465,13 +472,13 @@ namespace PaviseApp
             catch (Exception ex)
             {
                 criticalThreadResidue = true;
-                PublishCriticalThreadState(criticalSource, "recovery-pending", PerformancePolicy.Text("线程已恢复，回执与句柄关闭仍待确认：", "Threads restored; receipt and handle closure is pending: ") + ex.Message, false, true, 0, 0L);
+                PublishCriticalRestoreFailure(PerformancePolicy.Text("线程已恢复，回执与句柄关闭仍待确认：", "Threads restored; receipt and handle closure is pending: ") + ex.Message);
                 return false;
             }
             if (!ReleaseCriticalThreadPriorityReservation())
             {
                 criticalThreadResidue = true;
-                PublishCriticalThreadState(criticalSource, "recovery-pending", "Thread priority restoration is unconfirmed", false, true, 0, 0L);
+                PublishCriticalRestoreFailure("Thread priority restoration is unconfirmed");
                 return false;
             }
             criticalSession = null;
@@ -480,6 +487,7 @@ namespace PaviseApp
             criticalRestorationConfirmed = false;
             criticalOriginalTarget = null;
             criticalThreadResidue = false;
+            failedCriticalRestoreOwner = null;
             criticalHistoricalDebt = false;
             criticalDebtNextRead = 0L;
             if (criticalSource != null)
@@ -814,7 +822,7 @@ namespace PaviseApp
                 core.BeginBackgroundJournalRound();
                 try
                 {
-                    core.SetResourceJobMode(-1, null);
+                    core.SetFocusedResourceJobs(false, null);
                     return ReleaseBackgroundProcesses(reasonPrefix);
                 }
                 finally { core.EndBackgroundJournalRound(false); }
@@ -838,7 +846,7 @@ namespace PaviseApp
             }
             if (processedCount > 0)
             {
-                Logger.Log(() => reasonPrefix + Lang.T("log.gamemodeenv.42") + processedCount + Lang.T("log.gamemodeenv.43"));
+                Logger.Info(() => reasonPrefix + Lang.T("log.gamemodeenv.42") + processedCount + Lang.T("log.gamemodeenv.43"));
             }
             return processedCount;
         }
@@ -940,7 +948,7 @@ namespace PaviseApp
                 ReportUntrack(pid);
                 if (!string.IsNullOrEmpty(reason))
                 {
-                    Logger.Log(() => Logger.Format("{0}{1}{2} 进程编号 {3}", "{0}{1}{2} pid {3}", reason, Lang.T("log.gamemodesweep.12"), name, pid));
+                    Logger.Info(() => Logger.Format("{0}{1}{2} 进程编号 {3}", "{0}{1}{2} pid {3}", reason, Lang.T("log.gamemodesweep.12"), name, pid));
                 }
             }
         }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 
 namespace PaviseApp
 {
@@ -10,6 +12,7 @@ namespace PaviseApp
         {
             internal int InitialAttempts;
             internal long NextInitial;
+            internal string InitialFailure, FinalFailureKey;
             internal HardThreadIdentity[] Roles;
             internal string Evidence;
             internal bool ObservationOnly;
@@ -30,7 +33,6 @@ namespace PaviseApp
         private bool unifiedClearCoreCoverageKnown;
         private string unifiedClearCoreNote = "";
         private string unifiedLastState;
-        internal static readonly long UnifiedHeartbeatTicks = TimeSpan.FromMinutes(10).Ticks;
 
         private readonly SchedulingDiagnosticLog unifiedStateLog = new SchedulingDiagnosticLog();
         // 按游戏和模式保留最近一次已准入的放置前读数
@@ -61,11 +63,14 @@ namespace PaviseApp
             return effective == null ? null : effective.Encode();
         }
 
+        private static string UnifiedPhaseKey(CriticalRuntimeSource source)
+        { return source.Profile + "|" + source.Pid + "|" + source.Birth + "|" + source.Rule.Encode(); }
+
         private UnifiedSchedulingPhase UnifiedPhase(CriticalRuntimeSource source)
         {
             if (unifiedPhaseSerial != source.Serial)
             { unifiedSchedulingPhases.Clear(); unifiedPhaseSerial = source.Serial; }
-            string key = source.Profile + "|" + source.Pid + "|" + source.Birth + "|" + source.Rule.Encode();
+            string key = UnifiedPhaseKey(source);
             UnifiedSchedulingPhase phase;
             if (!unifiedSchedulingPhases.TryGetValue(key, out phase))
                 unifiedSchedulingPhases.Add(key, phase = new UnifiedSchedulingPhase());
@@ -77,13 +82,17 @@ namespace PaviseApp
         {
             // 每轮重新判定是否仍在等角色采集 提前返回的分支都按不在等处理
             placementCaptureSource = null;
+            UnifiedSchedulingPhase phase = null;
+            bool startingAffinity = false;
             try
             {
                 if (criticalSource != null && !criticalSource.Same(source))
                 {
                     if (!WithdrawCriticalThreadsLocked(source == null ? missing : criticalSource.Difference(source))) return true;
+                    if (source == null || criticalSource.Serial != source.Serial || UnifiedPhaseKey(criticalSource) != UnifiedPhaseKey(source))
+                        FinishInitialAffinityAttempt(criticalSource);
                     FinishCriticalDiagnosticLogs();
-                    EndThreadLayoutDiagnostics(Logger.Text("统一调度原计划结束", "Original unified scheduling plan ended"), true);
+                    EndThreadLayoutDiagnostics();
                     criticalSource = null;
                     unifiedNextRoleCheck = unifiedNextAudit = unifiedNextUiPublish = 0;
                     unifiedLastState = null;
@@ -99,23 +108,23 @@ namespace PaviseApp
                 {
                     criticalSource = source;
                 }
+                phase = UnifiedPhase(source);
                 // 撤权后的承载只做收尾 不参与维护或重新获得首次接管额度
                 if (criticalOriginalTarget != null && criticalOriginalTarget.Revoked
                     || criticalSession == null && (criticalThreadResidue || criticalPriorityReservation != null))
                 {
                     if (!RestoreCriticalThreadsLocked())
                     {
-                        PublishUnifiedState(source, "recovery-pending", Logger.Text("原线程控制已撤销，等待原恢复归属及辅助资源结清；未新增接管", "Original thread control revoked, waiting for the original restore ownership and helper resources to settle; no new takeover"), false, true);
+                        PublishUnifiedStateDetail(source, "recovery-pending", Logger.Text("原线程控制已撤销，等待原恢复归属及辅助资源结清；未新增接管", "Original thread control revoked, waiting for the original restore ownership and helper resources to settle; no new takeover"), false, true, true, phase.FinalFailureKey);
                         return true;
                     }
                 }
-                UnifiedSchedulingPhase phase = UnifiedPhase(source);
                 if (criticalSession == null && threadLayoutIdentity != ThreadLayoutIdentity(source))
                 {
                     if (phase.PreflightError == null) phase.PreflightError = RenderAffinityPreflightError(source);
                     if (phase.PreflightError != null)
                     {
-                        PublishUnifiedState(source, "unsupported", phase.PreflightError, false, false);
+                        PublishUnifiedStateDetail(source, "unsupported", phase.PreflightError, false, false, true, "lib.runtime.affinity.range");
                         return true;
                     }
                 }
@@ -142,7 +151,11 @@ namespace PaviseApp
                     bool released = criticalSession == null || RestoreCriticalThreadsLocked();
                     string detail = Logger.Text("调度观察；", "Scheduling observation; ") + phase.Evidence
                         + (released ? Logger.Text("；已停止线程扫描", "; thread scanning stopped") : Logger.Text("；恢复归属尚未结清", "; restore ownership not yet settled"));
-                    PublishUnifiedState(source, released ? "observing" : "recovery-pending", detail, false, !released);
+                    if (released && phase.RenderTarget == 0 && phase.AffinityNote != null)
+                        PublishUnifiedStateDetail(source, "unsupported", phase.AffinityNote, false, false, true, "lib.runtime.affinity.range");
+                    else
+                        PublishUnifiedStateDetail(source, released ? "observing" : "recovery-pending", detail, false, !released, true,
+                            released ? phase.FinalFailureKey : null);
                     return true;
                 }
                 if (criticalSession != null)
@@ -166,27 +179,30 @@ namespace PaviseApp
                     bool allKnown = maskKnown && criticalPlan != null;
                     // 复用现有核验结果 保留前台角色复核的身份确认
                     if (request != null) request.ObserveIdentitySnapshot(allKnown, now);
-                    PublishUnifiedState(source, allKnown ? "active" : criticalPlan != null ? "conflict" : "observing", detail, allKnown, false);
+                    string clearCoreFailure = phase.WorkerAdmissionBudget.ReclamationFailures >= 3
+                        ? "lib.runtime.affinity.clearCoreRecovery" : phase.ClearCoreFailures >= 3 ? "lib.runtime.affinity.clearCore" : null;
+                    PublishUnifiedStateDetail(source, allKnown ? "active" : criticalPlan != null ? "conflict" : "observing",
+                        detail, allKnown, false, true, clearCoreFailure);
                     return true;
                 }
                 if (CriticalThreadHasRecoveryDebt(false))
                 {
-                    PublishUnifiedState(source, "recovery-pending", Logger.Text("旧线程恢复记录尚未结清，未新增控制", "Old thread restore records not yet settled, no new control"), false, true);
+                    PublishUnifiedStateDetail(source, "recovery-pending", Logger.Text("旧线程恢复记录尚未结清，未新增控制", "Old thread restore records not yet settled, no new control"), false, true, true, phase.FinalFailureKey);
                     return true;
                 }
                 if (!foreground)
                 {
-                    PublishUnifiedState(source, "observing", Logger.Text("等待游戏返回前台；既有规则与采样次数保留", "Waiting for the game to return to the foreground; existing rules and capture counts retained"), false, false);
+                    PublishUnifiedStateDetail(source, "observing", Logger.Text("等待游戏返回前台；既有规则与采样次数保留", "Waiting for the game to return to the foreground; existing rules and capture counts retained"), false, false, true, phase.FinalFailureKey);
                     return true;
                 }
                 if (phase.Roles == null && request == null)
                 {
-                    PublishUnifiedState(source, "observing", Logger.Text("本局无法建立有界角色观察；未启动线程扫描或新增写入", "Bounded role observation cannot be set up this session; no thread scan started and no new writes"), false, false);
+                    PublishUnifiedStateDetail(source, "observing", Logger.Text("本局无法建立有界角色观察；未启动线程扫描或新增写入", "Bounded role observation cannot be set up this session; no thread scan started and no new writes"), false, false, true, "lib.runtime.capture.unavailable");
                     return true;
                 }
                 if (phase.InitialAttempts >= 3)
                 {
-                    PublishUnifiedState(source, "conflict", Logger.Text("首次接管次数已用完；本局停止新增接管，保留恢复归属", "Initial acquisition attempts used up; no new takeovers this session, restore ownership retained"), false, false);
+                    PublishUnifiedStateDetail(source, "conflict", Logger.Text("首次接管次数已用完；本局停止新增接管，保留恢复归属", "Initial acquisition attempts used up; no new takeovers this session, restore ownership retained"), false, false, false, phase.FinalFailureKey);
                     return true;
                 }
                 if (phase.Roles == null && !request.HasUsableBaseline)
@@ -205,7 +221,7 @@ namespace PaviseApp
                     if (needsObserver) WantCriticalRoles(source);
                     string detail = request.DescribeState(now)
                         + Logger.Text("；等待期间不枚举线程，观察额度耗尽后停止角色采样", "; threads are not enumerated while waiting, role capture stops once the observation budget is used up");
-                    PublishUnifiedState(source, "observing", detail, false, false);
+                    PublishUnifiedStateDetail(source, "observing", detail, false, false, false);
                     return true;
                 }
                 if (now < phase.NextInitial || now < unifiedNextRoleCheck) return true;
@@ -215,28 +231,29 @@ namespace PaviseApp
                     phase.ObservationOnly = true;
                     phase.Evidence = Logger.Text("角色证据已超过准入新鲜度；停止原基线的线程核验，保留本阶段采集预算",
                         "Role evidence is past admission freshness; thread verification for the original baseline stopped, existing capture budget retained");
-                    PublishUnifiedState(source, "observing", phase.Evidence, false, false);
+                    phase.FinalFailureKey = "lib.runtime.affinity.identity";
+                    PublishUnifiedStateDetail(source, "observing", phase.Evidence, false, false, true, phase.FinalFailureKey);
                     return true;
                 }
                 unifiedNextRoleCheck = now + TimeSpan.FromSeconds(5).Ticks;
                 if (phase.Roles == null)
                 {
-                    ThreadTimes snapshot = baseline == null || baseline.Presenter == null ? null
-                        : UnifiedThreadRuntimeSampling.Read(source.Pid, source.Birth, baseline.Presenter);
+                    ThreadTimes snapshot = baseline == null || baseline.RenderThread == null ? null
+                        : UnifiedThreadRuntimeSampling.Read(source.Pid, source.Birth, baseline.RenderThread);
                     long sampledAt = AutoCores.NowTicks;
                     string reason;
                     HardThreadIdentity[] roles = UnifiedThreadAdmissionPolicy.Select(baseline, snapshot, source.Pid, source.Birth, sampledAt, out reason);
                     request.ObserveIdentitySnapshot(roles.Length != 0, now);
                     if (roles.Length == 0)
                     {
-                        PublishUnifiedState(source, "observing", reason, false, false);
+                        PublishUnifiedStateDetail(source, "observing", reason, false, false, false);
                         return true;
                     }
                     phase.Roles = roles;
                     NoteSchedulingEvidence(source, baseline);
                     phase.Evidence = reason + Logger.Text("；", "; ") + (source.Rule.IsManualPin
-                        ? Logger.Text("手动亲和性：按所选逻辑 CPU 调整呈现线程的核心范围", "Manual affinity adjusts the presenter's CPU range to the selected logical processors")
-                        : Logger.Text("渲染单核：按物理核选择结果调整呈现线程的核心范围", "Single render core adjusts the presenter's CPU range based on physical-core selection"));
+                        ? Logger.Text("手动亲和性：按所选逻辑 CPU 调整渲染线程的核心范围", "Manual affinity adjusts the render thread's CPU range to the selected logical processors")
+                        : Logger.Text("渲染单核：按物理核选择结果调整渲染线程的核心范围", "Single render core adjusts the render thread's CPU range based on physical-core selection"));
                     PrepareRenderAffinity(source, phase);
                     if (!string.IsNullOrEmpty(phase.AffinityNote)) phase.Evidence += Logger.Text("；", "; ") + phase.AffinityNote;
                     phase.ObservationOnly = phase.RenderTarget == 0;
@@ -252,34 +269,81 @@ namespace PaviseApp
                     if (request != null) request.ObserveIdentitySnapshot(identity == HardThreadRead.Known, now);
                     if (identity == HardThreadRead.Unknown)
                     {
-                        PublishUnifiedState(source, "observing", Logger.Text("原呈现线程身份暂不可核验；等待下一轮", "The original presenter identity is temporarily unavailable; waiting for the next check"), false, false);
+                        PublishUnifiedStateDetail(source, "observing", Logger.Text("原渲染线程身份暂不可核验；等待下一轮", "The original render thread identity is temporarily unavailable; waiting for the next check"), false, false, false);
                         return true;
                     }
                     if (identity == HardThreadRead.Gone)
                     {
                         phase.InitialAttempts = 3;
-                        PublishUnifiedState(source, "observing", Logger.Text("原呈现线程已退出或身份已变化；本局停止新增接管", "The original presenter exited or changed identity; no further takeovers this session"), false, false);
+                        bool hadFailure = phase.InitialFailure != null;
+                        phase.FinalFailureKey = "lib.runtime.affinity.exited";
+                        FinishInitialAffinityAttempt(source);
+                        PublishUnifiedStateDetail(source, "observing", Logger.Text("原渲染线程已退出或身份已变化；本局停止新增接管", "The original render thread exited or changed identity; no further takeovers this session"), false, false, !hadFailure, phase.FinalFailureKey);
                         return true;
                     }
                 }
                 if (phase.ObservationOnly)
                 {
-                    PublishUnifiedState(source, "observing", Logger.Text("本阶段接管条件未满足；", "Takeover conditions not met for this phase; ") + phase.Evidence, false, false);
+                    PublishUnifiedStateDetail(source, "unsupported", phase.AffinityNote ?? phase.Evidence, false, false, true, "lib.runtime.affinity.range");
                     return true;
                 }
                 phase.InitialAttempts++;
                 phase.NextInitial = now + TimeSpan.FromSeconds(10).Ticks;
+                startingAffinity = true;
                 StartUnifiedThreadControl(source, phase);
+                phase.InitialFailure = null;
+                phase.FinalFailureKey = null;
             }
             catch (Exception error)
             {
+                if (startingAffinity)
+                {
+                    phase.InitialFailure = error.GetType().Name + " " + error.Message;
+                    if (phase.InitialAttempts >= 3)
+                    {
+                        phase.FinalFailureKey = RenderAffinityFailureKey(error);
+                        FinishInitialAffinityAttempt(source);
+                    }
+                    PublishUnifiedStateDetail(source, "conflict", phase.InitialFailure ?? error.Message, false, false, false, phase.FinalFailureKey);
+                    return true;
+                }
                 // 会话启动失败也只计本阶段已实际执行的尝试 退避 恢复债和三次上限沿用同一账本
                 // 已经接管后的异常不整组撤回 关闭或退局仍由原恢复门禁结算
                 if (source != null) PublishUnifiedState(source, "conflict", Logger.Text("统一调度本轮未能核验：", "Unified scheduling could not be verified this round: ") + error.GetType().Name
                     + " " + error.Message + Logger.Text("；保留规则与恢复记录", "; rules and restore records retained"), false, false);
-                Logger.RepeatedError("unified-game-scheduling", Logger.Format("游戏调度核验未完成： {0}", "Game scheduling verification did not complete: {0}", error.Message));
+                Logger.RepeatedInfo("unified-game-scheduling", Logger.Format("游戏调度核验未完成： {0}", "Game scheduling verification did not complete: {0}", error.Message));
             }
             return true;
+        }
+
+        private static string RenderAffinityFailureKey(Exception error)
+        {
+            var native = error as Win32Exception;
+            if (error is UnauthorizedAccessException || native != null && native.NativeErrorCode == 5)
+                return "lib.runtime.affinity.permission";
+            var operation = error as HardThreadOperationException;
+            if (operation == null) return "lib.runtime.affinity.write";
+            switch (operation.Kind)
+            {
+                case HardThreadFailureKind.AuthorityUnavailable: return "lib.runtime.affinity.permission";
+                case HardThreadFailureKind.ObservationUnavailable: return "lib.runtime.affinity.identity";
+                case HardThreadFailureKind.InvalidRequest: return "lib.runtime.affinity.range";
+                case HardThreadFailureKind.RecoveryPending: return "lib.runtime.affinity.recovery";
+                default: return "lib.runtime.affinity.write";
+            }
+        }
+
+        private void FinishInitialAffinityAttempt(CriticalRuntimeSource source)
+        {
+            UnifiedSchedulingPhase phase;
+            if (source == null || !unifiedSchedulingPhases.TryGetValue(UnifiedPhaseKey(source), out phase)
+                || phase.InitialFailure == null) return;
+            string failure = phase.InitialFailure;
+            phase.InitialFailure = null;
+            string line = Logger.Format("游戏调度 {0} 亲和性首次接管失败 尝试={1}/3 原因={2}",
+                "Game scheduling {0} initial affinity acquisition failed attempts={1}/3 reason={2}", source.Name, phase.InitialAttempts, failure);
+            if (phase.InitialAttempts < 3 || phase.FinalFailureKey == "lib.runtime.affinity.exited") Logger.Info(line);
+            else Logger.Error(line);
         }
 
         private void ReviewExitedRoles(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, ThreadLayoutCaptureRequest request, long now)
@@ -296,24 +360,28 @@ namespace PaviseApp
             bool queued = phase.RoleReviewAllowed && request != null && request.RequestRenderRoleReview(now);
             phase.RoleReviewAllowed = false;
             phase.ObservationOnly = !queued;
+            phase.FinalFailureKey = queued && phase.InitialAttempts < 3 ? null : "lib.runtime.affinity.exited";
             phase.Evidence = queued ? Logger.Text("原角色退出，原计划及清核归属已结清；等待剩余次数取得的新角色证据", "original role exited; original plan and core-clearing ownership settled; waiting for new role evidence from remaining attempts")
                 : Logger.Text("原角色退出；无剩余角色复核资格，原计划及清核归属已结清", "original role exited; no role review eligibility left; original plan and core-clearing ownership settled");
             unifiedClearedWorkers = unifiedClearCoreQuickScans = 0; unifiedClearCoreNote = "";
             unifiedNextRoleCheck = unifiedNextClearCoreScan = 0;
-            PublishUnifiedState(source, "observing", phase.ObservationOnly ? phase.Evidence
-                : Logger.Text("原计划已结清；使用本阶段剩余一次角色复核，不凭新线程号沿用旧原值", "original plan settled; using this phase's one remaining role review without carrying old original values over by new thread ID"), false, false);
+            PublishUnifiedStateDetail(source, "observing", phase.ObservationOnly ? phase.Evidence
+                : Logger.Text("原计划已结清；使用本阶段剩余一次角色复核，不凭新线程号沿用旧原值", "original plan settled; using this phase's one remaining role review without carrying old original values over by new thread ID"), false, false, true, phase.FinalFailureKey);
         }
 
         private void StartUnifiedThreadControl(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
         {
             IntPtr process = Native.OpenProcess(0x1000, false, source.Pid);
-            if (process == IntPtr.Zero) throw new InvalidOperationException(Logger.Text("游戏进程查询句柄不可用", "Game process query handle unavailable"));
+            if (process == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+                throw new Win32Exception(error, Logger.Format("游戏进程查询句柄不可用 错误码={0}", "Game process query handle unavailable code={0}", error));
+            }
             try
             {
                 ulong mask = 0;
                 if (!Native.TryQueryAffinity(process, out mask) || mask == 0)
                     throw new InvalidOperationException(Logger.Text("游戏当前允许范围不可核验", "Game's current allowed range cannot be verified"));
-                StartThreadLayoutDiagnostics(source, mask);
                 var pass = new BoostPass { RendererPid = source.Pid, RendererCreation = source.Birth, RendererName = source.Name };
                 CriticalThreadTargetLease target = CreateCriticalThreadTarget(pass, process, source.Rule, source.Profile, source.RuleText,
                     mask, source.Epoch, source.Serial);
@@ -331,7 +399,8 @@ namespace PaviseApp
                 {
                     criticalPlan = criticalSession.CreatePlan(choices, false, false, null, true);
                     if (!criticalSession.Apply(criticalPlan, phase.Roles, HardThreadCoverage.CandidatesOnly))
-                        throw new InvalidOperationException(Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail);
+                        throw new HardThreadOperationException(criticalSession.LastFailureKind,
+                            Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail);
                 }
                 PublishBackgroundCoreReservation(source);
                 if (threadLayoutCapture != null) threadLayoutCapture.MarkApplied(AutoCores.NowTicks);
@@ -359,6 +428,9 @@ namespace PaviseApp
             string name = rule.IsManualPin ? Logger.Text("手动亲和性", "Manual affinity") : Logger.Text("渲染单核", "Single render core");
             return name + (rule.ClearCore ? Logger.Text("+整核避让", "+whole-core avoidance") : "");
         }
+
+        private static ulong ChooseSingleRenderCore(ulong allowed, ulong[] physical, out string reason)
+        { return RenderIsolationPlan.Choose(allowed, physical, CpuTopology.PerfMask, CpuTopology.CriticalPlacementPreferredMask, out reason); }
 
         // 固定目标的位数 只有手动可以是多个逻辑 CPU 而且是 1 到 4 个 渲染单核选出来的必须是单个 CPU
         // 硬绑定计划本身接受多位候选 这里把住只有手动多选才会交出多位目标 返回空表示合规
@@ -427,7 +499,7 @@ namespace PaviseApp
             }
             else
             {
-                target = RenderIsolationPlan.Choose(allowed, physical, CpuTopology.PerfMask, CpuTopology.CriticalPlacementPreferredMask, out reason);
+                target = ChooseSingleRenderCore(allowed, physical, out reason);
                 if (target == 0)
                 { phase.AffinityNote = Logger.Text("未选出可用核心（", "No usable core chosen (") + reason + Logger.Text("），", "), ") + skipped; return; }
                 string shape = RenderTargetShapeError(source.Rule, target);
@@ -455,11 +527,12 @@ namespace PaviseApp
                 criticalSession.JournalRowCount, out coverage, out uncovered);
             if (batch.Length == 0) throw new InvalidOperationException(Logger.Text("清核快照缺少关键角色或线程身份重复", "Core clearing snapshot lacks critical roles or has duplicate thread identities"));
             if (!criticalSession.Apply(criticalPlan, batch, coverage))
-                throw new InvalidOperationException(Logger.Text("清核首次范围未核验：", "Initial core clearing range not verified: ") + criticalSession.Detail);
+                throw new HardThreadOperationException(criticalSession.LastFailureKind,
+                    Logger.Text("清核首次范围未核验：", "Initial core clearing range not verified: ") + criticalSession.Detail);
             RefreshClearCoreNote(all, uncovered);
             unifiedClearCoreQuickScans = 0;
             ScheduleClearCoreScan(AutoCores.NowTicks, uncovered);
-            Logger.Log(() => Logger.Format("游戏调度 {0} 清核已生效：渲染线程固定到 {1}，其余 {2} 个线程让出所在物理核，可用范围=0x{3}{4}；退局逐线程恢复原值", "Game scheduling {0} core clearing active: render thread pinned to {1}, the other {2} threads yield their physical cores, allowedMask=0x{3}{4}; exit restores original values per thread", source.Name, TargetProcessors(choices[0].Mask), unifiedClearedWorkers, criticalPlan.Workers.ToString("X"), unifiedClearCoreNote));
+            Logger.Success(() => Logger.Format("游戏调度 {0} 清核已生效：渲染线程固定到 {1}，其余 {2} 个线程让出所在物理核，可用范围=0x{3}{4}；退局逐线程恢复原值", "Game scheduling {0} core clearing active: render thread pinned to {1}, the other {2} threads yield their physical cores, allowedMask=0x{3}{4}; exit restores original values per thread", source.Name, TargetProcessors(choices[0].Mask), unifiedClearedWorkers, criticalPlan.Workers.ToString("X"), unifiedClearCoreNote));
         }
 
         // 批内须包含关键角色 线程数与日志行数合计不超过 512 时整批提交
@@ -548,7 +621,7 @@ namespace PaviseApp
             catch (Exception error)
             {
                 RecordClearCoreFailure(phase, error.Message);
-                Logger.RepeatedError("unified-clear-core", Logger.Format("清核接纳新线程未完成： {0}", "Core clearing admission of new threads did not complete: {0}", error.Message));
+                Logger.RepeatedWarn("unified-clear-core", Logger.Format("清核接纳新线程未完成： {0}", "Core clearing admission of new threads did not complete: {0}", error.Message));
             }
         }
 
@@ -568,6 +641,8 @@ namespace PaviseApp
             phase.ClearCoreFailures++;
             unifiedClearCoreNote = Logger.Text("；新线程接纳失败 ", "; new thread admission failed ") + phase.ClearCoreFailures + Logger.Text("/3：", "/3: ") + detail
                 + (phase.ClearCoreFailures >= 3 ? Logger.Text("；已停止接纳新线程，已生效的固定与清核保持", "; new thread admission stopped, active pinning and core clearing kept") : "");
+            if (phase.ClearCoreFailures == 3)
+                Logger.WarnFormat("清核已停止接纳新线程，保留现有绑定 原因={0}", "Core clearing stopped admitting new threads; existing bindings kept. Reason={0}", detail);
         }
 
         private string DescribeUnifiedAffinity(UnifiedSchedulingPhase phase, bool maskKnown)
@@ -586,18 +661,25 @@ namespace PaviseApp
         }
 
         private void PublishUnifiedState(CriticalRuntimeSource source, string state, string detail, bool applied, bool recoveryPending)
+        { PublishUnifiedStateDetail(source, state, detail, applied, recoveryPending, true); }
+
+        private void PublishUnifiedStateDetail(CriticalRuntimeSource source, string state, string detail, bool applied, bool recoveryPending, bool log,
+            string libraryFailureKey = null)
         {
             if (source == null) return;
             long now = AutoCores.NowTicks;
-            string summary;
             string owner = source.Serial + "|" + source.Pid + "|" + source.Birth + "|" + source.Rule.Encode();
-            // 每种原因首现即时记录 成功/冲突来回切换不重置各自窗口 变化读数只进详情
-            if (unifiedStateLog.Admit(owner, state, detail, now,
-                state == "active" ? UnifiedHeartbeatTicks : TimeSpan.FromMinutes(2).Ticks, out summary))
+            if (unifiedStateLog.AdmitTransition(owner, state, log))
             {
-                Logger.Info(Logger.Format("游戏调度 状态={0} 游戏={1} PID={2} 创建={3} 规则={4}；{5}{6}", "Game scheduling state={0} game={1} PID={2} birth={3} rule={4}; {5}{6}", state, source.Name, source.Pid, source.Birth, source.Rule.Encode(), detail, summary));
+                Logger.Info(Logger.Format("游戏调度 状态={0} 游戏={1} PID={2} 创建={3} 规则={4}；{5}", "Game scheduling state={0} game={1} PID={2} birth={3} rule={4}; {5}", state, source.Name, source.Pid, source.Birth, source.Rule.Encode(), detail));
             }
-            if (state == unifiedLastState && now < unifiedNextUiPublish) return;
+            ulong verifiedRenderMask = 0;
+            if (!recoveryPending && source.Rule.PinsRenderThread && criticalPlan != null && criticalSession != null)
+                foreach (HardThreadChoice choice in criticalPlan.Choices)
+                    verifiedRenderMask |= criticalSession.VerifiedPlacementMask(choice.Thread);
+            CriticalThreadUiState previous = criticalThreadUi;
+            if (previous != null && state == unifiedLastState && libraryFailureKey == previous.LibraryFailureKey
+                && verifiedRenderMask == previous.RenderPlacementMask && now < unifiedNextUiPublish) return;
             unifiedNextUiPublish = now + TimeSpan.FromSeconds(2).Ticks;
             unifiedLastState = state;
             string uiDetail = detail;
@@ -615,7 +697,7 @@ namespace PaviseApp
             PublishCriticalThreadState(source, state, uiDetail, applied, recoveryPending, cleared ? unifiedClearedWorkers : 0, now,
                 partial ? CriticalThreadCoverageState.WorkersPartial
                     : cleared ? CriticalThreadCoverageState.WorkersSnapshotComplete
-                    : applied ? CriticalThreadCoverageState.CandidatesOnly : CriticalThreadCoverageState.None, false);
+                    : applied ? CriticalThreadCoverageState.CandidatesOnly : CriticalThreadCoverageState.None, false, libraryFailureKey, verifiedRenderMask);
         }
     }
 }

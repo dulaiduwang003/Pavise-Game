@@ -112,7 +112,8 @@ namespace PaviseApp
             bool closed = Close();
             if (closed) ActiveMask = 0uL;
             State = (closed ? "schedule.isolation.failed" : "schedule.isolation.pending");
-            Logger.Warn(Lang.T(State) + " (" + reason + ")");
+            if (closed && reason != "external-allocation") Logger.Error(Lang.T(State) + " (" + reason + ")");
+            else Logger.Warn(Lang.T(State) + " (" + reason + ")");
             return false;
         }
 

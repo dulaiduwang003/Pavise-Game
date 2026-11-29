@@ -1,6 +1,6 @@
 # Pavise — guia inicial em português brasileiro
 
-> Este guia acompanha a versão 3.3.1.6 do código-fonte. Selecione **PT-BR** em **Configurações → Geral**. A interface e a visualização de ações podem ser exibidas em português. Os registros de diagnóstico e os arquivos de ações exportados mantêm o formato canônico. Consulte o [README em inglês](README.md) para a documentação completa e possíveis atualizações.
+> Este guia acompanha a versão 3.3.1.7 do código-fonte. Selecione **PT-BR** em **Configurações → Geral** para exibir a interface em português. A exportação do registro de diagnóstico preserva o formato original. Consulte o [README em inglês](README.md) para a documentação completa e possíveis atualizações.
 
 O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia recursos durante jogos. De acordo com as configurações escolhidas, ele pode reduzir a competição de aplicativos em segundo plano por CPU, disco e GPU, e restaurar as alterações temporárias ao final da partida.
 
@@ -18,17 +18,15 @@ O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia
 2. Execute o programa como administrador e adicione o arquivo executável do jogo à biblioteca.
 3. Revise a lista de aplicativos protegidos (*whitelist*) e as configurações do jogo. Inclua nela programas que precisam de recursos, como aplicativos de transmissão e de voz.
 4. Escolha os recursos, o modo **Inteligente** ou **Competitivo** e o nível de controle de processos em segundo plano. Ative a proteção e inicie o jogo.
-5. Ao terminar, confira o estado de restauração. Se necessário, exporte os registros da sessão para investigar problemas.
+5. Ao terminar, confira o estado de restauração. Em **Configurações → Manutenção → Diagnóstico**, a aba **Alertas e erros** mostra avisos e falhas. **Informações** mostra mensagens informativas e operações bem-sucedidas. Em qualquer aba, é possível escolher onde salvar o registro de diagnóstico completo.
 
 O modo **Inteligente** se adapta ao aplicativo em primeiro plano e à carga sustentada. Ao sair da janela do jogo, ele libera o controle em segundo plano. O modo **Competitivo** mantém esse controle, o plano de energia, a afinidade e o agendamento de threads durante a partida, inclusive quando você muda de janela. Também mantém as pausas já ativas de serviços do Windows Update e downloads em segundo plano, além do bloqueio de manutenção automática.
 
 ## Controle em segundo plano
 
-**Normal** é o padrão. Os dois níveis verificam o EcoQoS, a prioridade de E/S 0 e a prioridade de memória 1. Na primeira aplicação por processo em cada partida, o Pavise define a prioridade de CPU como ociosa e ignora pedidos de resolução do temporizador. Alterações posteriores do aplicativo são preservadas. Ao voltar no modo Inteligente, só são reaplicados os ajustes restaurados ao sair da janela.
+Ative ou desative o **Controle em segundo plano** nas configurações de estratégia. O controle comum verifica o EcoQoS, a prioridade de E/S 0 e a prioridade de página de memória 1 por processo, sem limites de CPU ou disco. Na primeira aplicação por processo em cada partida, o Pavise define a prioridade de CPU como ociosa e ignora pedidos de resolução do temporizador. Alterações posteriores do aplicativo nesses dois ajustes são preservadas. Ao voltar no modo Inteligente, só são reaplicados os ajustes restaurados ao sair da janela.
 
-**Agressivo** limita cada processo comum em segundo plano a três núcleos lógicos e 10 MiB/s de disco. Em máquinas com até quatro núcleos lógicos, só o limite de disco é aplicado. Normal funciona sem objeto Job e sem limites de CPU ou disco.
-
-Na **Lista de permissões → Controle reforçado**, o nível Agressivo compartilha o equivalente a um núcleo lógico e 10 MiB/s entre os processos agrupados de cada aplicativo selecionado e fixa sua prioridade como ociosa. Processos que não entrarem no grupo recebem os mesmos limites individualmente, e a entrada mostra Limite por processo. A lista começa vazia, usa o nome e o caminho do executável e continua valendo quando ele é reiniciado. Em máquinas com até dois núcleos lógicos, o limite de CPU não é aplicado. Aplicativos protegidos não podem ser adicionados e entradas que ganham proteção aparecem como inativas. Remover o aplicativo, mudar para Normal, desativar o controle, sair do jogo ou mudar de janela no modo Inteligente libera os limites. Reprodutores de música e aplicativos semelhantes podem engasgar.
+Em **Regras de processos → Controle reforçado**, os limites funcionam com o controle em segundo plano ativo. Os processos agrupados de cada aplicativo compartilham um objeto Job com o equivalente a um núcleo lógico de CPU e prioridade ociosa fixa. O Pavise solicita um limite de disco de 10 MiB/s por Job. Processos que não entrarem no grupo recebem os mesmos limites individualmente, e a entrada mostra Limite por processo. A lista começa vazia, usa o nome e o caminho do executável e continua valendo quando ele é reiniciado. Em máquinas com até dois núcleos lógicos, o limite de CPU não é aplicado. Esses limites também se aplicam a jogos e processos descendentes adicionados manualmente. A lista de permissões, a proteção de clientes de plataformas e as demais proteções independentes continuam valendo. Elas impedem a inclusão de aplicativos protegidos e tornam inativa uma entrada que passe a ter proteção. Remover o aplicativo, desativar o controle, sair da partida ou mudar de janela no modo Inteligente libera os limites. Reprodutores de música e aplicativos semelhantes podem engasgar.
 
 ## Supressão do anti-cheat ACE
 
@@ -38,8 +36,9 @@ Na Biblioteca, o **Ajuste avançado** oferece a supressão do anti-cheat ACE por
 
 | Recurso | Descrição |
 | --- | --- |
-| **Aumento de prioridade das threads do jogo** | Controle por jogo no Ajuste avançado da Biblioteca, ativado por padrão. O Pavise reserva uma sessão de rastreamento do sistema Windows ao iniciar quando algum jogo pode usar o recurso. |
+| **Aumento de prioridade das threads do jogo** | Controle por jogo no Ajuste avançado da Biblioteca, ativado por padrão. O Pavise reserva uma sessão de rastreamento do Windows ao iniciar quando algum jogo pode usar o recurso. A coleta leve identifica a thread de apresentação de quadros enquanto o jogo está em primeiro plano. Após uma interrupção, a coleta é retomada quando o jogo volta ao primeiro plano e permanece nele por 5 segundos. |
 | **Afinidade da thread de renderização** | Controle por jogo no Ajuste avançado da Biblioteca, desativado por padrão. Ao ativar, o Pavise pede confirmação e usa o modo salvo. Se não houver um modo salvo compatível, seleciona Um núcleo de renderização. Os dois modos permitem preservar o núcleo físico inteiro. |
+| **Suprimir processos da família (LoL)** | Adicione League of Legends.exe à Biblioteca e entre em uma partida para o Pavise observar a renderização. Após a ativação, os aplicativos relacionados e inicializadores elegíveis seguem as regras comuns de segundo plano durante as partidas e são restaurados ao final. A proteção do jogo, da lista de permissões e da plataforma continua valendo. |
 | **Disfarce da GPU** | Na página Ambiente, escolha o modelo da GPU na lista para alterar no Windows os nomes das GPUs PCI dedicadas compatíveis. Os modelos dependem do fabricante da GPU e do tipo de dispositivo. GPUs Intel dedicadas usam nomes da NVIDIA. Notebooks e consoles portáteis usam modelos de notebook. Desktops e dispositivos de tipo desconhecido usam modelos de desktop. O cartão mostra o nome original e o nome visível de cada GPU. Todos os aplicativos veem os novos nomes. Confirme para reiniciar os drivers de vídeo ao trocar de modelo ou escolher Sem disfarce para restaurar os nomes originais. A seleção fica desativada durante a preparação ou execução de um jogo. Se a alteração estiver pendente, use Tentar novamente, exceto quando o Windows exigir a reinicialização do PC. Uma atualização do driver pode restaurar os nomes originais. |
 
 ## Afinidade da thread de renderização
@@ -54,6 +53,28 @@ Os dois modos identificam a thread de renderização com amostragem leve dos eve
 Cada etapa de uma sessão de jogo gerenciada permite até duas coletas de cerca de 3,2 segundos. Se a sessão de coleta falhar ao iniciar antes de registrar qualquer evento, o Pavise tenta novamente até três vezes, aguardando 30, 60 e 120 segundos entre as tentativas, sem usar o limite de coletas. Alternar para fora da janela do jogo, sair da partida ou desativar a afinidade cancela as novas tentativas pendentes.
 
 As configurações valem na próxima partida. Desativar a opção ou sair do jogo restaura os ajustes. As configurações salvas como Automático ou Coordenação multicore são tratadas como desativadas.
+
+## Alterações na versão 3.3.1.7
+
+> **O Pavise é gratuito e de código aberto, existe somente para Windows, e você pode continuar usando a versão que preferir. O único site oficial é https://pavise.club/. Sites falsos como pavise.com.cn estão distribuindo cópias piratas com malware. Não baixe nada deles e cuidado com o trojan Silver Fox. Se o uso da CPU ficar em 100% enquanto o Pavise estiver em execução, faça imediatamente uma verificação antivírus completa.**
+
+- O controle em segundo plano agora tem um único interruptor. Processos comuns em segundo plano ficam sem limites de CPU ou disco. O controle reforçado funciona quando o controle em segundo plano está ativo.
+- Os modos Um núcleo de renderização e Manual voltam a identificar a thread de renderização com captura completa. Quando todas as vagas de captura do sistema estão ocupadas, o Pavise avisa e tenta novamente assim que uma vaga é liberada.
+- O Pavise agora identifica threads de renderização em jogos Vulkan e OpenGL.
+- Ao sair da janela do jogo durante a amostragem, o Pavise descarta a amostra e inicia uma nova coleta quando você volta.
+- O aumento de prioridade das threads do jogo usa coleta leve de apresentações de quadros. Após uma interrupção, a coleta é retomada quando o jogo volta ao primeiro plano e permanece nele por 5 segundos.
+- A supressão do ACE volta a alocar o ACE em dois núcleos físicos.
+- O Agendamento de núcleos marca os processadores lógicos usados pelo ACE e pela thread de renderização com rótulos ACE em cinza e REN em verde.
+- O Ajuste avançado da Biblioteca mostra o motivo da falha na linha do recurso afetado.
+- Melhorias do sistema agora abre a janela Ajustar com 11 interruptores individuais e sem confirmação de risco.
+- Melhorias que falharam em uma versão anterior mostram Clique para tentar novamente e são reaplicadas com um clique.
+- A opção exclusiva do cartão do League of Legends agora é Suprimir processos da família, ao lado de Partida sem cabeça.
+- A cópia de inicialização agora fica em Program Files, a pasta de dados só pode ser alterada por administradores e os caminhos de carregamento de DLL foram reforçados.
+- Corrigido o Control Flow Guard indicando falha quando outro programa tem uma configuração por programa na Segurança do Windows.
+- Corrigida a observação de threads dos Núcleos exclusivos sendo marcada como falha.
+- Corrigidos vários problemas de estabilidade na restauração ao fim de uma sessão de jogo ou ao fechar o Pavise.
+- Corrigidos vários problemas de restauração no script de resgate.
+- O registro foi organizado, com menos avisos e erros repetidos ou sem utilidade.
 
 ## Alterações na versão 3.3.1.6
 
@@ -104,7 +125,7 @@ Consulte o [guia de testes](tests/README.md) e o [guia do código-fonte](docs/SO
 
 ## Informar um problema
 
-Ao abrir uma [issue](https://github.com/dulaiduwang003/Pavise-Game/issues), inclua as versões do Pavise e do Windows, CPU e GPU, nome do jogo, configurações relevantes e etapas para reproduzir o problema. Os registros de ações mostram o que ocorreu na sessão; os registros de diagnóstico contêm detalhes técnicos.
+Ao abrir uma [issue](https://github.com/dulaiduwang003/Pavise-Game/issues), inclua as versões do Pavise e do Windows, CPU e GPU, nome do jogo, configurações relevantes e etapas para reproduzir o problema. Para incluir os eventos anteriores e posteriores a um aviso ou erro, exporte o registro de diagnóstico completo.
 
 Criado e mantido por [bdth](https://github.com/dulaiduwang003). O projeto é licenciado sob [GNU GPL versão 3 somente](LICENSE); consulte também [NOTICE](NOTICE).
 

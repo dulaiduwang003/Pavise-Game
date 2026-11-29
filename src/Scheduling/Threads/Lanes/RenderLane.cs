@@ -237,6 +237,12 @@ namespace PaviseApp
         {
             LaneJudge laneJudge = new LaneJudge();
             int processedCount = 0;
+            string pinFault = null;
+            Action<string> recordPinFault = detail =>
+            {
+                if (pinFault == null) Logger.Info(detail);
+                pinFault = detail;
+            };
             while (GenAlive(gen))
             {
                 bool pinnedNow;
@@ -255,7 +261,7 @@ namespace PaviseApp
                         }
                     }
                     bool logThis = processedCount == 1 || processedCount >= 5;
-                    if (!IdentifyBatch(pid, creation, gameName, gen, laneJudge, logThis, out pinnedNow))
+                    if (!IdentifyBatch(pid, creation, gameName, gen, laneJudge, logThis, out pinnedNow, recordPinFault))
                     {
                         break;
                     }
@@ -263,12 +269,12 @@ namespace PaviseApp
                     {
                         if (laneJudge.GaveUp)
                         {
-                            GiveUp(pid, creation, gen);
+                            GiveUp(pid, creation, gen, pinFault);
                             break;
                         }
                         if (processedCount >= 5)
                         {
-                            GiveUp(pid, creation, gen);
+                            GiveUp(pid, creation, gen, pinFault);
                             break;
                         }
                         if (!WaitAlive(60000, gen))
@@ -276,6 +282,7 @@ namespace PaviseApp
                             break;
                         }
                     }
+                    else pinFault = null;
                 }
                 else if (!WaitAlive(30000, gen) || !VerifyOnce(pid, creation, gameName, gen, laneJudge))
                 {
@@ -284,7 +291,7 @@ namespace PaviseApp
             }
         }
 
-        private static bool IdentifyBatch(int pid, long creation, string gameName, int gen, LaneJudge judge, bool logThis, out bool pinnedNow)
+        private static bool IdentifyBatch(int pid, long creation, string gameName, int gen, LaneJudge judge, bool logThis, out bool pinnedNow, Action<string> recordPinFault)
         {
             pinnedNow = false;
             int processedCount = 0;
@@ -335,7 +342,7 @@ namespace PaviseApp
                 }
                 if (judge.Observe(best.Tid, best.Share, 0.0) == LaneDecision.Pin)
                 {
-                    switch (TryPin(pid, creation, best, gameName, gen, logThis))
+                    switch (TryPin(pid, creation, best, gameName, gen, logThis, recordPinFault))
                     {
                     case PinOutcome.Pinned:
                         pinnedNow = true;
@@ -359,14 +366,7 @@ namespace PaviseApp
             {
                 if (processedCount >= BatchWindows)
                 {
-                    if (status.Failure == SampleFailure.NoCpuProgress)
-                    {
-                        Logger.Info(SampleFailureText(pid, status));
-                    }
-                    else
-                    {
-                        Logger.Warn(SampleFailureText(pid, status));
-                    }
+                    Logger.Info(SampleFailureText(pid, status));
                 }
                 else if (weakCandidateObserved || candidate.Tid != 0)
                 {
@@ -376,7 +376,7 @@ namespace PaviseApp
             return true;
         }
 
-        private static PinOutcome TryPin(int pid, long creation, Candidate best, string gameName, int gen, bool logThis)
+        private static PinOutcome TryPin(int pid, long creation, Candidate best, string gameName, int gen, bool logThis, Action<string> recordPinFault = null)
         {
 #if PAVISE_SELFTEST
             if (PinCandidateForTest != null)
@@ -384,7 +384,7 @@ namespace PaviseApp
                     return RunPinMutation(gen, () => PinCandidateForTest(pid, creation, best, gen));
 #endif
             lock (ThreadPriorityReservation.Gate)
-            return RunPinMutation(gen, () => TryPinLocked(pid, creation, best, gameName, gen, logThis));
+            return RunPinMutation(gen, () => TryPinLocked(pid, creation, best, gameName, gen, logThis, recordPinFault));
         }
 
         private static PinOutcome RunGenerationMutation(int gen, Func<PinOutcome> action)
@@ -411,7 +411,7 @@ namespace PaviseApp
             });
         }
 
-        private static PinOutcome TryPinLocked(int pid, long creation, Candidate best, string gameName, int gen, bool logThis)
+        private static PinOutcome TryPinLocked(int pid, long creation, Candidate best, string gameName, int gen, bool logThis, Action<string> recordPinFault)
         {
             IntPtr h = Native.OpenThread(3072, false, best.Tid);
             if (h == IntPtr.Zero)
@@ -421,11 +421,11 @@ namespace PaviseApp
                 {
                     if (logThis)
                     {
-                        Logger.Log(() => Lang.T("log.renderlane.changed"));
+                        Logger.Info(() => Lang.T("log.renderlane.changed"));
                     }
                     return PinOutcome.Retryable;
                 }
-                Logger.Log(() => Logger.Format("{0} 系统错误码={1}", "{0} Win32={1}", Lang.T("log.renderlane.7"), lastWin32Error));
+                Logger.Error(() => Logger.Format("{0} 系统错误码={1}", "{0} Win32={1}", Lang.T("log.renderlane.7"), lastWin32Error));
                 return PinOutcome.Fatal;
             }
             try
@@ -438,11 +438,11 @@ namespace PaviseApp
                 {
                     if (logThis)
                     {
-                        Logger.Log(() => Lang.T("log.renderlane.changed"));
+                        Logger.Info(() => Lang.T("log.renderlane.changed"));
                     }
                     return PinOutcome.Retryable;
                 }
-                return TryPinPriorityLocked(pid, creation, best, gameName, gen, logThis, () => Native.GetThreadPriority(h), (int priority) => Native.SetThreadPriority(h, priority));
+                return TryPinPriorityLocked(pid, creation, best, gameName, gen, logThis, () => Native.GetThreadPriority(h), (int priority) => Native.SetThreadPriority(h, priority), recordPinFault);
             }
             finally
             {
@@ -450,7 +450,7 @@ namespace PaviseApp
             }
         }
 
-        private static PinOutcome TryPinPriorityLocked(int pid, long creation, Candidate best, string gameName, int gen, bool logThis, Func<int> readPriority, Func<int, bool> setPriority)
+        private static PinOutcome TryPinPriorityLocked(int pid, long creation, Candidate best, string gameName, int gen, bool logThis, Func<int> readPriority, Func<int, bool> setPriority, Action<string> recordPinFault = null)
         {
             if (!RecoveryAdmissionAllowed(gen)) return PinOutcome.Canceled;
             if (ThreadPriorityReservation.Contains(pid, creation, best.Tid, best.ThreadCreation)) return PinOutcome.Canceled;
@@ -459,7 +459,7 @@ namespace PaviseApp
             {
                 if (logThis)
                 {
-                    Logger.Log(() => Lang.T("log.renderlane.8"));
+                    Logger.Info(() => Lang.T("log.renderlane.8"));
                 }
                 return PinOutcome.Retryable;
             }
@@ -467,17 +467,14 @@ namespace PaviseApp
             {
                 if (logThis)
                 {
-                    Logger.Log(() => Lang.T("log.renderlane.3") + (gameName ?? "?") + Lang.T("log.renderlane.9"));
+                    Logger.Info(() => Lang.T("log.renderlane.3") + (gameName ?? "?") + Lang.T("log.renderlane.9"));
                 }
                 return PinOutcome.Fatal;
             }
             string expected = JournalLine(pid, creation, best.Tid, readPriorityResult);
             if (!SaveJournal(pid, creation, best.Tid, best.ThreadCreation, readPriorityResult))
             {
-                if (logThis)
-                {
-                    Logger.Log(() => Lang.T("log.renderlane.10"));
-                }
+                ReportPinFault(recordPinFault, logThis, () => Lang.T("log.renderlane.10"));
                 return PinOutcome.Retryable;
             }
             BindLaneRecoveryOwner();
@@ -492,10 +489,7 @@ namespace PaviseApp
                 {
                     ClearJournal(expected);
                 }
-                if (logThis)
-                {
-                    Logger.Warn(Lang.T("log.renderlane.11"));
-                }
+                ReportPinFault(recordPinFault, logThis, () => Logger.Text("渲染线程优先级写入失败", "Render-thread priority write failed"));
                 return PinOutcome.Retryable;
             }
             int readPriorityResult2 = readPriority();
@@ -505,10 +499,7 @@ namespace PaviseApp
                 {
                     ClearJournal(expected);
                 }
-                if (logThis)
-                {
-                    Logger.Log(() => Lang.T("log.renderlane.12") + readPriorityResult2 + Lang.T("log.renderlane.13"));
-                }
+                ReportPinFault(recordPinFault, logThis, () => Logger.Format("渲染线程优先级回读不符 读值={0}", "Render-thread priority read-back mismatch value={0}", readPriorityResult2));
                 return PinOutcome.Retryable;
             }
             bool generationChanged = false;
@@ -536,11 +527,11 @@ namespace PaviseApp
                 }
                 if (logThis)
                 {
-                    Logger.Log(() => Lang.T("log.renderlane.14"));
+                    Logger.Info(() => Lang.T("log.renderlane.14"));
                 }
                 return PinOutcome.Canceled;
             }
-            Logger.Log(() => Lang.T("log.renderlane.15") + (gameName ?? "?") + Lang.T("log.renderlane.16") + best.Tid + Lang.T("log.renderlane.17") + (best.Share * 100.0).ToString("F0") + Lang.T("log.renderlane.5") + best.ThreadCount + Lang.T("log.renderlane.18") + readPriorityResult + " " + 2);
+            Logger.Success(() => Lang.T("log.renderlane.15") + (gameName ?? "?") + Lang.T("log.renderlane.16") + best.Tid + Lang.T("log.renderlane.17") + (best.Share * 100.0).ToString("F0") + Lang.T("log.renderlane.5") + best.ThreadCount + Lang.T("log.renderlane.18") + readPriorityResult + " " + 2);
             return PinOutcome.Pinned;
         }
 
@@ -550,6 +541,12 @@ namespace PaviseApp
             lock (sync) recoveryAdmissions.TryGetValue(gen, out admitted);
             try { return admitted == null || admitted(); }
             catch { return false; }
+        }
+
+        private static void ReportPinFault(Action<string> recordPinFault, bool logThis, Func<string> detail)
+        {
+            if (recordPinFault != null) recordPinFault(detail());
+            else if (logThis) Logger.Info(detail);
         }
 
         private static bool VerifyOnce(int pid, long creation, string gameName, int gen, LaneJudge judge)
@@ -585,7 +582,7 @@ namespace PaviseApp
                 }
                 if (!RestoreLaneLocked())
                 {
-                    Logger.Log(() => Lang.T("log.renderlane.21") + laneTidSnapshot + Lang.T("log.renderlane.22"));
+                    Logger.Info(() => Lang.T("log.renderlane.21") + laneTidSnapshot + Lang.T("log.renderlane.22"));
                     GiveUp(pid, creation, gen);
                     return false;
                 }
@@ -604,10 +601,10 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.renderlane.25") + laneTidSnapshot + Lang.T("log.renderlane.26") + best.Tid + Lang.T("log.renderlane.17") + (best.Share * 100.0).ToString("F0") + "%");
+                Logger.Info(() => Lang.T("log.renderlane.25") + laneTidSnapshot + Lang.T("log.renderlane.26") + best.Tid + Lang.T("log.renderlane.17") + (best.Share * 100.0).ToString("F0") + "%");
                 if (judge.GaveUp)
                 {
-                    Logger.Log(() => Lang.T("log.renderlane.27") + (gameName ?? "?") + Lang.T("log.renderlane.28"));
+                    Logger.Error(() => Lang.T("log.renderlane.27") + (gameName ?? "?") + Lang.T("log.renderlane.28"));
                     GiveUp(pid, creation, gen);
                     return false;
                 }
@@ -630,8 +627,9 @@ namespace PaviseApp
             }
         }
 
-        private static void GiveUp(int pid, long creation, int gen)
+        private static void GiveUp(int pid, long creation, int gen, string pinFault = null)
         {
+            bool newlyStopped = false;
             lock (sync)
             {
                 if (!shutdownClosed && gen == laneGen)
@@ -639,9 +637,11 @@ namespace PaviseApp
                     gaveUpPid = pid;
                     gaveUpCreation = creation;
                     string phase;
-                    stoppedPhases.Add(workerPhases.TryGetValue(gen, out phase) ? phase : LanePhase(pid, creation));
+                    newlyStopped = stoppedPhases.Add(workerPhases.TryGetValue(gen, out phase) ? phase : LanePhase(pid, creation));
                 }
             }
+            if (newlyStopped && pinFault != null)
+                Logger.Error(Logger.Format("渲染线程接管已停止 进程编号={0} 原因={1}", "Render-thread takeover stopped pid={0} reason={1}", pid, pinFault));
         }
 
         internal static bool ReleaseExcept(int keepPid, long keepCreation)
@@ -780,7 +780,7 @@ namespace PaviseApp
             }
             else
             {
-                Logger.Log(() => Lang.T("log.renderlane.21") + laneTidSnapshot + Lang.T("log.renderlane.22"));
+                Logger.Info(() => Lang.T("log.renderlane.21") + laneTidSnapshot + Lang.T("log.renderlane.22"));
             }
             return restoreSucceeded;
         }

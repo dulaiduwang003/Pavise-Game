@@ -99,30 +99,48 @@ namespace PaviseApp
                 {
                     return null;
                 }
-                IntPtr intPtr2 = Marshal.AllocHGlobal((int)bytesNeeded);
+                // 测量和读取之间可能有服务启动 结果也可能分页 按续读位置收齐 留余量减少续读
+                uint size = bytesNeeded + 16384u;
+                IntPtr intPtr2 = Marshal.AllocHGlobal((int)size);
                 try
                 {
                     resumeHandle = 0u;
-                    if (!EnumServicesStatusExW(intPtr, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, intPtr2, bytesNeeded, out bytesNeeded, out servicesReturned, ref resumeHandle, null))
-                    {
-                        return null;
-                    }
-                    List<KeyValuePair<string, int>> list = new List<KeyValuePair<string, int>>((int)servicesReturned);
+                    List<KeyValuePair<string, int>> list = new List<KeyValuePair<string, int>>();
                     int sizeOfResult = Marshal.SizeOf(typeof(ENUM_SERVICE_STATUS_PROCESS));
-                    for (uint iterationIndex = 0u; iterationIndex < servicesReturned; iterationIndex++)
+                    for (int page = 0; page < 32; page++)
                     {
-                        ENUM_SERVICE_STATUS_PROCESS eNUM_SERVICE_STATUS_PROCESS = (ENUM_SERVICE_STATUS_PROCESS)Marshal.PtrToStructure(new IntPtr(intPtr2.ToInt64() + iterationIndex * sizeOfResult), typeof(ENUM_SERVICE_STATUS_PROCESS));
-                        string ptrToStringUniResult = Marshal.PtrToStringUni(eNUM_SERVICE_STATUS_PROCESS.ServiceName);
-                        if (!string.IsNullOrEmpty(ptrToStringUniResult))
+                        bool done = EnumServicesStatusExW(intPtr, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE, intPtr2, size, out bytesNeeded, out servicesReturned, ref resumeHandle, null);
+                        if (!done && Marshal.GetLastWin32Error() != ERROR_MORE_DATA)
                         {
-                            list.Add(new KeyValuePair<string, int>(ptrToStringUniResult, (int)eNUM_SERVICE_STATUS_PROCESS.Status.ProcessId));
+                            return null;
+                        }
+                        for (uint iterationIndex = 0u; iterationIndex < servicesReturned; iterationIndex++)
+                        {
+                            ENUM_SERVICE_STATUS_PROCESS eNUM_SERVICE_STATUS_PROCESS = (ENUM_SERVICE_STATUS_PROCESS)Marshal.PtrToStructure(new IntPtr(intPtr2.ToInt64() + iterationIndex * sizeOfResult), typeof(ENUM_SERVICE_STATUS_PROCESS));
+                            string ptrToStringUniResult = Marshal.PtrToStringUni(eNUM_SERVICE_STATUS_PROCESS.ServiceName);
+                            if (!string.IsNullOrEmpty(ptrToStringUniResult))
+                            {
+                                list.Add(new KeyValuePair<string, int>(ptrToStringUniResult, (int)eNUM_SERVICE_STATUS_PROCESS.Status.ProcessId));
+                            }
+                        }
+                        if (done)
+                        {
+                            return list;
+                        }
+                        if (servicesReturned == 0u && bytesNeeded > size)
+                        {
+                            // 单条都放不下 换更大的缓冲区再续读
+                            Marshal.FreeHGlobal(intPtr2);
+                            intPtr2 = IntPtr.Zero;
+                            size = bytesNeeded + 16384u;
+                            intPtr2 = Marshal.AllocHGlobal((int)size);
                         }
                     }
-                    return list;
+                    return null;
                 }
                 finally
                 {
-                    Marshal.FreeHGlobal(intPtr2);
+                    if (intPtr2 != IntPtr.Zero) Marshal.FreeHGlobal(intPtr2);
                 }
             }
             catch

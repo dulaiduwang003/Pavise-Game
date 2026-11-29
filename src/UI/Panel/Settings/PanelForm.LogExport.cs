@@ -10,9 +10,7 @@ namespace PaviseApp
         private async void ExportLogFile(object sender, EventArgs e)
         {
             Control button = sender as Control;
-            bool diagnostics = logDiagnostics;
-            string session = gameMode == null ? "" : gameMode.AutomationSession;
-            string title = Lang.Ui(diagnostics ? "log.export.diagnostics.title" : "log.export.actions.title");
+            string title = Lang.Ui("log.export.diagnostics.title");
             try
             {
                 string destination;
@@ -26,14 +24,14 @@ namespace PaviseApp
                     dialog.CheckPathExists = true;
                     dialog.RestoreDirectory = true;
                     dialog.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                    dialog.FileName = LogExportFileName(diagnostics, DateTime.Now);
+                    dialog.FileName = LogExportFileName(DateTime.Now);
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
                     destination = dialog.FileName;
                 }
                 if (button != null) button.Enabled = false;
-                await Task.Run(delegate { ExportLogSnapshot(destination, diagnostics, session); });
+                await Task.Run(delegate { Logger.ExportTo(destination); });
                 if (!IsDisposed && !Disposing)
-                    PaviseDialog.Info(this, title, Lang.Ui(diagnostics ? "log.export.diagnostics.saved" : "log.export.actions.saved") + "\r\n" + destination);
+                    PaviseDialog.Info(this, title, Lang.Ui("log.export.diagnostics.saved") + "\r\n" + destination);
             }
             catch (Exception error)
             {
@@ -46,15 +44,9 @@ namespace PaviseApp
             }
         }
 
-        private static string LogExportFileName(bool diagnostics, DateTime time)
+        private static string LogExportFileName(DateTime time)
         {
-            return (diagnostics ? "Pavise-Diagnostics-" : "Pavise-Actions-") + time.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".log";
-        }
-
-        private static void ExportLogSnapshot(string destination, bool diagnostics, string session)
-        {
-            if (diagnostics) Logger.ExportTo(destination);
-            else Logger.ExportActionsTo(destination, session);
+            return "Pavise-Diagnostics-" + time.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".log";
         }
     }
 }

@@ -251,7 +251,7 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Warn(Logger.Format("隐私项队列 | {0}", "Privacy queue | {0}", ex.Message));
+                Logger.Info(Logger.Format("隐私项队列 | {0}", "Privacy queue | {0}", ex.Message));
             }
             finally
             {
@@ -380,7 +380,7 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Warn(Logger.Format("隐私项恢复 | {0}", "Privacy restore | {0}", ex.Message));
+                Logger.Info(Logger.Format("隐私项恢复 | {0}", "Privacy restore | {0}", ex.Message));
                 return false;
             }
         }
@@ -419,6 +419,7 @@ namespace PaviseApp
             return Queue("EnvPrivacyServiceV1", delegate
             {
                 bool ready = true, completed = false;
+                Exception failure = null;
                 try
                 {
                     lock (SystemConfigurationGate.Sync)
@@ -448,17 +449,25 @@ namespace PaviseApp
                 catch (Exception ex)
                 {
                     ready = false;
-                    Logger.Warn(Logger.Format("退役系统环境恢复 | {0}", "Retired environment recovery | {0}", ex.Message));
+                    failure = ex;
                 }
                 finally
                 {
+                    bool exhausted;
                     lock (gate)
                     {
                         if (!ready) retiredRecoveryFailures = Math.Min(5, retiredRecoveryFailures + 1);
+                        exhausted = retiredRecoveryFailures == 5;
                         if (ready && completed) retiredRecoveryClean = true;
                         retiredRecoveryAt = DateTime.UtcNow.AddSeconds(ready ? 60 : Math.Min(300, 30 * (1 << retiredRecoveryFailures))).Ticks;
                     }
                     Finish();
+                    if (failure != null)
+                    {
+                        string message = Logger.Format("退役系统环境恢复 | {0}", "Retired environment recovery | {0}", failure.Message);
+                        if (exhausted) Logger.Error(message);
+                        else Logger.Info(message);
+                    }
                 }
             });
         }

@@ -78,13 +78,13 @@ namespace PaviseApp
             if (action != null)
             {
                 string message = action.Title + " | " + Label(State(id));
-                if (result.Succeeded) Logger.Info(message);
-                else Logger.Warn(message);
+                if (state == "stopped") Logger.Error(message);
+                else Logger.Info(message);
             }
             return result.Succeeded;
         }
 
-        private static void ApplyEnvironmentTarget(string id, string target, EnvironmentChangeResult result)
+        private static void ApplyEnvironmentTarget(string id, string target, EnvironmentChangeResult result, string bootKey = null)
         {
             if (ActionFailureStore.IsIsolated(id, target))
             {
@@ -112,7 +112,7 @@ namespace PaviseApp
             {
                 if (id == PerformanceActionCatalog.Quantum && QuantumRecovery.HasLegacyRecords)
                 {
-                    if (!SaveEnvironmentBoot(id))
+                    if (!SaveEnvironmentBoot(bootKey ?? id))
                     {
                         ActionFailureStore.CancelApply(id, target);
                         result.Succeeded = false;
@@ -124,7 +124,7 @@ namespace PaviseApp
                     if (!restored)
                     {
                         ActionFailureStore.CancelApply(id, target);
-                        Logger.Warn(id + " | " + QuantumRecovery.LastFailure);
+                        Logger.Info(id + " | " + QuantumRecovery.LastFailure);
                         result.Succeeded = false;
                         result.RecoveryFailed = true;
                         return;
@@ -136,7 +136,7 @@ namespace PaviseApp
                 if (desired != current)
                 {
                     // 第一次系统写入前 先持久保存恢复上下文
-                    if (!SaveEnvironmentBoot(id))
+                    if (!SaveEnvironmentBoot(bootKey ?? id))
                     {
                         ActionFailureStore.CancelApply(id, target);
                         result.Succeeded = false;
@@ -168,7 +168,7 @@ namespace PaviseApp
                 result.RecoveryFailed |= !RestoreEnvironmentTarget(id, target);
                 result.Succeeded = false;
                 result.Stopped = true;
-                Logger.Warn(id + " | " + error.Message);
+                Logger.Info(id + " | " + error.Message);
             }
         }
 
@@ -216,7 +216,7 @@ namespace PaviseApp
             catch (Exception error)
             {
                 result.Succeeded = false;
-                Logger.Warn(id + " | " + error.Message);
+                Logger.Info(id + " | " + error.Message);
             }
         }
 
@@ -244,7 +244,7 @@ namespace PaviseApp
                 catch (Exception error)
                 {
                     result.Succeeded = false;
-                    Logger.Warn(id + " | " + error.Message);
+                    Logger.Info(id + " | " + error.Message);
                 }
             }
             return true;

@@ -392,7 +392,7 @@ namespace PaviseApp
                     lastAction = Lang.F("lol.act.cleaned", lolCleanupResult.Count.ToString());
                     lastError = "";
                     lastActionUtc = utcNow2;
-                    Logger.Log(() => Logger.Format("英雄联盟专栏：自动精准净化 {0} 个附加进程", "League tab: automatic precise cleanup of {0} add-on processes", lolCleanupResult.Count));
+                    Logger.Success(() => Logger.Format("英雄联盟专栏：自动精准净化 {0} 个附加进程", "League tab: automatic precise cleanup of {0} add-on processes", lolCleanupResult.Count));
                 }
                 if (!cleanupLimitReached)
                 {

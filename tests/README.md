@@ -28,7 +28,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Run-PublicTests.ps
 | `SourceCleanup` | 自动动作状态翻译、键盘导航与动画准入 | 产品源码、内存设置与未显示的控件，不启动应用入口 |
 | `ChineseLogs` | 中、英和巴西葡萄牙语界面下的日志写入约定、新旧格式兼容、会话归属、告警级别和进程名及路径保留 | 产品源码、临时内存设置与测试目录日志，不启动应用或原生工作线程 |
 | `PortugueseLanguage` | 巴西葡萄牙语选择与恢复、界面翻译和格式占位符 | 本地化源码和内存设置 |
-| `PortugueseIntegration` | 巴西葡萄牙语界面、AI 调优文本与动作视图，诊断文本及动作导出保留原有约定 | 产品源码、临时内存设置和合成日志，不启动应用入口 |
+| `PortugueseIntegration` | 巴西葡萄牙语界面、AI 调优文本、诊断记录的会话归属、告警级别与进程标识 | 产品源码、临时内存设置和合成日志，不启动应用入口 |
 
 各入口也可以单独运行，例如：
 

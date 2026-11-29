@@ -31,6 +31,7 @@ namespace PaviseApp
         private static readonly Dictionary<string, CacheEntry> Cache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
 
         private static readonly LinkedList<string> Recency = new LinkedList<string>();
+        private static int cacheRevision;
 
         private sealed class CachedCoverPath
         {
@@ -81,40 +82,75 @@ namespace PaviseApp
             {
                 return null;
             }
+            Lease cached;
+            int revision;
             lock (Gate)
             {
-                CacheEntry entry;
-                if (Cache.TryGetValue(coverPathResult, out entry))
-                {
-                    Recency.Remove(entry.Position);
-                    Recency.AddFirst(entry.Position);
-                }
-                else
-                {
-                    Bitmap value = null;
-                    try
-                    {
-                        try
-                        {
-                            if (File.Exists(coverPathResult)) value = ReadCover(coverPathResult);
-                        }
-                        catch (Exception error)
-                        {
-                            if (!IsFileOrImageError(error)) throw;
-                        }
-                        entry = AddCached(coverPathResult, value);
-                        value = null;
-                    }
-                    finally
-                    {
-                        if (value != null) value.Dispose();
-                    }
-                }
-                if (entry.Image == null) return null;
-                var lease = new Lease(entry);
-                entry.Borrowers++;
-                return lease;
+                if (TryBorrowCached(coverPathResult, out cached)) return cached;
+                revision = cacheRevision;
             }
+            Bitmap value = null;
+            try
+            {
+                try
+                {
+                    if (File.Exists(coverPathResult)) value = ReadCover(coverPathResult);
+                }
+                catch (Exception error)
+                {
+                    if (!IsFileOrImageError(error)) throw;
+                }
+                lock (Gate)
+                {
+                    if (TryBorrowCached(coverPathResult, out cached)) return cached;
+                    if (revision != cacheRevision)
+                    {
+                        // A concurrent update detached this read from the cache
+                        if (value == null) return null;
+                        var detached = new CacheEntry { Image = value };
+                        cached = Borrow(detached);
+                    }
+                    else
+                    {
+                        CacheEntry entry = AddCached(coverPathResult, value);
+                        value = null;
+                        return Borrow(entry);
+                    }
+                    value = null;
+                    return cached;
+                }
+            }
+            finally
+            {
+                if (value != null) value.Dispose();
+            }
+        }
+
+        internal static bool TryAcquireCached(GameProfile profile, out Lease lease)
+        {
+            string path = CoverPath(profile);
+            lease = null;
+            if (path == null) return true;
+            lock (Gate) return TryBorrowCached(path, out lease);
+        }
+
+        private static bool TryBorrowCached(string path, out Lease lease)
+        {
+            CacheEntry entry;
+            lease = null;
+            if (!Cache.TryGetValue(path, out entry)) return false;
+            Recency.Remove(entry.Position);
+            Recency.AddFirst(entry.Position);
+            lease = Borrow(entry);
+            return true;
+        }
+
+        private static Lease Borrow(CacheEntry entry)
+        {
+            if (entry.Image == null) return null;
+            var lease = new Lease(entry);
+            entry.Borrowers++;
+            return lease;
         }
 
         public static bool HasCustom(GameProfile profile)
@@ -162,6 +198,7 @@ namespace PaviseApp
                     }
                     combinedPath = null;
                     persisted = true;
+                    cacheRevision++;
                     Invalidate(coverPathResult);
                     AddCached(coverPathResult, bitmap);
                     bitmap = null;
@@ -218,6 +255,7 @@ namespace PaviseApp
                 try
                 {
                     File.Delete(coverPathResult);
+                    cacheRevision++;
                     Invalidate(coverPathResult);
                     return true;
                 }
@@ -251,6 +289,7 @@ namespace PaviseApp
             }
             lock (Gate)
             {
+                cacheRevision++;
                 Invalidate(coverPathResult);
             }
         }
@@ -259,6 +298,7 @@ namespace PaviseApp
         {
             lock (Gate)
             {
+                cacheRevision++;
                 foreach (CacheEntry entry in Cache.Values)
                 {
                     entry.Cached = false;
@@ -360,7 +400,8 @@ namespace PaviseApp
         private static Bitmap ReadCover(string path)
         {
             byte[] rawBytes;
-            using (FileStream fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            // 后台读取在缓存锁外 允许同时更换或重置封面 读到的旧内容由缓存修订号丢弃
+            using (FileStream fileStream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
             {
                 if (fileStream.Length < 10)
                 {

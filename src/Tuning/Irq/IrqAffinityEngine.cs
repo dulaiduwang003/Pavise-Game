@@ -147,11 +147,11 @@ namespace PaviseApp
                         object value = ((registryKey == null) ? null : registryKey.GetValue("MSISupported"));
                         if (value == null)
                         {
-                            Logger.Log(() => Lang.T("log.irqaffinityengine.1") + deviceId + Lang.T("log.irqaffinityengine.2"));
+                            Logger.Info(() => Lang.T("log.irqaffinityengine.1") + deviceId + Lang.T("log.irqaffinityengine.2"));
                         }
                         else if (Convert.ToInt64(value) == 0)
                         {
-                            Logger.Log(() => Lang.T("log.irqaffinityengine.1") + deviceId + Lang.T("log.irqaffinityengine.3"));
+                            Logger.Info(() => Lang.T("log.irqaffinityengine.1") + deviceId + Lang.T("log.irqaffinityengine.3"));
                         }
                     }
                 }
@@ -187,7 +187,7 @@ namespace PaviseApp
             ReportMsiState(deviceIds);
             if (deviceIds == null || deviceIds.Count == 0)
             {
-                Logger.Log(() => logPrefix + Lang.T("log.irqaffinityengine.4"));
+                Logger.Info(() => logPrefix + Lang.T("log.irqaffinityengine.4"));
                 return false;
             }
             List<Target> list = BuildTargets(deviceIds);
@@ -210,7 +210,7 @@ namespace PaviseApp
             {
                 LastResult.Failed = deviceIds.Count;
                 LastResult.Failure = Lang.T("irq.write.journalfailed");
-                Logger.Log(() => logPrefix + Lang.T("log.irqaffinityengine.8"));
+                Logger.Error(() => logPrefix + Lang.T("log.irqaffinityengine.8"));
                 return false;
             }
             object policyValue = PolicySpecifiedProcessors;
@@ -239,7 +239,7 @@ namespace PaviseApp
                     {
                         list4.Add(t.DeviceId);
                     }
-                    Logger.Log(() => logPrefix + t.DeviceId + " " + LastResult.Describe());
+                    Logger.Info(() => logPrefix + t.DeviceId + " " + LastResult.Describe());
                 }
             }
             if (!anyTargetApplied)
@@ -303,12 +303,12 @@ namespace PaviseApp
                 LastResult.RollbackFailed += list5.Count;
                 LastResult.RolledBack += list3.Count - list5.Count;
                 LastResult.Failure = Lang.T("irq.write.journalfailed");
-                Logger.Log(() => logPrefix + Lang.T("log.irqaffinityengine.9"));
+                Logger.Error(() => logPrefix + Lang.T("log.irqaffinityengine.9"));
                 return false;
             }
             if (list3.Count > 0)
             {
-                Logger.Log(() => logPrefix + Lang.T("log.irqaffinityengine.10") + list3.Count + Lang.T("log.irqaffinityengine.11") + Lang.T("log.irqaffinityengine.12") + preferredMask.ToString("X") + " " + Lang.T("log.irqaffinityengine.14"));
+                Logger.Warn(() => logPrefix + Lang.T("log.irqaffinityengine.10") + list3.Count + Lang.T("log.irqaffinityengine.11") + Lang.T("log.irqaffinityengine.12") + preferredMask.ToString("X") + " " + Lang.T("log.irqaffinityengine.14"));
             }
             if (LastResult.Failed == 0)
             {
@@ -580,11 +580,14 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                Logger.Log(() => logPrefix + Lang.T("log.irqaffinityengine.22") + processedCount + Lang.T("log.irqaffinityengine.23"));
+                if (processedCount > 0)
+                    Logger.Warn(() => logPrefix + Lang.T("log.irqaffinityengine.22") + processedCount + Lang.T("log.irqaffinityengine.23"));
             }
             else
             {
-                Logger.Log(() => logPrefix + Lang.T("log.irqaffinityengine.24") + list2.Count + Lang.T("log.irqaffinityengine.25"));
+                Func<string> summary = () => logPrefix + Lang.T("log.irqaffinityengine.24") + list2.Count + Lang.T("log.irqaffinityengine.25");
+                if (list2.Count > 0) Logger.Warn(summary);
+                else Logger.Info(summary);
             }
             return disableSucceeded;
         }

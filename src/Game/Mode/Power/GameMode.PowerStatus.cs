@@ -8,8 +8,9 @@ namespace PaviseApp
         internal struct PowerPlanStatusSnapshot
         {
             internal readonly string State, Detail;
-            internal PowerPlanStatusSnapshot(string state, string detail)
-            { State = state; Detail = detail; }
+            internal readonly bool CorruptReceiptBlocked;
+            internal PowerPlanStatusSnapshot(string state, string detail, bool corruptReceiptBlocked = false)
+            { State = state; Detail = detail; CorruptReceiptBlocked = corruptReceiptBlocked; }
         }
 
         internal string PowerPlanExecutionState
@@ -34,7 +35,7 @@ namespace PaviseApp
                         && !PowerMaintenance.NotificationPending
                         && LaptopPerformance.PowerGeneration == Volatile.Read(ref powerSessionGen)
                         ? "applied" : "unverified";
-                return new PowerPlanStatusSnapshot(state, PowerPlanFailureDetail(state, execution));
+                return new PowerPlanStatusSnapshot(state, PowerPlanFailureDetail(state, execution), execution.Stopped && execution.CorruptReceipt);
             }
         }
 
@@ -43,6 +44,12 @@ namespace PaviseApp
             lock (sync)
             {
                 PowerPlanStatusSnapshot snapshot = ReadPowerPlanStatus();
+                if (!snapshot.CorruptReceiptBlocked) corruptPowerReceiptLogged = false;
+                else if (!corruptPowerReceiptLogged && planSwitch && !PowerPlan.NoSwitchSelected)
+                {
+                    corruptPowerReceiptLogged = true;
+                    Logger.ErrorFormat("电源计划回执损坏，应用已封锁 {0}", "Power plan apply blocked by a corrupt receipt {0}", snapshot.Detail);
+                }
                 RecordAutomationSnapshot("PowerPlanOn", snapshot.State, snapshot.Detail);
             }
         }

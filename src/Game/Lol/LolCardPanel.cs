@@ -23,6 +23,11 @@ namespace PaviseApp
 
         private readonly Toggle swHeadless;
 
+        // 压制家族进程 逐游戏设置 状态和点击交给游戏库面板
+        private readonly Toggle swFamily;
+
+        private bool familyVisible;
+
         private readonly System.Windows.Forms.Timer tick;
 
         private readonly ToolTip tips = new ToolTip();
@@ -71,8 +76,14 @@ namespace PaviseApp
         {
             get
             {
-                return base.ClientSize.Width < Theme.S(560);
+                return Compact(base.ClientSize.Width);
             }
+        }
+
+        // 多一个开关后一行要更宽才放得下
+        private bool Compact(int width)
+        {
+            return width < Theme.S(familyVisible ? 700 : 560);
         }
 
         public LolCardPanel(LolOptimizationService svc)
@@ -108,6 +119,15 @@ namespace PaviseApp
             {
                 service.HeadlessEnabled = swHeadless.Checked;
             });
+            swFamily = MakeToggle(false, delegate
+            {
+                // 开关先退回原状 实际状态由面板核对和确认后再刷新进来
+                swFamily.SetSilently(!swFamily.Checked);
+                Action request = FamilyToggleRequested;
+                if (request != null && IsHandleCreated) BeginInvoke(request);
+            });
+            swFamily.Visible = false;
+            swFamily.AccessibleName = Lang.T("lib.family.suppress");
             swCleanup.AccessibleName = Lang.T("col.cleanup");
             swHeadless.AccessibleName = Lang.T("col.headless");
             tips.SetToolTip(swCleanup, Lang.T("col.cleanup.tip"));
@@ -146,7 +166,19 @@ namespace PaviseApp
 
         public override int PreferredHeightForWidth(int width)
         {
-            return Theme.S((width < Theme.S(560)) ? 208 : 98);
+            return Theme.S(Compact(width) ? (familyVisible ? 242 : 208) : 98);
+        }
+
+        internal override void SetFamilyOption(bool visible, bool on, bool enabled, string tip)
+        {
+            bool layoutChanged = familyVisible != visible;
+            familyVisible = visible;
+            swFamily.Visible = visible;
+            swFamily.SetSilently(visible && on);
+            swFamily.Enabled = enabled;
+            tips.SetToolTip(swFamily, tip ?? "");
+            if (layoutChanged) PerformLayout();
+            Invalidate();
         }
 
         public override void SetSurface(Color value)
@@ -226,7 +258,7 @@ namespace PaviseApp
         protected override void OnLayout(LayoutEventArgs levent)
         {
             base.OnLayout(levent);
-            if (swHeadless == null || btnDelete == null)
+            if (swHeadless == null || swFamily == null || btnDelete == null)
             {
                 return;
             }
@@ -239,7 +271,8 @@ namespace PaviseApp
                 btnRestore.SetBounds(width2 + scaledDimension, Theme.S(46), Math.Max(1, width - width2 - scaledDimension), Theme.S(30));
                 swCleanup.Location = new Point(Math.Max(0, width - swCleanup.Width), Theme.S(90));
                 swHeadless.Location = new Point(Math.Max(0, width - swHeadless.Width), Theme.S(124));
-                btnDelete.SetBounds(0, Theme.S(160), width, Theme.S(30));
+                swFamily.Location = new Point(Math.Max(0, width - swFamily.Width), Theme.S(158));
+                btnDelete.SetBounds(0, Theme.S(familyVisible ? 194 : 160), width, Theme.S(30));
                 return;
             }
             PillButton[] pillButtonItems = new PillButton[3] { btnClean, btnRestore, btnDelete };
@@ -270,6 +303,11 @@ namespace PaviseApp
             }
             scaledDimension4 += LabelWidth(Lang.T("col.headless")) + Theme.S(8);
             swHeadless.Location = new Point(scaledDimension4, scaledDimension3 + Theme.S(4));
+            if (familyVisible)
+            {
+                scaledDimension4 += swHeadless.Width + Theme.S(22) + LabelWidth(Lang.T("lib.family.suppress")) + Theme.S(8);
+                swFamily.Location = new Point(scaledDimension4, scaledDimension3 + Theme.S(4));
+            }
         }
 
         private static int LabelWidth(string text)
@@ -342,6 +380,10 @@ namespace PaviseApp
                     TextRenderer.DrawText(graphics, Lang.T("col.cleanup"), font2, new Rectangle(Theme.S(4), swCleanup.Top, Math.Max(1, swCleanup.Left - Theme.S(12)), swCleanup.Height), swCleanup.Enabled ? Theme.Fg : Theme.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 }
                 TextRenderer.DrawText(graphics, Lang.T("col.headless"), font2, new Rectangle(Theme.S(4), swHeadless.Top, Math.Max(1, swHeadless.Left - Theme.S(12)), swHeadless.Height), swHeadless.Enabled ? Theme.Fg : Theme.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                if (familyVisible)
+                {
+                    TextRenderer.DrawText(graphics, Lang.T("lib.family.suppress"), font2, new Rectangle(Theme.S(4), swFamily.Top, Math.Max(1, swFamily.Left - Theme.S(12)), swFamily.Height), swFamily.Enabled ? Theme.Fg : Theme.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                }
                 return;
             }
             if (swCleanup.Visible)
@@ -350,6 +392,10 @@ namespace PaviseApp
             }
             int rightOffset2 = (swCleanup.Visible ? (swCleanup.Right + Theme.S(22)) : Theme.S(4));
             TextRenderer.DrawText(graphics, Lang.T("col.headless"), font2, new Rectangle(rightOffset2, scaledDimension2 - Theme.S(10), LabelWidth(Lang.T("col.headless")) + 2, Theme.S(20)), swHeadless.Enabled ? Theme.Fg : Theme.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (familyVisible)
+            {
+                TextRenderer.DrawText(graphics, Lang.T("lib.family.suppress"), font2, new Rectangle(swHeadless.Right + Theme.S(22), scaledDimension2 - Theme.S(10), LabelWidth(Lang.T("lib.family.suppress")) + 2, Theme.S(20)), swFamily.Enabled ? Theme.Fg : Theme.Faint, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
         }
 
         private static int DrawCell(Graphics g, int x, int cy, int limit, Font capFont, Font valFont, string cap, string val, Color valColor)
@@ -471,9 +517,10 @@ namespace PaviseApp
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log(() => Logger.Format("英雄联盟增强 读取状态失败 {0}", "League enhancement: reading state failed {0}", ex.Message));
+                    Logger.RepeatedInfo("lol-card-status", Logger.Format("英雄联盟增强 读取状态失败 {0}", "League enhancement: reading state failed {0}", ex.Message));
                     return;
                 }
+                Logger.RepeatedRecovered("lol-card-status");
                 last = snapshot;
                 swCleanup.SetSilently(snapshot.CleanupEnabled);
                 swHeadless.SetSilently(snapshot.HeadlessEnabled);
@@ -758,7 +805,12 @@ namespace PaviseApp
                         LolAddonCleaner.OperationResult operationResult = LolAddonCleaner.Delete(root);
                         success = operationResult.Success;
                         message = operationResult.Message;
-                        Logger.Log(() => Logger.Format("英雄联盟附加层删除 {0}", "League add-on layer removal {0}", message));
+                        string line = Logger.Format("英雄联盟附加层删除 {0}", "League add-on layer removal {0}", message);
+                        if (success) Logger.Success(line);
+                        else if (operationResult.Changed) Logger.Warn(line);
+                        else if (operationResult.FailedCount > operationResult.MissingCount + operationResult.BlockedCount) Logger.Error(line);
+                        else if (operationResult.BlockedCount > 0) Logger.Warn(line);
+                        else Logger.Info(line);
                     }
                     catch (Exception ex)
                     {

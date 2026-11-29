@@ -1,5 +1,6 @@
 #if PAVISE_SELFTEST
 using System;
+using System.IO;
 using System.Reflection;
 using System.Threading;
 namespace PaviseApp
@@ -119,6 +120,24 @@ namespace PaviseApp
    for(int i=0;i<10;i++)lease.Update(false,TimeSpan.FromDays(13+i).Ticks);
    Check(release==settledReleases+3&&lease.HasResidue,"new ownership reused exhausted old recovery episode");
   }
+  static void TimerRecoveryLogs(){
+   Fresh();
+   string previousPath=Logger.LogPath;
+   int previousLanguage=Lang.Cur;
+   Logger.LogPath=Path.Combine(Path.GetDirectoryName(typeof(TimerRetryBoundaryChecks).Assembly.Location),"timer-recovery.log");
+   try{
+    Logger.Clear(); Logger.WritesEnabled=true; Lang.Cur=Lang.English;
+    var timer=new TimerModeController{Boot=()=>BootId,TickOwned=()=>true,TickRestore=()=>false,GlobalOwned=()=>true,GlobalRestore=()=>false};
+    long now=TimeSpan.TicksPerDay;
+    for(int i=0;i<2;i++){timer.Sync(false,22621,now);now+=TimeSpan.TicksPerMinute*5;}
+    Check(File.ReadAllText(Logger.LogPath).Length==0,"Timer restore attempts logged a terminal failure early");
+    for(int i=0;i<5;i++){timer.Sync(false,22621,now);now+=TimeSpan.TicksPerMinute*5;}
+    string[] lines=File.ReadAllLines(Logger.LogPath);
+    Check(lines.Length==2&&Array.Exists(lines,x=>x.Contains("FAIL Timer restore budget exhausted: AutoTimerTick; restore receipt retained"))&&
+      Array.Exists(lines,x=>x.Contains("FAIL Timer restore budget exhausted: AutoGlobalTimer; restore receipt retained")),
+      "Timer owners must each log exactly one terminal recovery failure and retain their receipts");
+   }finally{Logger.WritesEnabled=false;Logger.LogPath=previousPath;Lang.Cur=previousLanguage;}
+  }
   static void RecoveryRouteReports(){
    Fresh();var f=new Fixture{Error=new NotSupportedException(),RestoreFails=true};var timer=f.Controller();long now=DateTime.UtcNow.Ticks;
    using(var trace=new RecoveryAttemptTrace()){timer.Sync(true,22621,now);Check(trace.Reported&&trace.Next==Due(timer),"timer actual failure did not report its deadline");}
@@ -170,7 +189,7 @@ namespace PaviseApp
    }finally{VbsTweak.DisableForTest=null;VbsTweak.RestoreForTest=null;VbsTweak.BcdForTest=null;VbsTweak.BcdStartForTest=null;Fresh();}
    Console.WriteLine("PASS vbs disable restore and bcdedit refuse without injected doubles");
   }
-  static int Main(){try{RecoveryRouteReports();StoreCycles();HistoryAndIntent();RecoveryCycles();TimerStages();LeaseStages();TickRestoreRefusal();VbsRefusal();Console.WriteLine("PASS automatic timer/store boundaries assertions="+checks+" transient_settings=true native_mutations=0 product_startup=0");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+  static int Main(){try{RecoveryRouteReports();StoreCycles();HistoryAndIntent();RecoveryCycles();TimerStages();TimerRecoveryLogs();LeaseStages();TickRestoreRefusal();VbsRefusal();Console.WriteLine("PASS automatic timer/store boundaries assertions="+checks+" transient_settings=true native_mutations=0 product_startup=0");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
  }
 }
 #endif

@@ -48,7 +48,8 @@ namespace PaviseApp
                 bool applySucceeded = values[0].Apply(0);
                 bool applySucceeded2 = values[1].Apply(0);
                 active = applySucceeded && applySucceeded2;
-                Logger.Log(() => active ? Lang.T("log.gamedvr.1") : (applySucceeded ? Lang.T("log.gamedvr.2") : Lang.T("log.gamedvr.3")));
+                if (active) Logger.Success(() => Lang.T("log.gamedvr.1"));
+                else Logger.Info(() => Lang.T(applySucceeded ? "log.gamedvr.2" : "log.gamedvr.3"));
                 return active;
             }
         }
@@ -71,7 +72,7 @@ namespace PaviseApp
                 bool secondRestored = !values[1].HasBackup || values[1].Restore();
                 if (hasResidue && firstRestored && secondRestored)
                 {
-                    Logger.Log(() => Lang.T("log.gamedvr.4"));
+                    Logger.Success(() => Lang.T("log.gamedvr.4"));
                 }
                 active = false;
                 return !HasResidue;

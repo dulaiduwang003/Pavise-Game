@@ -76,7 +76,9 @@ namespace PaviseApp
             budget.Failures++;
             budget.NotBefore = budget.Failures >= 8 ? DateTime.MaxValue.Ticks : DateTime.UtcNow.AddSeconds(30).Ticks;
             ReportBackgroundJournalBudget(phase, budget);
-            Logger.Log(() => Logger.Format("后台压制日志：阶段={0} 尝试={1}/8；保留日志债务", "Suppression background journal: phase={0} attempt={1}/8; journal debt retained", phase, budget.Failures));
+            string message = Logger.Format("后台压制日志：阶段={0} 尝试={1}/8；保留日志债务", "Suppression background journal: phase={0} attempt={1}/8; journal debt retained", phase, budget.Failures);
+            if (budget.Failures == 8) Logger.Error(message);
+            else Logger.Info(message);
             return false;
         }
 

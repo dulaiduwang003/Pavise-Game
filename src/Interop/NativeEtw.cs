@@ -8,17 +8,17 @@ namespace PaviseApp
     // 完整采集和渲染规则采集的原生前置处理 源码见 src/Native/PaviseEtw.cpp
     // 正式构建由 build.cmd 把原生代码链进 Pavise.exe
     // 测试构建由 NativeImageFile 落盘核对并加载内嵌镜像
-    // 线程提优的轻量回退由 C# 直接处理
     internal static class NativeEtw
     {
         internal const string FileName = "PaviseEtw.dll";
-        internal const int Abi = 5;
+        internal const int Abi = 7;
 
         internal const byte KindSwitch = 1, KindReady = 2, KindPresent = 3, KindOrderReversed = 4,
-            KindSwitchShort = 5, KindReadyShort = 6;
-        internal const int FaultNone = 0, FaultSystemEvents = 1, FaultCpu = 2, FaultMemory = 3, FaultReader = 4, FaultRecords = 5;
+            KindSwitchShort = 5, KindReadyShort = 6, KindDxgKrnlPresent = 7;
+        internal const int FaultNone = 0, FaultSystemEvents = 1, FaultCpu = 2, FaultMemory = 3, FaultReader = 4, FaultRecords = 5,
+            FaultProcesses = 6, FaultLayout = 7;
 
-        // 以下四个结构和 PaviseEtw.cpp 一一对应 加载时按 PvEtwLayout 报回的大小核对
+        // 以下五个结构和 PaviseEtw.cpp 一一对应 加载时按 PvEtwLayout 报回的大小核对
         [StructLayout(LayoutKind.Sequential)]
         internal struct Config
         {
@@ -27,7 +27,7 @@ namespace PaviseApp
             internal IntPtr Threads, ConsumerCpuMs, ReadProperty;
             internal int ThreadCount, EmergencySystemEvents, CpuCheckInterval, LayoutObservation;
             internal double EmergencyCaptureCpuMs, CallerCpuBeforeEvents;
-            internal int EmergencyRecords, PresenterOnly;
+            internal int EmergencyRecords, PresenterOnly, ProcessCounts, Reserved;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -54,7 +54,16 @@ namespace PaviseApp
         [StructLayout(LayoutKind.Sequential)]
         internal struct Stats
         {
-            internal int Size, Count, Switches, Fault, Records, Presents, Blocks, BlockRecords;
+            internal int Size, Count, Switches, Fault, Records, Presents, Blocks, BlockRecords, DxgKrnlEvents, Processes, TestPresents;
+        }
+
+        // 进程计数模式的一行 各来源分开计 内核 Present 另按 hWindow 记帧 WindowsUsed 超过 4 表示窗口没记全
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct ProcessCount
+        {
+            internal int Pid, Dxgi, D3d9, KernelPresent, KernelHistory, KernelDetailed, Tests, WindowsUsed;
+            internal ulong Window0, Window1, Window2, Window3;
+            internal int WindowFrames0, WindowFrames1, WindowFrames2, WindowFrames3;
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AbiFunction();
@@ -67,6 +76,7 @@ namespace PaviseApp
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate IntPtr BlockFunction(IntPtr handle, int index);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate IntPtr DataFunction(IntPtr handle);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int SeedFunction(IntPtr handle, int count);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int ProcessCountsFunction(IntPtr handle, [Out] ProcessCount[] rows, int capacity);
         // 原生回调每 4096 个事件经它读一次消费线程 CPU 和托管处理用同一个读数来源
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate double CpuFunction();
         // 测试替换了 ProcessTrace 时 由托管代码把事件交给原生回调
@@ -83,6 +93,7 @@ namespace PaviseApp
             internal BlockFunction Block;
             internal DataFunction Presents;
             internal SeedFunction SeedCount;
+            internal ProcessCountsFunction ProcessCounts;
             internal EventFunction Deliver;
         }
 
@@ -236,15 +247,18 @@ namespace PaviseApp
                 ReadStats = Export<StatsFunction>(module, "PvEtwStats"),
                 Block = Export<BlockFunction>(module, "PvEtwBlock"),
                 Presents = Export<DataFunction>(module, "PvEtwPresents"),
-                SeedCount = Export<SeedFunction>(module, "PvEtwSeedCount") };
+                SeedCount = Export<SeedFunction>(module, "PvEtwSeedCount"),
+                ProcessCounts = Export<ProcessCountsFunction>(module, "PvEtwProcessCounts") };
             if (abi == null || layout == null || callback == null || loaded.Create == null || loaded.Fault == null || loaded.Stop == null
-                || loaded.Destroy == null || loaded.ReadStats == null || loaded.Block == null || loaded.Presents == null || loaded.SeedCount == null)
+                || loaded.Destroy == null || loaded.ReadStats == null || loaded.Block == null || loaded.Presents == null || loaded.SeedCount == null
+                || loaded.ProcessCounts == null)
             { reason = LoadReason("原生组件缺少导出函数", "native component is missing exported functions"); return null; }
             int version = abi();
             if (version != Abi) { reason = LoadReason("原生组件接口版本 " + version + " 与程序的 " + Abi + " 不符", "native component interface version " + version + " vs program " + Abi + " (mismatch)"); return null; }
-            var sizes = new int[4];
-            if (layout(sizes, sizes.Length) != 4 || sizes[0] != Marshal.SizeOf(typeof(Config)) || sizes[1] != Marshal.SizeOf(typeof(Record))
-                || sizes[2] != Marshal.SizeOf(typeof(PresentRecord)) || sizes[3] != Marshal.SizeOf(typeof(Stats)))
+            var sizes = new int[5];
+            if (layout(sizes, sizes.Length) != 5 || sizes[0] != Marshal.SizeOf(typeof(Config)) || sizes[1] != Marshal.SizeOf(typeof(Record))
+                || sizes[2] != Marshal.SizeOf(typeof(PresentRecord)) || sizes[3] != Marshal.SizeOf(typeof(Stats))
+                || sizes[4] != Marshal.SizeOf(typeof(ProcessCount)))
             { reason = LoadReason("原生组件结构布局与程序不符", "native component struct layout does not match the program"); return null; }
             loaded.Callback = callback();
             if (loaded.Callback == IntPtr.Zero) { reason = LoadReason("原生组件没有事件回调", "native component has no event callback"); return null; }
@@ -335,11 +349,58 @@ namespace PaviseApp
                 IntPtr created = loaded.Create(ref config);
                 if (created == IntPtr.Zero) { failure = Logger.Text("原生事件处理拒绝了采集参数或内存不足", "native event processing rejected the capture parameters or ran out of memory"); return null; }
                 capture.handle = created;
-                lock (live) live.Add(capture);
+                try { lock (live) live.Add(capture); }
+                catch { loaded.Destroy(created); capture.handle = IntPtr.Zero; throw; }
                 failure = null;
                 return capture;
             }
             finally { pin.Free(); }
+        }
+
+        // 渲染探测用的进程计数 不跟踪线程 窗口是整个会话
+        internal static NativeEtwCapture CreateProcessCounter(Func<double> consumerCpuMs, Delegate propertyReader, out string failure)
+        {
+            NativeEtw.Api loaded = NativeEtw.Loaded;
+            if (loaded == null) { failure = Logger.Format("原生事件处理不可用：{0}", "Native event processing unavailable: {0}", NativeEtw.Status); return null; }
+            if (consumerCpuMs == null || propertyReader == null) { failure = Logger.Text("原生事件处理参数缺失", "native event processing arguments missing"); return null; }
+            var capture = new NativeEtwCapture(loaded, delegate
+            {
+                try { return consumerCpuMs(); }
+                catch (Exception) { return double.NegativeInfinity; }
+            }, propertyReader);
+            var config = new NativeEtw.Config {
+                Size = Marshal.SizeOf(typeof(NativeEtw.Config)), Begin = 0, End = long.MaxValue,
+                ConsumerCpuMs = Marshal.GetFunctionPointerForDelegate(capture.cpu),
+                ReadProperty = Marshal.GetFunctionPointerForDelegate(capture.property),
+                EmergencySystemEvents = FrameCoordinationSampler.EmergencySystemEvents,
+                CpuCheckInterval = FrameCoordinationSampler.CpuCheckInterval,
+                EmergencyCaptureCpuMs = FrameCoordinationSampler.EmergencyCaptureCpuMs,
+                CallerCpuBeforeEvents = double.NaN, EmergencyRecords = 1, ProcessCounts = 1 };
+            IntPtr created = loaded.Create(ref config);
+            if (created == IntPtr.Zero) { failure = Logger.Text("原生事件处理拒绝了采集参数或内存不足", "native event processing rejected the capture parameters or ran out of memory"); return null; }
+            capture.handle = created;
+            try { lock (live) live.Add(capture); }
+            catch { loaded.Destroy(created); capture.handle = IntPtr.Zero; throw; }
+            failure = null;
+            return capture;
+        }
+
+        // 只在消费线程退出后 Release 之前读取 原生已作废时只返回统计
+        internal bool ReadProcessCounts(out NativeEtw.Stats stats, out NativeEtw.ProcessCount[] rows)
+        {
+            stats = new NativeEtw.Stats { Size = Marshal.SizeOf(typeof(NativeEtw.Stats)) };
+            rows = null;
+            lock (gate)
+            {
+                if (handle == IntPtr.Zero || !consumerReturned || released || api.ReadStats(handle, ref stats) != 1 || stats.Processes < 0) return false;
+                if (stats.Fault != NativeEtw.FaultNone) return true;
+                var buffer = new NativeEtw.ProcessCount[stats.Processes];
+                if (buffer.Length == 0) { rows = buffer; return true; }
+                int written = api.ProcessCounts(handle, buffer, buffer.Length);
+                if (written != buffer.Length) return false;
+                rows = buffer;
+                return true;
+            }
         }
 
         // 采集等待期间轮询 原生应急停止后可以提前收工
@@ -379,6 +440,8 @@ namespace PaviseApp
             {
                 if (handle == IntPtr.Zero || !consumerReturned || released || api.ReadStats(handle, ref stats) != 1) return false;
                 if (stats.Records < 0 || stats.Presents < 0 || stats.BlockRecords <= 0) return false;
+                // 已触发原生保护的窗口必须作废 只返回停下时的计数
+                if (stats.Fault != NativeEtw.FaultNone) return true;
                 var presents = (NativeEtw.PresentRecord*)api.Presents(handle);
                 int remaining = stats.Records;
                 for (int block = 0; remaining > 0; block++)

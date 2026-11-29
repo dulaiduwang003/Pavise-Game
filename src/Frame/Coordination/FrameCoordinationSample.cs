@@ -7,6 +7,7 @@ namespace PaviseApp
     {
         None,
         Presenter,
+        Render,
 #if PAVISE_SELFTEST
         Full
 #endif
@@ -20,6 +21,8 @@ namespace PaviseApp
 
         internal int WorkerTid;
 
+        internal int RenderTid;
+
         internal long Birth;
 
         internal bool Valid;
@@ -30,8 +33,9 @@ namespace PaviseApp
 
         internal bool PriorityReserved;
 
-        internal bool PresenterOnly;
         internal bool LayoutObservation;
+
+        internal bool TraceStarted;
 
         internal string Detail;
 
@@ -53,6 +57,9 @@ namespace PaviseApp
         internal FrameCaptureIssue Issue;
 
         internal int TraceCode;
+        internal long ReservationVersion;
+        internal int SkippedReplayRecords;
+
 
         // 原始失败阶段与清理证据分开 避免把清回执失败误报成 StartTrace 的返回码
         internal string TraceStage = "";
@@ -61,6 +68,10 @@ namespace PaviseApp
         internal int Events;
 
         internal int SystemEvents;
+
+        internal int DxgKrnlPresentEvents;
+        internal double DxgKrnlEventsPerSecond;
+        internal bool UsedDxgKrnlPresent;
 
         internal int SchedulerSwitches;
 
@@ -74,6 +85,7 @@ namespace PaviseApp
         internal bool PresentStreamsKnown;
         internal int PresentStreamCount;
 
+        internal bool NoPresentEvidence;
         internal string PresentSelectionReason;
 #if PAVISE_SELFTEST
         internal string PresentFirstHalf, PresentSecondHalf, PresentSources;
@@ -115,10 +127,29 @@ namespace PaviseApp
             return this;
         }
 
+        internal string LibraryFailureKey()
+        {
+            if (Issue == FrameCaptureIssue.ForegroundInterrupted)
+                return "lib.runtime.capture.foregroundInterrupted";
+            if (Issue == FrameCaptureIssue.TargetChanged)
+                return "lib.runtime.target.exited";
+            if (Issue == FrameCaptureIssue.TraceUnavailable && TraceStage == "reservation")
+                return "lib.runtime.capture.reservationOccupied";
+            if (TraceCode == 5 && (Issue == FrameCaptureIssue.TraceUnavailable || Issue == FrameCaptureIssue.TargetUnavailable))
+                return "lib.runtime.priority.access";
+            if (Issue == FrameCaptureIssue.TraceUnavailable)
+                return "lib.runtime.capture.unavailable";
+            if (Issue == FrameCaptureIssue.None || Issue == FrameCaptureIssue.InsufficientEvidence)
+                return NoPresentEvidence ? "lib.runtime.capture.noPresent" : "lib.runtime.capture.incomplete";
+            return "lib.runtime.capture.failed";
+        }
+
         internal static string IssueText(FrameCaptureIssue issue)
         {
             switch (issue)
             {
+            case FrameCaptureIssue.ForegroundInterrupted:
+                return PerformancePolicy.Text("采集期间失去前台资格，本轮采样作废", "Game lost foreground eligibility during capture; sample discarded");
             case FrameCaptureIssue.Canceled:
                 return PerformancePolicy.Text("前台或守护状态变化，本轮采样取消", "Focus or guard state changed; capture canceled");
             case FrameCaptureIssue.TargetChanged:

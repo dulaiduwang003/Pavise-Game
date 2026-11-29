@@ -128,13 +128,20 @@ namespace PaviseApp
                         attempt.Due = attempt.Failures >= 3 ? long.MaxValue : DateTime.UtcNow.AddSeconds(30).Ticks;
                         attempt.ExitProbeDue = DateTime.UtcNow.AddSeconds(30).Ticks;
                         ReportBoostRecoveryWait(attempt, pid, birth);
-                        Logger.Warn(Logger.Format("游戏恢复：目标={0}/{1} 步骤={2} 失败详情={3}/3；保留原值和所有权", "Game recovery: target={0}/{1} stage={2} failure={3}/3; originals and ownership retained", pid, birth, stage, attempt.Failures));
+                        string line = Logger.Format("游戏恢复：目标={0}/{1} 步骤={2} 失败详情={3}/3；保留原值和所有权", "Game recovery: target={0}/{1} stage={2} failure={3}/3; originals and ownership retained", pid, birth, stage, attempt.Failures);
+                        if (attempt.Failures >= 3) Logger.Error(line);
+                        else Logger.Info(line);
                     }
                 }
             }
         }
 
         private bool RestoreBoostProcess(int pid, Snap snapshot)
+        {
+            return RestoreBoostProcess(pid, snapshot, false);
+        }
+
+        private bool RestoreBoostProcess(int pid, Snap snapshot, bool resourcesOnly)
         {
             IntPtr handle = IntPtr.Zero;
             bool gone = false;
@@ -166,8 +173,8 @@ namespace PaviseApp
                 });
                 if (!readable) return false;
                 if (gone) return true;
-                bool pin = RestoreHardPin(pid);
-                return RestoreBoostSnapshot(handle, pid, snapshot) && pin;
+                bool pin = resourcesOnly || RestoreHardPin(pid);
+                return (snapshot.ResourcesYielded || RestoreBoostSnapshot(handle, pid, snapshot)) && pin;
             }
             finally { if (handle != IntPtr.Zero) Native.CloseHandle(handle); }
         }

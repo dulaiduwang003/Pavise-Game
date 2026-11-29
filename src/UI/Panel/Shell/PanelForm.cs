@@ -27,11 +27,19 @@ namespace PaviseApp
 
             public Action Fix;
 
+            public Func<bool> FixWithResult;
+
             public Action Revert;
+
+            public Func<bool> RevertWithResult;
 
             public string ConfirmKey;
 
             public string FixLabel;
+
+            public bool UseWorker;
+
+            public Action<bool, bool> ShowOutcome;
         }
 
         private sealed class CoreEditorDraftSnapshot
@@ -123,13 +131,9 @@ namespace PaviseApp
 
         internal sealed class EnvironmentTuningObservation
         {
-            internal bool BundleOn;
-
-            internal string BundleState = "";
-
-            internal string BundleLabel = "";
-
-            internal string BundleDetail = "";
+            internal PerformanceTuning.SystemEnhancementObservation[] Parts;
+            internal int EnabledCount;
+            internal bool RestartPending;
         }
 
         private sealed class EnvironmentObservationCycle
@@ -170,6 +174,8 @@ namespace PaviseApp
 
             // 性能优先级和游戏线程提优只在这里逐游戏设置 默认开
             private readonly FamilySuppressionSwitch performance, threadBoost;
+            private readonly FamilySuppressionSwitch affinity;
+            private readonly System.Windows.Forms.Timer failureTimer = new System.Windows.Forms.Timer { Interval = 2000 };
 
             // 反作弊压制只在开了这款游戏的对局里生效 默认关
             private readonly FamilySuppressionSwitch antiCheat;
@@ -201,6 +207,8 @@ namespace PaviseApp
             private GameCardExtension extension;
 
             private bool arranging;
+
+            private bool showLolOptimization;
 
             private string extensionKey;
 
@@ -254,6 +262,7 @@ namespace PaviseApp
                 cpuTitle = SectionLabel("libraryCpuTitle", AutoText("调度与优先级", "Scheduling & priority"));
                 otherTitle = SectionLabel("libraryOtherTitle", AutoText("其他", "Other"));
                 owner.BuildCriticalThreadEditor(this, form.ContentW);
+                affinity = owner.criticalThreadEnabled;
                 owner.criticalThreadEditor.SizeChanged += delegate
                 {
                     Arrange();
@@ -270,6 +279,10 @@ namespace PaviseApp
                 fullscreen.TabIndex = 9;
                 controlFlowGuard.TabIndex = 10;
                 RefreshItem(initial);
+                failureTimer.Tick += delegate { RefreshSchedulingFailures(); };
+                HandleCreated += delegate { failureTimer.Enabled = Visible; };
+                VisibleChanged += delegate { failureTimer.Enabled = Visible && IsHandleCreated && !Disposing; };
+                HandleDestroyed += delegate { failureTimer.Stop(); };
             }
 
             internal static string CoreRangeSummary(ManualCorePlan plan)
@@ -321,9 +334,16 @@ namespace PaviseApp
                 item = fresh;
                 if (item == null || item.Profile == null)
                 {
+                    ApplySchedulingStatus(null, null, null, null);
+                    showLolOptimization = false;
+                    family.Visible = family.TabStop = family.Checked = false;
+                    Arrange();
                     return;
                 }
                 GameProfile profile = item.Profile;
+                showLolOptimization = FamilyBoundary.SupportsLolOptimization(profile.ExecutablePath);
+                // 压制家族进程放在英雄联盟卡片里 对局真无头右侧 这一行只保留状态不再显示
+                family.Visible = family.TabStop = false;
                 owner.SyncCriticalThreadEditor(profile);
                 PolicySnapshot corePolicy = PolicyResolver.For(profile);
                 core.Checked = corePolicy.AutoCoresAllowed;
@@ -337,7 +357,7 @@ namespace PaviseApp
                 threadBoost.Checked = corePolicy.ThreadBoostOn;
                 performance.Summary = threadBoost.Summary = "";
                 performance.Enabled = threadBoost.Enabled = !owner.boostChangeBusy;
-                family.Checked = profile.SuppressFamilyBackground;
+                family.Checked = showLolOptimization && profile.SuppressFamilyBackground;
                 family.Gated = !item.RendererObserved;
                 rebar.Checked = corePolicy.NvRebar;
                 lowLatency.Checked = corePolicy.NvLowLatency;
@@ -370,6 +390,7 @@ namespace PaviseApp
                     familySuppressionSwitchItems[i].AccessibleDescription = Lang.T(textEntries[i]);
                     tips.SetToolTip(familySuppressionSwitchItems[i], familySuppressionSwitchItems[i].AccessibleDescription);
                 }
+                RefreshSchedulingFailures();
                 string profileIdentity = profile.Id + "|" + profile.Root + "|" + profile.ExecutablePath;
                 if (extensionKey != profileIdentity)
                 {
@@ -388,11 +409,52 @@ namespace PaviseApp
                     {
                         extension.Name = "LibraryGameExtension";
                         extension.SetSurface(Theme.Card);
+                        extension.FamilyToggleRequested = delegate
+                        {
+                            if (item != null) owner.ToggleGameFamilySuppression(item);
+                        };
                         base.Controls.Add(extension);
                     }
                 }
+                if (extension != null)
+                    extension.SetFamilyOption(showLolOptimization, family.Checked, !owner.familyChangeBusy,
+                        Lang.T(item.RendererObserved ? "lib.family.tip" : "lib.family.gated.body"));
                 Arrange();
                 Invalidate(true);
+            }
+
+            internal void RefreshSchedulingFailures()
+            {
+                if (item == null || item.Profile == null || owner.gameMode == null) return;
+                string id = item.Profile.Id;
+                string coreFailure, affinityFailure, performanceKey, boostKey;
+                owner.gameMode.GetAffinityFailures(id, out coreFailure, out affinityFailure);
+                owner.gameMode.GetPriorityFailureKeys(id, out performanceKey, out boostKey);
+                ApplySchedulingStatus(coreFailure, affinityFailure, performanceKey, boostKey);
+            }
+
+            private void ApplySchedulingStatus(string coreKey, string affinityKey, string performanceKey, string boostKey)
+            {
+                SetFailure(core, PolicyCatalog.KeyAutoCores, coreKey, Lang.T("lib.cores.toggle.tip"));
+                SetFailure(affinity, PolicyCatalog.KeyGameScheduling, affinityKey, owner.criticalThreadHelp.Text);
+                SetFailure(performance, PolicyCatalog.KeyBoost, performanceKey, Lang.T("gm.scheduling.resources.detail"));
+                SetFailure(threadBoost, ThreadBoostSelection.Key, boostKey, Lang.T("lib.threadboost.tip"));
+            }
+
+            private void SetFailure(FamilySuppressionSwitch row, string key, string runtimeKey, string help)
+            {
+                string saveFailure = null;
+                if (item != null && item.Profile != null)
+                    owner.schedulingSaveErrors.TryGetValue(item.Profile.Id + "|" + key, out saveFailure);
+                string failure = (row.Checked ? Lang.T(runtimeKey) : null) ?? Lang.T(saveFailure);
+                if (row.Failure != failure)
+                {
+                    row.Failure = failure;
+                    row.Invalidate();
+                }
+                string description = failure == null ? help : failure + Environment.NewLine + help;
+                if (row.AccessibleDescription != description) row.AccessibleDescription = description;
+                if (tips.GetToolTip(row) != description) tips.SetToolTip(row, description);
             }
 
             protected override void OnSizeChanged(EventArgs e)
@@ -403,7 +465,7 @@ namespace PaviseApp
 
             private void Arrange()
             {
-                if (arranging || core == null || coreDetails == null)
+                if (arranging || core == null || affinity == null || coreDetails == null)
                 {
                     return;
                 }
@@ -412,13 +474,15 @@ namespace PaviseApp
                 try
                 {
                     int width = Math.Max(1, base.Width);
-                    FamilySuppressionSwitch[] otherRows = { family, rebar, lowLatency, fullscreen, controlFlowGuard };
+                    FamilySuppressionSwitch[] otherRows = new[] { rebar, lowLatency, fullscreen, controlFlowGuard };
+                    family.Bounds = Rectangle.Empty;
                     int minimumOtherWidth = Theme.S(240);
                     foreach (FamilySuppressionSwitch row in otherRows)
                         minimumOtherWidth = Math.Max(minimumOtherWidth, row.PreferredSize.Width);
 
                     // 左栏标题后要容纳摘要、开关和“调整”。两栏都放得下才并排。
-                    int summaryColumn = Math.Max(core.NaturalSummaryLeft(), owner.criticalThreadEnabled.NaturalSummaryLeft());
+                    int summaryColumn = Math.Max(Math.Max(core.NaturalSummaryLeft(), affinity.NaturalSummaryLeft()),
+                        Math.Max(performance.NaturalSummaryLeft(), threadBoost.NaturalSummaryLeft()));
                     int minimumSchedulingWidth = Math.Max(Theme.S(384), summaryColumn + Theme.S(200));
                     int gap = Theme.S(16);
                     int available = width - gap;
@@ -435,9 +499,9 @@ namespace PaviseApp
                     coreDetails.BringToFront();
                     owner.criticalThreadEditor.SetBounds(0, core.Bottom + Theme.S(8), schedulingWidth, owner.criticalThreadEditor.Height);
                     // 核心范围和渲染调度的行内摘要保持同列
-                    if (core.SummaryLeft != summaryColumn || owner.criticalThreadEnabled.SummaryLeft != summaryColumn)
+                    if (core.SummaryLeft != summaryColumn || affinity.SummaryLeft != summaryColumn)
                     {
-                        core.SummaryLeft = owner.criticalThreadEnabled.SummaryLeft = summaryColumn;
+                        core.SummaryLeft = affinity.SummaryLeft = performance.SummaryLeft = threadBoost.SummaryLeft = summaryColumn;
                         core.Invalidate();
                         owner.criticalThreadEnabled.Invalidate();
                     }
@@ -478,6 +542,7 @@ namespace PaviseApp
             {
                 if (disposing)
                 {
+                    failureTimer.Dispose();
                     tips.Dispose();
                 }
                 base.Dispose(disposing);
@@ -817,9 +882,6 @@ namespace PaviseApp
 
         private readonly Dictionary<string, bool> environmentPreferenceOverrides = new Dictionary<string, bool>();
 
-        private bool? environmentBundleOverride;
-
-
         private readonly Dictionary<string, Toggle> environmentPerformanceSwitches = new Dictionary<string, Toggle>();
 
         private readonly Dictionary<string, SettingCard> environmentPerformanceCards = new Dictionary<string, SettingCard>();
@@ -828,7 +890,9 @@ namespace PaviseApp
 
         private SettingCard cardEnvironmentGameDvr;
 
-        private Toggle swPerformanceEnvironmentBundle;
+        private GameCardDetailsButton systemEnhancementAdjust;
+
+        private SystemEnhancementDialog systemEnhancementDialog;
 
         private SettingCard cardPerformanceEnvironmentBundle;
 
@@ -900,13 +964,11 @@ namespace PaviseApp
 
         private Toggle swLogWrites;
 
-        private bool logDiagnostics;
+        private bool logIssues = true;
 
-        private PillButton logActionsButton;
+        private PillButton logIssuesButton;
 
-        private PillButton logDiagnosticsButton;
-
-        private PillButton logExportButton;
+        private PillButton logNormalButton;
 
         private long logSeenVersion = -1L;
 
@@ -958,6 +1020,8 @@ namespace PaviseApp
         private PaviseCore paviseCore;
 
         private StatusDot statusDot;
+
+        private PerformanceInfoButton overviewArmedInfo;
 
         private Label lblStatus;
 

@@ -7,6 +7,8 @@ namespace PaviseApp
 {
     internal partial class PanelForm : Form
     {
+        private int startupTaskChanging;
+
 #if PAVISE_SELFTEST || PAVISE_PERFLAB
         internal Func<bool> StartupTaskQueryForTest;
         internal Func<bool, int> StartupTaskChangeForTest;
@@ -26,6 +28,14 @@ namespace PaviseApp
             return StartupTaskQueryForTest();
 #endif
             return TaskHelper.IsStartupTaskEnabled();
+        }
+        private static bool LatestStartupTaskState(bool observed)
+        {
+#if PAVISE_SELFTEST || PAVISE_PERFLAB
+            return observed;
+#else
+            return TaskHelper.IsStartupTaskEnabledCached();
+#endif
         }
         private int ChangeStartupTask(bool enabled)
         {
@@ -188,6 +198,11 @@ namespace PaviseApp
                     ShowSettingsOperationWarning(PerformancePolicy.Text("着色器缓存正在清理，请完成后重试", "Shader cleanup is in progress; retry when it finishes"));
                     return false;
                 }
+                if (Volatile.Read(ref auditBusy) == AuditFixInProgress)
+                {
+                    ShowSettingsOperationWarning(PerformancePolicy.Text("系统体检正在修复，请完成后重试", "Checkup fixes are in progress; retry when they finish"));
+                    return false;
+                }
                 if (gameMode.IsActive)
                 {
                     ShowSettingsOperationWarning(Lang.T(inGameMessage));
@@ -202,7 +217,7 @@ namespace PaviseApp
                     ShowSettingsOperationWarning(Lang.T(inGameMessage));
                     return false;
                 }
-                if (runtimeShutdownBusy || ShaderCleanupBusy)
+                if (runtimeShutdownBusy || ShaderCleanupBusy || Volatile.Read(ref auditBusy) == AuditFixInProgress)
                 {
                     return false;
                 }

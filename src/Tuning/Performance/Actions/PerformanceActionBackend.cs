@@ -6,6 +6,18 @@ using Microsoft.Win32;
 
 namespace PaviseApp
 {
+    [Flags]
+    internal enum MultimediaParts
+    {
+        None = 0,
+        NetworkThrottling = 1,
+        SystemResponsiveness = 2,
+        GamesScheduling = 4,
+        GamesGpu = 8,
+        GamesDisk = 16,
+        All = NetworkThrottling | SystemResponsiveness | GamesScheduling | GamesGpu | GamesDisk
+    }
+
     // MMCSS 系统配置的 6 个值 驱动启动时读取 重启电脑才生效
     internal static class MultimediaProfile
     {
@@ -13,23 +25,38 @@ namespace PaviseApp
 
         internal const string GamesPath = ProfilePath + "\\Tasks\\Games";
 
-        // 路径 值名 写入内容 写入内容带类型前缀
-        private static readonly string[,] Values = new string[6, 3]
+        private sealed class Value
         {
-            { ProfilePath, "NetworkThrottlingIndex", "d:-1" },
-            { ProfilePath, "SystemResponsiveness", "d:10" },
-            { GamesPath, "Scheduling Category", "s:High" },
-            { GamesPath, "Priority", "d:6" },
-            { GamesPath, "GPU Priority", "d:8" },
-            { GamesPath, "SFIO Priority", "s:High" }
+            public readonly string Path;
+            public readonly string Target;
+            public readonly string Wanted;
+            public readonly MultimediaParts Part;
+
+            public Value(string path, string name, string wanted, MultimediaParts part)
+            {
+                Path = path;
+                Target = PerformanceActionBackend.RegistryTarget(path, name);
+                Wanted = wanted;
+                Part = part;
+            }
+        }
+
+        private static readonly Value[] Values =
+        {
+            new Value(ProfilePath, "NetworkThrottlingIndex", "d:-1", MultimediaParts.NetworkThrottling),
+            new Value(ProfilePath, "SystemResponsiveness", "d:10", MultimediaParts.SystemResponsiveness),
+            new Value(GamesPath, "Scheduling Category", "s:High", MultimediaParts.GamesScheduling),
+            new Value(GamesPath, "Priority", "d:6", MultimediaParts.GamesScheduling),
+            new Value(GamesPath, "GPU Priority", "d:8", MultimediaParts.GamesGpu),
+            new Value(GamesPath, "SFIO Priority", "s:High", MultimediaParts.GamesDisk)
         };
 
         // Games 任务不存在时不新建 只写系统配置的两项
         internal static string[] Targets(bool profile, bool games)
         {
             var list = new List<string>();
-            for (int i = 0; i < Values.GetLength(0); i++)
-                if (Values[i, 0] == ProfilePath ? profile : games) list.Add(Target(i));
+            foreach (Value value in Values)
+                if (value.Path == ProfilePath ? profile : games) list.Add(value.Target);
             return list.ToArray();
         }
 
@@ -40,14 +67,21 @@ namespace PaviseApp
 
         internal static string Wanted(string target)
         {
-            for (int i = 0; i < Values.GetLength(0); i++)
-                if (string.Equals(target, Target(i), StringComparison.OrdinalIgnoreCase)) return Values[i, 2];
-            return null;
+            Value value = Find(target);
+            return value == null ? null : value.Wanted;
         }
 
-        private static string Target(int index)
+        internal static MultimediaParts Part(string target)
         {
-            return PerformanceActionBackend.RegistryTarget(Values[index, 0], Values[index, 1]);
+            Value value = Find(target);
+            return value == null ? MultimediaParts.None : value.Part;
+        }
+
+        private static Value Find(string target)
+        {
+            foreach (Value value in Values)
+                if (string.Equals(target, value.Target, StringComparison.OrdinalIgnoreCase)) return value;
+            return null;
         }
     }
 
@@ -344,7 +378,21 @@ namespace PaviseApp
                     return string.Join(",", cloneResult);
                 });
             }
-            return PerformanceActionStore.Restore(r, () => Read(r.Id, r.Target), (string value) => Write(r.Id, r.Target, value), (string value) => value == r.Expected);
+            return RestoreDirect(r, null);
+        }
+
+        internal static bool RestoreMultimedia(PerformanceActionStore.Receipt receipt, Func<bool> prepare)
+        {
+            if (receipt.Id != PerformanceActionCatalog.MultimediaProfile || !MultimediaProfile.Owns(receipt.Target))
+                return false;
+            return RestoreDirect(receipt, prepare);
+        }
+
+        private static bool RestoreDirect(PerformanceActionStore.Receipt receipt, Func<bool> prepare)
+        {
+            return PerformanceActionStore.Restore(receipt, () => Read(receipt.Id, receipt.Target),
+                value => (prepare == null || prepare()) && Write(receipt.Id, receipt.Target, value),
+                value => value == receipt.Expected);
         }
 
         internal static string RestoreFailureHint(PerformanceActionStore.Receipt r)
@@ -455,6 +503,8 @@ namespace PaviseApp
                     }
                     registryKey.SetValue(targetParts[1], Convert.FromBase64String(value.Substring(2)), RegistryValueKind.Binary);
                 }
+                // 调用方读回后就结清回执 系统配置单元要先落盘 免得断电后改动还在回执却没了
+                registryKey.Flush();
             }
             return true;
         }

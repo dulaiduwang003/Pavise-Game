@@ -33,7 +33,7 @@ namespace PaviseApp
             }
             if (preferencesRemoved)
             {
-                Logger.Log(() => Logger.Text("“扩大后台压制范围”与“智能自适应升档”已并入场景规则，旧的独立选择不再生效：竞技在后台治理生效时固定宽范围，智能平时窄范围并在 CPU 持续满载时临时放宽", "Broader background suppression and Smart adaptive escalation are now scene rules; the old separate choices no longer apply: Competitive always uses the wide scope while background control is on, Smart uses the narrow scope and widens it temporarily under sustained CPU saturation"));
+                Logger.Info(() => Logger.Text("“扩大后台压制范围”与“智能自适应升档”已并入场景规则，旧的独立选择不再生效：竞技在后台治理生效时固定宽范围，智能平时窄范围并在 CPU 持续满载时临时放宽", "Broader background suppression and Smart adaptive escalation are now scene rules; the old separate choices no longer apply: Competitive always uses the wide scope while background control is on, Smart uses the narrow scope and widens it temporarily under sustained CPU saturation"));
             }
         }
         private void MigrateLegacyPreset()
@@ -54,7 +54,7 @@ namespace PaviseApp
                 string migrationNoteResult = PresetValue.MigrationNote(result);
                 if (migrationNoteResult != null)
                 {
-                    Logger.Log(() => PresetValue.MigrationNote(result));
+                    Logger.Info(() => PresetValue.MigrationNote(result));
                 }
             }
         }

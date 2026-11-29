@@ -175,10 +175,6 @@ namespace PaviseApp
             {
                 return ThreadBoostSelection.RawGlobal;
             }
-            if (key == PolicyCatalog.KeyBackgroundGovernance)
-            {
-                return BackgroundGovernancePolicy.Text(BackgroundGovernancePolicy.Load());
-            }
             PolicyItem policyItem = PolicyCatalog.ItemOf(key);
             if (policyItem == null)
             {

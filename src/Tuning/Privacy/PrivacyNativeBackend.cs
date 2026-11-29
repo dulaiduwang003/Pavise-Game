@@ -525,6 +525,8 @@ namespace PaviseApp
                         if (registryKey2 != null)
                         {
                             registryKey2.DeleteValue(registryPartsResult[3], false);
+                            // 结清回执前先落盘
+                            registryKey2.Flush();
                         }
                     }
                 }
@@ -537,6 +539,7 @@ namespace PaviseApp
                             return false;
                         }
                         registryKey3.SetValue(registryPartsResult[3], unpackRegistryResult, kind);
+                        registryKey3.Flush();
                         registryKey3.Flush();
                     }
                 }

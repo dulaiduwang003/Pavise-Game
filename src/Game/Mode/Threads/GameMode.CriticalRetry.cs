@@ -19,6 +19,7 @@ namespace PaviseApp
         {
             if (!Monitor.IsEntered(criticalProcessGate)) throw new InvalidOperationException("Original placement gate required");
             if (criticalOriginalTarget != null) criticalOriginalTarget.Revoke();
+            if (criticalThreadUi != null && criticalThreadUi.RenderPlacementMask != 0) ClearVerifiedRenderPlacement();
             object owner = (object)criticalSession ?? criticalPriorityReservation ?? CriticalCoreIsolationRecoveryOwner;
             if (owner == null)
             {
@@ -56,7 +57,9 @@ namespace PaviseApp
                     phase.Next = AutoCores.NowTicks + TimeSpan.FromSeconds(30).Ticks;
                     criticalThreadResidue = true;
                     ReportCriticalRecovery(owner, phase);
-                    Logger.Warn(Logger.Format("关键线程恢复失败={0}/3{1}", "Critical thread recovery failure={0}/3{1}", phase.Failures, (phase.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留原会话、句柄和日志", "; active attempts stopped; original session/handles/journal retained") : Logger.Text("；等待恢复", "; recovery pending"))));
+                    string line = Logger.Format("关键线程恢复失败={0}/3{1}", "Critical thread recovery failure={0}/3{1}", phase.Failures, (phase.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留原会话、句柄和日志", "; active attempts stopped; original session/handles/journal retained") : Logger.Text("；等待恢复", "; recovery pending")));
+                    if (phase.Failures >= 3) Logger.Error(line);
+                    else Logger.Info(line);
                 }
                 if (!restored) child.Propagate();
             }
@@ -64,7 +67,13 @@ namespace PaviseApp
         }
         private void ReportCriticalRecovery(object owner, CriticalRecoveryPhase phase)
         {
-            if (phase.Failures < 3) { RecoveryAttemptTrace.DeferredFor(TimeSpan.FromTicks(Math.Max(0, phase.Next - AutoCores.NowTicks))); return; }
+            if (phase.Failures < 3)
+            {
+                failedCriticalRestoreOwner = null;
+                RecoveryAttemptTrace.DeferredFor(TimeSpan.FromTicks(Math.Max(0, phase.Next - AutoCores.NowTicks)));
+                return;
+            }
+            failedCriticalRestoreOwner = criticalSource;
             RecoveryAttemptTrace.Exhausted(delegate
             {
                 lock (criticalProcessGate)

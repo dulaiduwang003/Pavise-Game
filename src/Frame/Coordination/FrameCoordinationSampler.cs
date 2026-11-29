@@ -35,10 +35,9 @@ namespace PaviseApp
 
             internal int SchedulerSwitches;
 
-            internal bool PresenterOnly;
             internal readonly FrameLayoutCapture LayoutCapture;
 
-            internal bool RenderCapture
+            internal bool PresenterLayout
             { get { return LayoutCapture == FrameLayoutCapture.Presenter; } }
 
             internal bool FixedThreadSet;
@@ -69,7 +68,7 @@ namespace PaviseApp
                 if (native != null) native.ConsumerReturned();
             }
 
-            // 完整采集的原生缓冲 消费者返回且采集方用完后才释放
+            // 原生缓冲在消费者返回且采集方用完后才释放
             internal NativeEtwCapture NativeCapture;
 
             internal void ReleaseNative()
@@ -83,14 +82,14 @@ namespace PaviseApp
                 get { NativeEtwCapture native = NativeCapture; return native != null && native.Fault != NativeEtw.FaultNone; }
             }
 
-            // 完整采集时系统直接调用原生回调 只有测试替换了 ProcessTrace 或 Start 时才经这里把事件交给原生
+            // 系统直接调用原生回调 只有测试替换了 ProcessTrace 或 Start 时才经这里把事件交给原生
             internal void ReceiveNative(ref Native.EventRecord r)
             {
                 NativeEtwCapture native = NativeCapture;
                 if (native != null) native.Deliver(ref r);
             }
 
-            // 测试台架在首个事件前预置已送达数 完整采集时原生计数同步预置
+            // 测试台架在首个事件前同时预置托管及原生的已送达数
             internal void SeedCountForTest(int count)
             {
                 Count = count;
@@ -140,7 +139,51 @@ namespace PaviseApp
             private readonly Dictionary<ulong, PresentStreamEvidence> dxgiPresentStreams = new Dictionary<ulong, PresentStreamEvidence>(),
                 d3d9PresentStreams = new Dictionary<ulong, PresentStreamEvidence>();
             private bool streamUnknown;
+            private bool runtimePresentSeen;
+            private int dxgKrnlEvents;
             private int presentCounterKeys;
+
+            private sealed class KernelPresentEvidence
+            {
+                internal int Tid, First, Second;
+                internal bool Ambiguous;
+                internal int Total { get { return First + Second; } }
+            }
+
+            private readonly KernelPresentEvidence[] kernelPresents = new KernelPresentEvidence[3];
+
+            private void ApplyKernelPresent(long time, int tid, ushort id, byte opcode)
+            {
+                var kind = PresentActivityCapture.Classify(FrameCoordinationTrace.DxgKrnl, id, opcode);
+                if (kind == PresentActivityCapture.Kind.None) return;
+                Sample.DxgKrnlPresentEvents++;
+                AdmitRelevantEvent();
+                int source = kind == PresentActivityCapture.Kind.KernelPresent ? 0 : id == 171 ? 1 : 2;
+                KernelPresentEvidence evidence = kernelPresents[source];
+                if (evidence == null) kernelPresents[source] = evidence = new KernelPresentEvidence { Tid = tid };
+                if (tid != evidence.Tid || !AcceptPresentThread(tid)) evidence.Ambiguous = true;
+                if (time < Half) evidence.First++; else evidence.Second++;
+            }
+
+            internal void SelectPresentSource()
+            {
+                if (End > Begin) Sample.DxgKrnlEventsPerSecond = dxgKrnlEvents * (double)Stopwatch.Frequency / (End - Begin);
+                if (runtimePresentSeen) return;
+                // 优先使用调用端提交事件 历史事件按来源单独比较
+                KernelPresentEvidence source = kernelPresents[0];
+                if (source == null)
+                {
+                    source = kernelPresents[1];
+                    KernelPresentEvidence detailed = kernelPresents[2];
+                    if (source == null || detailed != null && detailed.Total > source.Total) source = detailed;
+                }
+                if (source == null) return;
+                if (source.Ambiguous) { streamUnknown = true; return; }
+                // 内核事件只有提交线程归属 以同一来源的单一线程作核验
+                Sample.UsedDxgKrnlPresent = true;
+                if (source.First != 0) Presents[0][source.Tid] = source.First;
+                if (source.Second != 0) Presents[1][source.Tid] = source.Second;
+            }
             // 窗口边界可截断一次提交 每线程每端仅允许一次 真实丢事件仍使样本无效
             internal const int PresentEdgeToleranceMs = 250;
             private readonly HashSet<int> presentStarted = new HashSet<int>(), edgeStops = new HashSet<int>();
@@ -170,8 +213,8 @@ namespace PaviseApp
 #endif
                     }
                 }
-                Sample.PresentStreamCount = PresentStreamCount;
-                Sample.PresentStreamsKnown = !streamUnknown && PresentStreamCount > 0;
+                Sample.PresentStreamCount = Sample.UsedDxgKrnlPresent ? 1 : PresentStreamCount;
+                Sample.PresentStreamsKnown = !streamUnknown && Sample.PresentStreamCount > 0;
             }
 
             private uint ReadPresentFlags(ref NativeEtw.PresentRecord present, ref Native.EventRecord raw, bool replay, out uint flags)
@@ -249,6 +292,7 @@ namespace PaviseApp
                 Sample.PresentSources = sources.Count == 0 ? "无可核验来源" : string.Join(" | ", sources.ToArray());
 #endif
 
+                Sample.NoPresentEvidence = issue == FrameCaptureIssue.None && !streamUnknown && Presents[0].Count == 0 && Presents[1].Count == 0;
                 if (issue != FrameCaptureIssue.None) Sample.PresentSelectionReason = Logger.Text("采集未通过核验：", "capture failed verification: ") + issue;
                 else if (first == 0 || second == 0)
                     Sample.PresentSelectionReason = SelectionFailure(Presents[0], Logger.Text("前半", "first half")) + Logger.Text("；", "; ") + SelectionFailure(Presents[1], Logger.Text("后半", "second half"));
@@ -342,16 +386,16 @@ namespace PaviseApp
                     {
                         return;
                     }
-                    if (RenderCapture)
+                    if (PresenterLayout)
                     {
                         Guid provider = r.EventHeader.ProviderId;
                         ushort id = r.EventHeader.EventDescriptor.Id;
-                        if (provider == KernelThread || r.EventHeader.ProcessId != Sample.Pid || !(provider == Dxgi && (id == 42 || id == 43)
-                                || provider == D3d9 && (id == 1 || id == 2))) return;
+                        if (provider != FrameCoordinationTrace.DxgKrnl && (r.EventHeader.ProcessId != Sample.Pid
+                            || !(provider == Dxgi && (id == 42 || id == 43 || id == 55) || provider == D3d9 && (id == 1 || id == 2)))) return;
                     }
                     if (Count < int.MaxValue) Count++;
                     if (Count > EmergencySystemEvents)
-                    { FailBudget(FrameCaptureIssue.SystemEventBudget, Logger.Text("事件送达超过完整采集应急上限", "delivered events exceeded the full-capture emergency limit")); return; }
+                    { FailBudget(FrameCaptureIssue.SystemEventBudget, Logger.Text("事件送达超过采集应急上限", "delivered events exceeded the capture emergency limit")); return; }
                     if ((Count & (CpuCheckInterval - 1)) == 0
                         && CpuEmergencyExceeded(
 #if PAVISE_SELFTEST
@@ -385,6 +429,13 @@ namespace PaviseApp
                 long time = raw.EventHeader.TimeStamp;
                 if (!WithinWindow(time)) return;
                 Guid provider = raw.EventHeader.ProviderId;
+                if (provider == FrameCoordinationTrace.DxgKrnl)
+                {
+                    dxgKrnlEvents++;
+                    if (raw.EventHeader.ProcessId == Sample.Pid)
+                        ApplyKernelPresent(time, (int)raw.EventHeader.ThreadId, raw.EventHeader.EventDescriptor.Id, raw.EventHeader.EventDescriptor.Opcode);
+                    return;
+                }
                 if (provider != KernelThread)
                 {
                     bool dxgi = provider == Dxgi;
@@ -438,7 +489,7 @@ namespace PaviseApp
 
             private SchedulerCpuState ObserveScheduler(long time, int processor, bool orderReversed)
             {
-                if (PresenterOnly) return null;
+                if (PresenterLayout) return null;
                 if (processor < 0 || processor > ushort.MaxValue)
                 {
                     if (Relation != null) Relation.Invalidate(Logger.Text("处理器编号超过采样器支持范围", "processor index exceeds the sampler's supported range"));
@@ -501,6 +552,9 @@ namespace PaviseApp
                 }
             }
 
+            private bool AcceptPresentThread(int tid)
+            { return tid > 0 && (PresenterLayout && !FixedThreadSet || Sample.Threads.ContainsKey(tid)); }
+
             private void ApplyPresent(long timeStamp, ref NativeEtw.PresentRecord present, ref Native.EventRecord raw, bool replay)
             {
                 int threadId = present.ThreadId;
@@ -510,8 +564,13 @@ namespace PaviseApp
                 int startId = isDxgi ? 42 : 1;
                 int stopId = isDxgi ? 43 : 2;
                 // DXGI 还会发送交换链创建等事件 只有已识别的 Present 边界才能影响来源核验
-                if (id != startId && id != stopId) return;
-                if (!PresenterOnly && !Sample.Threads.ContainsKey(threadId))
+                if (id != startId && id != stopId)
+                {
+                    if (isDxgi && id == 55) runtimePresentSeen = true;
+                    return;
+                }
+                runtimePresentSeen = true;
+                if (!AcceptPresentThread(threadId))
                 {
                     if (Sample.LayoutObservation) streamUnknown = true;
 #if PAVISE_SELFTEST
@@ -667,12 +726,14 @@ namespace PaviseApp
                     if (Invalid) return;
                     Count = stats.Count;
                     SchedulerSwitches = stats.Switches;
+                    dxgKrnlEvents = stats.DxgKrnlEvents;
+                    if (stats.Fault != NativeEtw.FaultNone) Sample.SkippedReplayRecords = stats.Records;
                     switch (stats.Fault)
                     {
                     case NativeEtw.FaultNone:
                         break;
                     case NativeEtw.FaultSystemEvents:
-                        FailBudget(FrameCaptureIssue.SystemEventBudget, Logger.Text("事件送达超过完整采集应急上限", "delivered events exceeded the full-capture emergency limit"));
+                        FailBudget(FrameCaptureIssue.SystemEventBudget, Logger.Text("事件送达超过采集应急上限", "delivered events exceeded the capture emergency limit"));
                         break;
                     case NativeEtw.FaultCpu:
                         FailBudget(FrameCaptureIssue.CpuBudget, Logger.Text("事件消费与窗前准备的累计 CPU 超过应急上限", "cumulative CPU for event consumption and pre-window preparation exceeded the emergency limit"));
@@ -681,7 +742,7 @@ namespace PaviseApp
                         Fault = FrameCaptureIssue.CaptureFailed; FaultDetail = Logger.Text("采集事件存储分配失败", "capture event storage allocation failed"); Invalid = true;
                         break;
                     case NativeEtw.FaultRecords:
-                        FailBudget(FrameCaptureIssue.EventBudget, Logger.Text("原生前置处理留下的游戏相关记录超过完整采集应急上限", "game-related records left by native preprocessing exceeded the full-capture emergency limit"));
+                        FailBudget(FrameCaptureIssue.EventBudget, Logger.Text("原生前置处理留下的游戏相关记录超过采集应急上限", "game-related records left by native preprocessing exceeded the capture emergency limit"));
                         break;
                     case NativeEtw.FaultReader:
                         // 托管处理里 CPU 读取抛出异常时按解码失败弃样 不另写原因
@@ -718,6 +779,9 @@ namespace PaviseApp
                 SchedulerSwitches = record.Switches;
                 switch (record.Kind)
                 {
+                    case NativeEtw.KindDxgKrnlPresent:
+                        if (WithinWindow(record.Time)) ApplyKernelPresent(record.Time, record.A, (ushort)record.B, record.State);
+                        return;
                     case NativeEtw.KindPresent:
                         if (WithinWindow(record.Time))
                         {
@@ -844,7 +908,7 @@ namespace PaviseApp
 
         internal static int SelectWorker(Evidence evidence, int presenter)
         {
-            if (evidence.PresenterOnly)
+            if (evidence.PresenterLayout)
             {
                 return 0;
             }
@@ -894,55 +958,29 @@ namespace PaviseApp
             return FrameCaptureIssue.None;
         }
 
-        private static bool AdmitPresenter(FrameCoordinationSample sample, int tid)
-        {
-            IntPtr intPtr = Native.OpenThread(2048, false, tid);
-            if (intPtr == IntPtr.Zero)
-            {
-                return false;
-            }
-            try
-            {
-                long creation;
-                long exit;
-                long kernel;
-                long user;
-                if (Native.QueryThreadOwnerPid(intPtr) != sample.Pid || !Native.GetThreadTimes(intPtr, out creation, out exit, out kernel, out user) || exit != 0 || creation <= 0)
-                {
-                    return false;
-                }
-                sample.Threads[tid] = creation;
-                return true;
-            }
-            finally
-            {
-                Native.CloseHandle(intPtr);
-            }
-        }
+        internal static FrameCoordinationSample Capture(int pid, long birth, Func<bool> alive, FrameLayoutCapture layout = FrameLayoutCapture.None)
+        { return Capture(pid, birth, alive, layout, false, null); }
 
-        internal static FrameCoordinationSample Capture(int pid, long birth, Func<bool> alive, bool presenterOnly)
-        { return Capture(pid, birth, alive, presenterOnly, FrameLayoutCapture.None); }
-
-        internal static FrameCoordinationSample Capture(int pid, long birth, Func<bool> alive, bool presenterOnly, FrameLayoutCapture layout)
+        internal static FrameCoordinationSample Capture(int pid, long birth, Func<bool> alive,
+            FrameLayoutCapture layout, bool presenterOnly, Func<int, bool> foregroundOwner)
         {
             bool layoutObservation = layout != FrameLayoutCapture.None;
+            bool renderObservation = layout == FrameLayoutCapture.Render;
             bool schedulerEvents = !presenterOnly && layout != FrameLayoutCapture.Presenter;
+            bool discoverPresenter = !schedulerEvents && !layoutObservation;
+            FrameLayoutCapture captureScope = schedulerEvents ? layout : FrameLayoutCapture.Presenter;
             double captureThreadCpuStart = CaptureThreadCpuMs();
             FrameCoordinationSample frameCoordinationSample = new FrameCoordinationSample();
             frameCoordinationSample.Pid = pid;
             frameCoordinationSample.Birth = birth;
-            frameCoordinationSample.PresenterOnly = presenterOnly;
             // 来源读取取决于采集用途 须在消费者启动前冻结
             frameCoordinationSample.LayoutObservation = layoutObservation;
             FrameCoordinationSample frameCoordinationSample2 = frameCoordinationSample;
             frameCoordinationSample2.Reject(FrameCaptureIssue.InsufficientEvidence);
-            Evidence evidence = new Evidence(layout);
-            evidence.Sample = frameCoordinationSample2;
-            evidence.PresenterOnly = presenterOnly;
-            Evidence evidence2 = evidence;
+            Evidence evidence2 = null;
             FrameCoordinationTrace frameCoordinationTrace = new FrameCoordinationTrace();
             FrameCaptureReservation.CaptureLease reservation = null;
-            bool reservedTrace = false;
+            FrameCaptureForeground foreground = null;
             try
             {
                 if (!alive())
@@ -954,20 +992,29 @@ namespace PaviseApp
                 {
                     return frameCoordinationSample2.Reject((processStateResult > 0) ? FrameCaptureIssue.TargetChanged : FrameCaptureIssue.TargetUnavailable);
                 }
-                if (schedulerEvents)
+                bool foregroundLostWhileWaiting = false;
+                Func<bool> canAcquire = alive;
+                if (discoverPresenter)
                 {
-                    int reservationError;
-                    reservation = FrameCaptureReservation.Acquire(alive, out reservationError);
-                    if (reservation == null)
+                    canAcquire = delegate
                     {
-                        if (reservationError == FrameCaptureReservation.Canceled)
-                            return frameCoordinationSample2.Reject(FrameCaptureIssue.Canceled);
-                        frameCoordinationSample2.TraceCode = reservationError;
-                        frameCoordinationSample2.TraceStage = "reservation";
-                        return frameCoordinationSample2.Reject(FrameCaptureIssue.TraceUnavailable, "reservation code=" + reservationError);
-                    }
+                        if (!alive() || foregroundLostWhileWaiting) return false;
+                        foregroundLostWhileWaiting = !FrameCaptureForeground.IsForeground(pid, foregroundOwner);
+                        return !foregroundLostWhileWaiting;
+                    };
                 }
-                if (!presenterOnly)
+                int reservationError;
+                reservation = FrameCaptureReservation.Acquire(canAcquire, out reservationError, out frameCoordinationSample2.ReservationVersion);
+                if (reservation == null)
+                {
+                    if (foregroundLostWhileWaiting && alive()) return frameCoordinationSample2.Reject(FrameCaptureIssue.ForegroundInterrupted);
+                    if (reservationError == FrameCaptureReservation.Canceled)
+                        return frameCoordinationSample2.Reject(FrameCaptureIssue.Canceled);
+                    frameCoordinationSample2.TraceCode = reservationError;
+                    frameCoordinationSample2.TraceStage = "reservation";
+                    return frameCoordinationSample2.Reject(FrameCaptureIssue.TraceUnavailable, "reservation code=" + reservationError);
+                }
+                if (!discoverPresenter)
                 {
                     using (Process process = Process.GetProcessById(pid))
                     {
@@ -987,16 +1034,24 @@ namespace PaviseApp
                 processStateResult = NativeFrameThreads.ProcessState(pid, birth);
                 if (processStateResult != 0)
                     return frameCoordinationSample2.Reject(processStateResult > 0 ? FrameCaptureIssue.TargetChanged : FrameCaptureIssue.TargetUnavailable);
-                evidence2.FixedThreadSet = !presenterOnly;
+                foreground = new FrameCaptureForeground(pid, foregroundOwner);
+                if (!foreground.Available)
+                    return frameCoordinationSample2.Reject(FrameCaptureIssue.CaptureFailed, Logger.Text("无法监视前台切换", "could not monitor foreground changes"));
+                if (!foreground.StillForeground()) return frameCoordinationSample2.Reject(FrameCaptureIssue.ForegroundInterrupted);
+                evidence2 = new Evidence(captureScope) { Sample = frameCoordinationSample2, FixedThreadSet = !discoverPresenter };
                 evidence2.FlagsName = Marshal.StringToHGlobalUni("Flags");
-                evidence2.DxgiStreamName = Marshal.StringToHGlobalUni("pIDXGISwapChain");
-                evidence2.D3d9StreamName = Marshal.StringToHGlobalUni("pSwapchain");
+                if (layoutObservation)
+                {
+                    evidence2.DxgiStreamName = Marshal.StringToHGlobalUni("pIDXGISwapChain");
+                    evidence2.D3d9StreamName = Marshal.StringToHGlobalUni("pSwapchain");
+                }
                 frameCoordinationTrace.OwnDrainedCleanup(evidence2.ReleasePropertyNames);
+                long windowStartUtc = discoverPresenter ? DateTime.UtcNow.ToFileTimeUtc() : 0;
                 evidence2.Begin = Stopwatch.GetTimestamp();
                 evidence2.Half = evidence2.Begin + Stopwatch.Frequency * 8 / 5;
                 evidence2.End = evidence2.Begin + Stopwatch.Frequency * 16 / 5;
 #if PAVISE_SELFTEST
-                if (layoutObservation && schedulerEvents)
+                if (layoutObservation && !evidence2.PresenterLayout)
                     evidence2.Relation = new ThreadRelationCollector(frameCoordinationSample2.Threads, evidence2.Begin,
                         evidence2.Half, evidence2.End, Stopwatch.Frequency);
 #endif
@@ -1004,37 +1059,46 @@ namespace PaviseApp
                 if (CpuEmergencyExceeded(double.NaN, evidence2.CallerCpuBeforeEvents))
                     return frameCoordinationSample2.Reject(FrameCaptureIssue.CpuBudget, Logger.Text("采集准备的 CPU 已超过应急上限", "capture preparation CPU exceeded the emergency limit"));
                 // 原生事件处理加载或创建失败时弃用本轮采样
-                bool fullCapture = !presenterOnly;
-                if (fullCapture)
+                string nativeFailure;
+                evidence2.NativeCapture = NativeEtwCapture.Create(pid, evidence2.Begin, evidence2.End, frameCoordinationSample2.Threads.Keys,
+                    layoutObservation, evidence2.CallerCpuBeforeEvents, ConsumerThreadCpuMs,
+                    new Evidence.NativePropertyReader(evidence2.ReadNativeProperty), out nativeFailure, captureScope);
+                if (evidence2.NativeCapture == null)
+                    return frameCoordinationSample2.Reject(FrameCaptureIssue.CaptureFailed, nativeFailure);
+                if (!frameCoordinationTrace.UseNativeConsumer(evidence2.NativeCapture.Callback, evidence2.NativeCapture.Context))
+                    return frameCoordinationSample2.Reject(FrameCaptureIssue.CaptureFailed, Logger.Text("原生事件处理无法接入采集会话", "native event processing could not attach to the capture session"));
+                if (discoverPresenter && !foreground.StillForeground())
+                    return frameCoordinationSample2.Reject(FrameCaptureIssue.ForegroundInterrupted);
+                if (!frameCoordinationTrace.StartReserved(pid, evidence2.ReceiveNative, reservation.Session, schedulerEvents))
                 {
-                    string nativeFailure;
-                    evidence2.NativeCapture = NativeEtwCapture.Create(pid, evidence2.Begin, evidence2.End, frameCoordinationSample2.Threads.Keys,
-                        layoutObservation, evidence2.CallerCpuBeforeEvents, ConsumerThreadCpuMs,
-                        new Evidence.NativePropertyReader(evidence2.ReadNativeProperty), out nativeFailure, layout);
-                    if (evidence2.NativeCapture == null)
-                        return frameCoordinationSample2.Reject(FrameCaptureIssue.CaptureFailed, nativeFailure);
-                    if (!frameCoordinationTrace.UseNativeConsumer(evidence2.NativeCapture.Callback, evidence2.NativeCapture.Context))
-                        return frameCoordinationSample2.Reject(FrameCaptureIssue.CaptureFailed, Logger.Text("原生事件处理无法接入采集会话", "native event processing could not attach to the capture session"));
-                }
-                Native.EventRecordCallback receive = fullCapture ? (Native.EventRecordCallback)evidence2.ReceiveNative : evidence2.Receive;
-                reservedTrace = reservation != null;
-                bool started = reservedTrace ? frameCoordinationTrace.StartReserved(pid, receive, reservation.Session)
-                    : frameCoordinationTrace.Start(pid, receive, true, evidence2.RenderCapture);
-                if (!started)
-                {
+                    if (frameCoordinationTrace.CleanupError == 0 && !foreground.StillForeground())
+                        return frameCoordinationSample2.Reject(FrameCaptureIssue.ForegroundInterrupted);
                     frameCoordinationSample2.TraceCode = frameCoordinationTrace.Error;
                     frameCoordinationSample2.TraceStage = frameCoordinationTrace.Stage;
                     frameCoordinationSample2.TraceFailureDetail = frameCoordinationTrace.FailureDetail;
                     frameCoordinationSample2.Events = evidence2.RelevantCount;
                     frameCoordinationSample2.SystemEvents = evidence2.Count;
                     frameCoordinationSample2.LostEvents = frameCoordinationTrace.Lost;
-                    return frameCoordinationSample2.Reject(FrameCaptureIssue.TraceUnavailable, frameCoordinationSample2.TraceFailureDetail);
+                    return frameCoordinationSample2.Reject(frameCoordinationTrace.CleanupError != 0
+                        ? FrameCaptureIssue.TraceStopFailed : FrameCaptureIssue.TraceUnavailable, frameCoordinationSample2.TraceFailureDetail);
                 }
-                while (Stopwatch.GetTimestamp() < evidence2.End && alive() && !evidence2.Invalid && !evidence2.NativeFaulted)
+                frameCoordinationSample2.TraceStarted = true;
+                while (Stopwatch.GetTimestamp() < evidence2.End && foreground.StillForeground() && alive() && !evidence2.Invalid && !evidence2.NativeFaulted)
                 {
                     Thread.Sleep(100);
                 }
+                bool stayedForeground = foreground.StillForeground();
+                foreground.Dispose();
+                foreground = null;
                 bool stopped = frameCoordinationTrace.Stop();
+                if (!stayedForeground)
+                {
+                    frameCoordinationSample2.LostEvents = frameCoordinationTrace.Lost;
+                    FrameCaptureIssue interruption = CaptureIssue(false, 0, stopped, frameCoordinationTrace.Drained,
+                        frameCoordinationTrace.Error, frameCoordinationTrace.Lost, FrameCaptureIssue.None, frameCoordinationTrace.CpuMs);
+                    return frameCoordinationSample2.Reject(interruption == FrameCaptureIssue.TraceStopFailed
+                        ? interruption : FrameCaptureIssue.ForegroundInterrupted);
+                }
                 // 回放只能在消费者返回之后读原生缓冲 没返回时下面按未排空处理 不发布任何结论
                 if (evidence2.NativeCapture != null && frameCoordinationTrace.Drained)
                 {
@@ -1053,6 +1117,7 @@ namespace PaviseApp
                 if (frameCaptureIssue == FrameCaptureIssue.None && CpuEmergencyExceeded(frameCoordinationTrace.CpuMs,
                     CpuSince(captureThreadCpuStart, CaptureThreadCpuMs())))
                     frameCaptureIssue = FrameCaptureIssue.CpuBudget;
+                if (frameCoordinationTrace.Drained) evidence2.SelectPresentSource();
                 int presentTidValue = frameCoordinationTrace.Drained ? Dominant(evidence2.Presents[0], 16, 0.7) : 0;
                 int dominantResult = frameCoordinationTrace.Drained ? Dominant(evidence2.Presents[1], 16, 0.7) : 0;
                 if (frameCoordinationTrace.Drained)
@@ -1060,7 +1125,7 @@ namespace PaviseApp
                     evidence2.CompletePresentStreams();
                     if (!ResourceBudgetIssue(frameCaptureIssue))
                         evidence2.CompletePresentDiagnostics(presentTidValue, dominantResult, frameCaptureIssue);
-                    else frameCoordinationSample2.PresentSelectionReason = Logger.Text("完整采集触发应急保护：", "full capture triggered emergency protection: ") + frameCaptureIssue;
+                    else frameCoordinationSample2.PresentSelectionReason = Logger.Text("采集触发应急保护：", "capture triggered emergency protection: ") + frameCaptureIssue;
                 }
 #if PAVISE_SELFTEST
                 if (evidence2.Relation != null)
@@ -1106,25 +1171,37 @@ namespace PaviseApp
                 {
                     return frameCoordinationSample2;
                 }
-                if (presenterOnly && !AdmitPresenter(frameCoordinationSample2, presentTidValue))
+                long presentCreation;
+                if (discoverPresenter)
                 {
-                    return frameCoordinationSample2;
+                    // 始终复查胜出的 TID 必须仍属原进程并且在线程证据出现前已存在
+                    ReadInitialThreadIdentity(frameCoordinationSample2, presentTidValue);
+                    if (!frameCoordinationSample2.Threads.TryGetValue(presentTidValue, out presentCreation) || presentCreation > windowStartUtc)
+                        return frameCoordinationSample2.Reject(FrameCaptureIssue.InsufficientEvidence,
+                            Logger.Text("呈现候选的线程身份无法核验", "The presenter candidate's thread identity could not be verified"));
                 }
                 frameCoordinationSample2.PresentTid = presentTidValue;
-#if PAVISE_SELFTEST
-                if (layout == FrameLayoutCapture.Full || !layoutObservation)
-#else
-                if (!layoutObservation)
-#endif
-                    frameCoordinationSample2.WorkerTid = SelectWorker(evidence2, presentTidValue);
+                frameCoordinationSample2.WorkerTid = SelectWorker(evidence2, presentTidValue);
                 frameCoordinationSample2.Valid = true;
                 frameCoordinationSample2.Issue = FrameCaptureIssue.None;
-                long presentCreation;
                 frameCoordinationSample2.PresentValid = layoutObservation && frameCoordinationSample2.PresentStreamsKnown
                     && frameCoordinationSample2.PresentStreamCount == 1
                     && frameCoordinationSample2.Threads.TryGetValue(presentTidValue, out presentCreation)
                     && VerifyRelationIdentity(frameCoordinationSample2, presentTidValue, presentCreation);
-                frameCoordinationSample2.Detail = (presenterOnly ? "presenter confirmed; presenter-only capture" : (layoutObservation ? "presenter confirmed" : ((frameCoordinationSample2.WorkerTid == 0) ? "presenter confirmed; no stable worker" : "presenter and worker confirmed")));
+                if (renderObservation && frameCoordinationSample2.PresentValid)
+                {
+                    int workerTid = frameCoordinationSample2.WorkerTid;
+                    long workerCreation;
+                    if (workerTid != 0 && (!frameCoordinationSample2.Threads.TryGetValue(workerTid, out workerCreation)
+                        || !VerifyRelationIdentity(frameCoordinationSample2, workerTid, workerCreation)))
+                        return frameCoordinationSample2.Reject(FrameCaptureIssue.InsufficientEvidence,
+                            Logger.Text("伴随渲染候选的线程身份已变化", "The companion render candidate's thread identity changed"));
+                    frameCoordinationSample2.RenderTid = workerTid != 0 ? workerTid : presentTidValue;
+                }
+                frameCoordinationSample2.Detail = layoutObservation ? "presenter confirmed"
+                    : discoverPresenter ? "presenter confirmed; presenter-only capture"
+                    : frameCoordinationSample2.WorkerTid == 0 ? "presenter confirmed; no stable worker" : "presenter and worker confirmed";
+                if (frameCoordinationSample2.UsedDxgKrnlPresent) frameCoordinationSample2.Detail += " (DxgKrnl)";
                 if (!alive()) return frameCoordinationSample2.Reject(FrameCaptureIssue.Canceled);
                 processStateResult = NativeFrameThreads.ProcessState(pid, birth);
                 if (processStateResult != 0)
@@ -1141,6 +1218,7 @@ namespace PaviseApp
             }
             catch (Win32Exception ex2)
             {
+                frameCoordinationSample2.TraceCode = ex2.NativeErrorCode;
                 return frameCoordinationSample2.Reject(FrameCaptureIssue.TargetUnavailable, "code=" + ex2.NativeErrorCode);
             }
             catch (Exception ex3)
@@ -1149,14 +1227,13 @@ namespace PaviseApp
             }
             finally
             {
-                evidence2.Invalid = true;
-                if (evidence2.NativeCapture != null) evidence2.NativeCapture.Stop();
-                frameCoordinationTrace.Stop();
-                if (reservation != null)
+                if (evidence2 != null)
                 {
-                    if (reservedTrace) frameCoordinationTrace.WhenReservedCaptureClosed(reservation.Dispose);
-                    else reservation.Dispose();
+                    evidence2.Invalid = true;
+                    if (evidence2.NativeCapture != null) evidence2.NativeCapture.Stop();
                 }
+                frameCoordinationTrace.Stop();
+                if (reservation != null) frameCoordinationTrace.WhenReservedCaptureClosed(reservation.Dispose);
                 if (frameCoordinationTrace.Error != 0)
                 {
                     frameCoordinationSample2.TraceCode = frameCoordinationTrace.Error;
@@ -1167,8 +1244,12 @@ namespace PaviseApp
                     else if (frameCoordinationSample2.Valid)
                         frameCoordinationSample2.Reject(FrameCaptureIssue.TraceStopFailed, frameCoordinationSample2.TraceFailureDetail);
                 }
-                if (frameCoordinationTrace.Drained) evidence2.ReleasePropertyNames();
-                evidence2.ReleaseNative();
+                if (evidence2 != null)
+                {
+                    if (frameCoordinationTrace.Drained) evidence2.ReleasePropertyNames();
+                    evidence2.ReleaseNative();
+                }
+                if (foreground != null) foreground.Dispose();
                 CompleteCaptureCpu(frameCoordinationSample2, frameCoordinationTrace.CpuMs, captureThreadCpuStart, CaptureThreadCpuMs());
             }
         }
@@ -1243,5 +1324,115 @@ namespace PaviseApp
             }
             finally { Native.CloseHandle(handle); }
         }
+    }
+
+    internal sealed class FrameCaptureForeground : IDisposable
+    {
+        private const uint ForegroundEvent = 3;
+        private readonly int pid;
+        private readonly Func<int, bool> foregroundOwner;
+        private readonly WinEvent callback;
+        private IntPtr hook;
+        private bool lost;
+
+#if PAVISE_SELFTEST || PAVISE_FRAME_LIFECYCLE
+        internal static Func<int, bool> ForegroundForTest;
+        internal static Func<int> ForegroundPidForTest;
+        internal static bool ForegroundHookUnavailableForTest;
+        internal static Action<FrameCaptureForeground> ForegroundEventsForTest;
+#endif
+
+        internal FrameCaptureForeground(int target, Func<int, bool> foregroundOwner = null)
+        {
+            pid = target;
+            this.foregroundOwner = foregroundOwner;
+#if PAVISE_SELFTEST || PAVISE_FRAME_LIFECYCLE
+#else
+            Message message;
+            PeekMessage(out message, IntPtr.Zero, 0, 0, 0);
+            callback = OnForeground;
+            hook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, callback, 0, 0, 0);
+#endif
+        }
+
+        internal bool Available
+        {
+            get
+            {
+#if PAVISE_SELFTEST || PAVISE_FRAME_LIFECYCLE
+                return !ForegroundHookUnavailableForTest;
+#else
+                return hook != IntPtr.Zero;
+#endif
+            }
+        }
+
+        internal static bool IsForeground(int target, Func<int, bool> foregroundOwner = null)
+        {
+#if PAVISE_SELFTEST || PAVISE_FRAME_LIFECYCLE
+            if (ForegroundPidForTest != null) return OwnerMatches(ForegroundPidForTest(), target, foregroundOwner);
+            return ForegroundForTest == null || ForegroundForTest(target);
+#else
+            return OwnerMatches(WindowOwner(GetForegroundWindow()), target, foregroundOwner);
+#endif
+        }
+
+        internal bool StillForeground()
+        {
+#if PAVISE_SELFTEST || PAVISE_FRAME_LIFECYCLE
+            if (ForegroundEventsForTest != null) ForegroundEventsForTest(this);
+#else
+            // 在注册钩子的采集线程上派发排队的前台事件
+            Message message;
+            while (PeekMessage(out message, IntPtr.Zero, 0, 0, 1)) DispatchMessage(ref message);
+#endif
+            ObserveForeground(IsForeground(pid, foregroundOwner));
+            return !lost;
+        }
+
+        private void OnForeground(IntPtr subscription, uint eventId, IntPtr window, int objectId, int childId, uint thread, uint stamp)
+        { ObserveForegroundOwner(WindowOwner(window)); }
+
+        internal void ObserveForegroundOwner(int owner)
+        { ObserveForeground(OwnerMatches(owner, pid, foregroundOwner)); }
+
+        internal void ObserveForeground(bool targetFocused) { if (!targetFocused) lost = true; }
+
+        private static bool OwnerMatches(int owner, int target, Func<int, bool> foregroundOwner)
+        { return owner > 0 && (foregroundOwner == null ? owner == target : foregroundOwner(owner)); }
+
+        private static int WindowOwner(IntPtr window)
+        {
+            uint owner;
+            return window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 ? (int)owner : 0;
+        }
+
+        public void Dispose()
+        {
+            if (hook != IntPtr.Zero) UnhookWinEvent(hook);
+            hook = IntPtr.Zero;
+            GC.KeepAlive(callback);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Message
+        {
+            internal IntPtr Window;
+            internal uint Id;
+            internal UIntPtr WParam;
+            internal IntPtr LParam;
+            internal uint Time;
+            internal int X, Y;
+            internal uint Private;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate void WinEvent(IntPtr hook, uint eventId, IntPtr window, int objectId, int childId, uint thread, uint stamp);
+        [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEvent callback, uint process, uint thread, uint flags);
+        [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll", EntryPoint = "PeekMessageW")] private static extern bool PeekMessage(out Message message, IntPtr window, uint min, uint max, uint flags);
+        [DllImport("user32.dll", EntryPoint = "DispatchMessageW")] private static extern IntPtr DispatchMessage(ref Message message);
     }
 }

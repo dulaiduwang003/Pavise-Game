@@ -57,7 +57,8 @@ namespace PaviseApp
                     return false;
                 }
                 bool activateSucceeded = engine.Activate();
-                Logger.Log(() => Lang.T(activateSucceeded ? "log.maint.2" : "log.maint.1"));
+                if (activateSucceeded) Logger.Success(() => Lang.T("log.maint.2"));
+                else Logger.Info(() => Lang.T("log.maint.1"));
                 return activateSucceeded;
             }
         }
@@ -70,7 +71,8 @@ namespace PaviseApp
                 bool restoreSucceeded = engine.Restore();
                 if (hasResidue)
                 {
-                    Logger.Log(() => Lang.T(restoreSucceeded ? "log.maint.3" : "log.maint.4"));
+                    if (restoreSucceeded) Logger.Success(() => Lang.T("log.maint.3"));
+                    else Logger.Info(() => Lang.T("log.maint.4"));
                 }
                 return restoreSucceeded;
             }

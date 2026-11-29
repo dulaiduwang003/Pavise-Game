@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Management;
 using System.Text;
@@ -7,6 +8,16 @@ using Microsoft.Win32;
 
 namespace PaviseApp
 {
+    [Flags]
+    internal enum VbsParts
+    {
+        None = 0,
+        MemoryIntegrity = 1,
+        VirtualizationSecurity = 2,
+        Hypervisor = 4,
+        All = MemoryIntegrity | VirtualizationSecurity | Hypervisor
+    }
+
     internal static class VbsTweak
     {
         public struct State
@@ -18,11 +29,16 @@ namespace PaviseApp
 
         private const string DgKey = "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard";
 
-        private const string HvciKey = "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity";
+        private const string HvciKey = DgKey + "\\Scenarios\\HypervisorEnforcedCodeIntegrity";
 
-        private static readonly ReversibleReg Vbs = new ReversibleReg(Registry.LocalMachine, "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard", "EnableVirtualizationBasedSecurity", RegistryValueKind.DWord, "PrevVbsEnable");
+        private const string VbsValue = "EnableVirtualizationBasedSecurity";
+        private const string HypervisorReceiptKey = "PrevHvLaunch";
+        private const string LegacyDisabledKey = "VbsDisabledByPavise";
+        private const string LegacyPartsKey = "PrevVbsLegacyPartsV1";
 
-        private static readonly ReversibleReg Hvci = new ReversibleReg(Registry.LocalMachine, "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", "Enabled", RegistryValueKind.DWord, "PrevVbsHvci");
+        private static readonly ReversibleReg Vbs = new ReversibleReg(Registry.LocalMachine, DgKey, VbsValue, RegistryValueKind.DWord, "PrevVbsEnable");
+
+        private static readonly ReversibleReg Hvci = new ReversibleReg(Registry.LocalMachine, HvciKey, "Enabled", RegistryValueKind.DWord, "PrevVbsHvci");
 
         private static readonly object lk = new object();
 
@@ -30,50 +46,113 @@ namespace PaviseApp
         {
             get
             {
-                return Settings.Load("VbsDisabledByPavise", false);
+                return Settings.Load(LegacyDisabledKey, false);
             }
         }
 
         internal static bool OwnsState
         {
+            get { return OwnedParts != VbsParts.None; }
+        }
+
+        internal static VbsParts OwnedParts
+        {
             get
             {
-                if (!DisabledByPavise && !Vbs.HasBackup && !Hvci.HasBackup)
-                {
-                    return Settings.LoadStr("PrevHvLaunch", "").Length > 0;
-                }
-                return true;
+                VbsParts receipts = BackedParts();
+                VbsParts legacy;
+                bool initialized;
+                if (!ReadLegacyParts(out legacy, out initialized)) return VbsParts.All;
+                if (!initialized && (DisabledByPavise || receipts != VbsParts.None)) return VbsParts.All;
+                return legacy | receipts;
             }
+        }
+
+        private static VbsParts BackedParts()
+        {
+            VbsParts parts = VbsParts.None;
+            if (Hvci.HasBackup) parts |= VbsParts.MemoryIntegrity;
+            if (Vbs.HasBackup) parts |= VbsParts.VirtualizationSecurity;
+            if (Settings.LoadStr(HypervisorReceiptKey, "").Length != 0) parts |= VbsParts.Hypervisor;
+            return parts;
+        }
+
+        private static bool ReadLegacyParts(out VbsParts parts, out bool initialized)
+        {
+            parts = VbsParts.None;
+            initialized = false;
+            string stored;
+            if (!Settings.TryLoadStr(LegacyPartsKey, out stored)) return false;
+            if (stored.Length == 0) return true;
+            int mask;
+            if (!int.TryParse(stored, NumberStyles.None, CultureInfo.InvariantCulture, out mask) || (mask & ~(int)VbsParts.All) != 0)
+                return false;
+            initialized = true;
+            parts = (VbsParts)mask;
+            return true;
+        }
+
+        private static bool SaveLegacyParts(VbsParts parts)
+        {
+            return Settings.SaveStrDurable(LegacyPartsKey, ((int)parts).ToString(CultureInfo.InvariantCulture));
+        }
+
+        private static bool InitializePartReceipts(out VbsParts legacy)
+        {
+            bool initialized;
+            if (!ReadLegacyParts(out legacy, out initialized)) return false;
+            bool disabled = DisabledByPavise;
+            if (!initialized)
+            {
+                VbsParts backed = BackedParts();
+                legacy = disabled || backed != VbsParts.None ? VbsParts.All : VbsParts.None;
+                if (disabled && (backed & VbsParts.Hypervisor) == 0 && !Settings.SaveStrDurable(HypervisorReceiptKey, "auto"))
+                    return false;
+                if (!SaveLegacyParts(legacy)) return false;
+            }
+            return !disabled || Settings.SaveDurable(LegacyDisabledKey, false);
         }
 
         internal static bool CurrentlyConfiguredOff()
         {
-            if (!Vbs.Matches(0) || !Hvci.Matches(0))
-            {
-                return false;
-            }
+            return CurrentlyConfiguredOff(VbsParts.All);
+        }
+
+        internal static bool CurrentlyConfiguredOff(VbsParts parts)
+        {
+            if ((parts & VbsParts.MemoryIntegrity) != 0 && !RegistryForPart(VbsParts.MemoryIntegrity).Matches(0, true)) return false;
+            if ((parts & VbsParts.VirtualizationSecurity) != 0 && !RegistryForPart(VbsParts.VirtualizationSecurity).Matches(0, true)) return false;
+            if ((parts & VbsParts.Hypervisor) == 0) return true;
             bool ok;
-            if (ReadHvLaunch(out ok) == "off")
-            {
-                return ok;
-            }
-            return false;
+            return ReadHvLaunch(out ok) == "off" && ok;
         }
 
         public static bool BlockedReason(out string reasonKey)
         {
+            return BlockedReason(VbsParts.All, out reasonKey);
+        }
+
+        private static bool BlockedReason(VbsParts parts, out string reasonKey)
+        {
+#if PAVISE_SELFTEST
+            if (BlockedReasonForTest == null) throw new InvalidOperationException("Unmocked VBS policy query");
+            reasonKey = BlockedReasonForTest(parts);
+            return reasonKey != null;
+#else
             reasonKey = null;
-            if (ReadDword("SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard", "EnableVirtualizationBasedSecurity") == 1)
+            bool changesVbs = (parts & (VbsParts.VirtualizationSecurity | VbsParts.Hypervisor)) != 0;
+            if (changesVbs && ReadDword("SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard", VbsValue) == 1)
             {
                 reasonKey = "vbs.blocked.policy";
                 return true;
             }
-            if (ReadDword("SYSTEM\\CurrentControlSet\\Control\\DeviceGuard", "Locked") == 1 || ReadDword("SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity", "Locked") == 1)
+            if ((changesVbs && ReadDword(DgKey, "Locked") == 1) || ReadDword(HvciKey, "Locked") == 1)
             {
                 reasonKey = "vbs.blocked.lock";
                 return true;
             }
             return false;
+#endif
         }
 
         private static int ReadDword(string path, string name)
@@ -136,6 +215,8 @@ namespace PaviseApp
         // 自检构建里关闭和恢复 VBS 整个交给替身 没注入就当场拒绝 HKLM 的设备防护键和启动配置都碰不到
         internal static Func<bool> DisableForTest = null;
         internal static Func<bool> RestoreForTest = null;
+        internal static Func<VbsParts, ReversibleReg> RegistryForTest;
+        internal static Func<VbsParts, string> BlockedReasonForTest;
         // bcdedit 调用交给替身 没注入同样拒绝 本该交给 bcdedit.exe 的参数只会交到启动进程的接缝 接缝没注入也拒绝
         internal static BcdCall BcdForTest = null;
         internal static BcdCall BcdStartForTest = null;
@@ -143,151 +224,141 @@ namespace PaviseApp
 
         public static bool Disable()
         {
-#if PAVISE_SELFTEST || PAVISE_PERFLAB
 #if PAVISE_SELFTEST
             if (DisableForTest == null) throw new InvalidOperationException("Unmocked VBS disable");
-            if (DisableForTest != null) return DisableForTest();
+            return DisableForTest();
+#else
+            return Disable(VbsParts.All);
 #endif
+        }
+
+        internal static bool Disable(VbsParts parts, Func<bool> prepare = null)
+        {
+#if PAVISE_PERFLAB
             return false;
 #else
+            if (parts == VbsParts.None) return true;
             lock (lk)
             {
-                try
-                {
-                    string reasonKey;
-                    if (BlockedReason(out reasonKey))
-                    {
-                        Logger.Log(() => Lang.T(reasonKey));
-                        return false;
-                    }
-                    if (Settings.LoadStr("PrevHvLaunch", "").Length == 0)
-                    {
-                        bool ok;
-                        string hvLaunch = ReadHvLaunch(out ok);
-                        if (!ok)
-                        {
-                            Logger.Warn(Lang.T("log.vbstweak.1"));
-                            return false;
-                        }
-                        if (!Settings.SaveStrDurable("PrevHvLaunch", hvLaunch))
-                        {
-                            return false;
-                        }
-                        if (Settings.LoadStr("PrevHvLaunch", "") != hvLaunch)
-                        {
-                            return false;
-                        }
-                    }
-                    if (!(Vbs.Apply(0) & Hvci.Apply(0)))
-                    {
-                        Vbs.Restore();
-                        Hvci.Restore();
-                        if (!DisabledByPavise)
-                        {
-                            Settings.SaveStr("PrevHvLaunch", "");
-                        }
-                        Logger.Log(() => Lang.T("log.vbstweak.2"));
-                        return false;
-                    }
-                    int code;
-                    RunBcd("/set hypervisorlaunchtype off", out code);
-                    if (code != 0)
-                    {
-                        Vbs.Restore();
-                        Hvci.Restore();
-                        Logger.Log(() => Lang.T("log.vbstweak.3") + code + Lang.T("log.vbstweak.4"));
-                        return false;
-                    }
-                    Settings.Save("VbsDisabledByPavise", true);
-                    if (!Settings.Load("VbsDisabledByPavise", false))
-                    {
-                        string normHvLaunchResult = NormHvLaunch(Settings.LoadStr("PrevHvLaunch", "auto"));
-                        int code2;
-                        RunBcd((normHvLaunchResult == "__pavise_absent__") ? "/deletevalue hypervisorlaunchtype" : ("/set hypervisorlaunchtype " + normHvLaunchResult), out code2);
-                        Vbs.Restore();
-                        Hvci.Restore();
-                        if (code2 == 0)
-                        {
-                            Settings.SaveStr("PrevHvLaunch", "");
-                        }
-                        Logger.Log(() => Lang.T("log.vbstweak.5"));
-                        return false;
-                    }
-                    Logger.Log(() => Lang.T("log.vbstweak.6"));
-                    return true;
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log(() => Lang.T("log.vbstweak.7") + ex.Message);
-                    return false;
-                }
+                string reasonKey;
+                if (BlockedReason(parts, out reasonKey))
+                    throw new NotSupportedException(Lang.T(reasonKey));
+
+                VbsParts legacy;
+                if (!InitializePartReceipts(out legacy)) return false;
+                bool applied = true;
+                if ((parts & VbsParts.MemoryIntegrity) != 0)
+                    applied &= DisableRegistryPart(VbsParts.MemoryIntegrity, prepare);
+                if ((parts & VbsParts.VirtualizationSecurity) != 0)
+                    applied &= DisableRegistryPart(VbsParts.VirtualizationSecurity, prepare);
+                if ((parts & VbsParts.Hypervisor) != 0)
+                    applied &= DisableHypervisor(prepare);
+                return applied;
             }
 #endif
         }
 
+        private static ReversibleReg RegistryForPart(VbsParts part)
+        {
+#if PAVISE_SELFTEST
+            if (RegistryForTest == null) throw new InvalidOperationException("Unmocked VBS registry access");
+            return RegistryForTest(part);
+#else
+            return part == VbsParts.MemoryIntegrity ? Hvci : Vbs;
+#endif
+        }
+
+        private static bool DisableRegistryPart(VbsParts part, Func<bool> prepare)
+        {
+            ReversibleReg registry = RegistryForPart(part);
+            return registry.Matches(0, true) || ((prepare == null || prepare()) && registry.Apply(0));
+        }
+
+        private static bool DisableHypervisor(Func<bool> prepare)
+        {
+            bool read;
+            string current = ReadHvLaunch(out read);
+            if (!read)
+            {
+                Logger.Error(Lang.T("log.vbstweak.1"));
+                return false;
+            }
+            if (current == "off") return true;
+
+            string original;
+            if (!Settings.TryLoadStr(HypervisorReceiptKey, out original)) return false;
+            if (original.Length == 0 && !Settings.SaveStrDurable(HypervisorReceiptKey, current)) return false;
+            return (prepare == null || prepare()) && WriteHvLaunch("off");
+        }
+
         public static bool Restore()
         {
-#if PAVISE_SELFTEST || PAVISE_PERFLAB
 #if PAVISE_SELFTEST
             if (RestoreForTest == null) throw new InvalidOperationException("Unmocked VBS restore");
-            if (RestoreForTest != null) return RestoreForTest();
+            return RestoreForTest();
+#else
+            try
+            {
+                return Restore(VbsParts.All);
+            }
+            catch (Exception error)
+            {
+                Logger.Info(() => Lang.T("log.vbstweak.13") + error.Message);
+                return false;
+            }
 #endif
-            return !OwnsState;
+        }
+
+        internal static bool Restore(VbsParts parts, Func<bool> prepare = null)
+        {
+#if PAVISE_PERFLAB
+            return (OwnedParts & parts) == 0;
 #else
             lock (lk)
             {
-                try
-                {
-                    string prevHvLaunchValue = Settings.LoadStr("PrevHvLaunch", "");
-                    if (!Vbs.HasBackup && !Hvci.HasBackup && prevHvLaunchValue.Length == 0 && !DisabledByPavise)
-                    {
-                        return true;
-                    }
-                    bool registryRestored = Vbs.Restore() & Hvci.Restore();
-                    bool hasOwnedState = DisabledByPavise || prevHvLaunchValue.Length > 0;
-                    string normHvLaunchResult = NormHvLaunch((prevHvLaunchValue.Length == 0) ? "auto" : prevHvLaunchValue);
-                    int code = 0;
-                    if (hasOwnedState)
-                    {
-                        bool ok;
-                        string current = ReadHvLaunch(out ok);
-                        if (!ok)
-                        {
-                            registryRestored = false;
-                        }
-                        else if (ShouldRestoreHvLaunch(current, normHvLaunchResult))
-                        {
-                            RunBcd((normHvLaunchResult == "__pavise_absent__") ? "/deletevalue hypervisorlaunchtype" : ("/set hypervisorlaunchtype " + normHvLaunchResult), out code);
-                            if (code != 0)
-                            {
-                                registryRestored = false;
-                            }
-                        }
-                    }
-                    if (registryRestored)
-                    {
-                        Settings.Save("VbsDisabledByPavise", false);
-                        if (Settings.Load("VbsDisabledByPavise", true))
-                        {
-                            Logger.Log(() => Lang.T("log.vbstweak.8"));
-                            return false;
-                        }
-                        Settings.SaveStr("PrevHvLaunch", "");
-                        Logger.Log(() => hasOwnedState ? (Lang.T("log.vbstweak.9") + normHvLaunchResult + Lang.T("log.nettweak.4")) : Lang.T("log.vbstweak.10"));
-                    }
-                    else
-                    {
-                        Logger.Log(() => Lang.T("log.vbstweak.11") + code + Lang.T("log.vbstweak.12"));
-                    }
-                    return registryRestored;
-                }
-                catch (Exception ex)
-                {
-                    Logger.Log(() => Lang.T("log.vbstweak.13") + ex.Message);
-                    return false;
-                }
+                if ((OwnedParts & parts) == 0) return true;
+                VbsParts legacy;
+                if (!InitializePartReceipts(out legacy)) return false;
+
+                VbsParts restored = VbsParts.None;
+                if ((parts & VbsParts.MemoryIntegrity) != 0 &&
+                    (!Hvci.HasBackup || RegistryForPart(VbsParts.MemoryIntegrity).Restore(prepare, 0)))
+                    restored |= VbsParts.MemoryIntegrity;
+                if ((parts & VbsParts.VirtualizationSecurity) != 0 &&
+                    (!Vbs.HasBackup || RegistryForPart(VbsParts.VirtualizationSecurity).Restore(prepare, 0)))
+                    restored |= VbsParts.VirtualizationSecurity;
+                if ((parts & VbsParts.Hypervisor) != 0 && RestoreHypervisor(prepare))
+                    restored |= VbsParts.Hypervisor;
+
+                VbsParts remaining = legacy & ~restored;
+                return (remaining == legacy || SaveLegacyParts(remaining)) && restored == parts;
             }
 #endif
+        }
+
+        private static bool RestoreHypervisor(Func<bool> prepare)
+        {
+            string receipt;
+            if (!Settings.TryLoadStr(HypervisorReceiptKey, out receipt)) return false;
+            if (receipt.Length == 0) return true;
+
+            bool read;
+            string current = ReadHvLaunch(out read);
+            if (!read) return false;
+            string original = NormHvLaunch(receipt);
+            if (ShouldRestoreHvLaunch(current, original) &&
+                ((prepare != null && !prepare()) || !WriteHvLaunch(original)))
+                return false;
+            return Settings.SaveStrDurable(HypervisorReceiptKey, "");
+        }
+
+        private static bool WriteHvLaunch(string launch)
+        {
+            int code;
+            RunBcd(launch == ReversibleReg.Absent ? "/deletevalue hypervisorlaunchtype" : "/set hypervisorlaunchtype " + launch, out code);
+            if (code != 0) return false;
+            bool read;
+            return ReadHvLaunch(out read) == launch && read;
         }
 
         internal static bool ShouldRestoreHvLaunch(string current, string original)
@@ -321,7 +392,7 @@ namespace PaviseApp
                     }
                 }
             }
-            return "__pavise_absent__";
+            return ReversibleReg.Absent;
         }
 
         private static string NormHvLaunch(string s)
@@ -330,9 +401,9 @@ namespace PaviseApp
             {
                 return "auto";
             }
-            if (s == "__pavise_absent__")
+            if (s == ReversibleReg.Absent)
             {
-                return "__pavise_absent__";
+                return ReversibleReg.Absent;
             }
             switch (s.Trim().ToLowerInvariant())
             {
@@ -389,7 +460,7 @@ namespace PaviseApp
                         catch
                         {
                         }
-                        Logger.Log(() => Lang.T("log.vbstweak.14") + args + " ");
+                        Logger.Info(() => Lang.T("log.vbstweak.14") + args + " ");
                         return "";
                     }
                     process.WaitForExit();

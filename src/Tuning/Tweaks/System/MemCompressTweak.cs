@@ -202,7 +202,7 @@ namespace PaviseApp
                 bool combining;
                 if (!QueryState(out compression, out combining))
                 {
-                    Logger.Warn(Lang.T("log.memcompress.1"));
+                    Logger.Error(Lang.T("log.memcompress.1"));
                     return false;
                 }
                 if (compression)
@@ -212,13 +212,13 @@ namespace PaviseApp
                 string value;
                 if (!Settings.TryLoadStr(RepairKey, out value) || (value.Length > 0 && value != "0"))
                 {
-                    Logger.Log(() => Lang.T("log.memcompress.2"));
+                    Logger.Error(() => Lang.T("log.memcompress.2"));
                     return false;
                 }
                 bool recordAbsent = value.Length == 0;
                 if (recordAbsent && (!Settings.SaveStr(RepairKey, "0") || Settings.LoadStr(RepairKey, "") != "0"))
                 {
-                    Logger.Log(() => Lang.T("log.memcompress.2"));
+                    Logger.Error(() => Lang.T("log.memcompress.2"));
                     return false;
                 }
                 string output;
@@ -228,14 +228,14 @@ namespace PaviseApp
                 bool state = QueryState(out compression2, out combining2);
                 if (state && compression2)
                 {
-                    Logger.Log(() => Lang.T("audit.mem.enabled"));
+                    Logger.Success(() => Lang.T("audit.mem.enabled"));
                     return true;
                 }
                 if (state && !compression2 && recordAbsent && !ClearRepairReceipt())
                 {
-                    Logger.Log(() => Lang.T("log.memcompress.5"));
+                    Logger.Info(() => Lang.T("log.memcompress.5"));
                 }
-                Logger.Warn(Lang.T("audit.mem.failed"));
+                Logger.Error(Lang.T("audit.mem.failed"));
                 return false;
             }
         }
@@ -325,21 +325,21 @@ namespace PaviseApp
             {
                 if (!RestoreCompressionRepair())
                 {
-                    Logger.Log(() => Lang.T("log.memcompress.5"));
+                    Logger.Warn(() => Lang.T("log.memcompress.5"));
                     return false;
                 }
                 string prevMMAgentValue = Settings.LoadStr("PrevMMAgent", "");
                 if (prevMMAgentValue.Length > 0 && !RestoreSnapshot(prevMMAgentValue))
                 {
-                    Logger.Log(() => Lang.T("log.memcompress.5"));
+                    Logger.Warn(() => Lang.T("log.memcompress.5"));
                     return false;
                 }
                 if (!ClearOwnership())
                 {
-                    Logger.Log(() => Lang.T("log.memcompress.5"));
+                    Logger.Info(() => Lang.T("log.memcompress.5"));
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.memcompress.6"));
+                Logger.Success(() => Lang.T("log.memcompress.6"));
                 return true;
             }
         }

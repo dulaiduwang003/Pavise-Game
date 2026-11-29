@@ -278,7 +278,8 @@ namespace PaviseApp
             string detail = Logger.Text("进程事件监听清理未确认：阶段=", "Process event listener cleanup unconfirmed: phase=") + stage + Logger.Text(" 返回码=", " rc=") + error + Logger.Text(" 尝试=", " attempt=") + failures + "/" + CleanupAttempts
                 + (failures >= CleanupAttempts ? Logger.Text("；停止主动重试，保留原句柄及委托", "; active retries stopped; original handle and delegate retained") : Logger.Text("；保留原归属，等待重试", "; original ownership retained, awaiting retry"));
             LastError = string.IsNullOrEmpty(LastError) ? detail : LastError + Logger.Text("；", "; ") + detail;
-            Logger.Warn(detail);
+            if (failures >= CleanupAttempts) Logger.Error(detail);
+            else Logger.Info(detail);
         }
 
         private void ScheduleCleanupLocked(long now)
@@ -324,7 +325,7 @@ namespace PaviseApp
                 if (pumpStarted && !pumpCompleted && !drainWarningReported)
                 {
                     drainWarningReported = true;
-                    Logger.Warn(Logger.Text("进程事件消费者尚未退出；通知资格已撤销，保留原句柄和委托等待排空", "Process event consumer has not exited; notification eligibility revoked, original handle and delegate kept until drained"));
+                    Logger.Info("进程事件消费者尚未退出；通知资格已撤销，保留原句柄和委托等待排空", "Process event consumer has not exited; notification eligibility revoked, original handle and delegate kept until drained");
                 }
             }
             finally { Monitor.Exit(lifecycleSync); }

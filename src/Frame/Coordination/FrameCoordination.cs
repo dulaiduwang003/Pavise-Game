@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace PaviseApp
 {
@@ -30,6 +31,7 @@ namespace PaviseApp
         private static readonly object mutation = new object();
 
         private static Thread worker;
+        private static Task<bool> closeTask;
 
         private static int generation;
 
@@ -102,6 +104,14 @@ namespace PaviseApp
 
         internal static void Ensure(int target, long created, string name, Func<bool> admitted)
         {
+            bool stopped;
+            Ensure(target, created, name, admitted, out stopped);
+        }
+
+        internal static void Ensure(int target, long created, string name, Func<bool> admitted, out bool stopped,
+            Func<int, bool> foregroundOwner = null)
+        {
+            stopped = false;
             if (target <= 0 || created <= 0 || admitted == null || !admitted() || ThreadPriorityReservation.HasProcess(target, created))
             {
                 return;
@@ -123,22 +133,26 @@ namespace PaviseApp
                 }
                 if (ActionFailureStore.IsBlocked("FrameCoordination", name))
                 {
+                    stopped = ActionFailureStore.ReadExecutionSnapshot(ActionKey, name).Stopped;
                     state = 4;
                     return;
                 }
                 FrameCaptureSession session = CaptureSession(target, created);
-                if ((session == null || session.Stopped) && !HasResidue)
+                bool waitingToOfferFallback = session != null && session.Stopped && session.NeedsForegroundStability;
+                if ((session == null || session.Stopped && !waitingToOfferFallback) && !HasResidue)
                 {
                     state = ((session == null) ? 3 : ((!session.NoChangeNeeded) ? 4 : 0));
+                    stopped = state == 4 || session == null && captureSessionStoreFailed;
                     return;
                 }
+                if (!FrameCaptureForeground.IsForeground(target, foregroundOwner) && !HasResidue) return;
                 pid = target;
                 birth = created;
                 observing = false;
                 int epoch = Interlocked.Increment(ref generation);
                 worker = new Thread((ThreadStart)delegate
                 {
-                    Run(target, created, name, epoch, admitted, session);
+                    Run(target, created, name, epoch, admitted, session, foregroundOwner);
                 });
                 worker.IsBackground = true;
                 worker.Name = "Pavise.FrameCoordination";
@@ -172,6 +186,7 @@ namespace PaviseApp
 
         // 游戏进程运行多久之后才开始线程协同 测试可以改成 0
         internal static int StartupSettleMs = 120000;
+        private const int ForegroundSettleMs = 5000;
 
         private static bool Wait(int ms, Func<bool> alive)
         {
@@ -189,33 +204,48 @@ namespace PaviseApp
             return alive();
         }
 
-        internal static string WaitingLine(string name, FrameCoordinationSample sample)
+        internal sealed class CaptureNotice
         {
-            string message = "WARN ";
-            if (sample != null && sample.Valid && sample.NoChangeNeeded)
-            {
-                message = "INFO ";
-            }
-            if (sample != null && !sample.Valid)
-            {
-                if (sample.Issue == FrameCaptureIssue.Canceled || sample.Issue == FrameCaptureIssue.TargetChanged || sample.Issue == FrameCaptureIssue.InsufficientEvidence)
-                {
-                    message = "INFO ";
-                }
-                else if (sample.Issue == FrameCaptureIssue.TraceStopFailed || sample.Issue == FrameCaptureIssue.DecodeFailed || sample.Issue == FrameCaptureIssue.CaptureFailed)
-                {
-                    message = "FAIL ";
-                }
-            }
-            string textResult = ((sample == null) ? PerformancePolicy.Text("采样暂不可用", "Capture is unavailable") : ((!sample.Valid) ? sample.Detail : (sample.NoChangeNeeded ? PerformancePolicy.Text("目标线程优先级由游戏控制，无需重复调整", "Target thread priorities are game-managed; no change needed") : PerformancePolicy.Text("目标线程读取或优先级写入受限，保持原调度", "Thread access or priority writes are blocked; original scheduling retained"))));
-            string concatResult = ((sample == null) ? "" : string.Concat(" [reason=", sample.Issue, " traceCode=", sample.TraceCode, sample.TraceStage.Length == 0 ? "" : " traceStage=" + sample.TraceStage, " lostEvents=", sample.LostEvents, " eventCount=", sample.Events, " sampleCpuMs=", sample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), " systemEvents=", sample.SystemEvents, "]"));
-            return message + "FRAME " + PerformancePolicy.Text("线程协同待命：", "Coordination waiting: ") + name + " | " + textResult + concatResult;
+            internal readonly string Body;
+            internal readonly LogEventSeverity TerminalSeverity;
+
+            internal CaptureNotice(string body, LogEventSeverity terminalSeverity)
+            { Body = body; TerminalSeverity = terminalSeverity; }
         }
 
-        private static void Run(int target, long created, string name, int epoch, Func<bool> admitted, FrameCaptureSession session)
+        internal static CaptureNotice WaitingLine(string name, FrameCoordinationSample sample)
+        {
+            LogEventSeverity severity = LogEventSeverity.Warning;
+            if (sample != null)
+            {
+                switch (sample.Issue)
+                {
+                    case FrameCaptureIssue.Canceled:
+                    case FrameCaptureIssue.TargetChanged:
+                    case FrameCaptureIssue.InsufficientEvidence:
+                    case FrameCaptureIssue.ForegroundInterrupted:
+                        severity = LogEventSeverity.Info;
+                        break;
+                    case FrameCaptureIssue.TraceStopFailed:
+                    case FrameCaptureIssue.DecodeFailed:
+                    case FrameCaptureIssue.CaptureFailed:
+                        severity = LogEventSeverity.Error;
+                        break;
+                }
+                if (sample.Valid && sample.NoChangeNeeded) severity = LogEventSeverity.Info;
+            }
+            string textResult = ((sample == null) ? PerformancePolicy.Text("采样暂不可用", "Capture is unavailable") : ((!sample.Valid) ? sample.Detail : (sample.NoChangeNeeded ? PerformancePolicy.Text("目标线程优先级由游戏控制，无需重复调整", "Target thread priorities are game-managed; no change needed") : PerformancePolicy.Text("目标线程读取或优先级写入受限，保持原调度", "Thread access or priority writes are blocked; original scheduling retained"))));
+            string eventCount = sample == null ? "" : sample.SkippedReplayRecords > 0
+                ? " replaySkippedRecords=" + sample.SkippedReplayRecords.ToString(CultureInfo.InvariantCulture)
+                : " eventCount=" + sample.Events.ToString(CultureInfo.InvariantCulture);
+            string concatResult = ((sample == null) ? "" : string.Concat(" [reason=", sample.Issue, " traceCode=", sample.TraceCode, sample.TraceStage.Length == 0 ? "" : " traceStage=" + sample.TraceStage, " lostEvents=", sample.LostEvents, eventCount, " sampleCpuMs=", sample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), " systemEvents=", sample.SystemEvents, "]"));
+            return new CaptureNotice("FRAME " + PerformancePolicy.Text("线程协同待命：", "Coordination waiting: ") + name + " | " + textResult + concatResult, severity);
+        }
+
+        private static void Run(int target, long created, string name, int epoch, Func<bool> admitted,
+            FrameCaptureSession session, Func<int, bool> foregroundOwner)
         {
             Func<bool> func = () => Current(epoch, admitted);
-            Stopwatch stopwatch = Stopwatch.StartNew();
             try
             {
                 // 采集与提优都等对局稳定 游戏进程运行满两分钟后才开始 避开开局编译着色器 加载资源的高峰
@@ -227,28 +257,33 @@ namespace PaviseApp
                     if (!(restoreSucceeded & FrameCoordinationTrace.Heal()))
                     {
                         state = 3;
+                        SetPendingCaptureFailure(session, WaitingLine(name, new FrameCoordinationSample().Reject(FrameCaptureIssue.TraceStopFailed)));
                         if (!Wait(30000, func))
                         {
                             break;
                         }
                         continue;
                     }
-                    if (session == null || session.Stopped || CaptureProcessState(target, created) > 0)
+                    if (session == null || CaptureProcessState(target, created) > 0
+                        || !FrameCaptureForeground.IsForeground(target, foregroundOwner))
                     {
                         break;
                     }
+                    if (session.NeedsForegroundStability && !WaitForStableForeground(session, name, func, foregroundOwner)) break;
+                    if (session.Stopped) break;
                     state = 1;
-                    bool presenterOnly = session.PresenterOnly;
-                    FrameCoordinationSample frameCoordinationSample = TakeCapture(target, created, func, presenterOnly);
+                    FrameCoordinationSample frameCoordinationSample = TakeCapture(target, created, func, foregroundOwner);
+                    if (frameCoordinationSample != null && frameCoordinationSample.Issue == FrameCaptureIssue.ForegroundInterrupted)
+                    {
+                        if (func()) ObserveForegroundInterruption(session, frameCoordinationSample, name);
+                        break;
+                    }
                     if (!func())
                     {
                         if (frameCoordinationSample != null && !frameCoordinationSample.Valid && frameCoordinationSample.Issue != FrameCaptureIssue.Canceled && frameCoordinationSample.Issue != FrameCaptureIssue.TargetChanged)
                         {
-                            ObserveCapture(session, frameCoordinationSample, false, stopwatch.ElapsedMilliseconds);
-                            if (frameCoordinationSample.Issue == FrameCaptureIssue.TraceStopFailed || frameCoordinationSample.Issue == FrameCaptureIssue.DecodeFailed || frameCoordinationSample.Issue == FrameCaptureIssue.CaptureFailed)
-                            {
-                                Logger.Log(() => WaitingLine(name, frameCoordinationSample));
-                            }
+                            ObserveCapture(session, frameCoordinationSample, false);
+                            SetPendingCaptureFailure(session, WaitingLine(name, frameCoordinationSample));
                         }
                         break;
                     }
@@ -262,24 +297,34 @@ namespace PaviseApp
                     }
                     int appliedReleaseVersion;
                     bool applied;
+                    bool foregroundLost = false;
+                    Func<bool> canApply = delegate
+                    {
+                        if (!func() || foregroundLost) return false;
+                        foregroundLost = !FrameCaptureForeground.IsForeground(target, foregroundOwner);
+                        return !foregroundLost;
+                    };
                     lock (ThreadPriorityReservation.Gate)
                     {
                         appliedReleaseVersion = Volatile.Read(ref priorityReleaseVersion);
-                        applied = frameCoordinationSample != null && frameCoordinationSample.Valid && ApplyIsolated(frameCoordinationSample, func, name);
+                        applied = frameCoordinationSample != null && frameCoordinationSample.Valid && ApplyIsolated(frameCoordinationSample, canApply, name);
                     }
-                    long elapsedMilliseconds = stopwatch.ElapsedMilliseconds;
-#if PAVISE_SELFTEST
-                    if (ElapsedMsForTest != null) elapsedMilliseconds = ElapsedMsForTest();
-#endif
-                    ObserveCapture(session, frameCoordinationSample, applied, elapsedMilliseconds);
+                    if (foregroundLost && func() && !ActionFailureStore.IsBlocked(ActionKey, name))
+                    {
+                        ObserveForegroundInterruption(session, frameCoordinationSample.Reject(FrameCaptureIssue.ForegroundInterrupted), name);
+                        break;
+                    }
+                    ObserveCapture(session, frameCoordinationSample, applied);
+                    if (!applied && (frameCoordinationSample == null || !frameCoordinationSample.PriorityReserved))
+                        SetPendingCaptureFailure(session, WaitingLine(name, frameCoordinationSample));
                     if (!applied && frameCoordinationSample != null && frameCoordinationSample.PriorityReserved)
                     {
                         break;
                     }
                     if (!applied && ActionFailureStore.IsBlocked("FrameCoordination", name))
                     {
-                        session.Stopped = true;
-                        SaveCaptureSessions();
+                        // 字典由阶段切换在锁内替换 枚举和保存都要在同一把锁里
+                        lock (captureSessionGate) { session.Stopped = true; SaveCaptureSessions(); }
                         state = 4;
                         break;
                     }
@@ -288,23 +333,7 @@ namespace PaviseApp
                         state = ((frameCoordinationSample == null || !frameCoordinationSample.NoChangeNeeded) ? 3 : 0);
                         if (session.Stopped)
                         {
-                            // WaitingLine 输出原始等级前缀 写入日志时才译成中文 这里按原始前缀判断 失败行保持失败等级
-                            string waitingLineResult = WaitingLine(name, frameCoordinationSample);
-                            if (!waitingLineResult.StartsWith("FAIL ", StringComparison.Ordinal))
-                            {
-                                waitingLineResult = "INFO " + waitingLineResult.Substring(waitingLineResult.IndexOf("FRAME", StringComparison.Ordinal));
-                            }
-                            Logger.Log(() => Logger.Format("{0} | {1} 采样失败次数={2}/{3}", "{0} | {1} captureFailures={2}/{3}", waitingLineResult, Logger.Text("本阶段停止重复采样", "Further capture stopped for this phase"), session.Failures, MaxCaptureFailures));
                             break;
-                        }
-                        if (!presenterOnly && session.PresenterOnly)
-                        {
-                            Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("调度采样受限，改为仅识别画面提交线程", "Scheduling capture limited; switching to presenter-only capture")));
-                            continue;
-                        }
-                        if (session.Retry.ShouldLog)
-                        {
-                            Logger.Log(() => Logger.Format("{0} 重试间隔毫秒={1} 采样失败次数={2}/{3}", "{0} retryMs={1} captureFailures={2}/{3}", WaitingLine(name, frameCoordinationSample), session.Retry.DelayMs, session.Failures, MaxCaptureFailures));
                         }
                         if (!Wait(session.Retry.DelayMs, func))
                         {
@@ -316,8 +345,9 @@ namespace PaviseApp
                     {
                         break;
                     }
+                    SetPendingCaptureFailure(session, null);
                     state = 2;
-                    Logger.LogFormat("成功 线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7}", "PASS FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents);
+                    Logger.SuccessFormat("线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7}", "FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents);
                     // 健康租约不需要定期恢复 ETW 采样或重新应用
                     while (Wait(LeaseCheckMs, func))
                     {
@@ -352,18 +382,19 @@ namespace PaviseApp
                     {
                         Pid = target,
                         Birth = created
-                    }.Reject(FrameCaptureIssue.CaptureFailed), false, stopwatch.ElapsedMilliseconds);
+                    }.Reject(FrameCaptureIssue.CaptureFailed), false);
                     if (func())
                     {
                         ActionFailureStore.Trip("FrameCoordination", name, "Thread capture execution failed: " + ex.Message);
-                        session.Stopped = true;
-                        SaveCaptureSessions();
+                        lock (captureSessionGate) { session.Stopped = true; SaveCaptureSessions(); }
                     }
                 }
-                Logger.Error(Logger.Format("线程协同 {0}", "FRAME {0}", ex.Message));
+                SetPendingCaptureFailure(session, WaitingLine(name, new FrameCoordinationSample().Reject(FrameCaptureIssue.CaptureFailed, ex.Message)));
             }
             finally
             {
+                if (session != null && (session.Stopped || closed))
+                    lock (captureSessionGate) FinishCaptureFailure(session);
                 Restore();
                 FrameCoordinationTrace.Heal();
                 if (Volatile.Read(ref generation) == epoch)
@@ -371,6 +402,36 @@ namespace PaviseApp
                     state = ((session != null && session.Stopped && !session.NoChangeNeeded) ? 4 : 0);
                 }
             }
+        }
+
+        private static bool WaitForStableForeground(FrameCaptureSession session, string name, Func<bool> admitted, Func<int, bool> foregroundOwner)
+        {
+            using (var foreground = new FrameCaptureForeground(session.Pid, foregroundOwner))
+            {
+                if (!foreground.Available)
+                {
+                    if (admitted())
+                    {
+                        string reason = Logger.Text("无法监视前台切换", "could not monitor foreground changes");
+                        ActionFailureStore.Trip(ActionKey, name, reason);
+                        var failure = new FrameCoordinationSample().Reject(FrameCaptureIssue.CaptureFailed, reason);
+                        SetPendingCaptureFailure(session, WaitingLine(name, failure));
+                        lock (captureSessionGate) FinishCaptureFailure(session, true);
+                    }
+                    return false;
+                }
+                if (!Wait(ForegroundSettleMs, () => admitted() && foreground.StillForeground())) return false;
+            }
+            lock (captureSessionGate) session.NeedsForegroundStability = false;
+            return true;
+        }
+
+        private static void ObserveForegroundInterruption(FrameCaptureSession session, FrameCoordinationSample sample, string name)
+        {
+            lock (captureSessionGate) session.NeedsForegroundStability = true;
+            if (!sample.TraceStarted) return;
+            ObserveCapture(session, sample, false);
+            SetPendingCaptureFailure(session, WaitingLine(name, sample));
         }
 
         internal static bool Apply(FrameCoordinationSample sample, Func<bool> alive)
@@ -631,6 +692,7 @@ namespace PaviseApp
                 if (phase == capturePhase) return;
                 if (capturePhase != null)
                 {
+                    foreach (FrameCaptureSession session in captureSessions.Values) FinishCaptureFailure(session);
                     capturePhases[capturePhase] = new Dictionary<int, FrameCaptureSession>(captureSessions);
                     captureSessions.Clear();
                     Dictionary<int, FrameCaptureSession> previous;
@@ -709,6 +771,7 @@ namespace PaviseApp
                 session.Stopped = true;
                 session.NoChangeNeeded = true;
                 session.Failures = 0;
+                session.LastAttemptInterrupted = false;
                 SaveCaptureSessions();
             }
         }
@@ -784,19 +847,32 @@ namespace PaviseApp
         internal static bool Close(int timeout)
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
-            Thread thread;
+            Task<bool> pending;
             lock (sync)
             {
                 closed = true;
                 Interlocked.Increment(ref generation);
-                thread = worker;
+                Thread thread = worker;
+                if (thread == Thread.CurrentThread) return false;
+                // ETW 停止可能阻塞 由清理任务持有会话并结清回执
+                if (closeTask == null || closeTask.IsCompleted)
+                    closeTask = Task.Run(() => CloseCore(thread, stopwatch, timeout));
+                pending = closeTask;
             }
-            bool result = FrameCoordinationTrace.CloseIdentity(timeout);
-            int millisecondsTimeout = Math.Max(0, timeout - (int)Math.Min(2147483647L, stopwatch.ElapsedMilliseconds));
-            if (thread != null && thread.IsAlive && (thread == Thread.CurrentThread || !thread.Join(millisecondsTimeout)))
+            return pending.Wait(RemainingCloseMs(stopwatch, timeout)) && pending.Result;
+        }
+
+        private static int RemainingCloseMs(Stopwatch stopwatch, int timeout)
+        { return (int)Math.Max(0L, timeout - stopwatch.ElapsedMilliseconds); }
+
+        private static bool CloseCore(Thread thread, Stopwatch stopwatch, int timeout)
+        {
+            bool result = FrameCoordinationTrace.CloseIdentity(RemainingCloseMs(stopwatch, timeout));
+            if (thread != null && thread.IsAlive && !thread.Join(RemainingCloseMs(stopwatch, timeout)))
             {
                 return false;
             }
+            FinishCaptureFailures();
             bool restoreSucceeded = Restore();
             if (restoreSucceeded & FrameCoordinationTrace.Heal() & FrameCaptureReservation.StopRuntime())
             {
@@ -830,7 +906,9 @@ namespace PaviseApp
                 }
                 if (worker != null && worker.IsAlive)
                 {
-                    if (observing && (pid != target || birth != created))
+                    if ((observing && (pid != target || birth != created))
+                        || (!observing && object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))
+                            && request.NeedsCapture(AutoCores.NowTicks)))
                     {
                         Interlocked.Increment(ref generation);
                     }
@@ -848,7 +926,7 @@ namespace PaviseApp
                     {
                         worker = new Thread((ThreadStart)delegate
                         {
-                            Observe(target, created, name, epoch, admitted, request, stage);
+                            Observe(target, created, epoch, admitted, request, stage);
                         });
                         worker.IsBackground = true;
                         worker.Name = "Pavise.FrameObserver";
@@ -898,25 +976,17 @@ namespace PaviseApp
             return restoreSucceeded;
         }
 
-        private static void Observe(int target, long created, string name, int epoch, Func<bool> admitted, ThreadLayoutCaptureRequest request, int stage)
+        private static void Observe(int target, long created, int epoch, Func<bool> admitted, ThreadLayoutCaptureRequest request, int stage)
         {
             Func<bool> func = () => Current(epoch, admitted);
             try
             {
                 state = 1;
-                FrameCoordinationSample sample = TakeObserverCapture(target, created, func, request, stage);
-                state = 0;
-                if (!func() || !object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))) return;
-                if (sample == null || sample.Issue == FrameCaptureIssue.Canceled || sample.Issue == FrameCaptureIssue.TargetChanged) return;
-                if (sample.PresentValid)
-                {
-                    Logger.Info(Logger.Format("游戏调度 已观察到稳定呈现提交候选：{0} 进程编号={1} 呈现线程={2}；本次授权观察已结束，后续采集继续使用原请求剩余额度", "Game scheduling observed a stable presentation candidate: {0} pid={1} presentTid={2}; this authorized observation ended, later captures keep using the original request's remaining budget", name, target, sample.PresentTid));
-                }
+                TakeObserverCapture(target, created, func, request, stage);
             }
             catch (Exception ex)
             {
-                state = 3;
-                Logger.Error(Logger.Format("游戏调度 本次观察未完成：{0} {1}", "Game scheduling observation did not complete: {0} {1}", ex.GetType().Name, ex.Message));
+                request.Cancel(ex.GetType().Name + " " + ex.Message);
             }
             finally
             {
@@ -947,6 +1017,7 @@ namespace PaviseApp
                     {
                         return null;
                     }
+                    FinishCaptureFailure(value);
                     captureSessions.Remove(target);
                 }
                 if (captureSessions.Count >= 64)
@@ -961,6 +1032,7 @@ namespace PaviseApp
                     }
                     foreach (int item in list)
                     {
+                        FinishCaptureFailure(captureSessions[item]);
                         captureSessions.Remove(item);
                     }
                     if (captureSessions.Count >= 64)
@@ -991,32 +1063,41 @@ namespace PaviseApp
                 return true;
             }
             string[] valueParts = value.Split(';');
-            bool legacy = valueParts[0] == "v1";
-            if ((!legacy && valueParts[0] != "v2") || valueParts.Length > 65)
+            bool firstVersion = valueParts[0] == "v1";
+            bool legacy = firstVersion || valueParts[0] == "v2";
+            bool storesForeground = valueParts[0] == "v4";
+            if ((!legacy && valueParts[0] != "v3" && !storesForeground) || valueParts.Length > 65)
             {
                 return CaptureSessionLoadFailed();
             }
-            int storedLimit = legacy ? 3 : MaxCaptureFailures;
+            int storedLimit = firstVersion ? 3 : MaxCaptureFailures;
+            int failureIndex = legacy ? 3 : 2;
             for (int i = 1; i < valueParts.Length; i++)
             {
                 string[] parts = valueParts[i].Split('|');
-                int result;
-                long result2;
-                int result3;
-                int result4;
-                int result5;
-                int result6;
-                if (parts.Length != 6 || !int.TryParse(parts[0], out result) || result <= 0 || !long.TryParse(parts[1], out result2) || result2 <= 0 || !int.TryParse(parts[2], out result3) || (result3 != 0 && result3 != 1) || !int.TryParse(parts[3], out result4) || result4 < 0 || result4 > storedLimit || !int.TryParse(parts[4], out result5) || (result5 != 0 && result5 != 1) || !int.TryParse(parts[5], out result6) || (result6 != 0 && result6 != 1) || (result4 == storedLimit && result5 == 0) || (result6 != 0 && result5 == 0) || captureSessions.ContainsKey(result))
+                int pid, failures, stopped, noChangeNeeded, oldFlag, interrupted = 0;
+                long birth;
+                if (parts.Length != failureIndex + (storesForeground ? 4 : 3) || !int.TryParse(parts[0], out pid) || pid <= 0
+                    || !long.TryParse(parts[1], out birth) || birth <= 0
+                    || (legacy && (!int.TryParse(parts[2], out oldFlag) || (oldFlag != 0 && oldFlag != 1)))
+                    || !int.TryParse(parts[failureIndex], out failures) || failures < 0 || failures > storedLimit
+                    || !int.TryParse(parts[failureIndex + 1], out stopped) || (stopped != 0 && stopped != 1)
+                    || !int.TryParse(parts[failureIndex + 2], out noChangeNeeded) || (noChangeNeeded != 0 && noChangeNeeded != 1)
+                    || (storesForeground && (!int.TryParse(parts[failureIndex + 3], out interrupted)
+                        || (interrupted != 0 && (interrupted != 1 || failures == 0 || noChangeNeeded != 0))))
+                    || (failures == storedLimit && stopped == 0) || (noChangeNeeded != 0 && stopped == 0)
+                    || captureSessions.ContainsKey(pid))
                 {
                     return CaptureSessionLoadFailed();
                 }
-                captureSessions[result] = new FrameCaptureSession(result, result2)
+                captureSessions[pid] = new FrameCaptureSession(pid, birth)
                 {
-                    PresenterOnly = (result3 != 0),
-                    // 旧预算耗尽后保持饱和 不补充尝试次数
-                    Failures = (legacy && result4 == storedLimit) ? MaxCaptureFailures : result4,
-                    Stopped = (result5 != 0),
-                    NoChangeNeeded = (result6 != 0)
+                    Failures = firstVersion && failures == storedLimit ? MaxCaptureFailures : failures,
+                    Stopped = stopped != 0,
+                    NoChangeNeeded = noChangeNeeded != 0,
+                    LastAttemptInterrupted = interrupted != 0,
+                    NeedsForegroundStability = interrupted != 0,
+                    LastFailureKey = interrupted == 0 ? null : "lib.runtime.capture.foregroundInterrupted"
                 };
             }
             return true;
@@ -1033,13 +1114,13 @@ namespace PaviseApp
         private static void SaveCaptureSessions()
         {
             List<string> list = new List<string>();
-            list.Add("v2");
+            list.Add("v4");
             List<string> list2 = list;
             foreach (FrameCaptureSession value2 in captureSessions.Values)
             {
-                if (value2.PresenterOnly || value2.Failures != 0 || value2.Stopped)
+                if (value2.Failures != 0 || value2.Stopped)
                 {
-                    list2.Add(value2.Pid.ToString(CultureInfo.InvariantCulture) + "|" + value2.Birth.ToString(CultureInfo.InvariantCulture) + "|" + (value2.PresenterOnly ? "1" : "0") + "|" + value2.Failures.ToString(CultureInfo.InvariantCulture) + "|" + (value2.Stopped ? "1" : "0") + "|" + (value2.NoChangeNeeded ? "1" : "0"));
+                    list2.Add(value2.Pid.ToString(CultureInfo.InvariantCulture) + "|" + value2.Birth.ToString(CultureInfo.InvariantCulture) + "|" + value2.Failures.ToString(CultureInfo.InvariantCulture) + "|" + (value2.Stopped ? "1" : "0") + "|" + (value2.NoChangeNeeded ? "1" : "0") + "|" + (value2.LastAttemptInterrupted ? "1" : "0"));
                 }
             }
             string joinResult = ((list2.Count == 1) ? "" : string.Join(";", list2.ToArray()));
@@ -1055,28 +1136,59 @@ namespace PaviseApp
             }
         }
 
-        private static bool CapturePressure(FrameCaptureIssue issue)
+        private static void SetPendingCaptureFailure(FrameCaptureSession session, CaptureNotice failure)
         {
-            if (issue != FrameCaptureIssue.SystemEventBudget && issue != FrameCaptureIssue.EventBudget && issue != FrameCaptureIssue.EdgeBudget && issue != FrameCaptureIssue.CpuBudget && issue != FrameCaptureIssue.EventsLost)
+            if (session == null) return;
+            lock (captureSessionGate)
             {
-                return issue == FrameCaptureIssue.TraceUnavailable;
+                session.PendingFailure = failure;
+                if (failure == null)
+                {
+                    session.CaptureFailureLogged = false;
+                }
+                else if (!session.Stopped && !session.CaptureFailureLogged && failure.TerminalSeverity != LogEventSeverity.Info)
+                {
+                    session.CaptureFailureLogged = true;
+                    Logger.Info(failure.Body);
+                }
             }
-            return true;
         }
 
-        private static void ObserveCapture(FrameCaptureSession session, FrameCoordinationSample sample, bool applied, long elapsedMs)
+        private static void FinishCaptureFailure(FrameCaptureSession session, bool terminalFailure = false)
+        {
+            CaptureNotice failure = session.PendingFailure;
+            if (failure == null) return;
+            session.PendingFailure = null;
+            string line = Logger.Format("{0} | {1}", "{0} | {1}", failure.Body,
+                session.Stopped && session.NoChangeNeeded ? Logger.Text("采样确认无需提优", "Capture confirmed no boost needed")
+                    : session.Stopped || terminalFailure ? Logger.Text("本阶段停止采集", "Capture stopped for this phase")
+                    : Logger.Text("采集已放弃", "Capture abandoned"));
+            LogEventSeverity severity = session.Stopped || terminalFailure ? failure.TerminalSeverity : LogEventSeverity.Info;
+            if (severity == LogEventSeverity.Error) Logger.Error(line);
+            else if (severity == LogEventSeverity.Warning) Logger.Warn(line);
+            else Logger.Info(line);
+        }
+
+        internal static void FinishCaptureFailures()
+        {
+            lock (captureSessionGate)
+                foreach (FrameCaptureSession session in captureSessions.Values) FinishCaptureFailure(session);
+        }
+
+        private static void ObserveCapture(FrameCaptureSession session, FrameCoordinationSample sample, bool applied)
         {
             if (sample != null && sample.LayoutObservation) return;
             if (sample != null && sample.PriorityReserved && !applied) return;
             lock (captureSessionGate)
             {
-                bool presenterOnly = session.PresenterOnly;
                 bool stopped = session.Stopped;
                 bool noChangeNeeded = session.NoChangeNeeded;
                 int failures = session.Failures;
                 if (sample != null && sample.Valid && (applied || sample.NoChangeNeeded))
                 {
                     session.Failures = 0;
+                    session.LastAttemptInterrupted = false;
+                    session.LastFailureKey = null;
                     session.Retry.Reset();
                     if (sample.NoChangeNeeded)
                     {
@@ -1086,31 +1198,41 @@ namespace PaviseApp
                 }
                 else
                 {
-                    session.Retry.Observe(sample, elapsedMs);
                     FrameCaptureIssue frameCaptureIssue = ((sample == null) ? FrameCaptureIssue.CaptureFailed : sample.Issue);
                     if (frameCaptureIssue == FrameCaptureIssue.Canceled || frameCaptureIssue == FrameCaptureIssue.TargetChanged)
                     {
                         return;
                     }
-                    // 证据缺失与其他采样失败共用同一份持久预算 提优工作线程和观察工作线程必须共用计数器
+                    session.LastAttemptInterrupted = frameCaptureIssue == FrameCaptureIssue.ForegroundInterrupted;
+                    if (!session.LastAttemptInterrupted) session.Retry.Observe(sample);
+                    session.LastFailureKey = sample == null ? "lib.runtime.capture.failed"
+                        : sample.Valid ? "lib.runtime.thread.write" : sample.LibraryFailureKey();
+                    // 已开启却被切屏中断的窗口与其他采样失败共用持久预算
 
                     if (session.Failures < MaxCaptureFailures)
                     {
                         session.Failures++;
-                    }
-                    if (!session.PresenterOnly && CapturePressure(frameCaptureIssue))
-                    {
-                        session.PresenterOnly = true;
                     }
                     if (session.Failures >= MaxCaptureFailures)
                     {
                         session.Stopped = true;
                     }
                 }
-                if (presenterOnly != session.PresenterOnly || stopped != session.Stopped || noChangeNeeded != session.NoChangeNeeded || failures != session.Failures)
+                if (stopped != session.Stopped || noChangeNeeded != session.NoChangeNeeded || failures != session.Failures)
                 {
                     SaveCaptureSessions();
                 }
+            }
+        }
+
+        internal static string FinalFailureKey(int target, long created)
+        {
+            lock (captureSessionGate)
+            {
+                if (captureSessionStoreFailed) return "lib.runtime.capture.unavailable";
+                FrameCaptureSession session;
+                return captureSessions.TryGetValue(target, out session) && session.Birth == created
+                    && session.Stopped && !session.NoChangeNeeded ? session.LastFailureKey : null;
             }
         }
 
@@ -1123,12 +1245,23 @@ namespace PaviseApp
             lock (captureSessionGate)
             {
                 FrameCaptureSession value;
-                if (!LoadCaptureSessions() || !captureSessions.TryGetValue(target, out value) || value.Birth != created || !value.Stopped || value.NoChangeNeeded)
+                if (!LoadCaptureSessions() || !captureSessions.TryGetValue(target, out value) || value.Birth != created
+                    || !value.Stopped || value.NoChangeNeeded || value.NeedsForegroundStability)
                 {
                     return false;
                 }
             }
             return !ActionFailureStore.IsBlocked("FrameCoordination", name);
+        }
+
+        internal static bool ForegroundInterruptedFallback(int target, long created)
+        {
+            lock (captureSessionGate)
+            {
+                FrameCaptureSession session;
+                return LoadCaptureSessions() && captureSessions.TryGetValue(target, out session) && session.Birth == created
+                    && session.Stopped && session.LastAttemptInterrupted;
+            }
         }
 
         private static int CaptureProcessState(int target, long created)
@@ -1139,12 +1272,12 @@ namespace PaviseApp
             return NativeFrameThreads.ProcessState(target, created);
         }
 
-        private static FrameCoordinationSample TakeCapture(int target, long created, Func<bool> alive, bool presenterOnly)
+        private static FrameCoordinationSample TakeCapture(int target, long created, Func<bool> alive, Func<int, bool> foregroundOwner)
         {
 #if PAVISE_SELFTEST
-            if (CaptureForTest != null) return CaptureForTest(target, created, alive, presenterOnly);
+            if (CaptureForTest != null) return CaptureForTest(target, created, alive);
 #endif
-            return FrameCoordinationSampler.Capture(target, created, alive, presenterOnly);
+            return FrameCoordinationSampler.Capture(target, created, alive, FrameLayoutCapture.None, presenterOnly: true, foregroundOwner: foregroundOwner);
         }
 
 #if PAVISE_SELFTEST
@@ -1179,16 +1312,20 @@ namespace PaviseApp
                 if (!(Restore() & FrameCoordinationTrace.Heal()))
                     return sample = new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
                         .Reject(FrameCaptureIssue.TraceStopFailed, Logger.Text("既有线程或采集通道恢复尚未核验，未启动本次采集", "restore of existing threads or the capture channel not verified yet; this capture not started"));
-                sample = FrameCoordinationSampler.Capture(target, created, alive, false, request.Capture);
+                sample = FrameCoordinationSampler.Capture(target, created, alive, request.Capture);
                 return sample;
+            }
+            catch (Exception ex)
+            {
+                return sample = new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                    .Reject(FrameCaptureIssue.CaptureFailed, ex.GetType().Name + " " + ex.Message);
             }
             finally { request.Complete(stage, sample); }
         }
 
 #if PAVISE_SELFTEST
-        internal static Func<int, long, Func<bool>, bool, FrameCoordinationSample> CaptureForTest;
+        internal static Func<int, long, Func<bool>, FrameCoordinationSample> CaptureForTest;
         internal static Func<int, Func<bool>, bool> WaitForTest;
-        internal static Func<long> ElapsedMsForTest;
         internal static Func<int, long, int> ProcessStateForTest;
         internal static bool DrainWorkerForTest(int timeout)
         {
@@ -1200,7 +1337,7 @@ namespace PaviseApp
             if (!DrainWorkerForTest(1000)) throw new InvalidOperationException("Capture test worker has not stopped");
             lock (sync) { closed = false; worker = null; pid = 0; birth = 0; state = 0; ++generation; observing = false; }
             ResetCaptureSessionsForTest();
-            CaptureForTest = null; WaitForTest = null; ElapsedMsForTest = null; ProcessStateForTest = null;
+            CaptureForTest = null; WaitForTest = null; ProcessStateForTest = null;
         }
         internal static void ResetCaptureSessionsForTest()
         { lock (captureSessionGate) { captureSessions.Clear(); captureSessionsLoaded = captureSessionStoreFailed = false; } }

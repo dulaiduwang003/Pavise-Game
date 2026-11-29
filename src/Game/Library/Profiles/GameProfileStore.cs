@@ -20,6 +20,10 @@ namespace PaviseApp
 
         private const string HeaderV5 = "PAVISE_PROFILES_V5";
 
+        private const string LolOptimizationStorageKey = "GameLolOptimizationV1";
+
+        private static readonly bool UseLolOptimizationStorage = new Version(App.Version) >= new Version(3, 3, 1, 7);
+
         private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
         private readonly string path;
@@ -41,6 +45,47 @@ namespace PaviseApp
             get
             {
                 return loadFailed;
+            }
+        }
+
+        // 文件被别的程序占着或暂时没权限 重试后仍读不到 内容未必坏 不能当损坏去重置用户数据
+        private bool readUnavailable;
+
+        internal bool ReadUnavailable
+        {
+            get
+            {
+                return readUnavailable;
+            }
+        }
+
+        private sealed class ProfileReadUnavailableException : IOException
+        {
+            internal ProfileReadUnavailableException(Exception inner) : base("Profile file is temporarily unreadable", inner) { }
+        }
+
+        private static string[] ReadAllLinesWithRetry(string file, System.Text.Encoding encoding)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return File.ReadAllLines(file, encoding);
+                }
+                catch (FileNotFoundException)
+                {
+                    throw;
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    throw;
+                }
+                catch (Exception error)
+                {
+                    if (!(error is IOException) && !(error is UnauthorizedAccessException)) throw;
+                    if (attempt >= 5) throw new ProfileReadUnavailableException(error);
+                    Thread.Sleep(200);
+                }
             }
         }
 
@@ -91,14 +136,14 @@ namespace PaviseApp
         {
             lock (saveSync)
             {
-                bool migratedGovernance;
-                List<GameProfile> list = Load(out migratedGovernance);
+                bool migratedOverrides;
+                List<GameProfile> list = Load(out migratedOverrides);
                 if (loadFailed)
                 {
                     SaveCore(list, null);
                     return new List<GameProfile>();
                 }
-                if (allowWrite && (migratedGovernance || !File.Exists(path)))
+                if (allowWrite && (migratedOverrides || !File.Exists(path)))
                 {
                     SaveCore(list, null);
                 }
@@ -129,7 +174,7 @@ namespace PaviseApp
             Interlocked.Exchange(ref saveCanceled, 0);
             if (loadFailed)
             {
-                Logger.Log(() => Lang.T("log.gameprofiles.1"));
+                Logger.Error(() => Lang.T("log.gameprofiles.1"));
                 Interlocked.Exchange(ref saveFailed, 1);
                 return false;
             }
@@ -182,7 +227,8 @@ namespace PaviseApp
                 }
                 foreach (KeyValuePair<string, string> @override in profile.Overrides)
                 {
-                    list4.Add("O|" + B64(profile.Id) + "|" + B64(@override.Key) + "|" + B64(@override.Value));
+                    string key = UseLolOptimizationStorage && @override.Key == PolicyCatalog.KeySuppressFamily ? LolOptimizationStorageKey : @override.Key;
+                    list4.Add("O|" + B64(profile.Id) + "|" + B64(key) + "|" + B64(@override.Value));
                 }
             }
             list.AddRange(list3);
@@ -202,7 +248,7 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Warn(Logger.Format("配置提交资格检查失败： {0}", "Profile commit eligibility check failed: {0}", ex.Message));
+                Logger.Info(Logger.Format("配置提交资格检查失败： {0}", "Profile commit eligibility check failed: {0}", ex.Message));
                 return false;
             }
         }
@@ -401,18 +447,18 @@ namespace PaviseApp
             return "I|" + id;
         }
 
-        private List<GameProfile> Load(out bool migratedGovernance)
+        private List<GameProfile> Load(out bool migratedOverrides)
         {
             List<GameProfile> list = new List<GameProfile>();
             readLegacyRendererRecords = false;
-            migratedGovernance = false;
+            migratedOverrides = false;
             try
             {
                 if (!File.Exists(path))
                 {
                     return list;
                 }
-                string[] allLines = File.ReadAllLines(path, StrictUtf8);
+                string[] allLines = ReadAllLinesWithRetry(path, StrictUtf8);
                 if (allLines.Length == 0 || allLines[0] != HeaderV5)
                 {
                     throw new FormatException("invalid profile header");
@@ -524,18 +570,24 @@ namespace PaviseApp
                         {
                             throw new FormatException("invalid O value");
                         }
+                        if (UseLolOptimizationStorage && decodeResult4 == PolicyCatalog.KeySuppressFamily)
+                        {
+                            migratedOverrides = true;
+                            continue;
+                        }
+                        if (decodeResult4 == LolOptimizationStorageKey)
+                        {
+                            if (!UseLolOptimizationStorage) continue;
+                            decodeResult4 = PolicyCatalog.KeySuppressFamily;
+                        }
                         if (!ThreadBoostSelection.IsLegacy(decodeResult4) && GameProfile.IsRetiredOverrideKey(decodeResult4))
                         {
+                            if (decodeResult4 == "BackgroundGovernanceMode") migratedOverrides = true;
                             if (PerformancePolicy.IsRetiredSceneRule(decodeResult4))
                             {
                                 processedCount++;
                             }
                             continue;
-                        }
-                        if (decodeResult4 == PolicyCatalog.KeyBackgroundGovernance && decodeResult5 == BackgroundGovernancePolicy.LegacyStoredValue)
-                        {
-                            decodeResult5 = BackgroundGovernancePolicy.Text(BackgroundGovernancePolicy.Aggressive);
-                            migratedGovernance = true;
                         }
                         string canonicalResult = ((!ThreadBoostSelection.IsLegacy(decodeResult4)) ? PolicyCatalog.Canonical(decodeResult4, decodeResult5) : ((decodeResult5 == "0" || decodeResult5 == "1") ? decodeResult5 : null));
                         if (canonicalResult == null || !string.Equals(canonicalResult, decodeResult5, StringComparison.Ordinal))
@@ -612,6 +664,7 @@ namespace PaviseApp
             catch (Exception error)
             {
                 loadFailed = true;
+                readUnavailable = error is ProfileReadUnavailableException;
                 list.Clear();
                 Logger.LogFailure(Lang.T("log.gameprofiles.9"), error);
             }

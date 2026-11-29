@@ -180,7 +180,7 @@ namespace PaviseApp
                 int scaledDimension = Theme.S(8);
                 int top = Theme.S(16);
                 int height = pageAudit.ClientSize.Height;
-                bool auditRunning = Volatile.Read(ref auditBusy) != 0;
+                bool auditRunning = Volatile.Read(ref auditBusy) == 1;
                 bool reportReady = auditReport != null && !auditRunning;
                 int top2 = ((reportReady || auditRunning) ? (top + Theme.S(44)) : top);
                 int height2 = (reportReady ? Math.Max(1, height - top2 - scaledDimension) : Math.Max(Theme.S(400), height - top2 - scaledDimension));
@@ -529,6 +529,7 @@ namespace PaviseApp
                 int layoutOverviewPageValue2Offset = layoutOverviewPageValue2 + measuredStatusWidth;
                 int lowerBound2 = Math.Max(8, (lowerBound - layoutOverviewPageValue2Offset) / 2);
                 SetOverviewBounds(statusDot, lowerBound2, statusY + 9, 24, 24);
+                SetOverviewBounds(overviewArmedInfo, lowerBound2, statusY + 9, 24, 24);
                 lowerBound2 += 33;
                 SetOverviewBounds(lblStatus, lowerBound2, statusY, measuredStatusWidth, layoutOverviewPageValue);
                 FitLabelFont(lblStatus, true, 14.5f, 9.5f);

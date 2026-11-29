@@ -46,11 +46,13 @@ namespace PaviseApp
         private long recoverySession;
         private bool ownersExited;
         private string ownedReceipt;
+        private bool clearCommitted;
         private static long RecoveryClock() { return AutoCores.NowTicks; }
         internal void SyncAutomaticSession(long session)
         { if (session > recoverySession) recoverySession = session; }
         private string RecoveryPhase()
         {
+            if (clearCommitted) return recoverySession + "|clear";
             if (!ownersExited && recoveryOwners.Count > 0)
             {
                 bool gone = true;
@@ -77,6 +79,7 @@ namespace PaviseApp
             string phase = RecoveryPhase(); RecoveryAttempt attempt;
             if (!recoveryAttempts.TryGetValue(phase, out attempt)) recoveryAttempts[phase] = attempt = new RecoveryAttempt();
             if (attempt.Failures >= 3 || RecoveryClock() < attempt.Due) { ReportRecovery(phase, attempt); return false; }
+            bool verifyingClear = clearCommitted;
             bool restored = false;
             try { restored = operation(); return restored; }
             finally
@@ -84,9 +87,14 @@ namespace PaviseApp
                 if (restored) recoveryAttempts.Clear();
                 else
                 {
+                    if (clearCommitted && !verifyingClear)
+                    {
+                        phase = RecoveryPhase();
+                        recoveryAttempts[phase] = attempt = new RecoveryAttempt();
+                    }
                     attempt.Failures++; attempt.Due = RecoveryClock() + TimeSpan.FromSeconds(30).Ticks;
                     ReportRecovery(phase, attempt);
-                    if (attempt.Failures == 3) Logger.Log("核心隔离恢复连续失败三次后暂停，保留日志和所有者", "CORE isolation recovery paused after 3 failures; journal and owner retained");
+                    if (attempt.Failures == 3) Logger.Error("核心隔离恢复连续失败三次后暂停，保留日志和所有者", "CORE isolation recovery paused after 3 failures; journal and owner retained");
                 }
             }
         }
@@ -176,12 +184,7 @@ namespace PaviseApp
             }
             if (bootIdentityResult != boot)
             {
-                if (!ClearReceipt())
-                {
-                    return Fail("journal-clear");
-                }
-                Reset();
-                return true;
+                return ClearReceipt();
             }
             return RestoreCore();
         }
@@ -321,7 +324,7 @@ namespace PaviseApp
 
         internal bool Allow(int pid, long creation, ulong gameMask)
         {
-            if (!Pending || pid <= 0 || creation <= 0 || gameMask == 0 || (gameMask & ~all) != 0)
+            if (!Pending || clearCommitted || pid <= 0 || creation <= 0 || gameMask == 0 || (gameMask & ~all) != 0)
             {
                 return Fail("invalid-process");
             }
@@ -424,6 +427,7 @@ namespace PaviseApp
 
         internal bool Drop(int pid, long creation)
         {
+            if (clearCommitted) return Fail("journal-clear");
             for (int i = 0; i < entries.Count; i++)
             {
                 Entry entry = entries[i];
@@ -488,6 +492,7 @@ namespace PaviseApp
             {
                 return true;
             }
+            if (clearCommitted) return ClearReceipt();
             string current;
             if (ownedReceipt != null && (!store.Read(out current) || current != ownedReceipt)) return Fail("journal-owner-changed");
             string bootIdentityResult = os.BootIdentity();
@@ -497,12 +502,7 @@ namespace PaviseApp
             }
             if (bootIdentityResult != boot)
             {
-                if (!ClearReceipt())
-                {
-                    return Fail("journal-clear");
-                }
-                Reset();
-                return true;
+                return ClearReceipt();
             }
             bool systemPreparationRequired = !systemPrepared;
             IsolationCpuState isolationCpuState = os.ReadSystem(IntPtr.Zero);
@@ -546,16 +546,21 @@ namespace PaviseApp
             {
                 return Fail("restore-pending");
             }
-            if (!ClearReceipt())
-            {
-                return Fail("journal-clear");
-            }
-            Reset();
-            return true;
+            return ClearReceipt();
         }
 
         private bool ClearReceipt()
-        { string verify; return store.Write("") && store.Read(out verify) && string.IsNullOrEmpty(verify); }
+        {
+            if (!clearCommitted)
+            {
+                if (!store.Write("")) return Fail("journal-clear");
+                clearCommitted = true;
+            }
+            string verify;
+            if (!store.Read(out verify) || !string.IsNullOrEmpty(verify)) return Fail("journal-clear");
+            Reset();
+            return true;
+        }
 
         private void Reset()
         {
@@ -565,6 +570,7 @@ namespace PaviseApp
             }
             entries.Clear();
             recoveryOwners.Clear(); ownedReceipt = null; ownersExited = false; recoveryAttempts.Clear();
+            clearCommitted = false;
             isolated = (all = (pre = 0uL));
             boot = null;
             Active = (systemPrepared = (manual = false));

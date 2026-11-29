@@ -815,17 +815,17 @@ namespace PaviseApp
                 unrestored = Lang.Text("数据目录校验失败: ", "Data directory check failed: ") + error;
                 return false;
             }
-            Logger.Log(() => why + Lang.T("log.legacypurge.37"));
+            Logger.Info(() => why + Lang.T("log.legacypurge.37"));
             List<string> list = RestoreOrHook(root, progress);
             if (list.Count > 0)
             {
                 unrestored = PerformancePolicy.Text("系统还原未完成：", "System restoration incomplete:") + "\n" + string.Join("\n", list.ToArray());
                 var unrestoredLine = unrestored;
-                Logger.Log(() => why + Lang.T("log.legacypurge.38") + list.Count + Lang.T("log.legacypurge.31") + unrestoredLine + Lang.T("log.legacypurge.39"));
+                Logger.Error(() => why + Lang.T("log.legacypurge.38") + list.Count + Lang.T("log.legacypurge.31") + unrestoredLine + Lang.T("log.legacypurge.39"));
                 return false;
             }
             bool removeRoamingData = includeSettings && IsRoamingDataDir(root);
-            Logger.Log(() => Logger.Format("{0} 系统还原已确认，开始清理本机数据", "{0} system restore confirmed, starting to clean local data", why));
+            Logger.Info(() => Logger.Format("{0} 系统还原已确认，开始清理本机数据", "{0} system restore confirmed, starting to clean local data", why));
             try
             {
                 if (progress != null)

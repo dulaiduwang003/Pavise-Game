@@ -2,7 +2,11 @@ using System;
 
 namespace PaviseApp
 {
-    internal static class Logger { internal static void Log(Func<string> text) { } }
+    internal static class Logger
+    {
+        internal static void Log(Func<string> text) { }
+        internal static void Info(Func<string> text) { }
+    }
     internal static class Lang { internal static string T(string text) { return text; } }
 
     internal sealed class AdaptiveRoundFixture

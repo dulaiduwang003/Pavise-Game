@@ -220,7 +220,7 @@ namespace PaviseApp
             {
                 SelfUpdateTransaction tx = ReadPlan(args[1]);
                 if (tx.Nonce != args[2] || !Same(Application.ExecutablePath, Path.Combine(tx.Directory, HelperName)) || !Same(HashFile(Application.ExecutablePath), tx.ParentHash)) return true;
-                SelfUpdatePackage package = SelfUpdateManifest.ParseAndVerify(tx.ManifestText);
+                SelfUpdatePackage package = SelfUpdateManifest.ParseAndVerifyAccepted(tx.ManifestText);
                 VerifyCandidate(Path.Combine(tx.Directory, "candidate.exe"), package);
                 Paths.Init(tx.DataDirectory); Lang.Init(); Lang.Cur = tx.Language; Dpi.Init();
                 Theme.SetLight(Settings.Load("UiLight", false));
@@ -401,7 +401,7 @@ namespace PaviseApp
                 SelfUpdateTransaction tx = ReadPlan(directory);
                 if (ReadMarker(tx, "restored") == tx.Nonce && Same(Application.ExecutablePath, tx.ParentExecutable) && Same(HashFile(Application.ExecutablePath), tx.ParentHash) && Same(Paths.Data, tx.DataDirectory))
                 { QueueCleanup(tx, false); return true; }
-                SelfUpdatePackage package = SelfUpdateManifest.ParseAndVerify(tx.ManifestText);
+                SelfUpdatePackage package = SelfUpdateManifest.ParseAndVerifyAccepted(tx.ManifestText);
                 if (explicitUpdate && tx.Nonce != nonce) return false;
                 if (!Same(Application.ExecutablePath, tx.LaunchExecutable) || !Same(Paths.Data, tx.DataDirectory) || App.Version != package.Version || !Same(HashFile(Application.ExecutablePath), package.Sha256)) return !explicitUpdate;
                 if (!TaskHelper.StartupTaskMatchesUpdate(tx.TaskXml, tx.NewManagedExecutable, tx.DataDirectory)) return false;

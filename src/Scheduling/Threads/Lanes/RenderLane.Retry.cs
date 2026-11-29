@@ -31,10 +31,23 @@ namespace PaviseApp
             {
                 if (gameSerial < automaticSession) return;
                 if (gameSerial > automaticSession && recoveryOwner != null) recoveryOwner.Session = gameSerial;
+                if (gameSerial > automaticSession) PruneHistoryLocked(TargetKey(pid, created));
                 automaticSession = gameSerial;
                 if (pid > 0 && created > 0) configurations[TargetKey(pid, created)] = materialConfig ?? "render-lane";
             }
         }
+        // 阶段键都带局号和进程 换局后旧条目不会再命中 只留新目标和仍待恢复的那一项
+        private static void PruneHistoryLocked(string nextTarget)
+        {
+            string ownerTarget = recoveryOwner == null ? null : TargetKey(recoveryOwner.Pid, recoveryOwner.Birth);
+            foreach (string key in new List<string>(configurations.Keys))
+                if (key != nextTarget && key != ownerTarget) configurations.Remove(key);
+            stoppedPhases.Clear();
+            string ownerKey = recoveryOwner == null ? null : recoveryOwner.Key;
+            foreach (string key in new List<string>(recoveryAttempts.Keys))
+                if (key != ownerKey) recoveryAttempts.Remove(key);
+        }
+
         private static long RecoveryClock() { return AutoCores.NowTicks; }
         private static int RecoveryProcessState(int pid, long created) { return NativeFrameThreads.ProcessState(pid, created); }
         private static void BindLaneRecoveryOwner()
@@ -76,6 +89,7 @@ namespace PaviseApp
                     if (complete)
                     {
                         attempt.Failures = 0; attempt.Due = 0;
+                        recoveryAttempts.Remove(owner.Key);
                         if (object.ReferenceEquals(recoveryOwner, owner)) recoveryOwner = null;
                     }
                     else
@@ -83,7 +97,7 @@ namespace PaviseApp
                         attempt.Failures++;
                         attempt.Due = RecoveryClock() + TimeSpan.FromSeconds(30).Ticks;
                         ReportLaneRecovery(owner, attempt);
-                        if (attempt.Failures == 3) Logger.Log("渲染通道恢复连续失败三次后暂停，保留原线程所有权", "Render lane recovery paused after 3 failures; original thread ownership retained");
+                        if (attempt.Failures == 3) Logger.Error("渲染通道恢复连续失败三次后暂停，保留原线程所有权", "Render lane recovery paused after 3 failures; original thread ownership retained");
                     }
                 }
             }

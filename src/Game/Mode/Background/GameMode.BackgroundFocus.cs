@@ -25,7 +25,6 @@ namespace PaviseApp
             lock (whiteEvalSync)
             {
                 WhitelistEvaluation whitelist = snapshot == null ? null : EvaluateWhitelist(snapshot);
-                HashSet<int> games = FocusProtectedGames(snapshot, whitelist, null, null);
                 var entries = new List<BackgroundFocusItem>();
                 foreach (BackgroundFocusItem item in rules.Values)
                 {
@@ -35,7 +34,7 @@ namespace PaviseApp
                         string retained;
                         if (reason == null && focusBlockedThisGame.TryGetValue(item.Key, out retained)) reason = retained;
                     }
-                    if (reason == null && snapshot != null) reason = FocusLiveBlockReason(item, whitelist, games);
+                    if (reason == null && whitelist != null) reason = FocusLiveBlockReason(item, whitelist);
                     entries.Add(item.WithStatus(reason, reason == null && core.FocusUsesPerProcessLimits(item.Key)));
                 }
                 entries.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.Ordinal));
@@ -55,7 +54,7 @@ namespace PaviseApp
             lock (whiteEvalSync)
             lock (familyPolicyGate)
             {
-                reason = FocusBlockReason(item);
+                reason = FocusBlockReason(item, explainManualWhitelist: true);
                 if (reason == null)
                 {
                     if (snapshot == null)
@@ -65,7 +64,7 @@ namespace PaviseApp
                     else
                     {
                         WhitelistEvaluation whitelist = EvaluateWhitelist(snapshot);
-                        reason = FocusLiveBlockReason(item, whitelist, FocusProtectedGames(snapshot, whitelist, null, null));
+                        reason = FocusLiveBlockReason(item, whitelist);
                     }
                 }
                 if (reason != null) return false;
@@ -126,7 +125,7 @@ namespace PaviseApp
             return BackgroundFocusItem.ReasonPrefix + reason;
         }
 
-        private string FocusBlockReason(BackgroundFocusItem item)
+        private string FocusBlockReason(BackgroundFocusItem item, bool explainManualWhitelist = false)
         {
             if (string.Equals(item.Name, selfName, StringComparison.OrdinalIgnoreCase)
                 || SelfBuildGuard.IsOwnBuild(item.Name, item.Path)) return FocusReason("self");
@@ -142,74 +141,43 @@ namespace PaviseApp
             if (NetAcceleratorCatalog.IsAcceleratorLikeName(item.Name)
                 || NetAcceleratorCatalog.IsAcceleratorLikePath(item.Path)) return FocusReason("accelerator");
             if (SelfProtectedRoster.Contains(item.Name)) return FocusReason("whitelist");
-            if (FamilyBoundary.IsRequiredGameLaunchHost(item.Name, item.Path)) return FocusReason("game");
             lock (sync)
             {
                 foreach (WhitelistRule rule in whiteRules)
-                    if (rule.MatchesNormalized(item.Name, item.Path)) return FocusReason("whitelist");
-                foreach (GameProfile profile in profiles)
                 {
-                    if (WhitelistRule.PathEquals(profile.ExecutablePath, item.Path)
-                        || (FamilyBoundary.SafeFamilyDir(profile.Root) && FamilyBoundary.UnderRoot(item.Path, profile.Root)))
-                        return FocusReason("game");
-                    if (string.IsNullOrEmpty(profile.ExecutablePath))
-                        foreach (string entry in profile.Entries)
-                            if (string.Equals(WhitelistRule.NormalizeName(entry), item.Name, StringComparison.OrdinalIgnoreCase))
-                                return FocusReason("game");
+                    if (!rule.MatchesNormalized(item.Name, item.Path)) continue;
+                    if (explainManualWhitelist && (rule.Kind != WhitelistRuleKind.LegacyName || !IsPresetWhitelistName(rule.Value)))
+                        return FocusReason("whitelist.manual");
+                    return FocusReason("whitelist");
                 }
             }
             return null;
         }
 
-        private HashSet<int> FocusProtectedGames(ProcessSnapshot snapshot, WhitelistEvaluation whitelist,
-            HashSet<int> gamePids, HashSet<int> rendererDescendants, FamilyBoundary.SweepIndex familyIndex = null)
-        {
-            var games = new HashSet<int>(gamePids ?? EmptyPidSet);
-            if (snapshot == null) return games;
-            List<GameProfile> configured;
-            lock (sync)
-            {
-                configured = new List<GameProfile>(profiles);
-                if (activeDetection != null)
-                {
-                    ProcEntry live = snapshot.Find(activeDetection.RendererPid);
-                    if (live != null && live.Creation == activeDetection.RendererCreation) games.Add(live.Pid);
-                }
-            }
-            games.UnionWith(FamilyBoundary.CollectProtectedLibraryFamily(configured, snapshot, selfPid, selfSession, FamilyEvidence, false, true, familyIndex));
-            if (games.Count > 0)
-                games.UnionWith(FamilyBoundary.WalkDescendants(whitelist.Parents, games, selfPid, 24, whitelist.Creations));
-            if (rendererDescendants != null) games.UnionWith(rendererDescendants);
-            return games;
-        }
-
-        private static string FocusLiveBlockReason(BackgroundFocusItem item, WhitelistEvaluation whitelist, HashSet<int> games)
+        private static string FocusLiveBlockReason(BackgroundFocusItem item, WhitelistEvaluation whitelist)
         {
             foreach (WhitelistProcessInfo process in whitelist.Processes.Values)
             {
                 if (!string.Equals(process.Name, item.Name, StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(process.Path, item.Path, StringComparison.OrdinalIgnoreCase)) continue;
-                string reason = FocusLiveBlockReason(process.Pid, whitelist, games);
+                string reason = FocusLiveBlockReason(process.Pid, whitelist);
                 if (reason != null) return reason;
             }
             return null;
         }
 
-        private static string FocusLiveBlockReason(int pid, WhitelistEvaluation whitelist, HashSet<int> games)
+        private static string FocusLiveBlockReason(int pid, WhitelistEvaluation whitelist)
         {
-            if (games.Contains(pid)) return FocusReason("game");
             if (whitelist.PlatformProcesses.ContainsKey(pid)) return FocusReason("platform");
             if (whitelist.Protected.Contains(pid)) return FocusReason("whitelist");
             return null;
         }
 
-        private Dictionary<int, string> FocusProgramMembers(ProcessSnapshot snapshot, WhitelistEvaluation whitelist,
-            HashSet<int> gamePids, HashSet<int> rendererDescendants, FamilyBoundary.SweepIndex familyIndex)
+        private Dictionary<int, string> FocusProgramMembers(WhitelistEvaluation whitelist)
         {
             var members = new Dictionary<int, string>();
             var rules = BackgroundFocusItem.Parse(Settings.LoadStr(BackgroundFocusItem.SettingKey, ""));
             if (rules.Count == 0) return members;
-            HashSet<int> games = FocusProtectedGames(snapshot, whitelist, gamePids, rendererDescendants, familyIndex);
             var blocked = new Dictionary<string, string>(StringComparer.Ordinal);
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (BackgroundFocusItem item in rules.Values)
@@ -223,7 +191,7 @@ namespace PaviseApp
                 if (process.Session != selfSession || process.Creation <= 0 || !names.Contains(process.Name)) continue;
                 string key = BackgroundFocusItem.Identity(process.Name, process.Path);
                 if (key == null || !rules.ContainsKey(key)) continue;
-                string reason = FocusLiveBlockReason(process.Pid, whitelist, games);
+                string reason = FocusLiveBlockReason(process.Pid, whitelist);
                 if (reason != null) blocked[key] = reason;
                 members[process.Pid] = key;
             }
@@ -245,7 +213,7 @@ namespace PaviseApp
                 foreach (BackgroundFocusItem item in rules.Values)
                 {
                     string reason = FocusBlockReason(item);
-                    if (reason == null) reason = FocusLiveBlockReason(item, whitelist, EmptyPidSet);
+                    if (reason == null) reason = FocusLiveBlockReason(item, whitelist);
                     if (reason == null) continue;
                     lock (sync)
                     {

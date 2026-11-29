@@ -43,6 +43,8 @@ namespace PaviseApp
 
             public double PresentFps;
 
+            public RendererFileStamp PresentProofFile;
+
             public RendererProof Proof;
 
             public long ProofMs;
@@ -125,7 +127,8 @@ namespace PaviseApp
 
         internal void Offer(GameDetection detection, long nowMs)
         {
-            if (detection == null || detection.Profile == null || detection.RendererPid <= 0 || detection.RendererCreation <= 0 || string.IsNullOrEmpty(detection.RendererPath))
+            if (detection == null || detection.Profile == null || detection.RendererPid <= 0 || detection.RendererCreation <= 0
+                || string.IsNullOrEmpty(detection.RendererPath))
             {
                 return;
             }
@@ -204,7 +207,9 @@ namespace PaviseApp
         {
             lock (gate)
             {
-                return current != null && current.Detection.RendererPid == pid && creation > 0 && current.Detection.RendererCreation == creation && SamePath(current.Detection.RendererPath, path) && (current.Foreground || current.AllowBackground || nowMs - current.LastForegroundMs <= 1500);
+                return current != null && current.Detection.RendererPid == pid && creation > 0 && current.Detection.RendererCreation == creation
+                    && SamePath(current.Detection.RendererPath, path)
+                    && (current.Foreground || current.AllowBackground || nowMs - current.LastForegroundMs <= 1500);
             }
         }
 
@@ -252,6 +257,12 @@ namespace PaviseApp
 
         internal RendererProof Complete(RendererProbeTicket ticket, IDictionary<int, double> utilization, PresentActivitySample presents, bool identityValid, long nowMs, bool gpuRequired)
         {
+            return Complete(ticket, utilization, presents, identityValid, nowMs, gpuRequired, false);
+        }
+
+        internal RendererProof Complete(RendererProbeTicket ticket, IDictionary<int, double> utilization, PresentActivitySample presents,
+            bool identityValid, long nowMs, bool gpuRequired, bool consecutivePresentProof, RendererFileStamp proofFile = null, bool consecutiveGpuOnly = false)
+        {
             lock (gate)
             {
                 if (!object.ReferenceEquals(inFlight, ticket))
@@ -279,15 +290,17 @@ namespace PaviseApp
                     {
                         current.Rejections = 0;
                     }
-                    current.Verified = proof == RendererProof.Present || proof == RendererProof.Gpu;
+                    bool gpuOnly = consecutiveGpuOnly && proof == RendererProof.Gpu && (presents == null || presents.ChannelUnavailable);
+                    current.Verified = consecutivePresentProof && proof == RendererProof.Present || gpuOnly;
                     if (current.Verified)
                     {
                         current.Proof = proof;
                         current.Utilization = gpu;
                         current.PresentFps = fps;
+                        current.PresentProofFile = proofFile;
                         current.ProofMs = nowMs;
                     }
-                    return proof;
+                    return proof == RendererProof.Present && !current.Verified ? RendererProof.None : proof;
                 }
                 return RendererProof.None;
             }
@@ -295,16 +308,16 @@ namespace PaviseApp
 
         internal const int MinPresentFrames = 8;
 
-        // GPU 数据可用时 以 3D 负载阈值辅助区分启动器与游戏 缺少数据时仍可使用提交证据
+        // 确认渲染需同时采到候选进程的画面提交和有效 3D 负载
         internal const double MinPresentGpu = 3.0;
 
-        // 优先使用画面提交证据 帧数无法区分时才参考 GPU 使用率
+        // 无法确认画面提交时 单独的 GPU 使用率只作为诊断结果
         internal static RendererProof ResolveEvidence(GameDetection candidate, IDictionary<int, double> utilization, PresentActivitySample presents, out double gpu, out double fps)
         {
             return ResolveEvidence(candidate, utilization, presents, false, out gpu, out fps);
         }
 
-        // 替换已确认渲染进程时要求 GPU 3D 证据 缺失数据不能仅凭提交数量放行
+        // 替换已确认渲染进程时采用更高的 3D 负载阈值
         internal static RendererProof ResolveEvidence(GameDetection candidate, IDictionary<int, double> utilization, PresentActivitySample presents, bool gpuRequired, out double gpu, out double fps)
         {
             gpu = 0.0;
@@ -324,14 +337,23 @@ namespace PaviseApp
                         other = Math.Max(other, presents.FramesOf(familyPid));
                     }
                 }
+                // 窗口记录完整时先看候选自己的顶层窗口 它的画面是别人交的而自己一帧没交 就是外壳
+                int into = 0, rival = 0;
+                bool windowKnown = !presents.WindowsIncomplete(candidate.RendererPid) && FamilyWindowsComplete(candidate, presents)
+                    && presents.WindowContest(candidate.RendererPid, candidate.RendererPid, out into, out rival);
+                if (windowKnown && into == 0 && rival >= MinPresentFrames) return RendererProof.Rejected;
                 // 要求明确的提交帧数领先 因为网页视图也可能按屏幕刷新率提交
-                if (own >= MinPresentFrames && (long)own * 2 >= (long)other * 3)
+                // 帧确实交给候选自己的窗口时 往别处交帧的家族进程不算对手 但它的 GPU 不能低于那些进程
+                bool lead = own >= MinPresentFrames && (long)own * 2 >= (long)other * 3;
+                if (!lead && windowKnown && own >= MinPresentFrames)
+                    lead = into >= MinPresentFrames && (long)into * 2 >= (long)rival * 3 && GpuNotBelowPresenters(candidate, utilization, presents);
+                if (lead)
                 {
                     if (gpuRequired && !HasGpuEvidence(candidate, utilization, out gpu))
                     {
                         return RendererProof.None;
                     }
-            // 采样失败或缺少目标均按无 GPU 证据处理
+                    // 采样失败或缺少目标均按无 GPU 证据处理
                     double observed;
                     if (utilization == null || !utilization.TryGetValue(candidate.RendererPid, out observed) || double.IsNaN(observed) || double.IsInfinity(observed))
                     {
@@ -354,6 +376,27 @@ namespace PaviseApp
             return HasGpuEvidence(candidate, utilization, out gpu) ? RendererProof.Gpu : RendererProof.None;
         }
 
+        private static bool FamilyWindowsComplete(GameDetection candidate, PresentActivitySample presents)
+        {
+            foreach (int familyPid in candidate.FamilyPids)
+                if (presents.FramesOf(familyPid) > 0 && presents.WindowsIncomplete(familyPid)) return false;
+            return true;
+        }
+
+        // 每个交帧的家族进程都要有 GPU 读数 候选不低于其中任何一个 读数缺失时不放行
+        private static bool GpuNotBelowPresenters(GameDetection candidate, IDictionary<int, double> utilization, PresentActivitySample presents)
+        {
+            double own;
+            if (utilization == null || !utilization.TryGetValue(candidate.RendererPid, out own) || double.IsNaN(own) || double.IsInfinity(own)) return false;
+            foreach (int familyPid in candidate.FamilyPids)
+            {
+                if (familyPid == candidate.RendererPid || presents.FramesOf(familyPid) < MinPresentFrames) continue;
+                double rival;
+                if (!utilization.TryGetValue(familyPid, out rival) || double.IsNaN(rival) || double.IsInfinity(rival) || rival > own) return false;
+            }
+            return true;
+        }
+
         internal GameDetection Confirmed(long nowMs)
         {
             lock (gate)
@@ -374,12 +417,31 @@ namespace PaviseApp
                 gameDetection.RequiresGpuConfirm = false;
                 if (!rendererObserved)
                 {
-                    gameDetection.Evidence = current.Proof == RendererProof.Present
-                        ? Lang.F("detect.present", (int)Math.Round(current.PresentFps))
-                        : Lang.F("detect.gpu", (int)current.Utilization);
                     gameDetection.RendererGpuProofExpiresMs = current.ProofMs + 3000;
+                    if (current.Proof == RendererProof.Present)
+                    {
+                        gameDetection.Evidence = Lang.F("detect.present", (int)Math.Round(current.PresentFps));
+                        gameDetection.RendererPresentConfirmed = true;
+                        gameDetection.RendererPresentProofFile = current.PresentProofFile;
+                        gameDetection.RendererPresentProofGpu = current.Utilization;
+                    }
+                    else
+                    {
+                        gameDetection.Evidence = Lang.F("detect.gpu", (int)current.Utilization);
+                        gameDetection.RendererGpuOnlyConfirmed = true;
+                    }
                 }
                 return gameDetection;
+            }
+        }
+
+        internal bool HasCurrentPresentProof(GameDetection detection, long nowMs)
+        {
+            lock (gate)
+            {
+                ExpireProofLocked(nowMs);
+                return current != null && current.Verified && current.Proof == RendererProof.Present && current.Foreground
+                    && current.RecoveryReady && SameIdentity(current.Detection, detection) && SameProfile(current.Detection.Profile, detection.Profile);
             }
         }
 
@@ -497,9 +559,14 @@ namespace PaviseApp
             gameDetection.RendererCandidateSelected = source.RendererCandidateSelected;
             gameDetection.RendererUserSelected = source.RendererUserSelected;
             gameDetection.RendererLearnable = source.RendererLearnable;
+            gameDetection.RendererLinkedToEntry = source.RendererLinkedToEntry;
             gameDetection.RequiresGpuConfirm = source.RequiresGpuConfirm;
             gameDetection.RendererSafetyOnly = source.RendererSafetyOnly;
             gameDetection.RendererGpuProofExpiresMs = source.RendererGpuProofExpiresMs;
+            gameDetection.RendererPresentConfirmed = source.RendererPresentConfirmed;
+            gameDetection.RendererGpuOnlyConfirmed = source.RendererGpuOnlyConfirmed;
+            gameDetection.RendererPresentProofFile = source.RendererPresentProofFile;
+            gameDetection.RendererPresentProofGpu = source.RendererPresentProofGpu;
             gameDetection.RendererMatchRank = source.RendererMatchRank;
             gameDetection.Evidence = source.Evidence;
             GameDetection gameDetection2 = gameDetection;

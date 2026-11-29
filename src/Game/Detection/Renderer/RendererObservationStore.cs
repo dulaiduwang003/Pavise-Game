@@ -20,6 +20,7 @@ namespace PaviseApp
             internal long ObservedTicks;
 
             internal bool Validated;
+            internal bool PresentProof;
 
             internal long CheckedTicks;
         }
@@ -37,6 +38,36 @@ namespace PaviseApp
         private readonly string path;
 
         private readonly Dictionary<string, Record> records = new Dictionary<string, Record>(StringComparer.OrdinalIgnoreCase);
+
+        // 路径纠正时被取代的 exe 只当入口 不再作为这张卡片的渲染候选 旧版读取器按未知行跳过
+        private readonly Dictionary<string, List<string>> entryOnly = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        private const int EntryOnlyPerProfile = 8;
+
+        internal bool IsEntryOnly(string profileId, string executablePath)
+        {
+            lock (gate)
+            {
+                List<string> paths;
+                if (profileId == null || string.IsNullOrEmpty(executablePath) || !entryOnly.TryGetValue(profileId, out paths)) return false;
+                foreach (string known in paths) if (SamePath(known, executablePath)) return true;
+                return false;
+            }
+        }
+
+        // 新路径同时移出名单 名单满时丢最早的一条
+        internal bool MarkEntryOnly(string profileId, string supersededPath, string rendererPath)
+        {
+            lock (gate)
+            {
+                if (closed || string.IsNullOrEmpty(profileId) || string.IsNullOrEmpty(supersededPath) || !Path.IsPathRooted(supersededPath)) return false;
+                List<string> paths;
+                if (!entryOnly.TryGetValue(profileId, out paths)) entryOnly[profileId] = paths = new List<string>();
+                paths.RemoveAll(known => SamePath(known, supersededPath) || SamePath(known, rendererPath));
+                paths.Add(supersededPath);
+                while (paths.Count > EntryOnlyPerProfile) paths.RemoveAt(0);
+                return Save(records);
+            }
+        }
 
         internal RendererObservationStore(string directory)
         {
@@ -62,31 +93,42 @@ namespace PaviseApp
         }
 
         internal bool Has(string profileId, string executablePath)
+        { return HasEvidence(profileId, executablePath, true, false); }
+
+        internal bool HasPresentProof(string profileId, string executablePath)
+        { return HasEvidence(profileId, executablePath, true, true); }
+
+        private bool HasEvidence(string profileId, string executablePath, bool mustBeValidated, bool mustHavePresentProof)
         {
             lock (gate)
             {
                 Record value;
-                return profileId != null && records.TryGetValue(profileId, out value) && value.Validated && SamePath(value.Exe, executablePath);
+                return profileId != null && records.TryGetValue(profileId, out value) && SamePath(value.Exe, executablePath)
+                    && (!mustBeValidated || value.Validated) && (!mustHavePresentProof || value.PresentProof);
             }
         }
 
         // 文件更新仅使核验标记失效 保留其历史渲染身份 文件消失后移除记录
         internal bool Knows(string profileId, string executablePath)
-        {
-            lock (gate)
-            {
-                Record value;
-                return profileId != null && records.TryGetValue(profileId, out value) && SamePath(value.Exe, executablePath);
-            }
-        }
+        { return HasEvidence(profileId, executablePath, false, false); }
 
-        // 入场快速通道用 当场核对文件戳 不等周期校验 也不改记录状态 游戏更新后立即不再算已确认
-        internal bool HasUnchanged(string profileId, string executablePath)
+        internal bool KnowsPresentProof(string profileId, string executablePath)
+        { return HasEvidence(profileId, executablePath, false, true); }
+
+        // 快速入场只认画面提交加 GPU 取证过的记录 驱动预写也接受旧的 GPU 记录 都当场核对文件戳 不等启动后的周期校验
+        internal bool HasUnchangedPresentProof(string profileId, string executablePath)
+        { return HasUnchanged(profileId, executablePath, true); }
+
+        internal bool HasUnchangedRecord(string profileId, string executablePath)
+        { return HasUnchanged(profileId, executablePath, false); }
+
+        private bool HasUnchanged(string profileId, string executablePath, bool presentProof)
         {
             Record value;
             lock (gate)
             {
-                if (closed || profileId == null || !records.TryGetValue(profileId, out value) || !value.Validated || !SamePath(value.Exe, executablePath))
+                if (closed || profileId == null || !records.TryGetValue(profileId, out value) || presentProof && !value.PresentProof
+                    || !SamePath(value.Exe, executablePath))
                 {
                     return false;
                 }
@@ -126,13 +168,27 @@ namespace PaviseApp
                 bool validationChanged = value.Validated != validatedValue;
                 value.Validated = validatedValue;
                 value.CheckedTicks = DateTime.UtcNow.Ticks;
-                // 文件仍在但内容已更新时保留记录 只是不再显示为已核验 文件消失才移除
-                bool removed = rendererFileStamp == null;
+                // 文件仍在但内容已更新时保留记录 只是不再显示为已核验 确认文件消失才移除 盘符离线或目录暂时读不到时保留
+                bool removed = rendererFileStamp == null && FileConfirmedGone(executablePath);
                 if (removed)
                 {
                     records.Remove(profileId);
                 }
                 return validationChanged || removed;
+            }
+        }
+
+        // 盘符或共享根目录能访问而文件不在 才算真的删了 整个游戏目录被卸载也算
+        private static bool FileConfirmedGone(string executablePath)
+        {
+            try
+            {
+                string root = Path.GetPathRoot(executablePath);
+                return !string.IsNullOrEmpty(root) && Directory.Exists(root) && !File.Exists(executablePath);
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -143,7 +199,11 @@ namespace PaviseApp
 
         internal RendererObservationWriteResult RecordActivityWithResult(string profileId, string executablePath, RendererObservationEvidence evidence, double utilization, RendererFileStamp before)
         {
-            if (string.IsNullOrEmpty(profileId) || string.IsNullOrEmpty(executablePath) || evidence != RendererObservationEvidence.Gpu3D || double.IsNaN(utilization) || double.IsInfinity(utilization) || utilization < 10.0 || before == null)
+            bool presentProof = evidence == RendererObservationEvidence.PresentAndGpu;
+            double minimumGpu = presentProof ? RendererHandoffTracker.MinPresentGpu : 10.0;
+            if (string.IsNullOrEmpty(profileId) || string.IsNullOrEmpty(executablePath)
+                || (!presentProof && evidence != RendererObservationEvidence.Gpu3D)
+                || double.IsNaN(utilization) || double.IsInfinity(utilization) || utilization < minimumGpu || before == null)
             {
                 return RendererObservationWriteResult.InvalidEvidence;
             }
@@ -166,7 +226,8 @@ namespace PaviseApp
                     return RendererObservationWriteResult.Closed;
                 }
                 Record value;
-                if (records.TryGetValue(profileId, out value) && SamePath(value.Exe, executablePath) && value.Stamp.Same(rendererFileStamp))
+                if (records.TryGetValue(profileId, out value) && SamePath(value.Exe, executablePath) && value.Stamp.Same(rendererFileStamp)
+                    && (value.PresentProof || !presentProof))
                 {
                     value.Validated = true;
                     value.CheckedTicks = DateTime.UtcNow.Ticks;
@@ -178,6 +239,7 @@ namespace PaviseApp
                 record.Stamp = rendererFileStamp;
                 record.ObservedTicks = DateTime.UtcNow.Ticks;
                 record.Validated = true;
+                record.PresentProof = presentProof;
                 record.CheckedTicks = DateTime.UtcNow.Ticks;
                 Record value2 = record;
                 Dictionary<string, Record> dictionary = new Dictionary<string, Record>(records, StringComparer.OrdinalIgnoreCase);
@@ -243,9 +305,14 @@ namespace PaviseApp
                     using (StreamWriter streamWriter = new StreamWriter(fileStream, new UTF8Encoding(false)))
                     {
                         streamWriter.WriteLine("PAVISE_RENDER_ACTIVITY_V1");
+                        // 入口行写在前面 读取到记录上限停下时它们已经读完
+                        foreach (KeyValuePair<string, List<string>> pair in entryOnly)
+                            foreach (string entry in pair.Value)
+                                streamWriter.WriteLine(B64(pair.Key) + "|" + B64(entry) + "|entry");
                         foreach (Record value in values.Values)
                         {
-                            streamWriter.WriteLine(B64(value.Id) + "|" + B64(value.Exe) + "|" + value.Stamp.Length.ToString(CultureInfo.InvariantCulture) + "|" + value.Stamp.WriteTicks.ToString(CultureInfo.InvariantCulture) + "|" + value.ObservedTicks.ToString(CultureInfo.InvariantCulture) + "|gpu3d");
+                            streamWriter.WriteLine(B64(value.Id) + "|" + B64(value.Exe) + "|" + value.Stamp.Length.ToString(CultureInfo.InvariantCulture) + "|" + value.Stamp.WriteTicks.ToString(CultureInfo.InvariantCulture) + "|" + value.ObservedTicks.ToString(CultureInfo.InvariantCulture)
+                                + (value.PresentProof ? "|present+gpu3d" : "|gpu3d"));
                         }
                         streamWriter.Flush();
                         fileStream.Flush(true);
@@ -300,10 +367,20 @@ namespace PaviseApp
                     while ((line = streamReader.ReadLine()) != null && records.Count < 2048 && line.Length <= 32768)
                     {
                         string[] lineParts = line.Split('|');
+                        if (lineParts.Length == 3 && lineParts[2] == "entry")
+                        {
+                            string profileId = Un64(lineParts[0]), entry = Un64(lineParts[1]);
+                            if (string.IsNullOrWhiteSpace(profileId) || string.IsNullOrWhiteSpace(entry) || !Path.IsPathRooted(entry)) continue;
+                            List<string> paths;
+                            if (!entryOnly.TryGetValue(profileId, out paths)) entryOnly[profileId] = paths = new List<string>();
+                            if (paths.Count < EntryOnlyPerProfile && !paths.Exists(known => SamePath(known, entry))) paths.Add(entry);
+                            continue;
+                        }
                         long result;
                         long result2;
                         long result3;
-                        if (lineParts.Length == 6 && lineParts[5] == "gpu3d" && long.TryParse(lineParts[2], out result) && result > 0 && long.TryParse(lineParts[3], out result2) && result2 > 0 && long.TryParse(lineParts[4], out result3) && result3 > 0)
+                        if (lineParts.Length == 6 && (lineParts[5] == "gpu3d" || lineParts[5] == "present+gpu3d")
+                            && long.TryParse(lineParts[2], out result) && result > 0 && long.TryParse(lineParts[3], out result2) && result2 > 0 && long.TryParse(lineParts[4], out result3) && result3 > 0)
                         {
                             string executablePath = Un64(lineParts[0]);
                             string un64Result2 = Un64(lineParts[1]);
@@ -318,7 +395,8 @@ namespace PaviseApp
                                         Length = result,
                                         WriteTicks = result2
                                     },
-                                    ObservedTicks = result3
+                                    ObservedTicks = result3,
+                                    PresentProof = lineParts[5] == "present+gpu3d"
                                 };
                             }
                         }

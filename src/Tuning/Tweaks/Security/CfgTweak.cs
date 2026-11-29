@@ -33,6 +33,8 @@ namespace PaviseApp
 
         internal const string FilterPrefix = "PaviseCfg-";
 
+        internal const string UseFilterOriginal = "PaviseCfgUseFilterOriginal";
+
         private const char ListSep = '\u001f';
 
         // MitigationOptions 第一个 QWORD 的第 40 和 41 位 1 是强制开 2 是强制关 0 跟随系统
@@ -44,6 +46,9 @@ namespace PaviseApp
         private const int MinimumOptionsLength = 16;
 
         private static readonly object sync = new object();
+
+        // 外部设置每分钟复查一次 同一路径只提示一次 外部设置撤掉后重新计
+        private static readonly HashSet<string> foreignNoted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 #if PAVISE_SELFTEST
         internal static IIfeoStore StoreForTest;
@@ -121,12 +126,16 @@ namespace PaviseApp
                     bool tracked = IsTracked(exePath);
                     string ours = FindFilter(store, image, exePath, true);
                     string foreign = FindFilter(store, image, exePath, false);
+                    if (foreign == null)
+                    {
+                        foreignNoted.Remove(exePath);
+                    }
                     if (!disableCfg)
                     {
                         if (ours != null)
                         {
                             RemoveFilter(store, image, ours);
-                            Logger.Log(() => Lang.T("log.cfg.restored") + " " + exePath);
+                            Logger.Success(() => Lang.T("log.cfg.restored") + " " + exePath);
                         }
                         return !tracked || Track(exePath, false);
                     }
@@ -142,10 +151,7 @@ namespace PaviseApp
                             Track(exePath, false);
                         }
                         bool alreadyOff = CfgOff(store.Read(image, foreign, "MitigationOptions"));
-                        if (!alreadyOff)
-                        {
-                            Logger.Log(() => Lang.T("log.cfg.foreign") + " " + exePath);
-                        }
+                        NoteForeignConflict(exePath, !alreadyOff);
                         return alreadyOff;
                     }
                     if (ours != null && FilterReady(store, image, ours))
@@ -161,6 +167,10 @@ namespace PaviseApp
                     string subKey = ours ?? FilterName(exePath);
                     store.Write(image, subKey, "FilterFullPath", exePath, RegistryValueKind.String);
                     store.Write(image, subKey, "MitigationOptions", MergeOptions(store.Read(image, null, "MitigationOptions")), RegistryValueKind.Binary);
+                    // 别的路径过滤原本是关着的 记下原值 最后一个本方过滤撤销时改回去
+                    object useFilter = store.Read(image, null, "UseFilter");
+                    if (useFilter is int && (int)useFilter != 1 && store.Read(image, null, UseFilterOriginal) == null)
+                        store.Write(image, null, UseFilterOriginal, (int)useFilter, RegistryValueKind.DWord);
                     store.Write(image, null, "UseFilter", 1, RegistryValueKind.DWord);
                     if (!FilterReady(store, image, subKey) || FindFilter(store, image, exePath, false) != null)
                     {
@@ -170,7 +180,7 @@ namespace PaviseApp
                     {
                         throw new InvalidOperationException("CFG recovery ledger changed during apply");
                     }
-                    Logger.Log(() => Lang.T("log.cfg.disabled") + " " + exePath);
+                    Logger.Info(() => Lang.T("log.cfg.disabled") + " " + exePath);
                     return true;
                 }
                 catch (Exception ex)
@@ -179,9 +189,46 @@ namespace PaviseApp
                     {
                         Rollback(image, exePath);
                     }
-                    Logger.Log(() => Lang.T("log.cfg.failed") + " " + exePath + " " + ex.Message);
+                    Logger.Info(() => Lang.T("log.cfg.failed") + " " + exePath + " " + ex.Message);
                     return false;
                 }
+            }
+        }
+
+        // 别人按路径做的程序设置还开着 CFG 时为真 这时 Pavise 不叠加 由用户在安全中心处理
+        internal static bool HeldByForeignSetting(string exePath)
+        {
+            string image = ImageName(exePath);
+            if (image == null)
+            {
+                return false;
+            }
+            lock (sync)
+            {
+                try
+                {
+                    IIfeoStore store = Store;
+                    string foreign = FindFilter(store, image, exePath, false);
+                    bool held = foreign != null && !CfgOff(store.Read(image, foreign, "MitigationOptions"));
+                    NoteForeignConflict(exePath, held);
+                    return held;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        private static void NoteForeignConflict(string exePath, bool held)
+        {
+            if (!held)
+            {
+                foreignNoted.Remove(exePath);
+            }
+            else if (foreignNoted.Add(exePath))
+            {
+                Logger.Warn(() => Lang.T("log.cfg.foreign") + " " + exePath);
             }
         }
 
@@ -273,6 +320,7 @@ namespace PaviseApp
         {
             store.DeleteSubKey(image, subKey);
             bool otherFilters = false;
+            bool otherOurs = false;
             string[] names = store.SubKeyNames(image);
             if (names != null)
             {
@@ -281,13 +329,21 @@ namespace PaviseApp
                     if (store.Read(image, name, "FilterFullPath") is string)
                     {
                         otherFilters = true;
-                        break;
+                        if (name.StartsWith(FilterPrefix, StringComparison.OrdinalIgnoreCase)) otherOurs = true;
                     }
                 }
             }
+            object original = store.Read(image, null, UseFilterOriginal);
             if (!otherFilters)
             {
                 store.Delete(image, null, "UseFilter");
+                store.Delete(image, null, UseFilterOriginal);
+            }
+            else if (!otherOurs && original is int)
+            {
+                // 只剩别人的过滤 UseFilter 改回本方写入前的值
+                store.Write(image, null, "UseFilter", (int)original, RegistryValueKind.DWord);
+                store.Delete(image, null, UseFilterOriginal);
             }
             store.PruneImage(image);
             string[] after = store.SubKeyNames(image);

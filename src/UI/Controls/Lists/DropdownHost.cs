@@ -233,13 +233,13 @@ namespace PaviseApp
                             {
                                 if (!owned.IsDisposed)
                                 {
-                                    owned.Dispose();
+                                    DisposeWithRegion(owned);
                                 }
                             });
                         }
                         else
                         {
-                            owned.Dispose();
+                            DisposeWithRegion(owned);
                         }
                     }
                 }
@@ -390,6 +390,14 @@ namespace PaviseApp
                 owner.EnabledChanged -= OwnerEnabledChanged;
                 owner.Disposed -= OwnerDisposed;
             }
+        }
+        // 控件释放时不会释放 Region 菜单自己的圆角区域要显式释放
+        private static void DisposeWithRegion(ContextMenuStrip menu)
+        {
+            Region region = menu.Region;
+            menu.Region = null;
+            menu.Dispose();
+            if (region != null) region.Dispose();
         }
     }
 }

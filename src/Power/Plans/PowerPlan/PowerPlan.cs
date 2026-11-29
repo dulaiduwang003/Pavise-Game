@@ -507,15 +507,15 @@ namespace PaviseApp
             }
             else if (idOffset == "managed")
             {
-                Logger.Log(() => Lang.T("log.powerplan.7") + ManagedPlanTitle + Lang.T("log.powerplan.8"));
+                Logger.Info(() => Lang.T("log.powerplan.7") + ManagedPlanTitle + Lang.T("log.powerplan.8"));
             }
             else if (idOffset.Length == 0)
             {
-                Logger.Log(() => Lang.T("log.powerplan.9") + ManagedPlanTitle);
+                Logger.Info(() => Lang.T("log.powerplan.9") + ManagedPlanTitle);
             }
             else
             {
-                Logger.Log(() => Lang.T("log.powerplan.10") + PlanLabelOf(idOffset) + Lang.T("log.powerplan.11"));
+                Logger.Info(() => Lang.T("log.powerplan.10") + PlanLabelOf(idOffset) + Lang.T("log.powerplan.11"));
             }
             return true;
         }
@@ -592,7 +592,7 @@ namespace PaviseApp
                 targetOwned = false;
                 tuneState = -1;
             }
-            Logger.Log(() => Lang.T("log.powerplan.15") + ManagedPlanTitle);
+            Logger.Info(() => Lang.T("log.powerplan.15") + ManagedPlanTitle);
             return true;
         }
 
@@ -695,7 +695,7 @@ namespace PaviseApp
             }
             target = g;
             targetOwned = false;
-            Logger.Log(() => Lang.T("log.powerplan.23") + PlanLabel(g) + Lang.T("log.powerplan.24"));
+            Logger.Info(() => Lang.T("log.powerplan.23") + PlanLabel(g) + Lang.T("log.powerplan.24"));
             return true;
         }
 
@@ -807,7 +807,7 @@ namespace PaviseApp
             if (!Settings.SaveStrDurable("PrevPowerPlan", saved.ToString()) || Settings.LoadStr("PrevPowerPlan", "") != saved.ToString())
             {
                 saved = Guid.Empty;
-                Logger.Log(() => Lang.T("log.powerplan.25"));
+                Logger.Info(() => Lang.T("log.powerplan.25"));
                 return PowerApplyFailed("return-plan-save", "Return-plan receipt persistence or readback failed");
             }
             if (HandheldBypass) return RestoreHandheldApply();
@@ -821,10 +821,10 @@ namespace PaviseApp
             {
                 active = true;
                 if (targetOwned) CleanupPreviousPresetPlan();
-                Logger.Log(() => Lang.T("log.powerplan.26") + RestorePlanLabel(guid) + Lang.T("log.gpupowermax.7") + RestorePlanLabel(saved) + " ");
+                Logger.Success(() => Lang.T("log.powerplan.26") + RestorePlanLabel(guid) + Lang.T("log.gpupowermax.7") + RestorePlanLabel(saved) + " ");
                 return true;
             }
-            Logger.Log(() => Lang.T("log.powerplan.27"));
+            Logger.Info(() => Lang.T("log.powerplan.27"));
             return PowerApplyFailed(restoreSetPlanSucceeded ? "activation-readback" : "activation",
                 restoreSetPlanSucceeded ? "Active power-plan readback mismatch" : "Selected power-plan activation rejected");
         }
@@ -916,7 +916,7 @@ namespace PaviseApp
                     lastActivatedPlan = guid;
                     if (RestoreCurrentPlan() != guid)
                         return PowerApplyFailed("activation-readback", "Active power-plan readback mismatch");
-                    Logger.Log(() => Lang.T("log.powerplan.28") + RestorePlanLabel(guid));
+                    Logger.Success(() => Lang.T("log.powerplan.28") + RestorePlanLabel(guid));
                 }
                 externalDriftCorrectionPending = false;
                 return true;

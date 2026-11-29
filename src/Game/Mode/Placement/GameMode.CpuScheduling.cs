@@ -56,15 +56,15 @@ namespace PaviseApp
                 // 已保存为全部核心时没有可避让的余核 不写“供避让参考”
                 string planKey = !coreObservationOnly ? "schedule.manual.plan"
                     : coreManual.IsUnrestricted(allMask) ? "schedule.manual.plan.unused" : "schedule.manual.plan.reference";
-                Logger.Log(() => string.Format(Lang.T(planKey), CpuTopology.DescribeMask(coreManual.GameMask)));
+                Logger.Info(() => string.Format(Lang.T(planKey), CpuTopology.DescribeMask(coreManual.GameMask)));
             }
             else
             {
-                Logger.Log(() => string.Format(Lang.T("log.autocore.unavailable"), Lang.T(corePlan.Blocked)));
+                Logger.Info(() => string.Format(Lang.T("log.autocore.unavailable"), Lang.T(corePlan.Blocked)));
             }
             if (corePlan.Allocated != 0)
             {
-                Logger.Log(() => string.Format(Lang.T("log.autocore.allocated"), CpuTopology.DescribeMask(corePlan.Allocated)));
+                Logger.Info(() => string.Format(Lang.T("log.autocore.allocated"), CpuTopology.DescribeMask(corePlan.Allocated)));
             }
             PublishAutoCores(null);
         }
@@ -303,17 +303,37 @@ namespace PaviseApp
                 ApplyAutoCoreStep(autoCoreGovernor.Block(reason));
                 if (allowed)
                 {
-                    Logger.Log(() => string.Format(Lang.T("log.autocore.blocked"), Lang.T(reason)) + (string.IsNullOrEmpty(evidence) ? "" : Logger.Text(" | 绑定证据：", " | binding evidence: ") + evidence));
+                    Func<string> line = () => string.Format(Lang.T("log.autocore.blocked"), Lang.T(reason)) + (string.IsNullOrEmpty(evidence) ? "" : Logger.Text(" | 绑定证据：", " | binding evidence: ") + evidence);
+                    switch (reason)
+                    {
+                    case "schedule.auto.identity":
+                    case "schedule.auto.accessdenied":
+                    case "schedule.auto.unsupported":
+                        Logger.Info(line);
+                        break;
+                    case "schedule.auto.pending":
+                    case "schedule.auto.placementrecovery":
+                        Logger.Warn(line);
+                        break;
+                    default:
+                        Logger.Error(line);
+                        break;
+                    }
                 }
             }
         }
         private void PublishAutoCores(string game)
         {
             AutoCoreGovernor autoCoreGovernor = coreGovernor;
+            AutoCoreStatus autoCoreStatus = new AutoCoreStatus();
             ulong appliedAffinity = coreGameMask;
             bool jobBound = false;
             lock (sync)
             {
+                autoCoreStatus.ProfileId = activeDetection == null || activeDetection.Profile == null ? null : activeDetection.Profile.Id;
+                autoCoreStatus.GameSerial = gameSessionStarts;
+                autoCoreStatus.TargetPid = activeDetection == null ? 0 : activeDetection.RendererPid;
+                autoCoreStatus.TargetBirth = activeDetection == null ? 0 : activeDetection.RendererCreation;
                 HardPin value;
                 if (coreEngaged && hardPins.TryGetValue(coreWatchPid, out value))
                 {
@@ -321,12 +341,10 @@ namespace PaviseApp
                     jobBound = value.JobBound;
                 }
             }
-            AutoCoreStatus autoCoreStatus = new AutoCoreStatus();
             autoCoreStatus.Plan = corePlan;
             autoCoreStatus.Manual = coreManual != null;
             autoCoreStatus.ManualIsolation = coreManual != null && coreManual.Isolation;
             autoCoreStatus.Game = game;
-            autoCoreStatus.ProfileId = ((activeDetection != null && activeDetection.Profile != null) ? activeDetection.Profile.Id : null);
             autoCoreStatus.Watching = autoCoreGovernor != null && coreWatchPid > 0;
             autoCoreStatus.Exclusive = autoCoreGovernor != null && autoCoreGovernor.Exclusive;
             autoCoreStatus.Engaged = coreEngaged;
@@ -345,10 +363,15 @@ namespace PaviseApp
         }
         private void EngageLaneAndReport(IntPtr h, int pid, long currentCreation, BoostPass pass, bool stateOk, bool firstVerified, bool gpuOk, bool ecoCleared, string placementText, bool placementVerified)
         {
-            if (pass.LaneAllowed && pass.LaneRestorationReady && pass.ClassicThreadBoost && LaneEligible && pass.PriorityTarget == 128 && !pass.WriteDenied && !RenderLane.IsActiveFor(pid, currentCreation))
+            LaneFallbackTarget fallback = laneFallback;
+            if (pass.LaneAllowed && pass.LaneRestorationReady && pass.ClassicThreadBoost && LaneEligible && pass.PriorityTarget == 128
+                && !pass.WriteDenied && fallback != null && fallback.Pid == pid && fallback.Birth == currentCreation
+                && !RenderLane.IsActiveFor(pid, currentCreation))
             {
+                int epoch = Volatile.Read(ref rendererHandoffEpoch);
                 RenderLane.EnsureForGame(pid, currentCreation, pass.RendererName,
-                    () => ThreadBoostRecoveryAllowed(pid, currentCreation));
+                    () => ThreadBoostRecoveryAllowed(pid, currentCreation) && (!fallback.ForegroundRequired
+                        || ThreadCaptureForegroundOwner(RendererForegroundPid(), pid, currentCreation, pass.SessionSerial, epoch, pass.ProfileId)));
             }
             if (stateOk && firstVerified)
             {
@@ -357,14 +380,14 @@ namespace PaviseApp
                 long firstBoostStamp = Interlocked.Exchange(ref boostFirstStampTicks, 0L);
                 if (firstBoostStamp != 0)
                 {
-                    Logger.Log(() => Lang.T(applied ? "log.gamemodeboost.60" : "log.gamemodeboost.62") + (DateTime.UtcNow.Ticks - firstBoostStamp) / 10000 + Lang.T("log.gamemodeboost.61"));
+                    Logger.Info(() => Lang.T(applied ? "log.gamemodeboost.60" : "log.gamemodeboost.62") + (DateTime.UtcNow.Ticks - firstBoostStamp) / 10000 + Lang.T("log.gamemodeboost.61"));
                 }
                 if (!applied)
                 {
                     Logger.Info(BoostIdleLine(pass.RendererName, pid, Native.PowerThrottlingSupported ? EcoStateText(h) : ""));
                     return;
                 }
-                Logger.Log(() => BoostSuccessLine(pass.RendererName, pid, (!pass.CpuBoost) ? "" : ((pass.PriorityTarget == 128) ? Lang.T("log.gamemodeboost.28") : Lang.T("log.gamemodeboost.29")), placementText, placementVerified, (pass.IoBoost ? Lang.T("log.gamemodeboost.30") : "") + ((gpuOk && pass.GpuBoost) ? Lang.T("log.gamemodeboost.31") : "") + ((!Native.PowerThrottlingSupported) ? "" : (ecoCleared ? Lang.T("t.gamemodeboost.32") : EcoStateText(h)))));
+                Logger.Success(() => BoostSuccessLine(pass.RendererName, pid, (!pass.CpuBoost) ? "" : ((pass.PriorityTarget == 128) ? Lang.T("log.gamemodeboost.28") : Lang.T("log.gamemodeboost.29")), placementText, placementVerified, (pass.IoBoost ? Lang.T("log.gamemodeboost.30") : "") + ((gpuOk && pass.GpuBoost) ? Lang.T("log.gamemodeboost.31") : "") + ((!Native.PowerThrottlingSupported) ? "" : (ecoCleared ? Lang.T("t.gamemodeboost.32") : EcoStateText(h)))));
             }
         }
         internal static string BoostIdleLine(string renderer, int pid, string otherStates)
@@ -373,11 +396,11 @@ namespace PaviseApp
         }
         internal static string BoostSuccessLine(string renderer, int pid, string priority, string placement, bool placementVerified, string otherStates)
         {
-            return "PASS " + Lang.T("log.gamemodeboost.27") + renderer + "(pid " + pid + ") " + priority + (placementVerified ? placement : "") + otherStates;
+            return Lang.T("log.gamemodeboost.27") + renderer + "(pid " + pid + ") " + priority + (placementVerified ? placement : "") + otherStates;
         }
-        internal static string PlacementWarningLine(string renderer, int pid, bool unreadable, bool gaveUp)
+        internal static string PlacementFailureLine(string renderer, int pid, bool unreadable, bool gaveUp)
         {
-            return "WARN " + Lang.T("log.gamemodeboost.23") + renderer + " pid " + pid + " " + Lang.T(unreadable ? "log.placement.unreadable" : "log.placement.unconfirmed") + Lang.T(gaveUp ? "log.placement.stopped" : "log.gamemodeboost.24");
+            return Lang.T("log.gamemodeboost.23") + renderer + " pid " + pid + " " + Lang.T(unreadable ? "log.placement.unreadable" : "log.placement.unconfirmed") + Lang.T(gaveUp ? "log.placement.stopped" : "log.gamemodeboost.24");
         }
         private bool StopCoreRefinement()
         {
@@ -409,8 +432,19 @@ namespace PaviseApp
             }
             else if (laneFallbackTarget == null || laneFallbackTarget.Pid != pid || laneFallbackTarget.Birth != birth)
             {
-                laneFallback = new LaneFallbackTarget(pid, birth);
+                laneFallback = new LaneFallbackTarget(pid, birth, FrameCoordination.ForegroundInterruptedFallback(pid, birth));
             }
+        }
+        private void RequestForegroundLaneStartAudit(BoostPass pass, int epoch)
+        {
+            LaneFallbackTarget target = laneFallback;
+            if (target == null || !target.ForegroundRequired || target.StartAuditRequested || !pass.LaneRestorationReady || !LaneEligible
+                || target.Pid != pass.RendererPid || target.Birth != pass.RendererCreation
+                || !ThreadBoostRecoveryAllowed(target.Pid, target.Birth)
+                || !ThreadCaptureForegroundOwner(RendererForegroundPid(), target.Pid, target.Birth, pass.SessionSerial, epoch, pass.ProfileId))
+                return;
+            target.StartAuditRequested = true;
+            lock (sync) gameBoostNextAudit.Remove(target.Pid);
         }
         internal string ThreadBoostExecutionState()
         {

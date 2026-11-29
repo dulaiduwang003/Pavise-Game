@@ -103,7 +103,7 @@ namespace PaviseApp
                 dictionary[normResult] = App.Version;
                 Persist();
             }
-            Logger.Log(() => Lang.T("log.protectedgameroster.1") + normResult + Lang.T("log.protectedgameroster.2"));
+            Logger.Info(() => Lang.T("log.protectedgameroster.1") + normResult + Lang.T("log.protectedgameroster.2"));
         }
 
         public static bool Forget(string rendererName)
@@ -121,7 +121,7 @@ namespace PaviseApp
                 }
                 Persist();
             }
-            Logger.Log(() => Lang.T("log.protectedgameroster.3") + normResult);
+            Logger.Info(() => Lang.T("log.protectedgameroster.3") + normResult);
             return true;
         }
 
@@ -138,7 +138,7 @@ namespace PaviseApp
                 cache.Clear();
                 Persist();
             }
-            Logger.Log(() => Lang.T("log.protectedgameroster.4") + count);
+            Logger.Info(() => Lang.T("log.protectedgameroster.4") + count);
             return count;
         }
 

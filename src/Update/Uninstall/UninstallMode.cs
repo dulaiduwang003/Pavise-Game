@@ -75,6 +75,7 @@ namespace PaviseApp
             {
                 uninstallReport.Warnings++;
             }
+            uninstallReport.KeepExecutable = list.Count > 0 || !uninstallReport.StartupRemoved;
             Report(progress, PerformancePolicy.Text("清理软件配置与记录", "Clearing app settings and records"));
             if (list.Count == 0)
             {

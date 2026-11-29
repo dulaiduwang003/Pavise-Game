@@ -5,6 +5,7 @@
 // 采集结束后由 C# 用同一套事件处理代码逐条回放 结论仍由 C# 那一份代码得出
 // 规则必须和 FrameCoordinationSampler.Evidence 的事件处理逐条一致 改动任何一边都要同时改另一边
 // 并跑 tools/Test-NativeEtw.ps1 的逐项比对
+// 进程计数模式给渲染探测用 不留记录 按进程累计各来源的画面提交 结论由原生直接给出 不经 C# 回放
 // 不链接 C 运行库 内存直接用进程堆 只依赖 kernel32
 // 消费线程 CPU 与事件属性由 C# 以函数指针提供 原生与托管处理读的是同一个来源
 // 构建与生成内嵌镜像 tools/Build-Native.ps1
@@ -112,11 +113,13 @@ namespace
     constexpr Guid KernelThread = MakeGuid(0x3d6fa8d1, 0xfe05, 0x11d0, KernelThreadTail);
     constexpr Guid Dxgi = MakeGuid(0xca11c036, 0x0102, 0x4a2d, DxgiTail);
     constexpr Guid D3d9 = MakeGuid(0x783aca0a, 0x790e, 0x4d7f, D3d9Tail);
+    constexpr uint8_t DxgKrnlTail[8] = { 0x99, 0x20, 0x87, 0xc9, 0x82, 0x77, 0xba, 0x9d };
+    constexpr Guid DxgKrnl = MakeGuid(0x802ec45a, 0x1e99, 0x4b83, DxgKrnlTail);
 
     bool Same(const Guid& left, const Guid& right) { return left.Low == right.Low && left.High == right.High; }
 
     // 接口版本 结构布局或回放规则变了就加一 C# 端版本不符时不加载
-    const int32_t AbiVersion = 5;
+    const int32_t AbiVersion = 7;
 
     enum Kind : uint8_t
     {
@@ -125,7 +128,8 @@ namespace
         KindPresent = 3,        // 本进程的画面提交开始或结束 A 是画面提交表里的下标
         KindOrderReversed = 4,  // 同一 CPU 的事件时间倒序
         KindSwitchShort = 5,    // 线程切换数据不足
-        KindReadyShort = 6     // 线程就绪数据不足
+        KindReadyShort = 6,    // 线程就绪数据不足
+        KindDxgKrnlPresent = 7 // 内核提交事件 A 是线程 B 是事件标识 State 是操作码
     };
 
     enum Fault : int32_t
@@ -135,7 +139,9 @@ namespace
         FaultCpu = 2,           // 消费者与窗前准备的累计 CPU 超过应急上限
         FaultMemory = 3,        // 原生存储分配失败
         FaultReader = 4,        // C# 的 CPU 读取抛出异常 托管处理在同一个检查点按解码失败弃样
-        FaultRecords = 5        // 留下的游戏相关记录到了应急上限 回放按状态块上限同一个原因弃样
+        FaultRecords = 5,       // 留下的游戏相关记录到了应急上限 回放按状态块上限同一个原因弃样
+        FaultProcesses = 6,     // 进程计数表满了 不截断 整窗作废
+        FaultLayout = 7         // 直接读到的 DXGI 提交标志与 TDH 解析不一致 或事件数据不够长
     };
 
     typedef double (*CpuReading)();
@@ -161,6 +167,8 @@ namespace
         // 留下的记录最多这么多条 和回放的关系状态块容量相同 事件上限放大后原生存储不能先涨到几百 MB 才在回放时作废
         int32_t EmergencyRecords;
         int32_t PresenterOnly;   // 非零时只取画面提交
+        int32_t ProcessCounts;   // 非零时为进程计数模式 Pid 与线程集合不用
+        int32_t Reserved;
     };
 
     struct Record
@@ -202,12 +210,36 @@ namespace
         int32_t Presents;
         int32_t Blocks;
         int32_t BlockRecords;
+        int32_t DxgKrnlEvents;
+        int32_t Processes;      // 进程计数模式下计到的进程数
+        int32_t TestPresents;   // 进程计数模式下跳过的 DXGI TEST 提交
     };
 
-    static_assert(sizeof(Config) == 88, "Config");
+    // 进程计数模式的一行 同一帧可能同时有运行时和内核事件 各来源分开计 C# 取最大的来源
+    struct ProcessCount
+    {
+        int32_t Pid;
+        int32_t Dxgi;           // 不含 TEST 提交
+        int32_t D3d9;
+        int32_t KernelPresent;
+        int32_t KernelHistory;
+        int32_t KernelDetailed;
+        int32_t Tests;
+        int32_t WindowsUsed;    // 内核提交里出现过的窗口数 超过 ProcessWindows 时只记数不记帧
+        uint64_t Windows[4];    // 内核 Present 事件的 hWindow
+        int32_t WindowFrames[4];
+    };
+
+    static_assert(sizeof(Config) == 96, "Config");
     static_assert(sizeof(Record) == 32, "Record");
     static_assert(sizeof(PresentRecord) == 48, "PresentRecord");
-    static_assert(sizeof(Stats) == 32, "Stats");
+    static_assert(sizeof(Stats) == 44, "Stats");
+    static_assert(sizeof(ProcessCount) == 80, "ProcessCount");
+    const int32_t ProcessWindows = 4;
+
+    // 开放寻址表 最多收 ProcessLimit 个进程 再来一个即作废 一个窗口里交帧的进程通常只有个位数
+    const int32_t ProcessSlots = 1024;
+    const int32_t ProcessLimit = ProcessSlots * 3 / 4;
 
     struct CpuState
     {
@@ -232,6 +264,11 @@ namespace
         int32_t CpuCapacity;
         int32_t Count;
         int32_t Switches;
+        int32_t DxgKrnlEvents;
+        ProcessCount* Processes;
+        int32_t ProcessUsed;
+        int32_t TestPresents;
+        uint32_t LayoutChecked[8];  // 已和 TDH 核对过的 事件标识乘 256 加版本 加一 0 是空位
         bool Invalid;
         volatile LONG FaultCode;
         volatile LONG Stopped;
@@ -254,10 +291,12 @@ namespace
         Free(context->Presents);
         Free(context->Cpus);
         Free(context->Threads);
+        Free(context->Processes);
         Free(context);
     }
 
     wchar_t FlagsName[] = L"Flags";
+    wchar_t WindowName[] = L"hWindow";
     wchar_t DxgiStreamName[] = L"pIDXGISwapChain";
     wchar_t D3d9StreamName[] = L"pSwapchain";
 
@@ -406,7 +445,7 @@ namespace
     {
         uint16_t id = record->Header.Descriptor.Id;
         uint16_t start = dxgi ? 42 : 1, stop = dxgi ? 43 : 2;
-        if (id != start && id != stop) return;
+        if (id != start && id != stop && !(dxgi && id == 55)) return;
         if (context->PresentCount == context->PresentCapacity)
         {
             if (context->PresentCapacity >= 0x40000000) { Fail(context, FaultMemory); return; }
@@ -427,7 +466,10 @@ namespace
         present.Stream = 0;
         present.Result = id == stop && record->UserDataLength >= 4 ? ReadInt32(record, 0) : 0;
         present.Reserved = 0;
-        if (id == start && present.Version == 0 && Tracked(context, present.ThreadId))
+        // 经典提优在窗后核验胜出的线程 布局观察仍只读取窗前核验过的线程
+        bool discoverPresenter = context->Settings.PresenterOnly != 0 && context->Settings.LayoutObservation == 0;
+        if (id == start && present.Version == 0
+            && ((discoverPresenter && present.ThreadId > 0) || Tracked(context, present.ThreadId)))
         {
             // 属性在回调里按 C# 规则读取的条件读好 DXGI 先读提交标志 读失败或是 TEST 提交就不再读来源
             // 来源只在布局观察时读取 回放在同样的位置取回同样的结果
@@ -448,15 +490,110 @@ namespace
         Emit(context, time, KindPresent, 0, index, 0, 0);
     }
 
+    ProcessCount* ProcessSlot(Context* context, int32_t pid)
+    {
+        uint32_t index = (static_cast<uint32_t>(pid) * 2654435761u) & (ProcessSlots - 1);
+        for (int32_t probe = 0; probe < ProcessSlots; probe++, index = (index + 1) & (ProcessSlots - 1))
+        {
+            ProcessCount& slot = context->Processes[index];
+            if (slot.Pid == pid) return &slot;
+            if (slot.Pid != 0) continue;
+            if (context->ProcessUsed >= ProcessLimit) { Fail(context, FaultProcesses); return nullptr; }
+            context->ProcessUsed++;
+            slot.Pid = pid;
+            return &slot;
+        }
+        Fail(context, FaultProcesses);
+        return nullptr;
+    }
+
+    // 直接按偏移读一个字段 每种事件标识和版本第一次出现时用 TDH 核对一次 之后不再回调 C#
+    // 不一致或数据不够长时整窗作废
+    bool CheckedField(Context* context, EventRecord* record, uint32_t offset, uint32_t bytes, wchar_t* name, uint64_t* value)
+    {
+        if (record->UserData == nullptr || record->UserDataLength < offset + bytes) { Fail(context, FaultLayout); return false; }
+        const uint8_t* data = static_cast<const uint8_t*>(record->UserData) + offset;
+        uint64_t direct = 0;
+        for (uint32_t i = 0; i < bytes; i++) direct |= static_cast<uint64_t>(data[i]) << (8 * i);
+        uint32_t key = (static_cast<uint32_t>(record->Header.Descriptor.Id) << 8 | record->Header.Descriptor.Version) + 1;
+        bool known = false;
+        int32_t empty = -1;
+        for (int32_t i = 0; i < 8; i++)
+        {
+            if (context->LayoutChecked[i] == key) { known = true; break; }
+            if (context->LayoutChecked[i] == 0 && empty < 0) empty = i;
+        }
+        if (!known)
+        {
+            uint64_t parsed = 0;
+            if (empty < 0 || ReadProperty(context, record, name, &parsed, bytes) != 0 || parsed != direct) { Fail(context, FaultLayout); return false; }
+            context->LayoutChecked[empty] = key;
+        }
+        *value = direct;
+        return true;
+    }
+
+    // 指针宽度随事件头 DXGI 提交开始事件是 交换链指针 Flags 内核 Present 事件是 hContext hWindow
+    uint32_t PointerBytes(const EventRecord* record) { return (record->Header.Flags & 0x0020) != 0 ? 4u : 8u; }
+
+    void CountWindow(ProcessCount* slot, uint64_t window)
+    {
+        if (window == 0) return;
+        for (int32_t i = 0; i < slot->WindowsUsed && i < ProcessWindows; i++)
+            if (slot->Windows[i] == window) { slot->WindowFrames[i]++; return; }
+        if (slot->WindowsUsed < ProcessWindows) { slot->Windows[slot->WindowsUsed] = window; slot->WindowFrames[slot->WindowsUsed] = 1; }
+        if (slot->WindowsUsed <= ProcessWindows) slot->WindowsUsed++;
+    }
+
+    void CountProcess(Context* context, EventRecord* record, bool dxgKrnl)
+    {
+        int32_t pid = static_cast<int32_t>(record->Header.ProcessId);
+        const Guid& provider = record->Header.ProviderId;
+        uint16_t id = record->Header.Descriptor.Id;
+        int32_t source;
+        if (dxgKrnl)
+        {
+            context->DxgKrnlEvents++;
+            uint8_t opcode = record->Header.Descriptor.Opcode;
+            if (id == 184) source = 2;
+            else if ((id == 171 || id == 215) && opcode == 1) source = id == 171 ? 3 : 4;
+            else return;
+        }
+        else if (Same(provider, Dxgi)) { if (id != 42 && id != 55) return; source = 0; }
+        else if (Same(provider, D3d9)) { if (id != 1) return; source = 1; }
+        else return;
+        if (pid <= 4) return;
+        ProcessCount* slot = ProcessSlot(context, pid);
+        if (slot == nullptr) return;
+        if (source == 0)
+        {
+            uint64_t flags;
+            if (!CheckedField(context, record, PointerBytes(record), 4, FlagsName, &flags)) return;
+            if ((flags & 1u) != 0) { slot->Tests++; context->TestPresents++; return; }
+            slot->Dxgi++;
+        }
+        else if (source == 1) slot->D3d9++;
+        else if (source == 2)
+        {
+            uint64_t window;
+            if (!CheckedField(context, record, 4, PointerBytes(record), WindowName, &window)) return;
+            slot->KernelPresent++;
+            CountWindow(slot, window);
+        }
+        else if (source == 3) slot->KernelHistory++;
+        else slot->KernelDetailed++;
+    }
+
     void WINAPI OnEvent(EventRecord* record)
     {
         Context* context = static_cast<Context*>(record->UserContext);
         if (context == nullptr || context->Invalid || context->Stopped != 0) return;
         const Guid& provider = record->Header.ProviderId;
-        if (context->Settings.PresenterOnly != 0)
+        bool dxgKrnl = Same(provider, DxgKrnl);
+        uint16_t id = record->Header.Descriptor.Id;
+        if (context->Settings.PresenterOnly != 0 && !dxgKrnl)
         {
-            uint16_t id = record->Header.Descriptor.Id;
-            bool present = (Same(provider, Dxgi) && (id == 42 || id == 43))
+            bool present = (Same(provider, Dxgi) && (id == 42 || id == 43 || id == 55))
                 || (Same(provider, D3d9) && (id == 1 || id == 2));
             if (!present || record->Header.ProcessId != static_cast<uint32_t>(context->Settings.Pid)) return;
         }
@@ -472,10 +609,19 @@ namespace
         }
         int64_t time = record->Header.TimeStamp;
         if (time < context->Settings.Begin || time > context->Settings.End) return;
+        if (context->Settings.ProcessCounts != 0) { CountProcess(context, record, dxgKrnl); return; }
         if (Same(provider, KernelThread)) { OnKernelThread(context, record, time); return; }
+        bool target = record->Header.ProcessId == static_cast<uint32_t>(context->Settings.Pid);
+        if (dxgKrnl)
+        {
+            context->DxgKrnlEvents++;
+            if (target)
+                Emit(context, time, KindDxgKrnlPresent, 0, static_cast<int32_t>(record->Header.ThreadId), id, record->Header.Descriptor.Opcode);
+            return;
+        }
+        if (!target) return;
         bool dxgi = Same(provider, Dxgi);
         if (!dxgi && !Same(provider, D3d9)) return;
-        if (record->Header.ProcessId != static_cast<uint32_t>(context->Settings.Pid)) return;
         OnPresent(context, record, time, dxgi);
     }
 }
@@ -484,15 +630,16 @@ extern "C"
 {
     __declspec(dllexport) int32_t PvEtwAbi() { return AbiVersion; }
 
-    // 结构大小按 Config Record PresentRecord Stats 的顺序写入 供 C# 核对布局
+    // 结构大小按 Config Record PresentRecord Stats ProcessCount 的顺序写入 供 C# 核对布局
     __declspec(dllexport) int32_t PvEtwLayout(int32_t* sizes, int32_t count)
     {
-        if (sizes == nullptr || count < 4) return 0;
+        if (sizes == nullptr || count < 5) return 0;
         sizes[0] = sizeof(Config);
         sizes[1] = sizeof(Record);
         sizes[2] = sizeof(PresentRecord);
         sizes[3] = sizeof(Stats);
-        return 4;
+        sizes[4] = sizeof(ProcessCount);
+        return 5;
     }
 
     __declspec(dllexport) void* PvEtwCreate(const Config* settings)
@@ -500,7 +647,8 @@ extern "C"
         if (settings == nullptr || settings->Size != static_cast<int32_t>(sizeof(Config)) || settings->ThreadCount < 0
             || (settings->ThreadCount > 0 && settings->Threads == nullptr) || settings->CpuCheckInterval <= 0
             || (settings->CpuCheckInterval & (settings->CpuCheckInterval - 1)) != 0 || settings->ConsumerCpuMs == nullptr
-            || settings->ReadProperty == nullptr || settings->EmergencyRecords <= 0)
+            || settings->ReadProperty == nullptr || settings->EmergencyRecords <= 0
+            || (settings->ProcessCounts != 0 && settings->ThreadCount != 0))
             return nullptr;
         for (int32_t i = 1; i < settings->ThreadCount; i++)
             if (settings->Threads[i - 1] >= settings->Threads[i]) return nullptr;
@@ -513,6 +661,11 @@ extern "C"
             context->Threads = static_cast<int32_t*>(Allocate(static_cast<size_t>(settings->ThreadCount) * sizeof(int32_t)));
             if (context->Threads == nullptr) { Destroy(context); return nullptr; }
             for (int32_t i = 0; i < settings->ThreadCount; i++) context->Threads[i] = settings->Threads[i];
+        }
+        if (settings->ProcessCounts != 0)
+        {
+            context->Processes = static_cast<ProcessCount*>(Allocate(static_cast<size_t>(ProcessSlots) * sizeof(ProcessCount)));
+            if (context->Processes == nullptr) { Destroy(context); return nullptr; }
         }
         return context;
     }
@@ -554,7 +707,21 @@ extern "C"
         stats->Presents = context->PresentCount;
         stats->Blocks = context->BlockCount;
         stats->BlockRecords = BlockRecords;
+        stats->DxgKrnlEvents = context->DxgKrnlEvents;
+        stats->Processes = context->ProcessUsed;
+        stats->TestPresents = context->TestPresents;
         return 1;
+    }
+
+    // 把用到的进程行复制给调用方 返回行数 容量不够或不是进程计数模式时返回 -1
+    __declspec(dllexport) int32_t PvEtwProcessCounts(void* handle, ProcessCount* rows, int32_t capacity)
+    {
+        Context* context = static_cast<Context*>(handle);
+        if (context == nullptr || context->Processes == nullptr || rows == nullptr || capacity < context->ProcessUsed) return -1;
+        int32_t written = 0;
+        for (int32_t i = 0; i < ProcessSlots && written < context->ProcessUsed; i++)
+            if (context->Processes[i].Pid != 0) rows[written++] = context->Processes[i];
+        return written;
     }
 
     __declspec(dllexport) const void* PvEtwBlock(void* handle, int32_t index)

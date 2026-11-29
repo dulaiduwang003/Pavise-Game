@@ -64,6 +64,12 @@ namespace PaviseApp
 
             public long IdentityGeneration;
 
+            public long SessionSerial;
+            public string ProfileId;
+            public string PriorityFailureKey;
+            public bool ThreadBoostStopped;
+            public bool FocusOwnsResources;
+
             public string PlacementStage;
 
             public int PlacementError;
@@ -320,6 +326,7 @@ namespace PaviseApp
 
         private struct Snap
         {
+            public bool ResourcesYielded;
             public uint Pri;
 
             public ulong Aff;
@@ -383,10 +390,15 @@ namespace PaviseApp
 
             internal readonly long Birth;
 
-            internal LaneFallbackTarget(int pid, long birth)
+            internal readonly bool ForegroundRequired;
+
+            internal bool StartAuditRequested;
+
+            internal LaneFallbackTarget(int pid, long birth, bool foregroundRequired)
             {
                 Pid = pid;
                 Birth = birth;
+                ForegroundRequired = foregroundRequired;
             }
         }
 

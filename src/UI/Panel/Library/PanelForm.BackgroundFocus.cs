@@ -220,7 +220,7 @@ namespace PaviseApp
             var listed = new HashSet<string>(StringComparer.Ordinal);
             foreach (BackgroundFocusItem entry in focusEntries) listed.Add(entry.Key);
             using (var picker = new RunningPickerDialog(listed, Lang.T("background.focus.add"), Lang.T("background.focus.pick"),
-                Lang.T("background.focus.warning"), gameMode.GovernedBackgroundPids(), focusPicker: true))
+                Lang.T("background.focus.warning"), gameMode.GovernedBackgroundPids, focusPicker: true))
             {
                 if (ShowDim(picker) != DialogResult.OK || picker.FocusSelection == null) return;
                 RunningPickerDialog.Entry selected = picker.FocusSelection;
@@ -239,6 +239,7 @@ namespace PaviseApp
             if (!FocusActionsAvailable || Interlocked.CompareExchange(ref focusOpPending, 1, 0) != 0) return;
             focusEntriesVersion++;
             feedback.Text = "";
+            feedback.AccessibleDescription = "";
             SyncFocusActions();
             try
             {
@@ -256,7 +257,9 @@ namespace PaviseApp
                         PostUiStateResult(delegate {
                             Interlocked.Exchange(ref focusOpPending, 0);
                             if (IsDisposed || Disposing) return;
-                            if (!feedback.IsDisposed)
+                            bool showWhitelistWarning = !succeeded && (reason == "background.focus.reason.whitelist"
+                                || reason == "background.focus.reason.whitelist.manual");
+                            if (!showWhitelistWarning && !feedback.IsDisposed)
                             {
                                 feedback.ForeColor = succeeded ? Theme.Dim : Theme.Warning;
                                 feedback.Text = succeeded ? (add ? Lang.T("background.focus.added") : "")
@@ -266,6 +269,8 @@ namespace PaviseApp
                             focusNextRead = 0;
                             RefreshFocusEntries();
                             SyncFocusActions();
+                            if (showWhitelistWarning)
+                                PaviseDialog.Warn(this, Lang.T("background.focus.title"), Lang.T(reason));
                         });
                     }
                     catch (InvalidOperationException) { Interlocked.Exchange(ref focusOpPending, 0); }

@@ -46,7 +46,7 @@ namespace PaviseApp
                     delegate { ApplySessionNvPlan(imagePath, plan, attempt); },
                     delegate { NvDriverRetry.CompleteSessionAttempt(attempt); });
             }
-            catch (Exception error) { Logger.RepeatedError("nv-session-queue", Logger.Format("NVIDIA 游戏配置入队失败： {0}", "NVIDIA game profile queue failed: {0}", error.Message), -1L); }
+            catch (Exception error) { Logger.RepeatedInfo("nv-session-queue", Logger.Format("NVIDIA 游戏配置入队失败： {0}", "NVIDIA game profile queue failed: {0}", error.Message), -1L); }
         }
 
         private void SyncNvAutomaticPhase(string path, NvGamePlan plan)
@@ -63,7 +63,6 @@ namespace PaviseApp
         {
             if (plan.Empty) return;
             int planKey = plan.AutomaticKey;
-            SyncNvAutomaticPhase(path, plan);
             long session = Interlocked.Read(ref gameSessionStarts);
             string budgetKey = NvDriverRetry.PreStageBudgetKey(path, planKey);
             string previous;
@@ -86,9 +85,12 @@ namespace PaviseApp
                                     || !string.Equals(armedGameName, armed.Name, StringComparison.OrdinalIgnoreCase)
                                     || !NvDriverRetry.PreStageCurrentLocked(path, planKey)) return;
                                 GameProfile current = FindProfileLocked(armed.Id);
-                                if (current == null || !string.Equals(current.ExecutablePath, path, StringComparison.OrdinalIgnoreCase)
+                                if (current == null || !PreStageAllowed(current, false) || !string.Equals(current.ExecutablePath, path, StringComparison.OrdinalIgnoreCase)
                                     || AutomaticPreStagePlan(PolicyResolver.For(current), Native.OnAcPower()).AutomaticKey != plan.AutomaticKey) return;
                             }
+                            // 入队后 exe 可能被更新 写之前再核对一次文件戳
+                            if (!PreStageAllowed(armed)) { retry = false; return; }
+                            SyncNvAutomaticPhase(path, plan);
                             if (!string.IsNullOrEmpty(previous) && !string.Equals(previous, path, StringComparison.OrdinalIgnoreCase))
                                 NvDrsTweaks.RestoreAllGames();
                             List<string> failed = ApplyNvGamePlan(path, plan, out retry, -1L, true);
@@ -101,14 +103,14 @@ namespace PaviseApp
                     catch (Exception error)
                     {
                         retry = true;
-                        Logger.RepeatedError("nv-prestage", Logger.Format("NVIDIA 预处理失败： {0}", "NVIDIA pre-stage failed: {0}", error.Message), -1L);
+                        Logger.RepeatedInfo("nv-prestage", Logger.Format("NVIDIA 预处理失败： {0}", "NVIDIA pre-stage failed: {0}", error.Message), -1L);
                     }
                 }, delegate { NvDriverRetry.CompletePreStage(path, planKey, budgetKey, completed, retry, verified); });
             }
             catch (Exception error)
             {
                 // 入队失败时 由 GameNvWorkerQueue 释放准入并记录冷却
-                Logger.RepeatedError("nv-prestage-queue", Logger.Format("NVIDIA 预处理入队失败： {0}", "NVIDIA pre-stage queue failed: {0}", error.Message), -1L);
+                Logger.RepeatedInfo("nv-prestage-queue", Logger.Format("NVIDIA 预处理入队失败： {0}", "NVIDIA pre-stage queue failed: {0}", error.Message), -1L);
             }
         }
     }

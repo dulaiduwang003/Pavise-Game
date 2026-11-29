@@ -14,8 +14,6 @@ namespace PaviseApp
 
         public const string KeySuppress = "GmSuppress";
 
-        public const string KeyBackgroundGovernance = "BackgroundGovernanceMode";
-
         public const string KeySuppressFamily = "GameFamilyBackground";
 
         public const string KeyGameFullscreenOptimizations = "GameDisableFullscreenOptimizationsV1";
@@ -94,11 +92,10 @@ namespace PaviseApp
 
         public static readonly string[] HandheldBlocked = new string[0];
 
-        private static readonly PolicyItem[] Items = new PolicyItem[21]
+        private static readonly PolicyItem[] Items = new PolicyItem[20]
         {
             new PolicyItem("PerformancePreset", PolicyValueKind.Enum, "0", "cfg.mode", "cfg.group.mode", new string[2] { "0", "1" }),
             new PolicyItem("GmSuppress", PolicyValueKind.Bool, "1", "v14.bg.master", "cfg.group.bg", null),
-            new PolicyItem("BackgroundGovernanceMode", PolicyValueKind.Enum, "0", "background.governance.mode", "cfg.group.bg", new string[2] { "0", "1" }),
             new PolicyItem("GmThreadBoostStrategyV1", PolicyValueKind.Choice, "on", "auto.threadboost", "cfg.group.bg", ThreadBoostSelection.Choices),
             new PolicyItem(KeyGameScheduling, PolicyValueKind.Bool, "1", "gm.scheduling.title", "cfg.group.bg", null),
             new PolicyItem("GameFamilyBackground", PolicyValueKind.Bool, "0", "lib.family.suppress", "cfg.group.bg", null),

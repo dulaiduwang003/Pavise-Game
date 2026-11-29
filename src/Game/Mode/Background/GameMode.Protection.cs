@@ -93,7 +93,13 @@ namespace PaviseApp
                     {
                         return false;
                     }
-                    if (gameProfile.SuppressFamilyBackground == on)
+                    if (on && !FamilyBoundary.SupportsLolOptimization(gameProfile.ExecutablePath))
+                    {
+                        return false;
+                    }
+                    string saved;
+                    bool configured = gameProfile.Overrides.TryGetValue("GameFamilyBackground", out saved) && saved == "1";
+                    if (configured == on)
                     {
                         return true;
                     }
@@ -222,7 +228,7 @@ namespace PaviseApp
                 }
                 releasedCount = ReleaseCurrentWhitelistMatches(out matched);
             }
-            Logger.Log(() => string.Concat(Lang.T("log.gamemodelibrary.17"), rule.Kind, " ", rule.Value, Lang.T("log.gamemodelibrary.18"), matched, Lang.T("log.gamemodelibrary.19"), releasedCount, Lang.T("log.gamemodelibrary.20")));
+            Logger.Success(() => string.Concat(Lang.T("log.gamemodelibrary.17"), rule.Kind, " ", rule.Value, Lang.T("log.gamemodelibrary.18"), matched, Lang.T("log.gamemodelibrary.19"), releasedCount, Lang.T("log.gamemodelibrary.20")));
             RequestPolicyApply("AddWhitelistRule");
             return true;
         }
@@ -315,7 +321,7 @@ namespace PaviseApp
                 }
                 releasedCount = ReleaseCurrentWhitelistMatches(out matched);
             }
-            Logger.Log(() => Lang.T("log.gamemodelibrary.21") + SystemProcessCatalog.PresetWhitelist.Length + Lang.T("log.gamemodelibrary.22") + matched + Lang.T("log.gamemodelibrary.19") + releasedCount + Lang.T("log.gamemodelibrary.20"));
+            Logger.Success(() => Lang.T("log.gamemodelibrary.21") + SystemProcessCatalog.PresetWhitelist.Length + Lang.T("log.gamemodelibrary.22") + matched + Lang.T("log.gamemodelibrary.19") + releasedCount + Lang.T("log.gamemodelibrary.20"));
             RequestPolicyApply("ResetWhitelist");
             return true;
         }

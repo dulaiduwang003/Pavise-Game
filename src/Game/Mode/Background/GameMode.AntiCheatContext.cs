@@ -1,9 +1,109 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
 namespace PaviseApp
 {
     internal partial class GameMode
     {
         private int antiCheatStablePid;
         private long antiCheatStableBirth, antiCheatStableSerial, antiCheatStableSince;
+
+        private sealed class AceCoreTopologyPreview
+        {
+            internal readonly AntiCheatAffinitySnapshot Topology;
+            internal readonly ulong Allocated;
+            internal AceCoreTopologyPreview(AntiCheatAffinitySnapshot topology, ulong allocated)
+            { Topology = topology; Allocated = allocated; }
+        }
+
+        private volatile AceCoreTopologyPreview aceCoreTopologyPreview;
+        private int aceCoreTopologyRefreshQueued;
+        private sealed class AceCorePrediction
+        {
+            internal readonly string Range;
+            internal readonly ulong Mask;
+            internal AceCorePrediction(string range, ulong mask) { Range = range; Mask = mask; }
+        }
+        private readonly Dictionary<string, AceCorePrediction> aceCorePredictions = new Dictionary<string, AceCorePrediction>(StringComparer.OrdinalIgnoreCase);
+        internal Func<string, ulong> ReadVerifiedAceAffinity;
+
+        internal void QueueAceCoreTopologyRefresh()
+        {
+            if (stopping || Interlocked.Exchange(ref aceCoreTopologyRefreshQueued, 1) != 0) return;
+            if (!ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    aceCoreTopologyPreview = new AceCoreTopologyPreview(AntiCheatAffinityTopology.Capture(), AutoCores.LiveAllocated());
+                }
+                catch { aceCoreTopologyPreview = null; }
+                finally
+                {
+                    Interlocked.Exchange(ref aceCoreTopologyRefreshQueued, 0);
+                }
+                if (!stopping) NotifyCorePlacementChanged();
+            })) Interlocked.Exchange(ref aceCoreTopologyRefreshQueued, 0);
+        }
+
+        private void CaptureSessionAceCoreForecast(GameProfile profile)
+        {
+            if (profile == null || CpuTopology.MultiGroup || !AntiCheatSuppressionPolicy.Enabled(profile)) return;
+            AceCoreTopologyPreview preview = aceCoreTopologyPreview;
+            if (preview == null)
+            {
+                try { preview = new AceCoreTopologyPreview(AntiCheatAffinityTopology.Capture(), AutoCores.LiveAllocated()); }
+                catch { return; }
+                aceCoreTopologyPreview = preview;
+            }
+            string range = ManualCorePlan.Raw(profile);
+            ulong predicted = PredictAceCoreMask(preview.Topology, allMask, ManualCorePlan.Parse(range), preview.Allocated);
+            lock (sync) aceCorePredictions[profile.Id] = new AceCorePrediction(range, predicted);
+        }
+
+        internal ulong ReadAceCoreMarkers(GameProfile profile, bool running, out string mismatchLangKey)
+        {
+            mismatchLangKey = null;
+            if (profile == null || !AntiCheatSuppressionPolicy.Enabled(profile) || CpuTopology.MultiGroup) return 0;
+            lock (sync)
+            {
+                string range = ManualCorePlan.Raw(profile);
+                if (running)
+                {
+                    GameDetection detection = activeDetection;
+                    Func<string, ulong> read = ReadVerifiedAceAffinity;
+                    if (read == null || !active || !enabled || stopping || panicReq || gameGoneSinceTicks != 0
+                        || detection == null || detection.Profile == null || !detection.RendererCandidateSelected || detection.RendererSafetyOnly
+                        || detection.RequiresGpuConfirm || !string.Equals(detection.Profile.Id, profile.Id, StringComparison.OrdinalIgnoreCase)) return 0;
+                    if (!AntiCheatSuppressionPolicy.Enabled(FindProfileLocked(profile.Id) ?? profile)) return 0;
+                    ulong actual = read(AntiCheatAffinityGameContext.SessionKey(detection.RendererPid, detection.RendererCreation, gameSessionStarts));
+                    AceCorePrediction prediction;
+                    if (actual != 0 && aceCorePredictions.TryGetValue(profile.Id, out prediction) && prediction.Range == range
+                        && prediction.Mask != 0 && prediction.Mask != actual)
+                        mismatchLangKey = "lib.ace.cores.actualDiffers";
+                    return actual;
+                }
+                AceCoreTopologyPreview preview = aceCoreTopologyPreview;
+                if (preview == null) return 0;
+                ulong predicted = PredictAceCoreMask(preview.Topology, allMask, ManualCorePlan.Parse(range), preview.Allocated);
+                aceCorePredictions[profile.Id] = new AceCorePrediction(range, predicted);
+                return predicted;
+            }
+        }
+
+        internal static ulong PredictAceCoreMask(AntiCheatAffinitySnapshot topology, ulong all, ManualCorePlan manual, ulong allocated)
+        {
+            AntiCheatAffinityPlacement placement = BuildAcePlacement(false, all, manual, manual == null ? 0 : allocated, 0, 0);
+            return placement.Select(topology, 0, all, AntiCheatModes.CoreLimit).Mask;
+        }
+
+        private static AntiCheatAffinityPlacement BuildAcePlacement(bool multiGroup, ulong all, ManualCorePlan manual,
+            ulong allocated, ulong sessionProtected, ulong verifiedDomain)
+        {
+            if (multiGroup) return new AntiCheatAffinityPlacement(-1, 0, 0, 0);
+            ulong avoid = manual == null ? 0 : manual.GameMask & all;
+            return new AntiCheatAffinityPlacement(0, allocated | sessionProtected, verifiedDomain, avoid);
+        }
 
         internal AntiCheatAffinityGameContext GetAntiCheatAffinityContext()
         {
@@ -18,12 +118,9 @@ namespace PaviseApp
                     return null;
                 }
                 if (!AntiCheatContextStable(detection, AutoCores.NowTicks)) return null;
-                ulong reserved = 0, domain = 0, avoid = 0;
+                ulong reserved = 0, domain = 0;
                 if (!CpuTopology.MultiGroup)
                 {
-                    // 反作弊优先避让用户配置的游戏范围 不依赖本局是否强制执行该范围
-                    if (coreManual != null) avoid = coreManual.GameMask & allMask;
-                    if (corePlan != null) reserved |= corePlan.Allocated;
                     HardPin pin;
                     if (coreEngaged && hardPins.TryGetValue(detection.RendererPid, out pin) && pin.Creation == detection.RendererCreation)
                     {
@@ -37,8 +134,10 @@ namespace PaviseApp
                 ProcessSnapshot processes = latestProcessSnapshot;
                 System.Collections.Generic.HashSet<int> ancestors = VerifiedAntiCheatAncestors(processes, detection);
                 if (ancestors == null) return null;
+                AntiCheatAffinityPlacement placement = BuildAcePlacement(CpuTopology.MultiGroup, allMask, coreManual,
+                    corePlan == null ? 0 : corePlan.Allocated, reserved, domain);
                 return new AntiCheatAffinityGameContext(detection.RendererPid, detection.RendererCreation, gameSessionStarts,
-                    CpuTopology.MultiGroup ? -1 : 0, reserved, domain, ancestors, processes, avoid);
+                    placement, ancestors, processes);
             }
         }
 
@@ -63,7 +162,9 @@ namespace PaviseApp
 
         private void NotifyAntiCheatSession()
         {
-            System.Action changed = AntiCheatSessionChanged;
+            if (aceCoreTopologyPreview != null && (!active || gameGoneSinceTicks != 0))
+                QueueAceCoreTopologyRefresh();
+            Action changed = AntiCheatSessionChanged;
             if (changed == null) return;
             try { changed(); }
             catch { }

@@ -136,6 +136,7 @@ namespace PaviseApp
         }
         private bool UpdateSessionForeground(ProcessSnapshot all, int rendererPid, HashSet<int> gamePids)
         {
+            PublishThreadCaptureForeground(all, rendererPid, gamePids);
             int rendererForegroundPidResult = RendererForegroundPid();
             bool hasRendererForeground = rendererForegroundPidResult > 4;
             bool gameForeground = hasRendererForeground && rendererPid > 0 && (rendererForegroundPidResult == rendererPid || (gamePids != null && gamePids.Contains(rendererForegroundPidResult)));
@@ -205,6 +206,7 @@ namespace PaviseApp
         }
         private void ResetSessionForeground()
         {
+            Volatile.Write(ref threadCaptureForeground, null);
             sessionForeground.Reset();
             Interlocked.Exchange(ref criticalForegroundAuditPending, 0);
             smartSwitchedOut = false;
@@ -257,9 +259,12 @@ namespace PaviseApp
         public void Start()
         {
             shutdownWritersStopped = false;
+            Volatile.Write(ref shutdownDeactivateFailed, false);
+            Volatile.Write(ref loopHeartbeat, Stopwatch.GetTimestamp());
             worker = new Thread(Loop);
             worker.IsBackground = true;
             worker.Start();
+            loopWatchdog = new Timer(CheckLoopStall, null, LoopWatchdogPeriodMs, LoopWatchdogPeriodMs);
             PowerMaintenance.StartSchemeGuard();
         }
         public bool Stop()
@@ -304,16 +309,18 @@ namespace PaviseApp
             bool allWorkersStopped = true;
             try { if (!Laboratory.CloseSession(8000)) allWorkersStopped = false; }
             catch { allWorkersStopped = false; }
+            // 帧协同只写线程优先级 ETW 停止卡住时由它自己的清理任务收尾 其余恢复照常做完 最后整体报失败
+            bool frameClosed = true;
             try
             {
                 if (!FrameCoordination.Close(8000))
                 {
-                    allWorkersStopped = false;
+                    frameClosed = false;
                 }
             }
             catch
             {
-                allWorkersStopped = false;
+                frameClosed = false;
             }
             try
             {
@@ -355,8 +362,49 @@ namespace PaviseApp
             bool recovered = FinishShutdownRecovery(core.RestoreAutomaticLayouts,
                 () => { bool isolationClean = StopCoreIsolation(); bool backgroundClean = core.StopBackgroundAffinityJobs(); return coreAffinityJobs.Stop() && backgroundClean && isolationClean; }, RestoreAllHardPins, RestoreGuardScheduling);
             SelfYield.Release();
-            return recovered && manualRestored && !SelfYield.HasResidue;
+            return recovered && manualRestored && frameClosed && !SelfYield.HasResidue && !Volatile.Read(ref shutdownDeactivateFailed);
         }
+        // 检测循环每轮最多等二十来秒 两分钟没转一圈就是卡住了 记一次当时的调用栈 免得下次只能抓转储
+        private const int LoopWatchdogPeriodMs = 30000;
+
+        private const int LoopStallSeconds = 120;
+
+        private void CheckLoopStall(object state)
+        {
+            try
+            {
+                Thread thread = worker;
+                if (stopping || thread == null || !thread.IsAlive) return;
+                double stalled = (Stopwatch.GetTimestamp() - Volatile.Read(ref loopHeartbeat)) / (double)Stopwatch.Frequency;
+                if (stalled < LoopStallSeconds)
+                {
+                    if (Interlocked.Exchange(ref loopStallReported, 0) != 0)
+                        Logger.Info("游戏检测循环已恢复运转", "Game detection loop resumed");
+                    return;
+                }
+                if (Interlocked.Exchange(ref loopStallReported, 1) != 0) return;
+                string stack;
+#pragma warning disable 618
+                try
+                {
+                    // 只在挂起期间取栈 取完立刻恢复 写日志放在恢复之后 免得等它手里的锁
+                    thread.Suspend();
+                    try { stack = new StackTrace(thread, false).ToString(); }
+                    finally { thread.Resume(); }
+                }
+                catch (Exception error)
+                {
+                    stack = "stack unavailable " + error.GetType().Name;
+                }
+#pragma warning restore 618
+                Logger.ErrorFormat("游戏检测循环已停摆 {0} 秒 调用栈：{1}", "Game detection loop stalled for {0} s; stack: {1}",
+                    ((int)stalled).ToString(CultureInfo.InvariantCulture), stack.Replace("\r\n", " <- ").Replace("\n", " <- "));
+            }
+            catch
+            {
+            }
+        }
+
         private bool DrainAsyncShutdown(int timeoutMs)
         {
             if (!stopping || timeoutMs < 0)
@@ -418,6 +466,7 @@ namespace PaviseApp
         {
             while (!stopping)
             {
+                Volatile.Write(ref loopHeartbeat, Stopwatch.GetTimestamp());
                 IDisposable disposable = PolicyResolver.BeginReadScope();
                 try
                 {
@@ -463,7 +512,7 @@ namespace PaviseApp
                 {
                     RevokeCriticalThreadIntent("loop-exception");
                     StopCriticalThreads(0, "loop-exception");
-                    Logger.RepeatedError("GameMode", Lang.T("log.gamemode.52") + ex.GetType().Name + ": " + ex.Message, -1L);
+                    Logger.RepeatedWarn("GameMode", Lang.T("log.gamemode.52") + ex.GetType().Name + ": " + ex.Message, -1L);
                 }
                 finally
                 {
@@ -481,6 +530,8 @@ namespace PaviseApp
             {
                 deactivated = Deactivate(Lang.T("t.gamemode.53"));
             }
+            // 退出前这次恢复的结果要交给 Stop 自更新据此判断能否安全提交
+            Volatile.Write(ref shutdownDeactivateFailed, !deactivated);
             if (panicReq)
             {
                 int value2 = Volatile.Read(ref panicSeq);
@@ -496,6 +547,8 @@ namespace PaviseApp
             catch
             {
             }
+            Timer watchdog = Interlocked.Exchange(ref loopWatchdog, null);
+            if (watchdog != null) watchdog.Dispose();
         }
         private bool ScanGameSession(LaboratorySelection.ReadScope laboratoryReads)
         {
@@ -540,8 +593,10 @@ namespace PaviseApp
                 {
                     gameGoneSinceTicks = 0L;
                     NotifyAntiCheatSession();
+                    NotifyCorePlacementChanged();
                     if (active)
                     {
+                        FrameCaptureReservation.OnGameStarted();
                         Logger.Log(() => Lang.T("log.gamemode.44"));
                         lock (sync)
                         {
@@ -557,7 +612,7 @@ namespace PaviseApp
                         activeGame = runningGame;
                         firstSweep = true;
                     }
-                    Logger.Log(() => Lang.T("log.gamemode.45") + runningGame);
+                    Logger.Info(() => Lang.T("log.gamemode.45") + runningGame);
                     GameDetection originDetection;
                     lock (sync)
                     {
@@ -581,7 +636,7 @@ namespace PaviseApp
                     {
                         activeGame = runningGame;
                     }
-                    Logger.Log(() => Lang.T("log.gamemode.46") + runningGame);
+                    Logger.Info(() => Lang.T("log.gamemode.46") + runningGame);
                     ResetAdaptiveGuard();
                     Interlocked.Exchange(ref boostFirstStampTicks, DateTime.UtcNow.Ticks);
                     ReleaseBackground(Lang.T("t.gamemodeenv.41"));
@@ -635,14 +690,19 @@ namespace PaviseApp
                 if (gameGoneSinceTicks == 0)
                 {
                     gameGoneSinceTicks = ticks;
+                    Volatile.Write(ref threadCaptureForeground, null);
+                    FrameCaptureReservation.OnGameEnded();
                     NotifyAntiCheatSession();
                     InvalidatePowerPlanSession();
                     RevokeCriticalThreadIntent("session-unconfirmed/exit-grace");
                     StopCriticalThreads(0, "session-unconfirmed/exit-grace");
+                    NotifyCorePlacementChanged();
                     InvalidateStandbyCleanerWork();
                     Logger.Log(() => Lang.T("log.gamemode.47") + ExitGraceSeconds + Lang.T("log.gamemode.48"));
                     gracePreReleased += ReleaseBackground(Lang.T("t.gamemode.49"));
                 }
+                // 系统时间往回调时从当前时刻重新计宽限 最多多等一个宽限期 不会无限延长
+                if (ticks < gameGoneSinceTicks) gameGoneSinceTicks = ticks;
                 if (ExitGraceElapsed(gameGoneSinceTicks, ticks, ExitGraceSeconds))
                 {
                     Deactivate(Lang.T("t.gamemode.50"));
@@ -961,18 +1021,21 @@ namespace PaviseApp
             {
                 gameProfile = ((activeDetection != null && activeDetection.Profile != null) ? activeDetection.Profile.Clone() : null);
             }
+            ulong renderForecast = PredictRenderCoreMask(gameProfile, PolicyResolver.GameSchedulingRule(gameProfile));
+            CaptureSessionAceCoreForecast(gameProfile);
             PolicySnapshot policySnapshot;
             lock (sync)
             {
                 policySnapshot = sessionPolicy = ((gameProfile != null) ? PolicyResolver.For(gameProfile) : PolicyResolver.Global());
                 CaptureSessionCorePreferencesLocked(gameProfile, policySnapshot);
+                sessionRenderCoreForecast = renderForecast;
             }
             FrameCaptureReservation.OnGameStarted();
             SyncAutomationPolicy();
             BeginAutomationEvidence();
             if (!policySnapshot.IsGlobal)
             {
-                Logger.Log(() => Lang.T("log.gamemode.34") + policySnapshot.ProfileName + Lang.T("log.gamemode.35") + policySnapshot.OverrideCount + Lang.T("log.gamemode.36"));
+                Logger.Info(() => Lang.T("log.gamemode.34") + policySnapshot.ProfileName + Lang.T("log.gamemode.35") + policySnapshot.OverrideCount + Lang.T("log.gamemode.36"));
             }
             BeginAutoCores(policySnapshot, isolationClean);
             lock (sync)
@@ -981,6 +1044,7 @@ namespace PaviseApp
                 powerSessionEnding = false;
             }
             NotifyAntiCheatSession();
+            NotifyCorePlacementChanged();
         }
 #if PAVISE_SELFTEST
         internal void ProbeSessionBegin(string game) { ReportBegin(game); }
@@ -1151,7 +1215,7 @@ namespace PaviseApp
             long cpuTicks = ((repPaviseCpuStartSnapshot > 0 && currentProcessCpuTicksResult >= repPaviseCpuStartSnapshot) ? (currentProcessCpuTicksResult - repPaviseCpuStartSnapshot) : 0);
             double averageCpuPercentResult = AverageCpuPercent(cpuTicks, timeSpan);
             repDoneText += Lang.F("rep.pavise.cpu", averageCpuPercentResult.ToString("0.00", CultureInfo.InvariantCulture));
-            Logger.Log(() => Lang.T("log.gamemodesession.1") + repDoneText);
+            Logger.Info(() => Lang.T("log.gamemodesession.1") + repDoneText);
             if (!(timeSpan.TotalSeconds >= 60.0))
             {
                 return;

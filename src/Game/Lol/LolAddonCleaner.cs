@@ -80,6 +80,10 @@ namespace PaviseApp
 
             public int FailedCount;
 
+            internal int MissingCount;
+
+            internal int BlockedCount;
+
             public string Message;
 
             public readonly List<OperationItem> Items = new List<OperationItem>();
@@ -286,6 +290,7 @@ namespace PaviseApp
                     {
                         operationItem.Message = Lang.F("lolq.err.clientrunning", string.Join(" ", names.ToArray()));
                         operationResult2.FailedCount++;
+                        operationResult2.BlockedCount++;
                         continue;
                     }
                     if (File.Exists(operationItem.SourcePath))
@@ -298,6 +303,7 @@ namespace PaviseApp
                     {
                         operationItem.Message = Lang.T("lolq.item.vanished");
                         operationResult2.FailedCount++;
+                        operationResult2.MissingCount++;
                         continue;
                     }
                     try
@@ -342,11 +348,15 @@ namespace PaviseApp
             }
             if (inspection.IsBlocked)
             {
-                return Failure(Lang.F("lolq.err.closefirst", string.Join(" ", inspection.BlockingProcesses.ToArray())));
+                OperationResult blocked = Failure(Lang.F("lolq.err.closefirst", string.Join(" ", inspection.BlockingProcesses.ToArray())));
+                blocked.BlockedCount = 1;
+                return blocked;
             }
             if (inspection.CandidateCount == 0)
             {
-                return Failure(Lang.T("lolq.err.nocandidate"));
+                OperationResult missing = Failure(Lang.T("lolq.err.nocandidate"));
+                missing.MissingCount = 1;
+                return missing;
             }
             return null;
         }

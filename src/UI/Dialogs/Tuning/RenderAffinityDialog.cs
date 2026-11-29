@@ -13,7 +13,8 @@ namespace PaviseApp
         private const int SingleCoreMode = 0, ManualMode = 1, ModeCount = 2;
 
         private readonly Func<CriticalThreadRule, bool?, string> save;
-        private readonly ulong all, allowed, reserved;
+        private readonly Func<CriticalThreadRule, ulong, CorePlacementMarkers> placements;
+        private readonly ulong all, allowed, reserved, allocated;
         private readonly ulong[] physical;
         private readonly bool trusted;
         private readonly string scopeError;
@@ -48,10 +49,11 @@ namespace PaviseApp
 
         internal RenderAffinityDialog(GameProfile profile, CriticalThreadRule initial, Func<CriticalThreadRule, bool?, string> saveRule,
             string conflict = null, string status = null, RenderAffinityObservation singleCoreObservation = null,
-            RenderAffinityObservation manualObservation = null)
+            RenderAffinityObservation manualObservation = null, Func<CriticalThreadRule, ulong, CorePlacementMarkers> readPlacements = null)
         {
             if (profile == null || saveRule == null) throw new ArgumentNullException();
             save = saveRule;
+            placements = readPlacements;
             Name = "RenderAffinityDialog";
             Text = Lang.T("lib.threads.title");
             AccessibleName = Text;
@@ -67,7 +69,8 @@ namespace PaviseApp
             // 容量检查与保存共用范围 扣除其他功能预留的物理核
             all = CpuTopology.AllMask;
             physical = CpuTopology.PhysicalCoreMasks();
-            reserved = AutoCores.WholeCores(AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask, physical);
+            allocated = AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask;
+            reserved = AutoCores.WholeCores(allocated, physical);
             trusted = IntPtr.Size == 8 && !CpuTopology.MultiGroup && CpuTopology.TopologySourcesAgree && !CpuTopology.AllMaskReconciled;
             CriticalThreadAllowedRange range = CriticalThreadAllowedRange.For(profile);
             allowed = range.Mask;
@@ -806,7 +809,8 @@ namespace PaviseApp
             cpuClear.Enabled = picked > 0;
             cpuMatrix.AccessibleDescription = cpuCount.Text + " " + cpuHelp.Text;
             string failure;
-            Draft(out failure);
+            CriticalThreadRule rule = Draft(out failure);
+            ApplyPlacementMarkers(rule);
             error.Text = failure == null ? "" : Lang.T(failure);
             apply.Enabled = failure == null;
             placementHint.Text = CompactStrategyHint(Manual);
@@ -821,6 +825,20 @@ namespace PaviseApp
             if (relayout || !Manual || error.Text != errorBefore || cpuReason.Visible != (cpuReason.Text.Length > 0) || !PlaceCpuCount())
                 LayoutChoice();
         }
+        internal void RefreshPlacementMarkers()
+        {
+            if (placements == null || IsDisposed) return;
+            string failure;
+            ApplyPlacementMarkers(Draft(out failure));
+        }
+
+        private void ApplyPlacementMarkers(CriticalThreadRule rule)
+        {
+            if (placements == null) return;
+            CorePlacementMarkers markers = placements(rule, allocated);
+            cpuMatrix.SetPlacementMarkers(markers.AceMask, markers.RenderMask, markers.Running, markers.AceMismatchKey, markers.RenderMismatchKey);
+        }
+
         // 只重摆选核卡片标题行的计数 摆法与 LayoutBody 一致 标题高度变了返回 false 交给完整重排
         private bool PlaceCpuCount()
         {

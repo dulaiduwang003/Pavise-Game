@@ -30,7 +30,7 @@ namespace PaviseApp
                 QueueUiStateWork(delegate
                 {
                     try { gameMode.LaptopPerformance.RefreshSupport(); }
-                    catch (Exception error) { Logger.Warn(Logger.Format("笔记本性能档可用性： {0}", "Laptop profile availability: {0}", error.GetType().Name)); }
+                    catch (Exception error) { Logger.Info(Logger.Format("笔记本性能档可用性： {0}", "Laptop profile availability: {0}", error.GetType().Name)); }
                     finally { Interlocked.Exchange(ref laptopPerformanceProbeBusy, 0); }
                     if (IsDisposed || Disposing || runtimeShutdownBusy || !IsHandleCreated) return;
                     try { PostUiStateResult(delegate { if (!IsDisposed && !Disposing && !runtimeShutdownBusy) RefreshStrategyControls(); }); }

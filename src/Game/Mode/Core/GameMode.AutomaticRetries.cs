@@ -21,6 +21,7 @@ namespace PaviseApp
         private readonly Dictionary<string, AutomaticFailurePhase> automaticWorkFailures = new Dictionary<string, AutomaticFailurePhase>(StringComparer.Ordinal);
         private AutomaticFailurePhase powerAttemptInProgress;
         private string powerAttemptSignature;
+        private bool corruptPowerReceiptLogged;
         private long automaticSessionObserved = -1;
 
         private void SyncAutomaticRetrySession()
@@ -65,7 +66,9 @@ namespace PaviseApp
                 if (phase.Failures >= 3) return;
                 phase.Failures++;
                 phase.Next = phase.Failures >= 3 ? long.MaxValue : DateTime.UtcNow.AddSeconds(30).Ticks;
-                Logger.Warn(Logger.Format("自动操作：动作={0} 失败详情={1}/3 原因={2}{3}", "Automatic work: action={0} failure={1}/3 reason={2}{3}", key, phase.Failures, reason, (phase.Failures >= 3 ? Logger.Text("；本会话已停止失败操作", "; failed work stopped for this session") : "")));
+                string line = Logger.Format("自动操作：动作={0} 失败详情={1}/3 原因={2}{3}", "Automatic work: action={0} failure={1}/3 reason={2}{3}", key, phase.Failures, reason, (phase.Failures >= 3 ? Logger.Text("；本会话已停止失败操作", "; failed work stopped for this session") : ""));
+                if (phase.Failures >= 3) Logger.Error(line);
+                else Logger.Info(line);
             }
         }
 
@@ -93,6 +96,7 @@ namespace PaviseApp
             if (!ActionFailureStore.TryBeginApply("PowerPlanOn", "system", out reason)) return false;
             lock (sync)
             {
+                corruptPowerReceiptLogged = false;
                 phase.Attempts++;
                 phase.InFlight = true;
                 powerAttemptInProgress = phase;
@@ -129,7 +133,9 @@ namespace PaviseApp
                 if (!success || phase.VerifiedLogs <= 3 || logNow < phase.VerifiedLogTicks || logNow - phase.VerifiedLogTicks >= TimeSpan.TicksPerMinute)
                 {
                     if (success) phase.VerifiedLogTicks = logNow;
-                    Logger.Log(() => Logger.Format("电源计划：签名={0} 尝试={1}/3 结果={2} 原因={3} 恢复={4}{5}{6}", "Power plan: signature={0} attempt={1}/3 result={2} reason={3} recovery={4}{5}{6}", powerAttemptSignature, completedAttempt, (success ? "verified" : "failed"), reason, (envRestorePending.Contains("powerplan") ? "pending" : "verified-or-not-required"), (success && phase.VerifiedLogs > 3 ? Logger.Text(" 本阶段累计核验=", " verifiedThisPhase=") + phase.VerifiedLogs : ""), (phase.Stopped ? Logger.Text("；已停止该游戏及配置签名的自动应用", "; automatic apply stopped for this game/signature") : "")));
+                    string line = Logger.Format("电源计划：签名={0} 尝试={1}/3 结果={2} 原因={3} 恢复={4}{5}{6}", "Power plan: signature={0} attempt={1}/3 result={2} reason={3} recovery={4}{5}{6}", powerAttemptSignature, completedAttempt, (success ? "verified" : "failed"), reason, (envRestorePending.Contains("powerplan") ? "pending" : "verified-or-not-required"), (success && phase.VerifiedLogs > 3 ? Logger.Text(" 本阶段累计核验=", " verifiedThisPhase=") + phase.VerifiedLogs : ""), (phase.Stopped ? Logger.Text("；已停止该游戏及配置签名的自动应用", "; automatic apply stopped for this game/signature") : ""));
+                    if (phase.Stopped && reason != "stage=apply-skipped" && reason != "stage=session-cancelled") Logger.Error(line);
+                    else Logger.Info(line);
                 }
                 powerAttemptInProgress = null;
             }
@@ -201,7 +207,9 @@ namespace PaviseApp
                         phase.Next = phase.Failures >= 3 ? long.MaxValue : DateTime.UtcNow.AddSeconds(phase.Failures == 1 ? 4 : 8).Ticks;
                         if (current) { envFailures[key] = phase.Failures; envRestorePending.Add(key); envNextAttempt[key] = phase.Next; }
                         RecoveryAttemptTrace.FailureSchedule(phase.Failures, 3, phase.Next);
-                        Logger.Warn(Logger.Format("自动恢复：动作={0} 失败详情={1}/3 原因={2}{3}", "Automatic recovery: action={0} failure={1}/3 reason={2}{3}", key, phase.Failures, reason, (phase.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留所有权", "; active attempts stopped; ownership retained") : Logger.Text("；等待恢复", "; recovery pending"))));
+                        string line = Logger.Format("自动恢复：动作={0} 失败详情={1}/3 原因={2}{3}", "Automatic recovery: action={0} failure={1}/3 reason={2}{3}", key, phase.Failures, reason, (phase.Failures >= 3 ? Logger.Text("；已停止主动尝试，保留所有权", "; active attempts stopped; ownership retained") : Logger.Text("；等待恢复", "; recovery pending")));
+                        if (phase.Failures >= 3) Logger.Error(line);
+                        else Logger.Info(line);
                     }
                     else
                     {

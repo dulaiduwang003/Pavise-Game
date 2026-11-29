@@ -91,7 +91,7 @@ namespace PaviseApp
             thread.Start();
             if (!done.WaitOne(ProbeTimeoutMs))
             {
-                Logger.Log(() => Lang.T("log.dxcoregpuprobe.1"));
+                Logger.Info(() => Lang.T("log.dxcoregpuprobe.1"));
                 return new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             }
             return result ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);

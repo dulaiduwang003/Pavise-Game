@@ -102,7 +102,7 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
-                Logger.Warn(Lang.T("log.presentdevices.1") + ex.Message);
+                Logger.Info(Lang.T("log.presentdevices.1") + ex.Message);
             }
             return list;
         }

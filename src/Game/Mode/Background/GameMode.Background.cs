@@ -29,7 +29,7 @@ namespace PaviseApp
             else if (stepResult < 0)
             {
                 adaptiveEscalated = false;
-                Logger.Log(() => Lang.T("log.adaptive.2"));
+                Logger.Info(() => Lang.T("log.adaptive.2"));
             }
         }
         private void ResetAdaptiveGuard()

@@ -118,7 +118,7 @@ namespace PaviseApp
                     row.Failures = Math.Min(3, row.Failures + 1); row.NotBefore = Clock() + TimeSpan.FromSeconds(30).Ticks;
                     host.MarkGameNvRootPending();
                     ReportLegacyRecovery(row);
-                    if (row.Failures == 3) Logger.Log("旧 NVIDIA 配置恢复连续失败三次后暂停，保留日志和所有权", "Legacy NVIDIA recovery paused after 3 failures; journals and ownership retained");
+                    if (row.Failures == 3) Logger.Error("旧 NVIDIA 配置恢复连续失败三次后暂停，保留日志和所有权", "Legacy NVIDIA recovery paused after 3 failures; journals and ownership retained");
                 }
                 host.LeaveGameNvWorker();
             }
@@ -161,7 +161,7 @@ namespace PaviseApp
                     if (!sessionCooldowns.TryGetValue(attempt.Key, out row)) sessionCooldowns[attempt.Key] = row = new Cooldown();
                     row.Failures = Math.Min(3, row.Failures + 1);
                     row.NotBefore = Clock() + TimeSpan.FromSeconds(30).Ticks;
-                    if (row.Failures == 3) Logger.Log(() => Logger.Format("NVIDIA 游戏配置应用连续失败三次后暂停： {0}；保留恢复回执", "NVIDIA game apply paused after 3 failures: {0}; recovery receipt retained", attempt.Path));
+                    if (row.Failures == 3) Logger.Error(() => Logger.Format("NVIDIA 游戏配置应用连续失败三次后暂停： {0}；保留恢复回执", "NVIDIA game apply paused after 3 failures: {0}; recovery receipt retained", attempt.Path));
                 }
                 else if (attempt.Satisfied) sessionCooldowns.Remove(attempt.Key);
                 if (attempt.Processed && !attempt.Failed && host.GameSessionStarts == attempt.Session
@@ -212,7 +212,7 @@ namespace PaviseApp
                     cooldown.Failures = Math.Min(3, cooldown.Failures + 1);
                     // 驱动操作可能超过重试延迟 操作完成后才开始计时
                     cooldown.NotBefore = Clock() + TimeSpan.FromSeconds(30).Ticks;
-                    if (cooldown.Failures == 3) Logger.Log(() => Logger.Format("NVIDIA 预处理连续失败三次后暂停： {0}；保留恢复回执", "NVIDIA pre-stage paused after 3 failures: {0}; recovery receipt retained", path));
+                    if (cooldown.Failures == 3) Logger.Warn(() => Logger.Format("NVIDIA 预处理连续失败三次后暂停： {0}；保留恢复回执", "NVIDIA pre-stage paused after 3 failures: {0}; recovery receipt retained", path));
                 }
                 else if (verified) preStageCooldowns.Remove(budgetKey);
                 if ((!completed || retry) && PreStageCurrentLocked(path, planKey))

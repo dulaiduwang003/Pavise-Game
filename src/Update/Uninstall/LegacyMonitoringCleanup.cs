@@ -78,7 +78,7 @@ namespace PaviseApp
                     var error = process.StandardError.ReadToEndAsync();
                     process.WaitForExit();
                     if (process.ExitCode != 0) Logger.Warn(Logger.Text("旧 RTSS 清理未完成，保留所有权供有限恢复使用。", "Legacy RTSS cleanup did not complete; ownership was retained for retry."));
-                    else Logger.Log(() => Logger.Format("旧组件清理： {0}", "Legacy component cleanup: {0}", output.Result.Trim()));
+                    else Logger.Info(() => Logger.Format("旧组件清理： {0}", "Legacy component cleanup: {0}", output.Result.Trim()));
                     GC.KeepAlive(error);
                 }
             }

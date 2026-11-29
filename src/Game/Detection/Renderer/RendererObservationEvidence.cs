@@ -5,6 +5,7 @@ namespace PaviseApp
         None,
         Window,
         Forced,
-        Gpu3D
+        Gpu3D,
+        PresentAndGpu
     }
 }

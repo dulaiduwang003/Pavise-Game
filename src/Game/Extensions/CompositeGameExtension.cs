@@ -61,7 +61,7 @@ namespace PaviseApp
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log(() => Logger.Format("扩展模块启动失败 {0}", "Extension module failed to start {0}", ex.Message));
+                    Logger.Error(() => Logger.Format("扩展模块启动失败 {0}", "Extension module failed to start {0}", ex.Message));
                 }
             }
         }

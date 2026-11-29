@@ -13,6 +13,8 @@ namespace PaviseApp
 
         private bool hovered;
 
+        private bool showLolOptimization;
+
         public Func<string, Bitmap> IconProvider;
 
         public readonly FamilySuppressionSwitch FamilySwitch;
@@ -149,10 +151,11 @@ namespace PaviseApp
             };
             CoreSwitch.Controls.Add(CoreButton);
             FamilySwitch = new FamilySuppressionSwitch();
+            FamilySwitch.Name = "gameLolOptimizationSwitch";
             FamilySwitch.TabIndex = 1;
             FamilySwitch.Click += delegate
             {
-                if (this.FamilyRequested != null)
+                if (showLolOptimization && this.FamilyRequested != null)
                 {
                     this.FamilyRequested(this, EventArgs.Empty);
                 }
@@ -241,6 +244,11 @@ namespace PaviseApp
             return 0;
         }
 
+        internal int HeightForWidth(int width)
+        {
+            return GameLibraryRowLayout.HeightForWidth(width, showLolOptimization) + ExtraHeightForWidth(width);
+        }
+
         private void PushSurface()
         {
             FamilySwitch.Surface = Surface;
@@ -278,6 +286,17 @@ namespace PaviseApp
 
         public void RefreshModel()
         {
+            // 压制家族进程只在英雄联盟卡片里设置 列表行不再占位
+            bool supportsLolOptimization = false;
+            bool arrangementChanged = showLolOptimization != supportsLolOptimization;
+            showLolOptimization = supportsLolOptimization;
+            FamilySwitch.Visible = FamilySwitch.TabStop = showLolOptimization;
+            FamilySwitch.Checked = showLolOptimization && Item.Profile.SuppressFamilyBackground;
+            if (arrangementChanged)
+            {
+                PerformLayout();
+                if (Parent != null) Parent.PerformLayout();
+            }
             if (Item != null && Item.Profile != null)
             {
                 CoreSwitch.Checked = PolicyResolver.For(Item.Profile).AutoCoresAllowed;
@@ -285,7 +304,6 @@ namespace PaviseApp
                 CoreSwitch.AccessibleName = Item.Profile.Name + " · " + Lang.T("schedule.auto.allow");
                 CoreSwitch.AccessibleDescription = Lang.T("lib.cores.toggle.tip");
                 tips.SetToolTip(CoreSwitch, Lang.T("lib.cores.toggle.tip"));
-                FamilySwitch.Checked = Item.Profile.SuppressFamilyBackground;
                 RebarSwitch.Checked = PolicyResolver.For(Item.Profile).NvRebar;
                 RebarSwitch.Surface = Surface;
                 RebarSwitch.AccessibleName = Item.Profile.Name + " · " + Lang.T("lib.rebar");
@@ -312,9 +330,12 @@ namespace PaviseApp
                 CoreButton.AccessibleDescription = Lang.T("lib.cores.tip");
                 tips.SetToolTip(CoreButton, Lang.T("lib.cores.tip"));
                 FamilySwitch.AccessibleName = Item.Profile.Name + " · " + Lang.T("lib.family.suppress");
-                FamilySwitch.AccessibleDescription = tResult2 + "\r\n" + Lang.T("lib.family.tip");
+                string familyHelp = Lang.T("lib.family.tip") + "\r\n\r\n" + tResult2;
+                if (FamilySwitch.Gated && !FamilySwitch.Checked)
+                    familyHelp = Lang.T("lib.family.gated.body") + "\r\n\r\n" + familyHelp;
+                FamilySwitch.AccessibleDescription = familyHelp;
                 tips.SetToolTip(this, Item.Profile.Name + "\r\n" + executablePathOffset + "\r\n" + MetadataText + "\r\n\r\n" + tResult2);
-                tips.SetToolTip(FamilySwitch, ((FamilySwitch.Gated && !FamilySwitch.Checked) ? (Lang.T("lib.family.gated.body") + "\r\n\r\n") : "") + Lang.T("lib.family.tip") + "\r\n\r\n" + tResult2);
+                tips.SetToolTip(FamilySwitch, familyHelp);
                 Invalidate();
                 FamilySwitch.Invalidate();
             }
@@ -323,7 +344,7 @@ namespace PaviseApp
         protected override void OnLayout(LayoutEventArgs levent)
         {
             base.OnLayout(levent);
-            GameLibraryRowLayout gameLibraryRowLayout = GameLibraryRowLayout.ForSize(base.ClientSize);
+            GameLibraryRowLayout gameLibraryRowLayout = GameLibraryRowLayout.ForSize(base.ClientSize, showLolOptimization);
             if (FamilySwitch != null)
             {
                 FamilySwitch.Bounds = gameLibraryRowLayout.Policy;
@@ -350,7 +371,7 @@ namespace PaviseApp
             }
             if (Extension != null)
             {
-                int heightForWidthResult = GameLibraryRowLayout.HeightForWidth(base.ClientSize.Width);
+                int heightForWidthResult = GameLibraryRowLayout.HeightForWidth(base.ClientSize.Width, showLolOptimization);
                 Extension.Bounds = new Rectangle(Theme.S(14), heightForWidthResult, Math.Max(1, base.ClientSize.Width - Theme.S(28)), Math.Max(1, ExtraHeight - Theme.S(9)));
             }
         }
@@ -424,7 +445,7 @@ namespace PaviseApp
             Graphics graphics = e.Graphics;
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle rectangle = new Rectangle(0, 0, base.Width - 1, base.Height - 1);
-            GameLibraryRowLayout gameLibraryRowLayout = GameLibraryRowLayout.ForSize(base.ClientSize);
+            GameLibraryRowLayout gameLibraryRowLayout = GameLibraryRowLayout.ForSize(base.ClientSize, showLolOptimization);
             using (GraphicsPath path = Theme.TechPath(rectangle, Theme.S(8)))
             {
                 using (LinearGradientBrush brush = new LinearGradientBrush(rectangle, Surface, Col.Lerp(Surface, Theme.Inset, 0.16f), LinearGradientMode.Horizontal))

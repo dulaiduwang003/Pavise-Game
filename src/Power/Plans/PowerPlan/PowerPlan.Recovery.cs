@@ -108,7 +108,7 @@ namespace PaviseApp
                 }
                 if (!nullable.Value)
                 {
-                    Logger.Log(() => Lang.T("log.powerplan.36") + RestorePlanLabel(guid.Value));
+                    Logger.Info(() => Lang.T("log.powerplan.36") + RestorePlanLabel(guid.Value));
                     return ClearRestoredPlan(g);
                 }
                 Guid? guid2 = RestoreCurrentPlan();
@@ -122,11 +122,11 @@ namespace PaviseApp
                     if (restorePlanIsUsableResult.HasValue && !restorePlanIsUsableResult.Value)
                     {
                         ClearRestoredPlan(g);
-                        Logger.Warn(Lang.T("log.powerplan.30"));
+                        Logger.Error(() => Lang.T("log.powerplan.30"));
                     }
                     else
                     {
-                        Logger.Log(() => Lang.T("log.powerplan.31"));
+                        Logger.Warn(() => Lang.T("log.powerplan.31"));
                     }
                     return false;
                 }
@@ -135,7 +135,7 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.powerplan.29"));
+                Logger.Success(() => Lang.T("log.powerplan.29"));
                 return ClearRestoredPlan(g);
             }
         }
@@ -154,7 +154,7 @@ namespace PaviseApp
             string reason = planDrift && parameterDrift ? Logger.Text("活动计划及参数", "active plan and parameters")
                 : planDrift ? Logger.Text("活动计划", "active plan")
                 : parameterDrift ? Logger.Text("参数", "parameters") : Logger.Text("上次纠偏未完成", "previous correction incomplete");
-            Logger.Warn(Logger.Format("{0}{1}{2}{3}{4}{5}{6}{7}{8} detail={9}", "{0}{1}{2}{3}{4}{5}{6}{7}{8} detail={9}", Logger.Text("检测到外部电源改动，守护正在写回", "External power changes detected; the guard is writing them back"), Logger.Text(" 当前GUID=", " current-guid="), currentPlan, Logger.Text(" 目标GUID=", " target-guid="), desiredPlan, Logger.Text(" 原因=", " reason="), reason, Logger.Text(" 本局累计=", " session-total="), externalDriftCorrections, detail));
+            Logger.InfoFormat("{0}{1}{2}{3}{4}{5}{6}{7}{8} detail={9}", "{0}{1}{2}{3}{4}{5}{6}{7}{8} detail={9}", Logger.Text("检测到外部电源改动，守护正在写回", "External power changes detected; the guard is writing them back"), Logger.Text(" 当前GUID=", " current-guid="), currentPlan, Logger.Text(" 目标GUID=", " target-guid="), desiredPlan, Logger.Text(" 原因=", " reason="), reason, Logger.Text(" 本局累计=", " session-total="), externalDriftCorrections, detail);
         }
 
         // 活动计划仍是本方计划且只有数值被改时 原地写回再重新应用同一计划 不新建计划也不切换计划

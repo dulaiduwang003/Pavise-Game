@@ -140,7 +140,7 @@ namespace PaviseApp
             bool applyHighQoSSucceeded = Native.ApplyHighQoS(handle, Native.TimerExemptWanted, out timerExemptDropped);
             if (timerExemptDropped)
             {
-                Logger.Log(() => Lang.T("log.gamemodeboost.59"));
+                Logger.Info(() => Lang.T("log.gamemodeboost.59"));
             }
             if (!applyHighQoSSucceeded)
             {
@@ -196,6 +196,18 @@ namespace PaviseApp
         internal static bool BoostActionNeedsProcessSetInformation(string action)
         { return action != "GameGpuPriority"; }
 
+        private static void NotePriorityFailure(BoostPass pass, string action)
+        {
+            if (pass.PriorityFailureKey != null || !ActionFailureStore.ReadExecutionSnapshot(action, pass.ActionTarget).Stopped) return;
+            switch (action)
+            {
+            case "GamePriority": pass.PriorityFailureKey = "lib.runtime.priority.cpu"; break;
+            case "GameIoPriority": pass.PriorityFailureKey = "lib.runtime.priority.io"; break;
+            case "GameGpuPriority": pass.PriorityFailureKey = "lib.runtime.priority.gpu"; break;
+            case "GameEcoQoS": pass.PriorityFailureKey = "lib.runtime.priority.qos"; break;
+            }
+        }
+
         private bool ApplyIsolatedBoostAction(IntPtr handle, int pid, BoostPass pass, string action, Func<long, bool> desired, Func<int> write)
         {
             if (action == "GamePriority")
@@ -250,11 +262,14 @@ namespace PaviseApp
                     return false;
                 }
             }
+            bool stateSatisfied = desired(boostAction.Value)
+                && (action != "GameGpuPriority" || !CrashGuard.BoostGpuCheckpointPending(pid, pass.RendererCreation));
             if (ActionFailureStore.IsBlocked(action, actionTarget))
             {
+                if (!stateSatisfied) NotePriorityFailure(pass, action);
                 return false;
             }
-            if (desired(boostAction.Value) && (action != "GameGpuPriority" || !CrashGuard.BoostGpuCheckpointPending(pid, pass.RendererCreation)))
+            if (stateSatisfied)
             {
                 return true;
             }
@@ -275,6 +290,12 @@ namespace PaviseApp
                 int applyIsolatedBoostActionValue = 0;
                 if (!desired(boostAction.Value) || action == "GameGpuPriority" && CrashGuard.BoostGpuCheckpointPending(pid, pass.RendererCreation))
                 {
+                    if ((action == "GameIoPriority" || action == GameEcoAction)
+                        && !CrashGuard.BeginBoostResource(pid, pass.RendererCreation, action, boostAction.Value))
+                    {
+                        ActionFailureStore.CancelApply(action, actionTarget);
+                        return false;
+                    }
                     writeAttempted = true;
                     SetBoostActionRecovery(pid, action, true);
                     applyIsolatedBoostActionValue = write();
@@ -293,6 +314,7 @@ namespace PaviseApp
                     else
                     {
                         ActionFailureStore.Trip(action, actionTarget, "Game action completion identity unreadable; recovery pending");
+                        NotePriorityFailure(pass, action);
                     }
                     return false;
                 case 0:
@@ -306,6 +328,7 @@ namespace PaviseApp
                         else
                         {
                             ActionFailureStore.Trip(action, actionTarget, "Cancelled game action recovery remains incomplete");
+                            NotePriorityFailure(pass, action);
                         }
                         return false;
                     }
@@ -333,12 +356,14 @@ namespace PaviseApp
                         else
                         {
                             ActionFailureStore.Trip(action, actionTarget, "Skipped game action still requires verified recovery");
+                            NotePriorityFailure(pass, action);
                         }
                         return false;
                     }
                     reason = "Game action apply/readback failed; native status " + applyIsolatedBoostActionValue + (restoreBoostActionSucceeded ? "; original restored" : Logger.Text("；等待恢复", "; recovery pending"));
                     ActionFailureStore.Trip(action, actionTarget, reason);
-                    Logger.Warn(action + " | " + actionTarget + " | " + reason);
+                    NotePriorityFailure(pass, action);
+                    Logger.Error(action + " | " + actionTarget + " | " + reason);
                     return false;
                 }
                 }
@@ -352,6 +377,7 @@ namespace PaviseApp
                 else
                 {
                     ActionFailureStore.Trip(action, actionTarget, "Unsupported game action recovery remains incomplete");
+                    NotePriorityFailure(pass, action);
                 }
                 return false;
             }
@@ -364,6 +390,7 @@ namespace PaviseApp
                 else
                 {
                     ActionFailureStore.Trip(action, actionTarget, "Cancelled game action recovery remains incomplete");
+                    NotePriorityFailure(pass, action);
                 }
                 return false;
             }
@@ -374,11 +401,9 @@ namespace PaviseApp
                     ActionFailureStore.CancelApply(action, actionTarget);
                     return false;
                 }
-                if (writeAttempted)
-                {
-                    RestoreBoostAction(handle, pid, pass.RendererCreation, action);
-                }
+                RestoreBoostAction(handle, pid, pass.RendererCreation, action);
                 ActionFailureStore.Trip(action, actionTarget, ex3.GetType().Name + ": " + ex3.Message);
+                NotePriorityFailure(pass, action);
                 return false;
             }
         }

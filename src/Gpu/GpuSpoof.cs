@@ -507,7 +507,7 @@ namespace PaviseApp
                     if (entries != null && (journalChanged || attempted.Count != 0))
                         Rollback(attempted, entries, restarted, sessionBlocked);
                     string message = ex.Message;
-                    Logger.Log(() => Logger.Format("显卡伪装 更改失败 {0}", "GPU name change failed {0}", message));
+                    Logger.ErrorFormat("显卡伪装 更改失败 {0}", "GPU name change failed {0}", message);
                     return false;
                 }
             }
@@ -610,7 +610,7 @@ namespace PaviseApp
                 {
                     error = ex.Message;
                     string message = ex.Message;
-                    Logger.Log(() => Logger.Format("显卡伪装 恢复失败 {0}", "GPU name restore failed {0}", message));
+                    Logger.ErrorFormat("显卡伪装 恢复失败 {0}", "GPU name restore failed {0}", message);
                     return false;
                 }
             }
@@ -689,7 +689,7 @@ namespace PaviseApp
                 {
                     error = ex.Message;
                     string message = ex.Message;
-                    Logger.Log(() => Logger.Format("显卡伪装 重启显卡设备失败 {0}", "GPU name spoof could not restart the GPU device {0}", message));
+                    Logger.ErrorFormat("显卡伪装 重启显卡设备失败 {0}", "GPU name spoof could not restart the GPU device {0}", message);
                     return false;
                 }
             }
@@ -712,8 +712,10 @@ namespace PaviseApp
                     if (restarted != null && !needsReboot) restarted.Add(id);
                     if (!needsReboot && restartedAfterRestore.ContainsKey(id))
                         restartedAfterRestore[id] = Stopwatch.GetTimestamp() + Stopwatch.Frequency * RecoveryReadbackSeconds;
-                    Logger.Log(() => Logger.Format("显卡伪装 已重启显卡设备 {0} 需要重启电脑 {1}",
-                        "GPU name spoof restarted the GPU device {0} reboot required={1}", id, needsReboot));
+                    string detail = Logger.Format("显卡伪装 已重启显卡设备 {0} 需要重启电脑 {1}",
+                        "GPU name spoof restarted the GPU device {0} reboot required={1}", id, needsReboot);
+                    if (needsReboot) Logger.Warn(detail);
+                    else Logger.Success(detail);
                 }
                 return true;
             }

@@ -105,7 +105,7 @@ namespace PaviseApp
         private void AddManualPolicyControl(Control parent, ref int y, PolicyItem item)
         {
             string key = item.Key;
-            if (key == BackgroundGovernancePolicy.SettingKey || key == "GmSuppress") return;
+            if (key == PolicyCatalog.KeySuppress) return;
             // 游戏调度与资源优先级由游戏库中的逐游戏配置管理
             if (key == PolicyCatalog.KeyGameScheduling || key == PolicyCatalog.KeyBoost) return;
             string autoTextResult = key == "GmBoost" ? Lang.T("gm.scheduling.resources.title") : ((key == "GmSuppress") ? AutoText("后台治理", "Background protection") : ((key == "GmThreadBoostStrategyV1") ? AutoText("游戏线程提优", "Game thread boost") : Lang.T(item.LangKey)));
@@ -281,40 +281,6 @@ namespace PaviseApp
             }
             return explanation + ((keepStates && matchIndex >= 0) ? original.Substring(matchIndex) : "");
         }
-        private void ChangePerformanceTuningBundle(object sender, EventArgs args)
-        {
-            if (!RequireElevationFor(swPerformanceEnvironmentBundle, PerformanceTuning.EnvironmentBundleEnabled))
-            {
-                return;
-            }
-            bool @checked = swPerformanceEnvironmentBundle.Checked;
-            bool setEnvironmentBundleSucceeded = PerformanceTuning.SetEnvironmentBundle(@checked, delegate
-            {
-                try
-                {
-                    if (!base.IsDisposed && base.IsHandleCreated)
-                    {
-                        BeginInvoke((Action)delegate
-                        {
-                            RefreshPerformanceEnvironmentObservation();
-                        });
-                    }
-                }
-                catch
-                {
-                }
-            });
-            if (setEnvironmentBundleSucceeded)
-            {
-                environmentBundleOverride = @checked;
-                gameMode.Poke();
-            }
-            RefreshPerformanceEnvironmentObservation();
-            if (!setEnvironmentBundleSucceeded)
-            {
-                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
-            }
-        }
         private static string PerformanceFeatureKey(string name)
         {
             string nameOffset = name ?? "";
@@ -372,9 +338,6 @@ namespace PaviseApp
                 break;
             case "GameDvrOff":
                 card.Summary = AutoText("保护期间关闭录制，关闭保护后恢复", "Disable capture while protection is on; restore when it stops");
-                break;
-            case "EnvPerformanceBundleV1":
-                card.Summary = AutoText("关闭 VBS 与适用的 CPU 软件缓解，降低相应防护", "Disable VBS and applicable CPU mitigations, reducing protection");
                 break;
             case "AutoGlobalTimer":
                 card.Summary = AutoText("系统配置退局保留；精度请求仅限对局", "Keep system configuration after matches; request timer resolution only in matches");

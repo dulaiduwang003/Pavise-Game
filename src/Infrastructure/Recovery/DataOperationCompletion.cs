@@ -39,7 +39,8 @@ namespace PaviseApp
                 string uninstallFailedText = ((!runtimeStopped) ? Lang.F("uninstall.failed", ShortReason((report == null) ? null : report.Failure)) : ((report.Warnings <= 0 && report.Cleared) ? Lang.T("uninstall.done") : Lang.F("uninstall.partial", Math.Max(1, report.Warnings))));
                 if (runtimeStopped)
                 {
-                    uninstallFailedText = uninstallFailedText + "\r\n\r\n" + (finalizerStarted ? Lang.T("uninstall.selfdelete") : Lang.F("uninstall.manualdelete", ShortReason(finalizerFailure)));
+                    uninstallFailedText = uninstallFailedText + "\r\n\r\n" + (finalizerStarted ? Lang.T("uninstall.selfdelete")
+                        : report.KeepExecutable ? Lang.T("uninstall.keepexe") : Lang.F("uninstall.manualdelete", ShortReason(finalizerFailure)));
                 }
                 if (showResult != null)
                 {

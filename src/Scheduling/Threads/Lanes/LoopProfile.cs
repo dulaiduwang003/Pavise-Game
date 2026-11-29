@@ -11,7 +11,7 @@ namespace PaviseApp
         [Conditional("PAVISE_LOOP_PROFILE")]
         internal static void Tag(string name)
         {
-            Logger.Log(() => Logger.Format("线程 {0} 线程编号={1}", "THREAD {0} tid={1}", name, GetCurrentThreadId()));
+            Logger.Info(() => Logger.Format("线程 {0} 线程编号={1}", "THREAD {0} tid={1}", name, GetCurrentThreadId()));
         }
     }
 }

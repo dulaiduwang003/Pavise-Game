@@ -47,14 +47,14 @@ namespace PaviseApp
                 }
                 if (!Global.Apply(1))
                 {
-                    Logger.Log(() => Lang.T("log.gtimer.1"));
+                    Logger.Info(() => Lang.T("log.gtimer.1"));
                     return false;
                 }
                 if (!Settings.Save("GlobalTimerResByPavise", true))
                 {
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.gtimer.2"));
+                Logger.Warn(() => Lang.T("log.gtimer.2"));
                 return true;
             }
         }
@@ -65,14 +65,14 @@ namespace PaviseApp
             {
                 if (!Global.Restore())
                 {
-                    Logger.Log(() => Lang.T("log.gtimer.3"));
+                    Logger.Info(() => Lang.T("log.gtimer.3"));
                     return false;
                 }
                 if (!Settings.Save("GlobalTimerResByPavise", false))
                 {
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.gtimer.4"));
+                Logger.Warn(() => Lang.T("log.gtimer.4"));
                 return true;
             }
         }

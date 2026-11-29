@@ -21,7 +21,7 @@ namespace PaviseApp
             Settings.Remove(LegacyReceiptKey);
             bool clean = !HasReceipts();
             if (clean) Logger.Info(Logger.Text("启动 事件=旧CPU限制回执 结果=已移除", "STARTUP event=retired-cpu-cap-receipts result=removed"));
-            else Logger.Warn(Logger.Text("启动 事件=旧CPU限制回执 结果=已保留", "STARTUP event=retired-cpu-cap-receipts result=retained"));
+            else Logger.Info(Logger.Text("启动 事件=旧CPU限制回执 结果=已保留", "STARTUP event=retired-cpu-cap-receipts result=retained"));
             return clean;
         }
     }

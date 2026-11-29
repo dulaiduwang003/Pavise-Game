@@ -154,20 +154,23 @@ namespace PaviseApp
             return Active;
         }
 
+        // 先删文件 删成了再卸下内存里的背景 删不掉就保留当前背景 免得重启后旧背景又回来
         public static void Clear()
         {
-            Drop();
             try
             {
                 if (File.Exists(StorePath))
                 {
+                    File.SetAttributes(StorePath, FileAttributes.Normal);
                     File.Delete(StorePath);
                 }
             }
             catch (Exception error)
             {
                 Logger.LogFailure(Lang.T("log.backdrop.2"), error);
+                return;
             }
+            Drop();
         }
 
         public static void Paint(Graphics g, Control c, Rectangle client)
@@ -365,7 +368,7 @@ namespace PaviseApp
             }
             catch (Exception error)
             {
-                Logger.LogFailure(Lang.T("log.backdrop.4"), error);
+                Logger.RepeatedWarn("backdrop-fit", Lang.T("log.backdrop.4") + " " + error.GetType().Name + " - " + error.Message);
                 if (bitmap != null)
                 {
                     bitmap.Dispose();

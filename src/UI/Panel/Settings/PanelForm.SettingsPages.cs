@@ -73,14 +73,10 @@ namespace PaviseApp
             {
                 CanFix = () => auditReport != null && auditReport.MemoryCompressionCanEnable,
                 CanRevert = () => MemCompressTweak.OwnsState,
-                Fix = delegate
-                {
-                    ApplyAuditMemoryCompression(false);
-                },
-                Revert = delegate
-                {
-                    ApplyAuditMemoryCompression(true);
-                },
+                FixWithResult = MemCompressTweak.EnableCompression,
+                RevertWithResult = MemCompressTweak.Restore,
+                UseWorker = true,
+                ShowOutcome = ShowAuditMemoryCompressionOutcome,
                 FixLabel = "audit.mem.enable"
             });
             dictionary.Add("gpuirq", new AuditFix
@@ -121,10 +117,7 @@ namespace PaviseApp
             {
                 CanFix = () => false,
                 CanRevert = () => QuantumAudit.HasRestorableRecord(),
-                Revert = delegate
-                {
-                    QuantumTweak.Restore();
-                }
+                RevertWithResult = QuantumTweak.Restore
             });
             dictionary.Add("net", new AuditFix
             {
@@ -134,23 +127,15 @@ namespace PaviseApp
                 {
                     NetTweak.Repair();
                 },
-                Revert = delegate
-                {
-                    NetTweak.Restore();
-                }
+                RevertWithResult = NetTweak.Restore
             });
             dictionary.Add("linkmetric", new AuditFix
             {
-                CanFix = () => LinkMetricTweak.NeedsRepair(),
+                CanFix = () => auditReport != null && auditReport.Machine.Exists(row => row.FixKey == "linkmetric" && row.Warn),
                 CanRevert = () => LinkMetricTweak.RepairedByPavise,
-                Fix = delegate
-                {
-                    LinkMetricTweak.Repair();
-                },
-                Revert = delegate
-                {
-                    LinkMetricTweak.Restore();
-                }
+                FixWithResult = LinkMetricTweak.Repair,
+                RevertWithResult = () => LinkMetricTweak.Restore() && !LinkMetricTweak.RepairedByPavise,
+                UseWorker = true
             });
             dictionary.Add("fth", new AuditFix
             {
@@ -188,16 +173,23 @@ namespace PaviseApp
         }
         private void BuildPerformanceTuningEnvironment(Control parent, ref int y)
         {
-            swPerformanceEnvironmentBundle = MakeSwitch(false, ChangePerformanceTuningBundle);
-            swPerformanceEnvironmentBundle.Name = "environmentEnvPerformanceBundleV1";
-            swPerformanceEnvironmentBundle.AccessibleName = PerformanceTuning.EnvironmentBundleTitle;
-            string desc = EnvironmentBundlePerformanceDetail();
-            swPerformanceEnvironmentBundle.AccessibleDescription = desc;
+            string title = Lang.T("env.enhance.title");
+            string buttonText = Lang.T("env.enhance.adjust");
+            string summary = SystemEnhancementSummary();
+            systemEnhancementAdjust = new GameCardDetailsButton
+            {
+                Name = "environment" + PerformanceTuning.EnvironmentBundleKey,
+                ShowAdjustLabel = true,
+                Text = buttonText,
+                AccessibleName = title + " · " + buttonText,
+                AccessibleDescription = summary,
+                Size = new Size(Theme.S(82), Theme.S(30))
+            };
+            systemEnhancementAdjust.Click += ShowSystemEnhancementDialog;
             int used;
-            cardPerformanceEnvironmentBundle = MakeAutoCard(parent, 6, y, ScrollContentW, FullTextCardHeight(desc, ScrollContentW, swPerformanceEnvironmentBundle, 100), PerformanceTuning.EnvironmentBundleTitle, desc, swPerformanceEnvironmentBundle, out used);
-            cardPerformanceEnvironmentBundle.Height += Theme.S(17);
-            y += used + 17 + 8;
-            SyncPerformanceTuningEnvironment();
+            cardPerformanceEnvironmentBundle = MakeAutoCard(parent, 6, y, ScrollContentW, 100,
+                title, summary, systemEnhancementAdjust, out used);
+            y += used + 8;
         }
         private void BuildSettingsPage()
         {
@@ -205,6 +197,7 @@ namespace PaviseApp
             InitializeSettingsWorkspace();
             Control scroll = settingsTabPanels[0];
             swAuto = MakeSwitch(TaskHelper.IsStartupTaskEnabledCached(), OnAutoToggle);
+            swAuto.Enabled = Volatile.Read(ref startupTaskChanging) == 0;
             AddSettingsTile(scroll, "SettingsStartup", Lang.T("set.autostart"), Lang.T("set.autostart.n"), "startup", swAuto).Summary = AutoText("登录后在托盘启动", "Start in the tray after sign-in");
             swAutoHide = MakeSwitch(Settings.Load("AutoHideOnGame", true), OnAutoHideToggle);
             AddSettingsTile(scroll, "SettingsAutoHide", Lang.T("set.autohide"), Lang.T("set.autohide.n"), "hide", swAutoHide).Summary = Lang.T("set.autohide.n");
@@ -243,7 +236,11 @@ namespace PaviseApp
             tierPicker2.Size = new Size(Theme.S(232), Theme.S(40));
             tierPicker2.IndexChanged = delegate(int index)
             {
-                Lang.Set(index == 2 ? Lang.Portuguese : index);
+                if (!Lang.Set(index == 2 ? Lang.Portuguese : index))
+                {
+                    PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
+                }
+                // 失败时按原语言重建 选择器也回到原值
                 BeginInvoke(new MethodInvoker(RebuildUi));
             };
             AddSettingsTile(scroll, "SettingsLanguage", Lang.T("set.lang"), Lang.T("set.lang.n"), "language", tierPicker2).Summary = AutoText("界面与新日志一并切换", "Switch the UI and new log messages together");
@@ -258,7 +255,7 @@ namespace PaviseApp
             {
                 nav.Select(7);
             };
-            AddSettingsTile(scroll, "SettingsLogs", Lang.T("nav.log"), Lang.Ui("v20.log.sub"), "logs", pillButton2).Summary = AutoText("查看运行记录与故障详情", "View activity and failure details");
+            AddSettingsTile(scroll, "SettingsLogs", Lang.Ui("log.category.diagnostics"), Lang.Ui("v20.log.sub"), "logs", pillButton2).Summary = AutoText("查看运行记录与故障详情", "View activity and failure details");
             btnWipeAll = new PillButton(Lang.T("btn.wipe"), BtnKind.Normal)
             {
                 Bg = Theme.Card,

@@ -30,7 +30,8 @@ namespace PaviseApp
                     return true;
                 }
                 active = Switch.Apply(1);
-                Logger.Log(() => active ? Lang.T("log.presenceqos.1") : Lang.T("log.presenceqos.2"));
+                if (active) Logger.Success(() => Lang.T("log.presenceqos.1"));
+                else Logger.Info(() => Lang.T("log.presenceqos.2"));
                 return active;
             }
         }
@@ -41,7 +42,7 @@ namespace PaviseApp
             {
                 if (Switch.HasBackup && Switch.Restore())
                 {
-                    Logger.Log(() => Lang.T("log.presenceqos.3"));
+                    Logger.Success(() => Lang.T("log.presenceqos.3"));
                 }
                 active = false;
                 return !Switch.HasBackup;

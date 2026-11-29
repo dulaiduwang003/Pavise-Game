@@ -200,7 +200,7 @@ namespace PaviseApp
                 string stdout;
                 if (!PsRunner.Run(ApplyScript, "link-metric-apply", 30000, args, out stdout) || stdout.IndexOf("APPLYOK", StringComparison.Ordinal) < 0)
                 {
-                    Logger.Log(() => Lang.T("log.linkmetric.1"));
+                    Logger.Error(() => Lang.T("log.linkmetric.1"));
                     return false;
                 }
                 Settings.SaveStr("LinkMetricReceipt", probe.WiredIndex.ToString());
@@ -209,7 +209,7 @@ namespace PaviseApp
                     RestoreIndex(probe.WiredIndex);
                     return false;
                 }
-                Logger.Log(() => Lang.T("log.linkmetric.2"));
+                Logger.Success(() => Lang.T("log.linkmetric.2"));
                 return true;
             }
         }
@@ -226,11 +226,11 @@ namespace PaviseApp
                 int result;
                 if (int.TryParse(linkMetricReceiptValue, out result) && !RestoreIndex(result))
                 {
-                    Logger.Log(() => Lang.T("log.linkmetric.3"));
+                    Logger.Warn(() => Lang.T("log.linkmetric.3"));
                     return false;
                 }
                 Settings.SaveStr("LinkMetricReceipt", "");
-                Logger.Log(() => Lang.T("log.linkmetric.4"));
+                Logger.Success(() => Lang.T("log.linkmetric.4"));
                 return true;
             }
         }

@@ -236,7 +236,7 @@ namespace PaviseApp
                 if (!drawFaultLogged)
                 {
                     drawFaultLogged = true;
-                    Logger.Log(() => Lang.T("log.techlistbox.1") + e.Index + " " + ex.GetType().Name + " " + ex.Message);
+                    Logger.Warn(() => Lang.T("log.techlistbox.1") + e.Index + " " + ex.GetType().Name + " " + ex.Message);
                 }
             }
             finally

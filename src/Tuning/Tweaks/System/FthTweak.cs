@@ -313,7 +313,7 @@ namespace PaviseApp
                 }
                 if (!AddExclusions(list2))
                 {
-                    Logger.Log(() => Lang.T("log.fthtweak.1"));
+                    Logger.Error(() => Lang.T("log.fthtweak.1"));
                     return false;
                 }
                 int processedCount = 0;
@@ -325,11 +325,13 @@ namespace PaviseApp
                     }
                     else
                     {
-                        Logger.Log(() => Lang.T("log.fthtweak.2") + item2.Exe + " " + item2.ValueName);
+                        Logger.Info(() => Lang.T("log.fthtweak.2") + item2.Exe + " " + item2.ValueName);
                     }
                 }
                 InvalidateCache();
-                Logger.Log(() => string.Format(Lang.T("log.fthtweak.3"), processedCount, string.Join(" ", list2.ToArray())));
+                Func<string> summary = () => string.Format(Lang.T("log.fthtweak.3"), processedCount, string.Join(" ", list2.ToArray()));
+                if (processedCount == list.Count) Logger.Success(summary);
+                else Logger.Warn(summary);
                 return processedCount == list.Count;
             }
         }
@@ -343,11 +345,11 @@ namespace PaviseApp
                 InvalidateCache();
                 if (restorePointersSucceeded)
                 {
-                    Logger.Log(() => Lang.T("log.fthtweak.4"));
+                    Logger.Success(() => Lang.T("log.fthtweak.4"));
                 }
                 else
                 {
-                    Logger.Log(() => Lang.T("log.fthtweak.5"));
+                    Logger.Error(() => Lang.T("log.fthtweak.5"));
                 }
                 return restorePointersSucceeded;
             }

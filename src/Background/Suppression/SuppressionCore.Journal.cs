@@ -210,7 +210,9 @@ namespace PaviseApp
                 if (!preserveBackgroundBudgets || DateTime.UtcNow.Ticks >= journalFailureLogAt)
                 {
                     if (preserveBackgroundBudgets) journalFailureLogAt = DateTime.UtcNow.AddSeconds(30).Ticks;
-                    Logger.LogFailure(Lang.T("log.suppressioncorerecovery.1"), error);
+                    // 进程都已恢复时这次写的是清空回执 失败会留下旧回执 记警告
+                    if (map.Count == 0) Logger.Warn(() => Lang.T("log.suppressioncorerecovery.1") + " " + error.GetType().Name + " - " + error.Message);
+                    else Logger.Info(() => Lang.T("log.suppressioncorerecovery.1") + " " + error.GetType().Name + " - " + error.Message);
                 }
                 return false;
             }
@@ -483,7 +485,7 @@ namespace PaviseApp
                     if (entry == null)
                     {
                         unsettledLines.Add(allLines[i]);
-                        Logger.Log(() => Lang.T("log.suppressioncorerecovery.3") + (i + 1) + Lang.T("log.suppressioncorerecovery.4"));
+                        Logger.Error(() => Lang.T("log.suppressioncorerecovery.3") + (i + 1) + Lang.T("log.suppressioncorerecovery.4"));
                         continue;
                     }
                     if (HasAntiCheatResources(entry) && !ClearAntiCheatJob(entry, null))

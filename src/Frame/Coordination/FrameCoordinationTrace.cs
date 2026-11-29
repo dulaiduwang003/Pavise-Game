@@ -411,6 +411,19 @@ namespace PaviseApp
             catch (Exception) { RecordCleanupFailure(31, "drained-cleanup"); }
         }
         internal static bool IdentityClosing { get { lock (ledgerGate) return identitySealed; } }
+        // 本进程正在使用的采集会话名 孤儿清理不碰它们
+        internal static bool ActiveSessionName(string sessionName)
+        {
+            lock (ledgerGate)
+            {
+                foreach (Channel channel in new[] { frameChannel, identityChannel, presentChannel })
+                {
+                    FrameCoordinationTrace active = channel.Active;
+                    if (active != null && string.Equals(active.name, sessionName, StringComparison.Ordinal)) return true;
+                }
+                return false;
+            }
+        }
         private static string SessionName(string prefix)
         { return prefix + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N"); }
         internal static bool HasResidue
@@ -507,10 +520,15 @@ namespace PaviseApp
         }
 
         private static IntPtr Props(string name, bool start)
-        { return Props(name, start, false); }
-        private static IntPtr Props(string name, bool start, bool presenterOnly)
-        { return Props(name, start, presenterOnly, 8); }
-        private static IntPtr Props(string name, bool start, bool presenterOnly, uint minimumBuffers)
+        {
+            return TraceProperties(name, 256, 8, 128, Native.EventTraceRealTimeMode | SystemLoggerMode,
+                start ? SchedulerFlags : 0);
+        }
+
+        private static IntPtr PresentProbeProps(string name)
+        { return TraceProperties(name, 64, PresentProbeBuffers, 32, Native.EventTraceRealTimeMode, 0); }
+
+        private static IntPtr TraceProperties(string name, uint bufferSize, uint minimumBuffers, uint maximumBuffers, uint mode, uint flags)
         {
             int bytes = Marshal.SizeOf(typeof(Native.EventTraceProperties));
             byte[] bytes2 = System.Text.Encoding.Unicode.GetBytes(name + "\0");
@@ -518,20 +536,17 @@ namespace PaviseApp
             Marshal.Copy(new byte[bytes + bytes2.Length], 0, p, bytes + bytes2.Length);
             var value = new Native.EventTraceProperties { WnodeBufferSize = (uint)(bytes + bytes2.Length),
                 WnodeFlags = Native.WnodeFlagTracedGuid, WnodeClientContext = 1, WnodeGuid = Guid.NewGuid(),
-                // 完整采集每秒可达上百万事件 缓冲区 2MB 时消费线程稍一卡顿就丢事件 按需加到最多 32MB
-                // 只识别画面提交的轻量采集事件很少 最多 2MB 缓冲就够
-                BufferSize = presenterOnly ? 64u : 256u, MinimumBuffers = minimumBuffers, MaximumBuffers = presenterOnly ? 32u : 128u, FlushTimer = 1,
-                LogFileMode = Native.EventTraceRealTimeMode | (presenterOnly ? 0u : 0x02000000u),
-                EnableFlags = start && !presenterOnly ? 0x0812u : 0u,
+                BufferSize = bufferSize, MinimumBuffers = minimumBuffers, MaximumBuffers = maximumBuffers, FlushTimer = 1,
+                LogFileMode = mode, EnableFlags = flags,
                 LoggerNameOffset = (uint)bytes };
             Marshal.StructureToPtr(value, p, false); Marshal.Copy(bytes2, 0, IntPtr.Add(p, bytes), bytes2.Length); return p;
         }
+#if PAVISE_SELFTEST || PAVISE_FRAME_LIFECYCLE
         internal bool Start(int pid, Native.EventRecordCallback receive)
-        { return Start(pid, receive, false); }
-        internal bool Start(int pid, Native.EventRecordCallback receive, bool presenterOnly, bool filterPresentIds = false)
-        { lock (cleanup) return StartLocked(pid, receive, presenterOnly, filterPresentIds); }
-        // 完整采集交给原生回调处理 须在 Start 之前设置 上下文的释放归调用方 要等消费者退出
-        // 之后传给 Start 的托管回调只给替换了 ProcessTrace 的测试注入事件用 系统直接调用原生函数
+        { lock (cleanup) return StartLocked(pid, receive); }
+#endif
+        // 采集启动前接入原生回调 采集方等待消费者退出后释放上下文
+        // 托管回调只给替换了 ProcessTrace 的测试注入事件
         internal bool UseNativeConsumer(IntPtr receive, IntPtr context)
         {
             lock (cleanup)
@@ -541,30 +556,31 @@ namespace PaviseApp
                 return true;
             }
         }
-        // 初始化全程持有清理锁 防止停止操作插入到句柄只打开一半的状态
-        private bool StartLocked(int pid, Native.EventRecordCallback receive, bool presenterOnly, bool filterPresentIds)
+#if PAVISE_SELFTEST || PAVISE_FRAME_LIFECYCLE
+        private bool StartLocked(int pid, Native.EventRecordCallback receive)
         {
             if (started || stopRequested) { RecordPrimaryFailure(1247, "already-started"); return false; }
             started = true;
-            if (!presenterOnly && GetActiveProcessorGroupCount() != 1) { RecordPrimaryFailure(50, "processor-groups"); return false; }
+            if (GetActiveProcessorGroupCount() != 1) { RecordPrimaryFailure(50, "processor-groups"); return false; }
             int refusal;
             lock (ledgerGate) refusal = ClaimLocked();
             if (refusal != 0) { RecordPrimaryFailure(refusal, Stage); return false; }
-            properties = Props(name, true, presenterOnly);
+            properties = Props(name, true);
             Error = StartSession(out session, name, properties);
             if (Error != 0) { RecordPrimaryFailure(Error, "start-trace"); session = 0; Stop(); return false; }
-            if (!StartFrameProviders(pid, filterPresentIds)) { Stop(); return false; }
+            if (!StartFrameProviders(pid)) { Stop(); return false; }
             return OpenAndPumpLocked(receive);
         }
+#endif
 
-        internal bool StartReserved(int pid, Native.EventRecordCallback receive, Reservation owned)
+        internal bool StartReserved(int pid, Native.EventRecordCallback receive, Reservation owned, bool schedulerEvents = true)
         {
             lock (cleanup)
             {
                 if (started || stopRequested) { RecordPrimaryFailure(1247, "already-started"); return false; }
                 started = true;
                 reservedAttempt = true;
-                if (GetActiveProcessorGroupCount() != 1) { RecordPrimaryFailure(50, "processor-groups"); return false; }
+                if (schedulerEvents && GetActiveProcessorGroupCount() != 1) { RecordPrimaryFailure(50, "processor-groups"); return false; }
                 if (owned == null) { RecordPrimaryFailure(1450, "reservation-unavailable"); return false; }
                 int status = owned.Verify(0, out initialReservedStats);
                 if (status != 0) { RecordPrimaryFailure(status, "reservation-query"); return false; }
@@ -573,14 +589,18 @@ namespace PaviseApp
                 name = owned.Name;
                 // 先接上实时消费者 再开启高频调度事件
                 if (!OpenAndPumpLocked(receive)) return false;
-                status = owned.SetFlags(SchedulerFlags);
-                if (status != 0)
+                if (schedulerEvents)
                 {
-                    RecordPrimaryFailure(status, "reservation-enable-flags");
-                    Stop();
-                    return false;
+                    status = owned.SetFlags(SchedulerFlags);
+                    if (status != 0)
+                    {
+                        RecordPrimaryFailure(status, "reservation-enable-flags");
+                        Stop();
+                        return false;
+                    }
+                    reservedFlags = SchedulerFlags;
                 }
-                if (!StartFrameProviders(pid, false))
+                if (!StartFrameProviders(pid))
                 {
                     owned.Invalidate(PrimaryError);
                     Stop();
@@ -591,35 +611,29 @@ namespace PaviseApp
             }
         }
 
-        private bool StartFrameProviders(int pid, bool filterPresentIds)
+        private uint reservedFlags;
+        private bool dxgKrnlEnabled;
+
+        private bool StartFrameProviders(int pid)
         {
-            int status = EnableFrameProvider(pid, FrameCoordinationSampler.Dxgi, 42, 43, filterPresentIds);
+            int status = EnableFrameProvider(pid, FrameCoordinationSampler.Dxgi);
             if (status != 0) { RecordPrimaryFailure(status, "enable-dxgi"); return false; }
-            status = EnableFrameProvider(pid, FrameCoordinationSampler.D3d9, 1, 2, filterPresentIds);
+            status = EnableFrameProvider(pid, FrameCoordinationSampler.D3d9);
             if (status != 0) { RecordPrimaryFailure(status, "enable-d3d9"); return false; }
+            int build = SystemBuild();
+            if (build >= FirstBuildWithPresentKeyword)
+                dxgKrnlEnabled = EnablePresentProvider(DxgKrnl, DxgKrnlFilteredKeyword(build), DxgKrnlPresentKeyword, DxgKrnlPresentIds) == 0;
             return true;
         }
 
-        private unsafe int EnableFrameProvider(int pid, Guid provider, ushort start, ushort stop, bool filterPresentIds)
+        private unsafe int EnableFrameProvider(int pid, Guid provider)
         {
 #if PAVISE_SELFTEST
             if (FrameProviderForTest != null) return FrameProviderForTest(session, provider, 1);
 #endif
-            Filter* filters = stackalloc Filter[2];
-            filters[0] = new Filter { Ptr = (ulong)&pid, Size = 4, Type = 0x80000004 };
-            // 前四字节保存 FilterIn Reserved 和 Count
-            ushort* ids = stackalloc ushort[4];
-            ids[0] = 1; ids[1] = 2; ids[2] = start; ids[3] = stop;
-            filters[1] = new Filter { Ptr = (ulong)ids, Size = 8, Type = EventIdFilterType };
-            var parameters = new Native.EnableTraceParameters { Version = 2, EnableFilterDesc = (IntPtr)filters,
-                FilterDescCount = filterPresentIds ? 2u : 1u };
-            int status = Native.EnableTraceEx2(session, ref provider, 1, 5, RuntimePresentKeyword, 0, 0, ref parameters);
-            if (!filterPresentIds || (status != 50 && status != 87)) return status;
-            // 系统不支持组合过滤时保留进程约束
-            parameters.FilterDescCount = 1;
-            status = Native.EnableTraceEx2(session, ref provider, 1, 5, RuntimePresentKeyword, 0, 0, ref parameters);
-            if (status == 0) UnfilteredProviders++;
-            return status;
+            Filter filter = new Filter { Ptr = (ulong)&pid, Size = 4, Type = 0x80000004 };
+            var parameters = new Native.EnableTraceParameters { Version = 2, EnableFilterDesc = (IntPtr)(&filter), FilterDescCount = 1 };
+            return Native.EnableTraceEx2(session, ref provider, 1, 5, RuntimePresentKeyword, 0, 0, ref parameters);
         }
 
         // 同进程通道占用提示 不作为后续启动成功的保证
@@ -638,7 +652,7 @@ namespace PaviseApp
                 int refusal;
                 lock (ledgerGate) refusal = ClaimLocked();
                 if (refusal != 0) { RecordPrimaryFailure(refusal, Stage); return false; }
-                properties = Props(name, true, true, PresentProbeBuffers);
+                properties = PresentProbeProps(name);
                 Error = StartSession(out session, name, properties);
                 if (Error != 0) { RecordPrimaryFailure(Error, "start-trace"); session = 0; Stop(); return false; }
                 Error = EnablePresentProvider(FrameCoordinationSampler.Dxgi, RuntimePresentKeyword, RuntimePresentKeyword, DxgiPresentIds);
@@ -704,6 +718,7 @@ namespace PaviseApp
                 {
                     int rc = ProcessConsumer(opened);
                     if (rc != 0 && rc != 1223) RecordPrimaryFailure(rc, "process-trace");
+                    else if (channel.Present && !stopRequested) RecordPrimaryFailure(995, "process-trace");
                 }
                 finally
                 {
@@ -833,7 +848,7 @@ namespace PaviseApp
         private void QuiesceReservation()
         {
             Native.EventTraceProperties value;
-            int result = reservation.Verify(reservedActive ? SchedulerFlags : 0, out value);
+            int result = reservation.Verify(reservedFlags, out value);
             string stage = "reservation-query";
             if (result == 0 && reservedActive)
             {
@@ -847,8 +862,16 @@ namespace PaviseApp
             }
             if (result == 0 && reservedActive)
             {
-                stage = "reservation-disable-flags";
-                result = reservation.SetFlags(0);
+                if (dxgKrnlEnabled)
+                {
+                    stage = "disable-dxgkrnl";
+                    result = DisableFrameProvider(DxgKrnl);
+                }
+                if (result == 0 && reservedFlags != 0)
+                {
+                    stage = "reservation-disable-flags";
+                    result = reservation.SetFlags(0);
+                }
             }
             if (result == 0 && reservedActive)
             {

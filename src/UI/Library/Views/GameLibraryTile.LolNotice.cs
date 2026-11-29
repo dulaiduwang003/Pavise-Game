@@ -149,7 +149,7 @@ namespace PaviseApp
         private static void RecordAddonNoticeFailure(long session, string key)
         {
             int failures = addonNoticeFailures.Failed(0, session, key, "notice");
-            Logger.Warn(Logger.Format("LOL 附加内容提示观测失败={0}/3", "LoL addon notice observation failure={0}/3", failures));
+            Logger.Info(Logger.Format("LOL 附加内容提示观测失败={0}/3", "LoL addon notice observation failure={0}/3", failures));
         }
 
         protected override void OnHandleCreated(EventArgs e)

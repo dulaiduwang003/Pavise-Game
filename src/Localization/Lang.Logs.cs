@@ -7,17 +7,17 @@ namespace PaviseApp
         private static void AddLogsMessages(Dictionary<string, string[]> messages)
         {
             messages.Add("log.latest.session", new string[3] { "最近一局", "Latest game", "直近の対局" });
-            messages.Add("log.category.actions", new string[3] { "动作日志", "Action log", "動作ログ" });
             messages.Add("log.category.diagnostics", new string[3] { "诊断日志", "Diagnostic log", "診断ログ" });
-            messages.Add("log.actions.hint", new string[3] { "动作预览 · 双击复制记录 · 导出完整会话", "Action preview · double-click to copy the entry · export the full session", "動作のプレビュー · ダブルクリックで記録をコピー · 対局全体を出力" });
-            messages.Add("log.diagnostics.hint", new string[3] { "诊断预览 · 双击复制原文 · 导出完整原始日志", "Diagnostic preview · double-click to copy · export the full raw log", "診断のプレビュー · ダブルクリックで原文コピー · 元のログ全体を出力" });
+            messages.Add("log.category.issues", new string[3] { "异常", "Issues", "異常" });
+            messages.Add("log.category.normal", new string[3] { "普通信息", "Information", "通常の情報" });
+            messages.Add("log.issues.hint", new string[3] { "显示警告和错误", "Show warnings and errors", "警告とエラーを表示" });
+            messages.Add("log.normal.hint", new string[3] { "显示普通信息和成功记录", "Show information and successful operations", "通常の情報と成功の記録を表示" });
+            messages.Add("log.issues.empty", new string[3] { "本局暂无异常记录", "No warnings or errors in this session", "この対局には警告やエラーはありません" });
+            messages.Add("log.normal.empty", new string[3] { "本局暂无普通信息", "No information entries in this session", "この対局には通常の情報はありません" });
             messages.Add("log.latest.empty", new string[3] { "暂无对局日志\r\n进入游戏后自动显示最近一局", "No game logs yet\r\nThe latest game appears automatically when you play", "対局の記録はまだありません\r\nゲームを開始すると直近の対局を自動表示します" });
             messages.Add("log.export.file", new string[3] { "导出文件", "Export file", "ファイル出力" });
-            messages.Add("log.export.actions.title", new string[3] { "导出当前或最近会话的动作日志", "Export actions for the current or latest session", "現在または直近の対局の動作ログを出力" });
             messages.Add("log.export.diagnostics.title", new string[3] { "导出完整诊断日志", "Export the complete diagnostic log", "診断ログ全体を出力" });
-            messages.Add("log.export.actions.detail", new string[3] { "从原始日志导出当前或最近会话的完整动作记录，不受页面预览条数限制", "Export all recorded actions for the current or latest session from the source log, beyond the preview limit", "元のログから現在または直近の対局の動作記録を出力します。プレビューの件数制限は適用されません" });
             messages.Add("log.export.diagnostics.detail", new string[3] { "导出当前完整原始日志，包含其他会话和诊断细节", "Export the complete source log, including other sessions and diagnostic details", "他の対局や診断情報も含め、現在の元ログ全体を出力します" });
-            messages.Add("log.export.actions.saved", new string[3] { "当前或最近会话的完整动作记录已导出：", "All recorded actions for the current or latest session were exported:", "現在または直近の対局の動作記録をすべて出力しました：" });
             messages.Add("log.export.diagnostics.saved", new string[3] { "完整原始诊断日志已导出：", "The complete raw diagnostic log was exported:", "元の診断ログ全体を出力しました：" });
             messages.Add("log.export.filter", new string[3] { "日志文件 (*.log)|*.log|文本文件 (*.txt)|*.txt", "Log files (*.log)|*.log|Text files (*.txt)|*.txt", "ログファイル (*.log)|*.log|テキストファイル (*.txt)|*.txt" });
             messages.Add("log.export.failed", new string[3] { "日志导出失败：", "Could not export the log:", "ログを出力できませんでした：" });

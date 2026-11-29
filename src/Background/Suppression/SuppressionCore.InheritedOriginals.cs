@@ -7,6 +7,44 @@ namespace PaviseApp
     {
         private const uint IdlePriorityClass = 0x40, BelowNormalPriorityClass = 0x4000, NormalPriorityClass = 0x20;
 
+        [Flags]
+        private enum InheritanceFields { None = 0, Priority = 1, Io = 2, Page = 4, All = 7 }
+
+        private struct ChildInheritance
+        {
+            internal long Birth;
+            internal InheritanceFields Settled;
+        }
+
+        private readonly Dictionary<int, ChildInheritance> childInheritance = new Dictionary<int, ChildInheritance>();
+        private readonly Queue<KeyValuePair<int, long>> childInheritanceOrder = new Queue<KeyValuePair<int, long>>();
+        private const int ChildInheritancePruneThreshold = 64;
+
+        private InheritanceFields SettledChildFields(int pid, long birth)
+        {
+            ChildInheritance record;
+            return childInheritance.TryGetValue(pid, out record) && record.Birth == birth ? record.Settled : InheritanceFields.None;
+        }
+
+        private void RememberSettledChild(int pid, long birth, InheritanceFields settled)
+        {
+            ChildInheritance saved;
+            if (!childInheritance.TryGetValue(pid, out saved) || saved.Birth != birth)
+            {
+                if (childInheritanceOrder.Count >= ChildInheritancePruneThreshold)
+                    for (int i = 0; i < 2; i++)
+                    {
+                        KeyValuePair<int, long> oldest = childInheritanceOrder.Dequeue();
+                        if (!childInheritance.TryGetValue(oldest.Key, out saved) || saved.Birth != oldest.Value) continue;
+                        if (ResourceJobPlatform != null && ResourceJobPlatform.Probe(oldest.Key, oldest.Value) == 1)
+                            childInheritance.Remove(oldest.Key);
+                        else childInheritanceOrder.Enqueue(oldest);
+                    }
+                childInheritanceOrder.Enqueue(new KeyValuePair<int, long>(pid, birth));
+            }
+            childInheritance[pid] = new ChildInheritance { Birth = birth, Settled = settled };
+        }
+
         // 子进程继承父进程的低优先级和资源优先级
         // 只向创建于压制期间的子进程传递已知原值
         private void AdoptInheritedOriginalsLocked(IntPtr child, int childPid, long childCreation, ref uint priority, ref int ioPriority, ref int pagePriority)
@@ -15,7 +53,8 @@ namespace PaviseApp
             int parentPid = Native.ParentProcessId(child);
             Entry parent;
             if (parentPid <= 4 || parentPid == childPid || !map.TryGetValue(parentPid, out parent) || parent.OrigPri == uint.MaxValue
-                || parent.Creation <= 0 || parent.Creation >= childCreation) return;
+                || parent.Creation <= 0 || parent.Creation >= childCreation
+                || parent.PressedSince <= 0 || childCreation <= parent.PressedSince) return;
             IntPtr handle = Native.OpenProcess(0x1000, false, parentPid);
             if (handle == IntPtr.Zero) return;
             try
@@ -24,14 +63,15 @@ namespace PaviseApp
                 ulong io;
                 if (!Native.QueryProcessSample(handle, out creation, out cpu, out io) || creation != parent.Creation) return;
                 uint originalPriority = OriginalPriorityForInheritance(parent);
+                InheritanceFields settled = SettledChildFields(childPid, childCreation);
                 uint parentPriority = priority == IdlePriorityClass || priority == BelowNormalPriorityClass
                     ? RestorablePressedPriority(handle, parent) : 0;
                 int parentIo = Native.QueryIoPriority(handle);
                 int parentPage = Native.QueryPagePriority(handle);
-                if (parentPriority != 0 && priority == parentPriority && parentPriority != originalPriority)
+                if ((settled & InheritanceFields.Priority) == 0 && parentPriority != 0 && priority == parentPriority && parentPriority != originalPriority)
                     priority = ChildPriorityOf(originalPriority);
-                if (parent.OrigIo >= 0 && parentIo >= 0 && ioPriority == parentIo && parentIo != parent.OrigIo) ioPriority = parent.OrigIo;
-                if (parent.OrigPg >= 0 && parentPage >= 0 && pagePriority == parentPage && parentPage != parent.OrigPg) pagePriority = parent.OrigPg;
+                if ((settled & InheritanceFields.Io) == 0 && parent.OrigIo >= 0 && parentIo >= 0 && ioPriority == parentIo && parentIo != parent.OrigIo) ioPriority = parent.OrigIo;
+                if ((settled & InheritanceFields.Page) == 0 && parent.OrigPg >= 0 && parentPage >= 0 && pagePriority == parentPage && parentPage != parent.OrigPg) pagePriority = parent.OrigPg;
             }
             finally { Native.CloseHandle(handle); }
         }
@@ -58,11 +98,7 @@ namespace PaviseApp
                     || parent.PressedSince <= 0 || child.Creation <= parent.PressedSince) return;
                 if (map.TryGetValue(child.Pid, out trackedChild) && trackedChild.Creation == child.Creation) return;
                 if (!string.IsNullOrEmpty(child.Path) && !InheritedDescendants.CanRestore(child)) return;
-                // 同一进程身份在父进程本次受压期间只检查一次
-                long checkedCreation;
-                if (parent.InheritanceChecks == null) parent.InheritanceChecks = new Dictionary<int, long>();
-                if (parent.InheritanceChecks.TryGetValue(child.Pid, out checkedCreation) && checkedCreation == child.Creation) return;
-                parent.InheritanceChecks[child.Pid] = child.Creation;
+                if (SettledChildFields(child.Pid, child.Creation) == InheritanceFields.All) return;
 
                 IntPtr handle = Native.OpenProcess(0x1000, false, parentPid);
                 if (handle == IntPtr.Zero) return;
@@ -117,8 +153,10 @@ namespace PaviseApp
         }
 
         // 只写当前值等于父进程被压值的项 子进程自己改过的项保留
-        private static bool RestoreInheritedChild(int pid, long birth, InheritedPriorities inherited, ProcEntry protectedChild = null)
+        private bool RestoreInheritedChild(int pid, long birth, InheritedPriorities inherited, ProcEntry protectedChild = null)
         {
+            InheritanceFields settled = SettledChildFields(pid, birth);
+            if (settled == InheritanceFields.All) return false;
             IntPtr handle = Native.OpenProcess(0x1200, false, pid);
             if (handle == IntPtr.Zero) return false;
             try
@@ -128,12 +166,38 @@ namespace PaviseApp
                     || (string.IsNullOrEmpty(protectedChild.Path)
                         && !InheritedDescendants.CanRestore(protectedChild.Session, protectedChild.Name, Native.ImagePath(handle))))) return false;
                 bool wrote = false;
-                if (inherited.PressedPriority != 0 && Native.GetPriorityClass(handle) == inherited.PressedPriority)
-                    wrote |= Native.SetPriorityClass(handle, inherited.OriginalPriority) && Native.GetPriorityClass(handle) == inherited.OriginalPriority;
-                if (inherited.PressedIo >= 0 && Native.QueryIoPriority(handle) == inherited.PressedIo)
-                    wrote |= Native.TrySetIoPriority(handle, inherited.OriginalIo) && Native.QueryIoPriority(handle) == inherited.OriginalIo;
-                if (inherited.PressedPage >= 0 && Native.QueryPagePriority(handle) == inherited.PressedPage)
-                    wrote |= Native.TrySetPagePriority(handle, inherited.OriginalPage) && Native.QueryPagePriority(handle) == inherited.OriginalPage;
+                if (inherited.PressedPriority != 0 && (settled & InheritanceFields.Priority) == 0)
+                {
+                    uint current = Native.GetPriorityClass(handle);
+                    if (current != 0 && current != inherited.PressedPriority) settled |= InheritanceFields.Priority;
+                    else if (current == inherited.PressedPriority && Native.SetPriorityClass(handle, inherited.OriginalPriority)
+                        && Native.GetPriorityClass(handle) == inherited.OriginalPriority)
+                    {
+                        settled |= InheritanceFields.Priority;
+                        wrote = true;
+                    }
+                }
+                if (inherited.PressedIo >= 0 && (settled & InheritanceFields.Io) == 0)
+                {
+                    int current = Native.QueryIoPriority(handle);
+                    if (current >= 0 && current != inherited.PressedIo) settled |= InheritanceFields.Io;
+                    else if (current == inherited.PressedIo && Native.TrySetIoPriority(handle, inherited.OriginalIo) && Native.QueryIoPriority(handle) == inherited.OriginalIo)
+                    {
+                        settled |= InheritanceFields.Io;
+                        wrote = true;
+                    }
+                }
+                if (inherited.PressedPage >= 0 && (settled & InheritanceFields.Page) == 0)
+                {
+                    int current = Native.QueryPagePriority(handle);
+                    if (current >= 0 && current != inherited.PressedPage) settled |= InheritanceFields.Page;
+                    else if (current == inherited.PressedPage && Native.TrySetPagePriority(handle, inherited.OriginalPage) && Native.QueryPagePriority(handle) == inherited.OriginalPage)
+                    {
+                        settled |= InheritanceFields.Page;
+                        wrote = true;
+                    }
+                }
+                if (settled != InheritanceFields.None) RememberSettledChild(pid, birth, settled);
                 return wrote;
             }
             finally { Native.CloseHandle(handle); }
@@ -157,8 +221,8 @@ namespace PaviseApp
                 {
                     Entry tracked;
                     if (map.TryGetValue(candidate.Key, out tracked) && tracked.Creation == candidate.Value) continue;
+                    if (RestoreInheritedChild(candidate.Key, candidate.Value, inherited)) restored++;
                 }
-                if (RestoreInheritedChild(candidate.Key, candidate.Value, inherited)) restored++;
             }
             if (restored > 0) Logger.Info(Logger.Format("后台治理 写回继承了压制值的子进程：父进程={0} 进程数={1}", "Background control wrote back children that inherited suppressed values: parent={0} processes={1}", parent.Name, restored));
         }

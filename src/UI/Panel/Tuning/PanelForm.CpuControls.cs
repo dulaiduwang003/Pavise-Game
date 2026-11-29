@@ -225,7 +225,7 @@ namespace PaviseApp
             coupled = false;
             if (profile != null && PolicyResolver.For(profile).ThreadBoostOn)
             {
-                return ThreadUi("游戏线程提优同时运行：渲染线程设为最高、配合线程略提；亲和性只决定它们在哪些核心上跑。", "Game thread boost also runs: the render thread at highest and its partner slightly higher; affinity only decides which cores they run on.");
+                return ThreadUi("游戏线程提优同时运行，画面提交线程获得最高优先级。亲和性负责核心放置。", "Game thread boost raises the frame-submitting thread to the highest priority. Affinity controls core placement.");
             }
             return ThreadUi("这款游戏没有运行游戏线程提优，亲和性只做核心放置。", "Game thread boost does not run for this game; affinity only places cores.");
         }
@@ -347,11 +347,6 @@ namespace PaviseApp
                 changedMaster = Settings.SaveGameSchedulingMaster(true, out originalMaster, out writtenGeneration);
                 if (!changedMaster)
                     error = ThreadUi("未能恢复渲染线程调度，请重试。", "Could not restore render thread scheduling. Please retry.");
-                else
-                {
-                    gameMode.RefreshAutomaticPreferences();
-                    RefreshAutomationPage();
-                }
             }
             if (error == null)
             {
@@ -365,20 +360,23 @@ namespace PaviseApp
             {
                 bool superseded;
                 bool restored = Settings.RestoreGameSchedulingMasterIfUnchanged(writtenGeneration, true, originalMaster, out superseded);
-                if (restored)
-                {
-                    gameMode.RefreshAutomaticPreferences();
-                    RefreshAutomationPage();
-                }
-                else
+                if (!restored)
                 {
                     string rollback = superseded
                         ? ThreadUi("全局设置随后已有修改，本次未覆盖；请核对当前开关。", "Global settings changed afterward and were retained; check the current switch.")
                         : ThreadUi("全局开关回滚未确认，请核对当前开关。", "Global switch rollback could not be confirmed; check the current switch.");
-                    Logger.Warn(Logger.Format("游戏调度 逐游戏开关保存失败；全局回滚={0}；游戏={1}", "Game scheduling per-game switch save failed; globalRollback={0}; game={1}", (superseded ? Logger.Text("保留后续设置修改", "later setting changes kept") : Logger.Text("未确认", "unconfirmed")), criticalThreadProfile));
+                    string message = Logger.Format("游戏调度 逐游戏开关保存失败；全局回滚={0}；游戏={1}", "Game scheduling per-game switch save failed; globalRollback={0}; game={1}", (superseded ? Logger.Text("保留后续设置修改", "later setting changes kept") : Logger.Text("未确认", "unconfirmed")), criticalThreadProfile);
+                    if (superseded) Logger.Info(message);
+                    else Logger.Error(message);
                     error += "\n" + rollback;
                 }
             }
+            if (changedMaster)
+            {
+                gameMode.RefreshAutomaticPreferences();
+                RefreshAutomationPage();
+            }
+            RecordSchedulingSave(criticalThreadProfile, PolicyCatalog.KeyGameScheduling, error);
             if (error == null && deferred)
                 error = ThreadUi("开关已开启；本局识别阶段已关闭，保留采集预算，下局应用已选策略。", "The switch is on; this session's capture stage was closed. Its budget is retained and the selected strategy starts next session.");
             criticalThreadError = error;

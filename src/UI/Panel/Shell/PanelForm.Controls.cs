@@ -144,33 +144,21 @@ namespace PaviseApp
         }
         private void ConfigureLogView()
         {
-            if (logStream != null)
+            logStream.Filter = 4;
+            logStream.IssuesOnly = logIssues;
+            if (logIssuesButton != null && logNormalButton != null)
             {
-                logStream.ActionEvents = !logDiagnostics;
-                logStream.TechnicalEvents = logDiagnostics;
-                logStream.Filter = 4;
+                logIssuesButton.Kind = logIssues ? BtnKind.Primary : BtnKind.Normal;
+                logNormalButton.Kind = logIssues ? BtnKind.Normal : BtnKind.Primary;
+                logIssuesButton.Invalidate();
+                logNormalButton.Invalidate();
             }
-            if (logActionsButton != null)
-            {
-                logActionsButton.Kind = logDiagnostics ? BtnKind.Normal : BtnKind.Primary;
-                logActionsButton.AccessibleDescription = Lang.Ui("log.actions.hint");
-                logActionsButton.Invalidate();
-            }
-            if (logDiagnosticsButton != null)
-            {
-                logDiagnosticsButton.Kind = logDiagnostics ? BtnKind.Primary : BtnKind.Normal;
-                logDiagnosticsButton.AccessibleDescription = Lang.Ui("log.diagnostics.hint");
-                logDiagnosticsButton.Invalidate();
-            }
-            if (logExportButton != null)
-                logExportButton.AccessibleDescription = Lang.Ui(logDiagnostics ? "log.export.diagnostics.detail" : "log.export.actions.detail");
         }
-        private void SelectLogCategory(bool diagnostics)
+        private void SelectLogCategory(bool issues)
         {
-            if (logDiagnostics == diagnostics) return;
-            logDiagnostics = diagnostics;
+            if (logIssues == issues) return;
+            logIssues = issues;
             ConfigureLogView();
-            SyncLogHint();
         }
         private void PostManualMemoryUi(Action action)
         {
@@ -556,7 +544,9 @@ namespace PaviseApp
                 {
                     if (item.Profile != null && item.Profile.ExecutablePath != null && item.Profile.ExecutablePath.IndexOf("PaviseShot_", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        gameIconCache["D:\\Games\\NebulaStrike\\Binaries\\Win64\\NebulaStrike-Win64-Shipping.exe"] = GameIcon(item.Profile.ExecutablePath);
+                        Bitmap demoIcon = GameIcon(item.Profile.ExecutablePath);
+                        lock (gameIconCache)
+                            gameIconCache["D:\\Games\\NebulaStrike\\Binaries\\Win64\\NebulaStrike-Win64-Shipping.exe"] = demoIcon;
                         item.Profile.ExecutablePath = "D:\\Games\\NebulaStrike\\Binaries\\Win64\\NebulaStrike-Win64-Shipping.exe";
                         demoPathReplaced = true;
                     }

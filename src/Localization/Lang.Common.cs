@@ -8,6 +8,8 @@ namespace PaviseApp
         {
             messages.Add("workflow.more", new string[3] { "更多操作", "More actions", "その他の操作" });
             messages.Add("workflow.game.waiting", new string[3] { "等待游戏启动", "Waiting for a game", "ゲームの起動を待機中" });
+            messages.Add("workflow.game.armed", new string[3] { "正在等待渲染画面出现", "Ready", "準備完了" });
+            messages.Add("workflow.game.armed.hint", new string[3] { "已识别 {0}，确认游戏画面后自动接管。", "Ready for {0}. Guard takes over automatically once game rendering is confirmed.", "{0} を待機中です。ゲームの描画を確認すると自動的に保護を開始します。" });
             messages.Add("workflow.attention.action.logs", new string[3] { "查看日志", "View logs", "ログを見る" });
             messages.Add("nav.corescheduling", new string[3] { "核心调度", "Core Scheduling", "コアスケジューリング" });
             messages.Add("nav.white", new string[3] { "白名单", "Whitelist", "ホワイトリスト" });
@@ -87,7 +89,7 @@ namespace PaviseApp
             messages.Add("white.pick.governed", new string[2] { "正在被治理", "Governed now" });
             messages.Add("white.pick.background", new string[2] { "后台进程", "Background" });
             messages.Add("white.pick.busy", new string[2] { "正在枚举运行中的程序", "Enumerating running programs" });
-            messages.Add("white.pick.failed", new string[2] { "读取程序失败，请重新打开窗口重试。", "Could not read programs. Reopen this window to retry." });
+            messages.Add("white.pick.failed", new string[2] { "读取程序失败，稍后会自动重试。", "Could not read programs. Retrying in a moment." });
             messages.Add("white.pick.none", new string[2] { "未找到可添加的应用，可通过“添加 EXE”手动选择。", "No apps available to add. Use Add EXE to select one manually." });
             messages.Add("white.pick.count", new string[2] { "找到 {0} 个可添加的程序", "Found {0} programs to add" });
             messages.Add("white.pick.add", new string[2] { "加入白名单", "Add to whitelist" });

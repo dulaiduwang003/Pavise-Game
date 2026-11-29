@@ -630,7 +630,13 @@ namespace PaviseApp
                 finally
                 {
                     if (cleaned) cleanupFailures.Succeeded(list[j], list3[j], list4[j], "cleanup");
-                    else if (failedOperation) Logger.Warn(Logger.Format("LOL 清理失败={0}/3 目标={1}/{2}", "LoL cleanup failure={0}/3 target={1}/{2}", cleanupFailures.Failed(list[j], list3[j], list4[j], "cleanup"), list[j], list3[j]));
+                    else if (failedOperation)
+                    {
+                        int attempt = cleanupFailures.Failed(list[j], list3[j], list4[j], "cleanup");
+                        string line = Logger.Format("LOL 清理失败={0}/3 目标={1}/{2}", "LoL cleanup failure={0}/3 target={1}/{2}", attempt, list[j], list3[j]);
+                        if (attempt == 3) Logger.Warn(line);
+                        else Logger.Info(line);
+                    }
                     if (intPtr2 != IntPtr.Zero)
                     {
                         Native.CloseHandle(intPtr2);

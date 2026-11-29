@@ -59,7 +59,9 @@ namespace PaviseApp
                 RestoreAfter = DateTime.UtcNow.AddSeconds(30).Ticks;
                 if (RestoreFailures >= 3) RecoveryAttemptTrace.Exhausted(ObserveExit);
                 else RecoveryAttemptTrace.DeferredUntil(RestoreAfter);
-                Logger.Warn(Logger.Format("自身让路辅助恢复失败，尝试={0}/3；保留所有权", "SelfYield helper restore failed attempt={0}/3; ownership retained", RestoreFailures));
+                string detail = Logger.Format("自身让路辅助恢复失败，尝试={0}/3；保留所有权", "SelfYield helper restore failed attempt={0}/3; ownership retained", RestoreFailures);
+                if (RestoreFailures >= 3) Logger.Error(detail);
+                else Logger.Info(detail);
                 return false;
             }
             private bool ObserveExit()
@@ -183,7 +185,9 @@ namespace PaviseApp
                 {
                     applyFailures++;
                     applyAfter = DateTime.UtcNow.AddSeconds(30).Ticks;
-                    Logger.Warn(Logger.Format("自身让路应用失败，尝试={0}/3", "SelfYield apply failed attempt={0}/3", applyFailures));
+                    string detail = Logger.Format("自身让路应用失败，尝试={0}/3", "SelfYield apply failed attempt={0}/3", applyFailures);
+                    if (applyFailures >= 3) Logger.Error(detail);
+                    else Logger.Info(detail);
                 }
             }
         }
@@ -217,7 +221,9 @@ namespace PaviseApp
                         restoreFailures++;
                         restoreAfter = DateTime.UtcNow.AddSeconds(30).Ticks;
                         RecoveryAttemptTrace.FailureSchedule(restoreFailures, 3, restoreAfter);
-                        Logger.Warn(Logger.Format("自身让路恢复失败，尝试={0}/3；保留所有权", "SelfYield restore failed attempt={0}/3; ownership retained", restoreFailures));
+                        string detail = Logger.Format("自身让路恢复失败，尝试={0}/3；保留所有权", "SelfYield restore failed attempt={0}/3; ownership retained", restoreFailures);
+                        if (restoreFailures >= 3) Logger.Error(detail);
+                        else Logger.Info(detail);
                         return;
                     }
                     engaged = false;

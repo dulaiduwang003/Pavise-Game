@@ -102,6 +102,33 @@ namespace PaviseApp
             level.SetValue(entry, first); Check(object.ReferenceEquals(phase, Invoke(type, "FailureBudgetFor", entry, "restore")), "Policy A B A replaced its exhausted budget");
             PerformanceTuning.BeginRecoveryCycle(106); Check((int)failures.GetValue(Invoke(type, "FailureBudgetFor", entry, "restore")) == 0, "Real session did not select suppression recovery phase");
         }
+        private static void ReconcileLogsOnlyExhaustion()
+        {
+            Type type = typeof(SuppressionCore), entryType = type.GetNestedType("Entry", BindingFlags.NonPublic);
+            object entry = Activator.CreateInstance(entryType, true);
+            entryType.GetField("Name").SetValue(entry, "reconcile-fixture");
+            entryType.GetField("Creation").SetValue(entry, 13L);
+            string priorPath = Logger.LogPath;
+            bool priorWrites = Logger.WritesEnabled;
+            string path = Path.Combine(Path.GetTempPath(), "Pavise-Reconcile-" + Guid.NewGuid().ToString("N") + ".log");
+            try
+            {
+                Logger.LogPath = path; Logger.WritesEnabled = true;
+                for (int i = 0; i < 7; i++) Invoke(type, "RecordFailureBudget", entry, "reconcile", false, 42L);
+                Check(!File.Exists(path), "Intermediate reconcile retries wrote a log line");
+                Invoke(type, "RecordFailureBudget", entry, "reconcile", false, 42L);
+                Invoke(type, "RecordFailureBudget", entry, "reconcile", false, 42L);
+                string[] lines = File.ReadAllLines(path);
+                Check(lines.Length == 1 && lines[0].Contains("reconcile-fixture")
+                    && (lines[0].Contains("后台压制复核失败") || lines[0].Contains("Suppression reconcile failed")),
+                    "Reconcile exhaustion did not log once with its target and reason");
+            }
+            finally
+            {
+                Logger.WritesEnabled = priorWrites; Logger.LogPath = priorPath;
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
         private static void HistoricalBudgets()
         {
             // 历史回执每个阶段最多三次 跨批次不补次数 换阶段或换回执各有自己的三次
@@ -420,7 +447,7 @@ namespace PaviseApp
         private static int Main()
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
-                SharedBudget(); QuantumCycle(); PrivacyReceipt(); SuppressionPhases(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
+                SharedBudget(); QuantumCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
                 UserRestoreBudget();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

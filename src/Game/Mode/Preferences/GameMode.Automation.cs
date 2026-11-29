@@ -75,6 +75,7 @@ namespace PaviseApp
                 InvalidateFamilyPolicy();
                 SyncAutomationPolicy();
             }
+            SyncFrameCaptureReservation();
             RequestPolicyApply("RefreshAutomaticPreferences");
         }
         private void RecordAutomation(string key, string state)
@@ -103,17 +104,18 @@ namespace PaviseApp
                 {
                     return;
                 }
+                if (key == "do" && state == "applied" && DoTweak.BandwidthOnly) return;
                 if (key == "session" && !string.IsNullOrEmpty(automationSession))
                 {
                     string stateSnapshot = ((state == "started") ? "start" : state);
                     string automationSessionNameOffset = Logger.Format("会话 [{0}] {1} | {2}", "SESSION [{0}] {1} | {2}", automationSession, stateSnapshot, AutomationLog.SessionName);
                     if (state == "restore-failed")
                     {
-                        Logger.Warn(automationSessionNameOffset);
+                        Logger.Error(automationSessionNameOffset);
                     }
                     else if (state == "restored")
                     {
-                        Logger.LogFormat("成功 {0}", "PASS {0}", automationSessionNameOffset);
+                        Logger.Success(automationSessionNameOffset);
                     }
                     else
                     {
@@ -126,11 +128,6 @@ namespace PaviseApp
                 if (key == "PowerPlanOn")
                 {
                     if (powerDetail.Length > 0) stateOffset += " | " + powerDetail;
-                    if (state == "stopped")
-                    {
-                        Logger.Warn(stateOffset);
-                        return;
-                    }
                 }
                 if (key == "AutoGlobalTimer")
                 {
@@ -142,19 +139,20 @@ namespace PaviseApp
                         verified && actual > TimerResolutionLease.Boundary && actual <= TimerResolutionLease.Ceiling,
                         timerLease.ChosenMedianMs.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
                     if (timerDetail.Length > 0) stateOffset += " | " + timerDetail;
-                    if (state == "stopped") { Logger.Warn(stateOffset); return; }
+                    if (state == "stopped") { Logger.Error(stateOffset); return; }
                 }
                 switch (state)
                 {
                 case "failed":
-                case "restore-failed":
+                case "restore-pending-reboot":
+                case "timer-limited":
                     Logger.Warn(stateOffset);
                     break;
                 case "applied":
                 case "restored":
                 case "started":
                 case "timer-locked":
-                    Logger.LogFormat("成功 {0}", "PASS {0}", stateOffset);
+                    Logger.Success(stateOffset);
                     break;
                 default:
                     Logger.Info(stateOffset);
@@ -193,6 +191,7 @@ namespace PaviseApp
             case "configured": return Lang.T("auto.log.configured");
             case "fso-configured": return Lang.T("auto.fso.configured");
             case "cfg-configured": return Lang.T("auto.cfg.configured");
+            case "cfg-external": return Lang.T("auto.cfg.external");
             case "restored": return Lang.T("auto.log.restored");
             case "failed": return Lang.T("auto.log.failed");
             case "restore-failed": return Lang.T("auto.log.restore-failed");
@@ -310,14 +309,7 @@ namespace PaviseApp
                 return;
             }
             string msg = "PRESTAGE " + Lang.T("auto.log.prestage") + " | " + AutomationActionLabel(key) + " | " + AutomationStateLabel(state);
-            if (state == "failed")
-            {
-                Logger.Warn(msg);
-            }
-            else
-            {
-                Logger.Info(msg);
-            }
+            Logger.Info(msg);
         }
         private void SyncPerformanceAutomation(LaboratorySelection.ReadScope selectionReads = null)
         {

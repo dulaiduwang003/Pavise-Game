@@ -73,9 +73,7 @@ namespace PaviseApp
         {
             get
             {
-                if (!SuppressBackground) return Lang.T("background.governance.status.off");
-                return Lang.T(BackgroundGovernancePolicy.Load() == BackgroundGovernancePolicy.Aggressive
-                    ? "background.governance.status.aggressive" : "background.governance.status.normal");
+                return Lang.T(SuppressBackground ? "background.governance.status.on" : "background.governance.status.off");
             }
         }
 
@@ -219,6 +217,11 @@ namespace PaviseApp
             }
         }
 
+        internal bool ProfileStoreReadUnavailable
+        {
+            get { return profileStore.ReadUnavailable; }
+        }
+
         public bool ProfileStoreSaveFailed
         {
             get
@@ -349,6 +352,15 @@ namespace PaviseApp
                 {
                     return active ? null : armedGameName;
                 }
+            }
+        }
+
+        internal void GetOverviewGameNames(out string activeName, out string armedName)
+        {
+            lock (sync)
+            {
+                activeName = active ? activeGame : null;
+                armedName = enabled && !active ? armedGameName : null;
             }
         }
 

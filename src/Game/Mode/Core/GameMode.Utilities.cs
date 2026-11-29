@@ -83,7 +83,7 @@ namespace PaviseApp
                 uint[] cpuSetsValue = Native.QueryCpuSets(h);
                 if (cpuSetsValue == null)
                 {
-                    Logger.Warn(Logger.Format("{0}{1} 进程编号 {2}", "{0}{1} pid {2}", Lang.T("log.gamemodeboost.9"), pass.RendererName, pid));
+                    Logger.RepeatedInfo("boost-snapshot", Logger.Format("{0}{1} 进程编号 {2}", "{0}{1} pid {2}", Lang.T("log.gamemodeboost.9"), pass.RendererName, pid));
                     return false;
                 }
                 int ioValue = Native.QueryIoPriority(h);
@@ -109,9 +109,15 @@ namespace PaviseApp
                     stateMask = -1;
                 }
                 CrashGuard.OriginalBoostState recovered;
+                if (pass.FocusOwnsResources)
+                {
+                    if (!core.ReadFocusOriginals(pid, currentCreation, ref priValue, ref ioValue, ref cls, ref controlMask, ref stateMask))
+                        return false;
+                    gpuPriorityRead = cls >= 0;
+                }
                 if (!CrashGuard.MarkBoostProcess(pid, currentCreation, pass.RendererName, priValue, affValue, ioValue, cls, cpuSetsValue, controlMask, stateMask, out recovered))
                 {
-                    Logger.Log(() => Logger.Format("{0}{1} 进程编号 {2}", "{0}{1} pid {2}", Lang.T("log.gamemodeboost.10"), pass.RendererName, pid));
+                    Logger.RepeatedInfo("boost-snapshot", Logger.Format("{0}{1} 进程编号 {2}", "{0}{1} pid {2}", Lang.T("log.gamemodeboost.10"), pass.RendererName, pid));
                     return false;
                 }
                 if (recovered != null)
@@ -126,6 +132,7 @@ namespace PaviseApp
                     stateMask = recovered.QoSState;
                 }
                 Snap snap = default(Snap);
+                snap.ResourcesYielded = pass.FocusOwnsResources;
                 snap.Pri = priValue;
                 snap.Aff = affValue;
                 snap.Io = ioValue;
@@ -215,7 +222,7 @@ namespace PaviseApp
         }
         private void OnGameHandleStripped(int pid, string rendererName, uint granted)
         {
-            Logger.Log(() => Logger.Format("{0}{1} 进程编号 {2}{3}{4}{5}{6}", "{0}{1} pid {2}{3}{4}{5}{6}", Lang.T("log.gamemodeboost.3"), rendererName, pid, Lang.T("log.gamemodeboost.34"), Lang.T("log.gamemodeboost.35"), granted.ToString("X"), Lang.T("log.gamemodeboost.36")));
+            Logger.Info(() => Logger.Format("{0}{1} 进程编号 {2}{3}{4}{5}{6}", "{0}{1} pid {2}{3}{4}{5}{6}", Lang.T("log.gamemodeboost.3"), rendererName, pid, Lang.T("log.gamemodeboost.34"), Lang.T("log.gamemodeboost.35"), granted.ToString("X"), Lang.T("log.gamemodeboost.36")));
             ProtectedGameRoster.Remember(rendererName);
         }
             // 省电状态仅读取 不以未修改判为失败
@@ -294,6 +301,75 @@ namespace PaviseApp
         // 本轮资源准备得出的游戏线程提优结论 线程协同工作线程的准入委托只读它 不拿会话锁
         private bool classicThreadBoostOn;
 
+        private sealed class ThreadCaptureGameForeground
+        {
+            internal readonly int RendererPid, Epoch;
+            internal readonly long RendererBirth, Session;
+            internal readonly string ProfileId;
+            private readonly Dictionary<int, long> familyBirths;
+
+            internal ThreadCaptureGameForeground(int rendererPid, long rendererBirth, long session, int epoch, string profileId,
+                Dictionary<int, long> familyBirths)
+            {
+                RendererPid = rendererPid;
+                RendererBirth = rendererBirth;
+                Session = session;
+                Epoch = epoch;
+                ProfileId = profileId;
+                this.familyBirths = familyBirths;
+            }
+
+            internal bool AcceptsFamilyOwner(int owner)
+            {
+                long ownerBirth;
+                return familyBirths.TryGetValue(owner, out ownerBirth) && NativeFrameThreads.ProcessState(owner, ownerBirth) == 0;
+            }
+        }
+
+        private ThreadCaptureGameForeground threadCaptureForeground;
+
+        private void PublishThreadCaptureForeground(ProcessSnapshot all, int rendererPid, HashSet<int> gamePids)
+        {
+            lock (sync)
+            {
+                GameDetection detection = activeDetection;
+                if (all == null || gamePids == null || detection == null || detection.Profile == null || !detection.RendererCandidateSelected
+                    || detection.RendererPid != rendererPid || detection.RendererCreation <= 0)
+                {
+                    Volatile.Write(ref threadCaptureForeground, null);
+                    return;
+                }
+                // 后台治理会调整本轮的 gamePids 采集线程只读这里发布的身份副本
+                Dictionary<int, long> familyBirths = null;
+                foreach (int familyPid in gamePids)
+                {
+                    if (familyPid <= 4 || familyPid == rendererPid) continue;
+                    ProcEntry process = all.Find(familyPid);
+                    if (process == null || process.Creation <= 0) continue;
+                    if (familyBirths == null) familyBirths = new Dictionary<int, long>();
+                    familyBirths.Add(familyPid, process.Creation);
+                }
+                Volatile.Write(ref threadCaptureForeground, familyBirths == null ? null : new ThreadCaptureGameForeground(rendererPid, detection.RendererCreation,
+                    gameSessionStarts, rendererHandoffEpoch, detection.Profile.Id, familyBirths));
+            }
+        }
+
+        private bool ThreadCaptureForegroundOwner(int owner, int rendererPid, long rendererBirth, long session, int epoch, string profileId)
+        {
+            GameDetection detection = Volatile.Read(ref activeDetection);
+            if (owner <= 4 || !Volatile.Read(ref active) || Interlocked.Read(ref gameGoneSinceTicks) != 0
+                || !RendererEpochCurrent(epoch) || session != Interlocked.Read(ref gameSessionStarts) || detection == null
+                || detection.Profile == null || !string.Equals(detection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase)
+                || !detection.RendererCandidateSelected || detection.RendererSafetyOnly || detection.RequiresGpuConfirm
+                || detection.RendererPid != rendererPid || detection.RendererCreation != rendererBirth)
+                return false;
+            if (owner == rendererPid) return true;
+            ThreadCaptureGameForeground foreground = Volatile.Read(ref threadCaptureForeground);
+            return foreground != null && foreground.RendererPid == rendererPid && foreground.RendererBirth == rendererBirth
+                && foreground.Session == session && foreground.Epoch == epoch
+                && string.Equals(foreground.ProfileId, profileId, StringComparison.OrdinalIgnoreCase) && foreground.AcceptsFamilyOwner(owner);
+        }
+
         // 与资源准备同一判定 本局有游戏 且这款游戏没有在深度调优里关掉游戏线程提优
         // 供会话起点这类尚未跑过资源准备的入口使用
         private bool ClassicThreadBoostWanted()
@@ -325,6 +401,9 @@ namespace PaviseApp
                 placementWaitSerial = serial; placementWaitPid = pass.RendererPid; placementWaitBirth = pass.RendererCreation;
                 placementWaitStarted = now;
             }
+            ThreadLayoutCaptureRequest request = Volatile.Read(ref threadLayoutCapture);
+            if (request != null && request.Pid == pass.RendererPid && request.Birth == pass.RendererCreation
+                && request.NeedsObserver(now)) return true;
             if (now - placementWaitStarted > PlacementCaptureWaitTicks) return false;
             CriticalRuntimeSource source = criticalSource;
             // 统一调度还没评估这个渲染进程 先让一轮 等它决定是否要采集
@@ -332,8 +411,8 @@ namespace PaviseApp
             return object.ReferenceEquals(placementCaptureSource, source);
         }
 
-        // 游戏线程提优（线程协同） 渲染进程确认后立即采样 呈现线程设为 TIME_CRITICAL 配合线程 +1
-        // 不固定核心 也不等前台 识别额度用尽后才改由备用提优选最忙线程 两者互斥
+        // 游戏线程提优在本局处于前台时轻量采样 呈现线程设为 TIME_CRITICAL
+        // 不固定核心 识别额度用尽后才改由备用提优选最忙线程 两者互斥
         // 关闭时这两条写入器只归还自己的旧记录 亲和性的角色观察走独立的只读入口
         private void SyncFrameCoordination(BoostPass pass)
         {
@@ -341,6 +420,7 @@ namespace PaviseApp
             {
                 bool laneClean = RenderLane.Release();
                 bool frameClean = FrameCoordination.ReleaseBoost(pass.RendererPid, pass.RendererCreation);
+                FrameCoordination.FinishCaptureFailures();
                 pass.LaneRestorationReady = laneClean && frameClean;
                 return;
             }
@@ -370,23 +450,36 @@ namespace PaviseApp
             }
             int pid = pass.RendererPid;
             long birth = pass.RendererCreation;
+            long session = pass.SessionSerial;
+            string profileId = pass.ProfileId;
             int epoch = Volatile.Read(ref rendererHandoffEpoch);
             Func<bool> admitted = delegate
             {
                 GameDetection gameDetection = Volatile.Read(ref activeDetection);
                 return Volatile.Read(ref classicThreadBoostOn) && enabled && active && !stopping && !panicReq && !ProfileStoreSaveFailed && !pass.WriteDenied
-                    && epoch == Volatile.Read(ref rendererHandoffEpoch) && gameDetection != null && gameDetection.RendererCandidateSelected
+                    && epoch == Volatile.Read(ref rendererHandoffEpoch) && session == Interlocked.Read(ref gameSessionStarts)
+                    && gameDetection != null && gameDetection.Profile != null
+                    && string.Equals(gameDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase) && gameDetection.RendererCandidateSelected
                     && !gameDetection.RendererSafetyOnly && !gameDetection.RequiresGpuConfirm && gameDetection.RendererPid == pid && gameDetection.RendererCreation == birth
                     && ThreadBoostRecoveryAllowed(pid, birth);
             };
             if (frameOn && pid > 0 && birth > 0 && admitted())
             {
-                FrameCoordination.SyncAutomaticPhase(Interlocked.Read(ref gameSessionStarts), pid, birth, FrameAutomaticConfiguration());
-                FrameCoordination.Ensure(pid, birth, pass.RendererName, admitted);
+                FrameCoordination.SyncAutomaticPhase(session, pid, birth, FrameAutomaticConfiguration());
+                FrameCoordination.Ensure(pid, birth, pass.RendererName, admitted, out pass.ThreadBoostStopped,
+                    owner => ThreadCaptureForegroundOwner(owner, pid, birth, session, epoch, profileId));
+                // 采集用尽时还会启用备用提优 保持空白直到备用路径也停止
+                if (pass.ThreadBoostStopped && FrameCoordination.IdentificationExhausted(pid, birth, pass.RendererName))
+                    pass.ThreadBoostStopped = false;
             }
             else
             {
                 pass.LaneRestorationReady = criticalRolesWanted ? FrameCoordination.ReleaseBoost(pid, birth) : FrameCoordination.ReleaseExcept(0, 0L);
+                if (!frameOn)
+                {
+                    RequestForegroundLaneStartAudit(pass, epoch);
+                    pass.ThreadBoostStopped = !LaneEligible || RenderLane.StateFor(pid, birth) == LaneState.Unavailable;
+                }
             }
         }
         private void InvalidateOverrideWorkLocked(string key)
@@ -580,11 +673,11 @@ namespace PaviseApp
             {
                 if (name != null)
                 {
-                    Logger.Log(() => Lang.T("log.gamemode.54") + name + Lang.T("log.gamemode.55") + (string.IsNullOrEmpty(via) ? "" : (Lang.T("log.gamemode.62") + via)));
+                    Logger.Info(() => Lang.T("log.gamemode.54") + name + Lang.T("log.gamemode.55") + (string.IsNullOrEmpty(via) ? "" : (Lang.T("log.gamemode.62") + via)));
                 }
                 else if (lastArmedLogged != null && !engaged)
                 {
-                    Logger.Log(() => Lang.T("log.gamemode.56") + lastArmedLogged + Lang.T("log.gamemode.57"));
+                    Logger.Info(() => Lang.T("log.gamemode.56") + lastArmedLogged + Lang.T("log.gamemode.57"));
                     ReleasePreStagedTuning();
                 }
                 lastArmedLogged = name;
@@ -686,7 +779,7 @@ namespace PaviseApp
             {
                 string getFileNameOffset = "pid=" + process.Pid + " born=" + process.Creation + " exe=" + Path.GetFileName(process.Path ?? "");
                 string backgroundStateOffset = " background=" + backgroundState;
-                Logger.RepeatedError(source, Logger.Format("自动 [{0}] [平台] 等待恢复 {1}{2}", "AUTO [{0}] [PLATFORM] restore-pending {1}{2}", AutomationSession, getFileNameOffset, backgroundStateOffset), -1L);
+                Logger.RepeatedInfo(source, Logger.Format("自动 [{0}] [平台] 等待恢复 {1}{2}", "AUTO [{0}] [PLATFORM] restore-pending {1}{2}", AutomationSession, getFileNameOffset, backgroundStateOffset), -1L);
             }
             else
             {
@@ -791,6 +884,12 @@ namespace PaviseApp
                 gameDetection.RendererUserSelected = stickyDetection.RendererUserSelected;
                 gameDetection.RendererLearnable = stickyDetection.RendererLearnable;
                 gameDetection.Evidence = stickyDetection.Evidence;
+                // 沿用同一渲染进程 取证结论跟着走 只凭 GPU 入场的写入限制不能因为重建对象而丢
+                gameDetection.RendererLinkedToEntry = stickyDetection.RendererLinkedToEntry;
+                gameDetection.RendererPresentConfirmed = stickyDetection.RendererPresentConfirmed;
+                gameDetection.RendererGpuOnlyConfirmed = stickyDetection.RendererGpuOnlyConfirmed;
+                gameDetection.RendererPresentProofFile = stickyDetection.RendererPresentProofFile;
+                gameDetection.RendererPresentProofGpu = stickyDetection.RendererPresentProofGpu;
                 GameDetection gameDetection2 = gameDetection;
                 gameDetection2.FamilyPids.Add(stickyDetection.RendererPid);
                 foreach (int item2 in liveFamily)
