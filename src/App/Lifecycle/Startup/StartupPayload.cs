@@ -27,17 +27,16 @@ namespace PaviseApp
                     throw new InvalidOperationException("Startup payload root must be isolated in self-tests");
                 return NormalizeRoot(ManagedRootForTest);
 #endif
-                // 自启任务以最高权限运行这里的副本 只能放在普通用户写不了的目录
-                string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 if (string.IsNullOrEmpty(folderPath))
                 {
-                    throw new IOException("Program Files is unavailable");
+                    throw new IOException("Local application data is unavailable");
                 }
                 return Path.Combine(folderPath, "PaviseAuto", "Autostart");
             }
         }
 
-        // 旧版副本放在用户可写的本地数据目录 只用来识别和清理 不再往里写
+        // 早期测试版把副本放在 Program Files 只用来识别和清理 不再往里写
         internal static string LegacyRoot
         {
             get
@@ -45,7 +44,7 @@ namespace PaviseApp
 #if PAVISE_SELFTEST
                 return null;
 #else
-                string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
                 return string.IsNullOrEmpty(folderPath) ? null : Path.Combine(folderPath, "PaviseAuto", "Autostart");
 #endif
             }

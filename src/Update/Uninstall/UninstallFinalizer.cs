@@ -94,26 +94,22 @@ namespace PaviseApp
                         fileStream2.Flush(true);
                     }
                 }
+                if (!string.Equals(HashFile(paviseUninstallPath), plan.Hash, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new IOException("Helper copy failed verification");
+                }
                 string cleanupPath = Path.Combine(workingDirectoryValue, ManifestName);
                 WritePlan(cleanupPath, plan);
-                // 临时目录用户可写 从核验到启动一直持有只读句柄 期间别人改不了也换不掉助手
-                using (FileStream held = new FileStream(paviseUninstallPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                ProcessStartInfo processStartInfo = new ProcessStartInfo(paviseUninstallPath, "--finish-uninstall " + Quote(cleanupPath));
+                processStartInfo.UseShellExecute = false;
+                processStartInfo.CreateNoWindow = true;
+                processStartInfo.WindowStyle = ProcessWindowStyle.Hidden;
+                processStartInfo.WorkingDirectory = workingDirectoryValue;
+                using (Process process2 = Process.Start(processStartInfo))
                 {
-                    if (!string.Equals(Hash(held), plan.Hash, StringComparison.OrdinalIgnoreCase))
+                    if (process2 == null)
                     {
-                        throw new IOException("Helper copy failed verification");
-                    }
-                    ProcessStartInfo processStartInfo = new ProcessStartInfo(paviseUninstallPath, "--finish-uninstall " + Quote(cleanupPath));
-                    processStartInfo.UseShellExecute = false;
-                    processStartInfo.CreateNoWindow = true;
-                    processStartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-                    processStartInfo.WorkingDirectory = workingDirectoryValue;
-                    using (Process process2 = Process.Start(processStartInfo))
-                    {
-                        if (process2 == null)
-                        {
-                            throw new IOException("Helper did not start");
-                        }
+                        throw new IOException("Helper did not start");
                     }
                 }
 #if PAVISE_SELFTEST

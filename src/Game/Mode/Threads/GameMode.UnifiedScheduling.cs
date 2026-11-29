@@ -238,8 +238,8 @@ namespace PaviseApp
                 unifiedNextRoleCheck = now + TimeSpan.FromSeconds(5).Ticks;
                 if (phase.Roles == null)
                 {
-                    ThreadTimes snapshot = baseline == null || baseline.RenderThread == null ? null
-                        : UnifiedThreadRuntimeSampling.Read(source.Pid, source.Birth, baseline.RenderThread);
+                    ThreadTimes snapshot = baseline == null || baseline.Presenter == null ? null
+                        : UnifiedThreadRuntimeSampling.Read(source.Pid, source.Birth, baseline.Presenter);
                     long sampledAt = AutoCores.NowTicks;
                     string reason;
                     HardThreadIdentity[] roles = UnifiedThreadAdmissionPolicy.Select(baseline, snapshot, source.Pid, source.Birth, sampledAt, out reason);

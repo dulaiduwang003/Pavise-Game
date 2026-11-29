@@ -189,7 +189,7 @@ namespace PaviseApp
                 if (!changedDuringCapture)
                 {
                     frozen = sample != null && sample.Pid == Pid && sample.Birth == Birth
-                        && evidence.Valid && evidence.RenderThread != null
+                        && evidence.Valid && evidence.Presenter != null
                         && sample.PresentStreamsKnown && sample.PresentStreamCount == 1;
                     if (frozen)
                     {
@@ -247,7 +247,6 @@ namespace PaviseApp
                     + Logger.Text("；采集会话阶段=", "; traceStage=") + sample.TraceStage
                     + Logger.Text("；来源字段已核验=", "; sourceFieldsVerified=") + sample.PresentStreamsKnown + Logger.Text("；成功提交流数量=", "; presentStreamCount=") + sample.PresentStreamCount
                     + Logger.Text("；呈现候选=", "; presenterCandidate=") + sample.PresentTid
-                    + Logger.Text("；渲染候选=", "; renderCandidate=") + (evidence.RenderThread == null ? 0 : evidence.RenderThread.Tid)
                     + Logger.Text("；相关事件=", "; relevantEvents=") + sample.Events + Logger.Text("（参考=", " (reference=") + FrameCoordinationSampler.MaxRelevantEvents + Logger.Text("）", ")")
                     + Logger.Text("；系统事件=", "; systemEvents=") + sample.SystemEvents + Logger.Text("（参考=", " (reference=") + FrameCoordinationSampler.MaxSystemEvents + Logger.Text("）", ")")
                     + Logger.Text("；采样CPU毫秒=", "; sampleCpuMs=") + CpuText(sample.CpuMs) + Logger.Text("（参考=", " (reference=") + CpuText(FrameCoordinationSampler.MaxCaptureCpuMs) + Logger.Text("）", ")")

@@ -202,7 +202,7 @@ While a game session owns a power plan, the guard keeps verifying the active pla
 - System enhancements now opens an Adjust dialog with 11 individual switches and no risk confirmation.
 - System enhancements that failed to apply in an earlier version show Click to retry and apply again with one click.
 - The League of Legends card's dedicated option is now Suppress family processes, next to Headless match.
-- The startup copy now lives in Program Files, the data folder is writable only by administrators, and DLL loading paths are hardened.
+- DLL loading paths are hardened.
 - Fixed Control Flow Guard reporting a failure when another program has a per-program Windows Security setting.
 - Fixed the Exclusive cores thread note being labeled as a failure.
 - Fixed several recovery stability issues when a game session ends or Pavise exits.

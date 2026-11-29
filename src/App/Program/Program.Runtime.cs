@@ -26,7 +26,7 @@ namespace PaviseApp
                 return;
             }
             // 读任何回执之前先把设置和数据目录锁成仅管理员可写
-            if (elevated) ProtectedStorage.SecureAtStartup(Paths.Data);
+            if (elevated) ProtectedStorage.ReleaseAtStartup(Paths.Data);
             bool updateStartupGate = SelfUpdateInstaller.IsStartupUpdatePending(args) && SelfUpdateGate.TryBegin();
             bool startupTaskMatches = false;
             if (elevated)

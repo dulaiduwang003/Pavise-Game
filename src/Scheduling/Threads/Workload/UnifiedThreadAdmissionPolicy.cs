@@ -9,7 +9,7 @@ namespace PaviseApp
         internal readonly long Birth, Observed;
         internal readonly DateTime SampledAt;
         internal readonly bool Valid, StreamsKnown;
-        internal readonly HardThreadIdentity Presenter, RenderThread;
+        internal readonly HardThreadIdentity Presenter;
         internal readonly string FailureReason;
 
         internal UnifiedThreadCaptureEvidence(FrameCoordinationSample sample, long observed)
@@ -24,9 +24,6 @@ namespace PaviseApp
             long created;
             if (sample.PresentTid > 0 && sample.Threads.TryGetValue(sample.PresentTid, out created) && created > 0)
                 Presenter = new HardThreadIdentity(sample.PresentTid, created);
-            if (sample.RenderTid == 0 || sample.RenderTid == sample.PresentTid) RenderThread = Presenter;
-            else if (sample.Threads.TryGetValue(sample.RenderTid, out created) && created > 0)
-                RenderThread = new HardThreadIdentity(sample.RenderTid, created);
         }
 
         // 返回码相同的拒绝可能来自系统 也可能来自本程序的采集回执 没有阶段时不替它下结论
@@ -93,12 +90,12 @@ namespace PaviseApp
             { reason = Logger.Text("呈现来源字段未核验；不能把提交最多的线程当作游戏主线程", "present source field unverified; the thread with the most presents cannot be treated as the game main thread"); return new HardThreadIdentity[0]; }
             if (evidence.Streams != 1)
             { reason = Logger.Text("成功提交流数量=", "successfulStreams=") + evidence.Streams + Logger.Text("，不满足单一来源条件", ", single-source condition not met"); return new HardThreadIdentity[0]; }
-            if (evidence.RenderThread == null)
-            { reason = Logger.Text("放置前观察缺少固定渲染候选身份", "pre-placement observation lacks a fixed render candidate identity"); return new HardThreadIdentity[0]; }
-            if (!CriticalThreadRuntimePolicy.Contains(current, evidence.RenderThread))
-            { reason = Logger.Text("渲染候选身份已变化；不把复用线程号接入旧规则", "render candidate identity changed; reused thread IDs are not attached to old rules"); return new HardThreadIdentity[0]; }
-            reason = Logger.Text("两半窗口内单一来源及线程身份均已核验；已准入渲染角色", "single source and thread identity verified in both half windows; render role admitted");
-            return new[] { evidence.RenderThread };
+            if (evidence.Presenter == null)
+            { reason = Logger.Text("放置前观察缺少固定呈现候选身份", "pre-placement observation lacks a fixed presenter candidate identity"); return new HardThreadIdentity[0]; }
+            if (!CriticalThreadRuntimePolicy.Contains(current, evidence.Presenter))
+            { reason = Logger.Text("呈现候选身份已变化；不把复用线程号接入旧规则", "presenter candidate identity changed; reused thread IDs are not attached to old rules"); return new HardThreadIdentity[0]; }
+            reason = Logger.Text("两半窗口内单一来源及呈现线程身份均已核验；已准入呈现线程作为渲染角色", "single source and presenter thread identity verified in both half windows; presenter thread admitted as the render role");
+            return new[] { evidence.Presenter };
         }
     }
 }

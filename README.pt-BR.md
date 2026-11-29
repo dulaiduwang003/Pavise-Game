@@ -69,7 +69,7 @@ As configurações valem na próxima partida. Desativar a opção ou sair do jog
 - Melhorias do sistema agora abre a janela Ajustar com 11 interruptores individuais e sem confirmação de risco.
 - Melhorias que falharam em uma versão anterior mostram Clique para tentar novamente e são reaplicadas com um clique.
 - A opção exclusiva do cartão do League of Legends agora é Suprimir processos da família, ao lado de Partida sem cabeça.
-- A cópia de inicialização agora fica em Program Files, a pasta de dados só pode ser alterada por administradores e os caminhos de carregamento de DLL foram reforçados.
+- Os caminhos de carregamento de DLL foram reforçados.
 - Corrigido o Control Flow Guard indicando falha quando outro programa tem uma configuração por programa na Segurança do Windows.
 - Corrigida a observação de threads dos Núcleos exclusivos sendo marcada como falha.
 - Corrigidos vários problemas de estabilidade na restauração ao fim de uma sessão de jogo ou ao fechar o Pavise.

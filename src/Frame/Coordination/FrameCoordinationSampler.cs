@@ -965,7 +965,6 @@ namespace PaviseApp
             FrameLayoutCapture layout, bool presenterOnly, Func<int, bool> foregroundOwner)
         {
             bool layoutObservation = layout != FrameLayoutCapture.None;
-            bool renderObservation = layout == FrameLayoutCapture.Render;
             bool schedulerEvents = !presenterOnly && layout != FrameLayoutCapture.Presenter;
             bool discoverPresenter = !schedulerEvents && !layoutObservation;
             FrameLayoutCapture captureScope = schedulerEvents ? layout : FrameLayoutCapture.Presenter;
@@ -1188,16 +1187,6 @@ namespace PaviseApp
                     && frameCoordinationSample2.PresentStreamCount == 1
                     && frameCoordinationSample2.Threads.TryGetValue(presentTidValue, out presentCreation)
                     && VerifyRelationIdentity(frameCoordinationSample2, presentTidValue, presentCreation);
-                if (renderObservation && frameCoordinationSample2.PresentValid)
-                {
-                    int workerTid = frameCoordinationSample2.WorkerTid;
-                    long workerCreation;
-                    if (workerTid != 0 && (!frameCoordinationSample2.Threads.TryGetValue(workerTid, out workerCreation)
-                        || !VerifyRelationIdentity(frameCoordinationSample2, workerTid, workerCreation)))
-                        return frameCoordinationSample2.Reject(FrameCaptureIssue.InsufficientEvidence,
-                            Logger.Text("伴随渲染候选的线程身份已变化", "The companion render candidate's thread identity changed"));
-                    frameCoordinationSample2.RenderTid = workerTid != 0 ? workerTid : presentTidValue;
-                }
                 frameCoordinationSample2.Detail = layoutObservation ? "presenter confirmed"
                     : discoverPresenter ? "presenter confirmed; presenter-only capture"
                     : frameCoordinationSample2.WorkerTid == 0 ? "presenter confirmed; no stable worker" : "presenter and worker confirmed";

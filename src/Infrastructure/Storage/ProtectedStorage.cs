@@ -7,9 +7,7 @@ using Microsoft.Win32;
 
 namespace PaviseApp
 {
-    // 回执 日志 游戏库都在用户可写的位置 管理员进程恢复时又信任它们 同账户的普通进程能篡改或用链接重定向写入
-    // 程序清单要求管理员 所有写入方都已提权 所以原地收紧 管理员和 SYSTEM 可写 本用户只读
-    // 注册表键普通进程删不掉也改不了名 目录能被普通进程整体改名换成假的 靠受保护注册表里的标记识别
+    // 早期测试版把数据目录和设置注册表锁成仅管理员可写 与线程绑定的恢复记录冲突 启动时识别这种锁并还原成继承的默认权限
     internal static class ProtectedStorage
     {
         internal const string MarkerName = "StorageProtectedV1";
@@ -22,7 +20,6 @@ namespace PaviseApp
 
         private static readonly SecurityIdentifier Administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
 
-        // OWNER RIGHTS 文件属主默认能改权限 这条把属主的隐含权限限制为只读
         private static readonly SecurityIdentifier OwnerRights = new SecurityIdentifier("S-1-3-4");
 
         private const RegistryRights RegistryWriteMask = RegistryRights.SetValue | RegistryRights.CreateSubKey | RegistryRights.CreateLink
@@ -33,7 +30,7 @@ namespace PaviseApp
             | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
 
         // 启动时调用 日志还没就绪 结果先攒着 由 FlushReport 写出
-        internal static void SecureAtStartup(string dataDir)
+        internal static void ReleaseAtStartup(string dataDir)
         {
 #if PAVISE_SELFTEST
             return;
@@ -45,22 +42,16 @@ namespace PaviseApp
             }
             catch (Exception error)
             {
-                Note(false, "无法读取当前用户身份 存储未加锁 " + error.GetType().Name, "Current user identity unavailable; storage not locked " + error.GetType().Name);
+                Note(false, "无法读取当前用户身份 存储锁未检查 " + error.GetType().Name, "Current user identity unavailable; storage lock not checked " + error.GetType().Name);
                 return;
             }
-            bool marked;
-            if (!SecureRegistry(user, out marked)) return;
+            bool released = ReleaseRegistry(user);
             List<string> dirs = new List<string>();
             if (IsDedicatedDataDirectory(dataDir)) dirs.Add(Path.GetFullPath(dataDir));
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (!string.IsNullOrEmpty(local))
-            {
-                string localData = Path.Combine(local, "PaviseAuto");
-                if (Directory.Exists(localData)) dirs.Add(localData);
-            }
-            bool allSecured = true;
-            foreach (string dir in dirs) allSecured &= SecureDirectory(dir, user, marked);
-            if (allSecured && !marked) SetMarker();
+            if (!string.IsNullOrEmpty(local)) dirs.Add(Path.Combine(local, "PaviseAuto"));
+            foreach (string dir in dirs) released &= ReleaseDirectory(dir, user);
+            if (released) ClearMarker();
 #endif
         }
 
@@ -80,7 +71,6 @@ namespace PaviseApp
             lock (report) report.Add((info ? "I" : "W") + Logger.Text(chinese, english));
         }
 
-        // 只锁 Pavise 专用目录 自定义或异常路径不动
         internal static bool IsDedicatedDataDirectory(string dir)
         {
             if (string.IsNullOrWhiteSpace(dir)) return false;
@@ -88,85 +78,66 @@ namespace PaviseApp
             return string.Equals(name, "PaviseAuto", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "PaviseAuto.Data", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool SecureRegistry(SecurityIdentifier user, out bool marked)
+        private static bool ReleaseRegistry(SecurityIdentifier user)
         {
-            marked = false;
             try
             {
-                using (RegistryKey created = Registry.CurrentUser.CreateSubKey(RegistryPath)) { }
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RegistryPath, RegistryKeyPermissionCheck.ReadWriteSubTree,
                     RegistryRights.ReadKey | RegistryRights.ChangePermissions | RegistryRights.TakeOwnership))
                 {
-                    if (key == null) throw new IOException("settings key unavailable");
-                    marked = string.Equals(key.GetValue(MarkerName) as string, "1", StringComparison.Ordinal);
-                    if (RegistryProtected(key.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner))) return true;
-                    RegistrySecurity security = new RegistrySecurity();
-                    security.SetOwner(Administrators);
-                    security.SetAccessRuleProtection(true, false);
-                    security.AddAccessRule(new RegistryAccessRule(LocalSystem, RegistryRights.FullControl, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
-                    security.AddAccessRule(new RegistryAccessRule(Administrators, RegistryRights.FullControl, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
-                    security.AddAccessRule(new RegistryAccessRule(user, RegistryRights.ReadKey, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
-                    security.AddAccessRule(new RegistryAccessRule(OwnerRights, RegistryRights.ReadKey, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+                    if (key == null) return true;
+                    RegistrySecurity security = key.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
+                    if (!RegistryProtected(security)) return true;
+                    foreach (RegistryAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier)))
+                        security.RemoveAccessRuleSpecific(rule);
+                    security.SetAccessRuleProtection(false, false);
+                    security.SetOwner(user);
                     key.SetAccessControl(security);
-                    if (!RegistryProtected(key.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner)))
-                        throw new IOException("settings key protection did not verify");
+                    if (RegistryProtected(key.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner)))
+                        throw new IOException("settings key release did not verify");
                 }
-                Note(true, "设置注册表已加锁 仅管理员可写", "Settings registry locked to administrator writes");
+                Note(true, "设置注册表已恢复默认权限", "Settings registry restored to default permissions");
                 return true;
             }
             catch (Exception error)
             {
-                Note(false, "设置注册表加锁失败 保持原状 " + error.GetType().Name, "Settings registry lock failed; left unchanged " + error.GetType().Name);
+                Note(false, "设置注册表恢复默认权限失败 " + error.GetType().Name, "Settings registry permission restore failed " + error.GetType().Name);
                 return false;
             }
         }
 
-        private static void SetMarker()
+        private static void ClearMarker()
         {
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RegistryPath, true))
-                    if (key != null) key.SetValue(MarkerName, "1", RegistryValueKind.String);
+                    if (key != null && key.GetValue(MarkerName) != null) key.DeleteValue(MarkerName, false);
             }
             catch
             {
             }
         }
 
-        private static bool SecureDirectory(string dir, SecurityIdentifier user, bool marked)
+        private static bool ReleaseDirectory(string dir, SecurityIdentifier user)
         {
             try
             {
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                bool redirected = (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0;
-                if (!redirected && DirectoryProtected(Directory.GetAccessControl(dir, AccessControlSections.Access | AccessControlSections.Owner))) return true;
-                // 已加过锁的目录变回可写或成了链接 说明被整体替换 里面的回执不能拿来做管理员恢复 移到一边
-                // 重置后新建的空目录没有可信问题 直接加锁
-                bool empty = !redirected && Directory.GetFileSystemEntries(dir).Length == 0;
-                if (redirected || (marked && !empty))
-                {
-                    string aside = dir + ".untrusted-" + DateTime.Now.ToString("yyyyMMddHHmmss");
-                    Directory.Move(dir, aside);
-                    Directory.CreateDirectory(dir);
-                    Note(false, "数据目录被替换过 已移到 " + aside + " 并新建空目录", "Data directory was replaced; moved to " + aside + " and recreated empty");
-                }
-                DirectorySecurity security = new DirectorySecurity();
-                security.SetOwner(Administrators);
-                security.SetAccessRuleProtection(true, false);
-                InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-                security.AddAccessRule(new FileSystemAccessRule(LocalSystem, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(Administrators, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize, inherit, PropagationFlags.None, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(OwnerRights, FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize, inherit, PropagationFlags.None, AccessControlType.Allow));
+                if (!Directory.Exists(dir) || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return true;
+                DirectorySecurity security = Directory.GetAccessControl(dir, AccessControlSections.Access | AccessControlSections.Owner);
+                if (!DirectoryProtected(security)) return true;
+                foreach (FileSystemAccessRule rule in security.GetAccessRules(true, false, typeof(SecurityIdentifier)))
+                    security.RemoveAccessRuleSpecific(rule);
+                security.SetAccessRuleProtection(false, false);
+                security.SetOwner(user);
                 Directory.SetAccessControl(dir, security);
-                if (!DirectoryProtected(Directory.GetAccessControl(dir, AccessControlSections.Access | AccessControlSections.Owner)))
-                    throw new IOException("data directory protection did not verify");
-                Note(true, "数据目录已加锁 仅管理员可写 " + dir, "Data directory locked to administrator writes " + dir);
+                if (DirectoryProtected(Directory.GetAccessControl(dir, AccessControlSections.Access | AccessControlSections.Owner)))
+                    throw new IOException("data directory release did not verify");
+                Note(true, "数据目录已恢复默认权限 " + dir, "Data directory restored to default permissions " + dir);
                 return true;
             }
             catch (Exception error)
             {
-                Note(false, "数据目录加锁失败 保持原状 " + dir + " " + error.GetType().Name, "Data directory lock failed; left unchanged " + dir + " " + error.GetType().Name);
+                Note(false, "数据目录恢复默认权限失败 " + dir + " " + error.GetType().Name, "Data directory permission restore failed " + dir + " " + error.GetType().Name);
                 return false;
             }
         }

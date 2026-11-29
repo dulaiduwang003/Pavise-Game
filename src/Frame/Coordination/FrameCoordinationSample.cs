@@ -21,8 +21,6 @@ namespace PaviseApp
 
         internal int WorkerTid;
 
-        internal int RenderTid;
-
         internal long Birth;
 
         internal bool Valid;
