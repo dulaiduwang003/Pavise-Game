@@ -62,6 +62,7 @@ As configurações valem na próxima partida. Desativar a opção ou sair do jog
 - Os modos Um núcleo de renderização e Manual voltam a identificar a thread de renderização com captura completa. Quando todas as vagas de captura do sistema estão ocupadas, o Pavise avisa e tenta novamente assim que uma vaga é liberada.
 - O Pavise agora identifica threads de renderização em jogos Vulkan e OpenGL.
 - Ao sair da janela do jogo durante a amostragem, o Pavise descarta a amostra e inicia uma nova coleta quando você volta.
+- A afinidade da thread de renderização tenta a identificação novamente a cada 30 segundos até conseguir, e sair da janela do jogo não consome mais as tentativas de identificação do aumento de prioridade das threads.
 - O aumento de prioridade das threads do jogo usa coleta leve de apresentações de quadros. Após uma interrupção, a coleta é retomada quando o jogo volta ao primeiro plano e permanece nele por 5 segundos.
 - A supressão do ACE volta a alocar o ACE em dois núcleos físicos.
 - O Agendamento de núcleos marca os processadores lógicos usados pelo ACE e pela thread de renderização com rótulos ACE em cinza e REN em verde.

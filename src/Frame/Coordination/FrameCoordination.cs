@@ -1207,9 +1207,8 @@ namespace PaviseApp
                     if (!session.LastAttemptInterrupted) session.Retry.Observe(sample);
                     session.LastFailureKey = sample == null ? "lib.runtime.capture.failed"
                         : sample.Valid ? "lib.runtime.thread.write" : sample.LibraryFailureKey();
-                    // 已开启却被切屏中断的窗口与其他采样失败共用持久预算
-
-                    if (session.Failures < MaxCaptureFailures)
+                    // 切屏打断的窗口不算失败 回到前台稳定后重采
+                    if (!session.LastAttemptInterrupted && session.Failures < MaxCaptureFailures)
                     {
                         session.Failures++;
                     }

@@ -195,6 +195,7 @@ While a game session owns a power plan, the guard keeps verifying the active pla
 - Single render core and manual render affinity identify the render thread with full capture again. When system capture slots are taken, the feature reports it and retries once a slot frees up.
 - Render threads in Vulkan and OpenGL games can now be identified.
 - Switching away from the game during sampling discards that sample and samples again after you return.
+- Render thread affinity retries identification every 30 seconds until it succeeds, and switching away no longer uses up thread boost identification attempts.
 - Game thread boost uses lightweight frame-presentation sampling. After an interruption it retries once the game has been back in the foreground for 5 seconds.
 - ACE suppression again places ACE on two physical cores.
 - Core Scheduling marks the logical processors used by ACE and the render thread with gray ACE and green REN labels.

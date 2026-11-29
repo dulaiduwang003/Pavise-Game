@@ -23,7 +23,7 @@ namespace PaviseApp
             internal string AffinityNote, PreflightError;
             // 新线程接纳仅失败时扣次数 预算归属原阶段 规则往返不补充
             internal int ClearCoreFailures;
-            internal bool RenderReviewUsed, RoleExitPending, RoleReviewAllowed;
+            internal bool RoleExitPending, RoleReviewAllowed;
             internal readonly HardThreadWorkerAdmissionBudget WorkerAdmissionBudget = new HardThreadWorkerAdmissionBudget();
         }
 
@@ -165,10 +165,9 @@ namespace PaviseApp
                     bool maskKnown = criticalPlan == null || criticalSession.MaintainApplied(now);
                     if (criticalSession.ThreadHasExited)
                     {
-                        // 重识别可以耗尽 旧角色退出后的恢复不能因此跳过 未知读值不构成退出证明
+                        // 旧角色退出后先恢复 再重新识别 未知读值不构成退出证明
                         phase.RoleExitPending = true;
-                        phase.RoleReviewAllowed = !phase.RenderReviewUsed;
-                        phase.RenderReviewUsed = true;
+                        phase.RoleReviewAllowed = true;
                         ReviewExitedRoles(source, phase, request, now);
                         return true;
                     }
@@ -220,7 +219,7 @@ namespace PaviseApp
                     }
                     if (needsObserver) WantCriticalRoles(source);
                     string detail = request.DescribeState(now)
-                        + Logger.Text("；等待期间不枚举线程，观察额度耗尽后停止角色采样", "; threads are not enumerated while waiting, role capture stops once the observation budget is used up");
+                        + Logger.Text("；等待期间不枚举线程，识别成功前持续重试", "; threads are not enumerated while waiting, capture keeps retrying until identification succeeds");
                     PublishUnifiedStateDetail(source, "observing", detail, false, false, false);
                     return true;
                 }
@@ -228,11 +227,11 @@ namespace PaviseApp
                 UnifiedThreadCaptureEvidence baseline = phase.Roles == null ? request.ReadUnifiedBaseline() : null;
                 if (baseline != null && now - baseline.Observed > TimeSpan.FromSeconds(65).Ticks)
                 {
-                    phase.ObservationOnly = true;
-                    phase.Evidence = Logger.Text("角色证据已超过准入新鲜度；停止原基线的线程核验，保留本阶段采集预算",
-                        "Role evidence is past admission freshness; thread verification for the original baseline stopped, existing capture budget retained");
-                    phase.FinalFailureKey = "lib.runtime.affinity.identity";
-                    PublishUnifiedStateDetail(source, "observing", phase.Evidence, false, false, true, phase.FinalFailureKey);
+                    // 证据过期就重新采集 不用旧证据接管
+                    bool requeued = request.RequestRenderRoleReview(now);
+                    PublishUnifiedStateDetail(source, "observing", requeued
+                        ? Logger.Text("角色证据已超过准入新鲜度；重新识别", "Role evidence is past admission freshness; identifying again")
+                        : Logger.Text("角色证据已超过准入新鲜度；等待采集名额后重新识别", "Role evidence is past admission freshness; identifying again once a capture slot is available"), false, false, false);
                     return true;
                 }
                 unifiedNextRoleCheck = now + TimeSpan.FromSeconds(5).Ticks;
@@ -274,11 +273,11 @@ namespace PaviseApp
                     }
                     if (identity == HardThreadRead.Gone)
                     {
-                        phase.InitialAttempts = 3;
-                        bool hadFailure = phase.InitialFailure != null;
-                        phase.FinalFailureKey = "lib.runtime.affinity.exited";
-                        FinishInitialAffinityAttempt(source);
-                        PublishUnifiedStateDetail(source, "observing", Logger.Text("原渲染线程已退出或身份已变化；本局停止新增接管", "The original render thread exited or changed identity; no further takeovers this session"), false, false, !hadFailure, phase.FinalFailureKey);
+                        // 接管前线程就没了 重新识别
+                        phase.Roles = null;
+                        phase.RenderTarget = 0; phase.RenderClear = false; phase.AffinityNote = null;
+                        request.RequestRenderRoleReview(now);
+                        PublishUnifiedStateDetail(source, "observing", Logger.Text("原渲染线程已退出或身份已变化；重新识别", "The original render thread exited or changed identity; identifying again"), false, false, false);
                         return true;
                     }
                 }
@@ -361,12 +360,12 @@ namespace PaviseApp
             phase.RoleReviewAllowed = false;
             phase.ObservationOnly = !queued;
             phase.FinalFailureKey = queued && phase.InitialAttempts < 3 ? null : "lib.runtime.affinity.exited";
-            phase.Evidence = queued ? Logger.Text("原角色退出，原计划及清核归属已结清；等待剩余次数取得的新角色证据", "original role exited; original plan and core-clearing ownership settled; waiting for new role evidence from remaining attempts")
-                : Logger.Text("原角色退出；无剩余角色复核资格，原计划及清核归属已结清", "original role exited; no role review eligibility left; original plan and core-clearing ownership settled");
+            phase.Evidence = queued ? Logger.Text("原角色退出，原计划及清核归属已结清；等待新角色证据", "original role exited; original plan and core-clearing ownership settled; waiting for new role evidence")
+                : Logger.Text("原角色退出；暂时无法复核，原计划及清核归属已结清", "original role exited; review currently unavailable; original plan and core-clearing ownership settled");
             unifiedClearedWorkers = unifiedClearCoreQuickScans = 0; unifiedClearCoreNote = "";
             unifiedNextRoleCheck = unifiedNextClearCoreScan = 0;
             PublishUnifiedStateDetail(source, "observing", phase.ObservationOnly ? phase.Evidence
-                : Logger.Text("原计划已结清；使用本阶段剩余一次角色复核，不凭新线程号沿用旧原值", "original plan settled; using this phase's one remaining role review without carrying old original values over by new thread ID"), false, false, true, phase.FinalFailureKey);
+                : Logger.Text("原计划已结清；重新识别新角色，不凭新线程号沿用旧原值", "original plan settled; identifying the new role again without carrying old original values over by new thread ID"), false, false, true, phase.FinalFailureKey);
         }
 
         private void StartUnifiedThreadControl(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)

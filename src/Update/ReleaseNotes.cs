@@ -20,6 +20,8 @@ namespace PaviseApp
                         "Render threads in Vulkan and OpenGL games can now be identified." },
                     new[] { "采样期间切出游戏会作废本次采样，回到游戏后重新采集。",
                         "Switching away from the game during sampling discards that sample and samples again after you return." },
+                    new[] { "渲染线程亲和性识别失败后每 30 秒重试，直到识别成功；切屏不再消耗线程提优的识别次数。",
+                        "Render thread affinity retries identification every 30 seconds until it succeeds, and switching away no longer uses up thread boost identification attempts." },
                     new[] { "游戏线程提优直接轻量采集画面提交事件。采样中断后，游戏返回前台并稳定 5 秒才重试。",
                         "Game thread boost uses lightweight frame-presentation sampling. After an interruption it retries once the game has been back in the foreground for 5 seconds." },
                     new[] { "ACE 反作弊压制恢复为按物理核分配两个核心。",

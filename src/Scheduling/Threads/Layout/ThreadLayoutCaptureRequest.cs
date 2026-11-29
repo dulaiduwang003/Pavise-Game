@@ -3,10 +3,10 @@ using System.Globalization;
 
 namespace PaviseApp
 {
-    // 同一阶段共享两次有界采集额度
+    // 识别不设次数上限 失败后每 30 秒重试 只在游戏前台采集
     internal sealed class ThreadLayoutCaptureRequest
     {
-        private enum BaselineState { Pending, CoolingDown, WaitingForReservation, Frozen, Exhausted, Intervened }
+        private enum BaselineState { Pending, CoolingDown, WaitingForReservation, Frozen, Intervened }
         private readonly object gate = new object();
         private readonly Action<string, string, bool> report;
         internal readonly int Pid;
@@ -14,11 +14,10 @@ namespace PaviseApp
         internal readonly string Identity;
         internal readonly FrameLayoutCapture Capture;
         private readonly long createdAt;
-        private const int MaximumAttempts = 2;
         private BaselineState baselineState;
         private bool capturing, canceled, foreground = true, captureForegroundLost, roleReview;
         private long appliedAt, nextBaselineAt, foregroundSince, lastIdentitySnapshot;
-        private int attempts, identityConfirmations;
+        private int attempts, failures, identityConfirmations;
         private long failedReservationVersion;
         private UnifiedThreadCaptureEvidence unifiedBaseline;
         private string pendingFailure;
@@ -77,7 +76,7 @@ namespace PaviseApp
 
         private long NextCaptureDueLocked()
         {
-            if (canceled || capturing || attempts >= MaximumAttempts || !foreground) return long.MaxValue;
+            if (canceled || capturing || !foreground) return long.MaxValue;
             if (appliedAt > 0) return long.MaxValue;
             if (baselineState == BaselineState.Pending)
                 return Math.Max(createdAt + TimeSpan.FromSeconds(StartupSettleSeconds).Ticks, foregroundSince + TimeSpan.FromSeconds(15).Ticks);
@@ -106,8 +105,7 @@ namespace PaviseApp
         {
             get
             {
-                lock (gate) return !capturing && (canceled || attempts >= MaximumAttempts
-                    || baselineState == BaselineState.Exhausted
+                lock (gate) return !capturing && (canceled
                     || baselineState == BaselineState.WaitingForReservation && !ReservationRecoveredLocked()
                     || baselineState == BaselineState.Intervened);
             }
@@ -120,7 +118,7 @@ namespace PaviseApp
 
         internal bool NeedsObserver(long now)
         {
-            // 在途采集即使用完总次数 也必须保活到完成或取消 冷却期不保留 ETW 观察器
+            // 在途采集必须保活到完成或取消 冷却期不保留 ETW 观察器
             lock (gate) return !canceled && foreground && (capturing && !captureForegroundLost
                 || now >= NextCaptureDueLocked() && IdentityReadyLocked(now));
         }
@@ -131,13 +129,14 @@ namespace PaviseApp
         private bool IdentityReadyLocked(long now)
         { return identityConfirmations >= 2 && now >= lastIdentitySnapshot && now - lastIdentitySnapshot <= TimeSpan.FromSeconds(30).Ticks; }
 
-        // 调用方须先证明角色退出并结清旧写入 共享原发现预算 保留前台和进程身份门禁
+        // 调用方须先证明角色退出并结清旧写入 保留前台和进程身份门禁
         internal bool RequestRenderRoleReview(long now)
         {
             lock (gate)
             {
-                if (canceled || capturing || roleReview || attempts >= MaximumAttempts || baselineState == BaselineState.WaitingForReservation) return false;
+                if (canceled || capturing || baselineState == BaselineState.WaitingForReservation) return false;
                 roleReview = true;
+                failures = 0;
                 finalFailureKey = null;
                 appliedAt = 0;
                 unifiedBaseline = null;
@@ -164,7 +163,8 @@ namespace PaviseApp
         internal void Complete(int stage, FrameCoordinationSample sample, long now)
         {
             UnifiedThreadCaptureEvidence evidence;
-            bool changedDuringCapture, reservationUnavailable, recoveringReservation, frozen = false, final;
+            bool changedDuringCapture, reservationUnavailable, recoveringReservation, frozen = false, final, firstFailure = false;
+            int retrySeconds = 0;
 #if PAVISE_SELFTEST
             bool usable;
 #endif
@@ -210,18 +210,20 @@ namespace PaviseApp
                 else if (!frozen)
                 {
                     if (changedDuringCapture) baselineState = BaselineState.Intervened;
-                    else if (attempts >= MaximumAttempts) baselineState = BaselineState.Exhausted;
                     else
                     {
+                        // 采集被取消不算识别失败 照常等下一轮
+                        if (sample == null || sample.Issue != FrameCaptureIssue.Canceled) failures++;
+                        firstFailure = failures == 1 && (sample == null || sample.Issue != FrameCaptureIssue.Canceled);
+                        retrySeconds = 30;
                         baselineState = BaselineState.CoolingDown;
-                        nextBaselineAt = now + TimeSpan.FromSeconds(30).Ticks;
+                        nextBaselineAt = now + TimeSpan.FromSeconds(retrySeconds).Ticks;
                     }
                 }
-                final = frozen || changedDuringCapture || baselineState == BaselineState.Exhausted
-                    || reservationUnavailable && !recoveringReservation;
-                if (frozen) finalFailureKey = null;
+                final = frozen || changedDuringCapture || reservationUnavailable && !recoveringReservation;
+                if (frozen) { finalFailureKey = null; failures = 0; }
                 else if (reservationUnavailable && !changedDuringCapture) finalFailureKey = ReservationOccupiedKey;
-                else if (final && !changedDuringCapture)
+                else if (!changedDuringCapture && (sample == null || sample.Issue != FrameCaptureIssue.Canceled))
                     finalFailureKey = sample == null ? "lib.runtime.capture.failed" : sample.LibraryFailureKey();
                 pendingFailure = final || reservationUnavailable ? null : ShortReason(evidence.FailureReason);
                 completedAttempts = attempts;
@@ -234,13 +236,14 @@ namespace PaviseApp
                         && sample.Relation.Pid == Pid && sample.Relation.Birth == Birth && sample.Relation.LostEvents == 0;
 #endif
             }
-            if (!final || frozen && recoveringReservation) return;
-            string detail = Logger.Text("采集次数=", "captures=") + completedAttempts + "/" + MaximumAttempts + Logger.Text("；基线已冻结=", "; baselineFrozen=") + frozen;
+            // 只记成功 干预 名额失败和第一次识别失败 之后的重试不刷日志
+            if (!final && !firstFailure || frozen && recoveringReservation) return;
+            string detail = Logger.Text("采集次数=", "captures=") + completedAttempts + Logger.Text("；基线已冻结=", "; baselineFrozen=") + frozen;
             detail += Logger.Text("；采集用途=渲染身份", "; capturePurpose=render identity");
             if (reservationUnavailable)
                 detail += Logger.Text("；系统采样名额被占用，本次采集失败", "; system capture slots are occupied, capture failed");
-            else if (!frozen && completedAttempts >= MaximumAttempts)
-                detail += Logger.Text("；采集次数已用完，本阶段停止采集", "; capture attempts exhausted, capture stopped for this phase");
+            else if (firstFailure)
+                detail += Logger.Format("；识别未通过，{0} 秒后重试，之后持续重试直到识别成功", "; identification failed, retrying in {0} s and continuing until it succeeds", retrySeconds);
             if (sample != null)
             {
                 detail += Logger.Text("；丢失事件=", "; lostEvents=") + sample.LostEvents + Logger.Text("；返回码=", "; traceCode=") + sample.TraceCode
@@ -290,13 +293,12 @@ namespace PaviseApp
             {
                 string state = canceled ? Logger.Text("已取消", "canceled") : capturing ? Logger.Text("正在采集角色基线，尚未完成", "capturing role baseline; not yet complete")
                     : baselineState == BaselineState.Pending ? Logger.Text("等待首次基线", "waiting for the first baseline")
-                    : baselineState == BaselineState.CoolingDown ? (roleReview ? Logger.Text("原角色已退出，等待稳定前台后用剩余次数复核新角色", "original role exited; the new role will be reviewed with remaining attempts after a stable foreground")
-                        : Logger.Text("基线未通过，等待稳定前台后使用剩余次数", "baseline failed; waiting for a stable foreground to use remaining attempts"))
+                    : baselineState == BaselineState.CoolingDown ? (roleReview ? Logger.Text("原角色已退出，等待稳定前台后复核新角色", "original role exited; the new role will be reviewed after a stable foreground")
+                        : Logger.Text("基线未通过，等待稳定前台后重试", "baseline failed; retrying after a stable foreground"))
                     : baselineState == BaselineState.WaitingForReservation ? Logger.Text("等待系统采样名额", "waiting for a system capture slot")
                     : baselineState == BaselineState.Frozen ? Logger.Text("有效基线已冻结", "valid baseline frozen")
-                    : baselineState == BaselineState.Exhausted ? Logger.Text("基线未通过，角色采集预算已耗尽", "baseline failed; role capture budget exhausted")
                     : Logger.Text("已施加干预，禁止重建原布局基线", "intervention applied; rebuilding the original layout baseline is not allowed");
-                return Logger.Text("观察阶段=", "observationPhase=") + state + Logger.Text("；角色采集次数=", "; roleCaptures=") + attempts + "/" + MaximumAttempts
+                return Logger.Text("观察阶段=", "observationPhase=") + state + Logger.Text("；角色采集次数=", "; roleCaptures=") + attempts
                     + Logger.Text("；连续身份确认=", "; consecutiveIdentityConfirmations=") + identityConfirmations + "/2"
                     + Logger.Text("；下次采集=", "; nextCapture=") + (NextCaptureDueLocked() == long.MaxValue ? Logger.Text("当前无新增采集", "none scheduled")
                         : Logger.Text("至少等待", "in at least ") + Math.Ceiling(Math.Max(0, NextCaptureDueLocked() - now) / (double)TimeSpan.TicksPerSecond) + Logger.Text("秒", " s"))
