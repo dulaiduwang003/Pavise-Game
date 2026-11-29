@@ -52,9 +52,9 @@ namespace PaviseApp {
             Check(Lang.T("lib.family.suppress") == "Suprimir processos da família"
                 && Lang.T("lib.family.compact") == Lang.T("lib.family.suppress"), "The LoL-only option must use the same Portuguese label in both layouts");
             string affinity = Lang.T("gm.scheduling.detail");
-            Check(affinity.Contains("Um núcleo de renderização") && affinity.Contains("Manual") && !affinity.Contains("Automático")
-                && Lang.TranslateEnglish("Single render core") == "Um núcleo de renderização"
-                && Lang.T("lib.threads.enable.default").Contains("Um núcleo de renderização"),
+            Check(affinity.Contains("Núcleo duplo automático") && affinity.Contains("Manual") && !affinity.Contains("Automático")
+                && Lang.TranslateEnglish("Auto dual core") == "Núcleo duplo automático"
+                && Lang.T("lib.threads.enable.default").Contains("Núcleo duplo automático"),
                 "Render affinity must present exactly the supported Portuguese modes and the new default");
             Check(Lang.DiagnosticLanguage == Lang.Chinese, "PT-BR diagnostics must select canonical Chinese");
             Check(Lang.TranslateEnglish("游戏库：已忽略 ") == "游戏库：已忽略 ", "Chinese diagnostic text must not be translated");

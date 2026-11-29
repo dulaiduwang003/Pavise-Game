@@ -14,8 +14,10 @@ namespace PaviseApp
                 {
                     new[] { "后台治理简化为一个开关。普通后台不再设 CPU 或磁盘速率上限，开启后台治理即可使用重点压制。",
                         "Background governance now has a single switch. Ordinary background processes have no CPU or disk rate caps. Focused suppression works while background governance is enabled." },
-                    new[] { "渲染单核和手动渲染亲和性改用完整采样识别渲染线程，系统采样名额被占用时直接提示，名额恢复后自动补做。",
-                        "Single render core and manual render affinity identify the render thread with full capture again. When system capture slots are taken, the feature reports it and retries once a slot frees up." },
+                    new[] { "自动双核和手动渲染亲和性改用完整采样识别渲染线程，系统采样名额被占用时直接提示，名额恢复后自动补做。",
+                        "Auto dual core and manual render affinity identify the render thread with full capture again. When system capture slots are taken, the feature reports it and retries once a slot frees up." },
+                    new[] { "渲染线程亲和性的渲染单核改为自动双核，自动选两颗最合适的物理核固定渲染线程，已存的设置自动沿用。",
+                        "Render thread affinity replaces Single render core with Auto dual core, which pins the render thread to the two most suitable physical cores. Saved settings carry over." },
                     new[] { "支持识别 Vulkan 和 OpenGL 游戏的渲染线程。",
                         "Render threads in Vulkan and OpenGL games can now be identified." },
                     new[] { "采样期间切出游戏会作废本次采样，回到游戏后重新采集。",

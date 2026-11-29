@@ -54,7 +54,7 @@ namespace PaviseApp {
                 && hypervisor.Contains("Reinicie o computador após aplicar ou restaurar"),
                 "The Portuguese hypervisor option must explain where to adjust it, the side effects and the restart");
             string affinity = features.Split('\n').Single(line => line.Contains("[GmGameSchedulingV1]"));
-            Check(affinity.Contains("Um núcleo de renderização") && affinity.Contains("Manual") && !affinity.Contains("Automático"),
+            Check(affinity.Contains("Núcleo duplo automático") && affinity.Contains("Manual") && !affinity.Contains("Automático"),
                 "Portuguese affinity catalog must list the supported modes");
             Check(affinity.Contains("sessão reservada de rastreamento completo do sistema")
                 && affinity.Contains("Se todas as vagas estiverem ocupadas, a captura recomeça quando a reserva for recuperada"),
@@ -66,9 +66,9 @@ namespace PaviseApp {
             ReleaseNote affinityRelease = ReleaseNotes.Current;
             string[] renderSamplingNotes =
             {
-                "渲染单核和手动渲染亲和性改用完整采样识别渲染线程，系统采样名额被占用时直接提示，名额恢复后自动补做。",
-                "Single render core and manual render affinity identify the render thread with full capture again. When system capture slots are taken, the feature reports it and retries once a slot frees up.",
-                "Os modos Um núcleo de renderização e Manual voltam a identificar a thread de renderização com captura completa. Quando todas as vagas de captura do sistema estão ocupadas, o Pavise avisa e tenta novamente assim que uma vaga é liberada."
+                "自动双核和手动渲染亲和性改用完整采样识别渲染线程，系统采样名额被占用时直接提示，名额恢复后自动补做。",
+                "Auto dual core and manual render affinity identify the render thread with full capture again. When system capture slots are taken, the feature reports it and retries once a slot frees up.",
+                "Os modos Núcleo duplo automático e Manual voltam a identificar a thread de renderização com captura completa. Quando todas as vagas de captura do sistema estão ocupadas, o Pavise avisa e tenta novamente assim que uma vaga é liberada."
             };
             string[] threadBoostSamplingNotes =
             {

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    // 每个游戏单独保存渲染单核或手动选核
+    // 每个游戏单独保存自动双核或手动选核
     // 优先级在深度调优里逐游戏设置 这里没有资源或提优开关
     internal sealed class RenderAffinityDialog : Form
     {
@@ -84,7 +84,7 @@ namespace PaviseApp
             bool priorityOnly = source != null && source.IsUnified && !source.IsOff && !source.IsComparison
                 && (source.IsGamePriority || source.IsDependencyBoost || source.IsRenderStrategy && !source.PinsRenderThread);
             if (initial != null) initial = CriticalThreadRule.ParseForRuntime(initial.Encode());
-            // 缺省选中渲染单核 已存手动规则在拓扑未变时预选原来的 CPU
+            // 缺省选中自动双核 已存手动规则在拓扑未变时预选原来的 CPU
             string stamp = ManualCorePlan.Stamp(all, physical);
             if (initial != null && initial.IsManualPin && initial.Topology == stamp) manualSelection = initial.ManualMask & allowed;
             mode = initial != null && initial.IsManualPin ? ManualMode : SingleCoreMode;
@@ -232,7 +232,7 @@ namespace PaviseApp
         private static string ChoiceSummary(bool manual)
         {
             return manual ? T("渲染线程固定到你选的 CPU 上", "Pin the render thread to the CPUs you choose")
-                : T("渲染线程固定到最合适的一颗核", "Pin the render thread to the best core");
+                : T("渲染线程固定到最合适的两颗核", "Pin the render thread to the two best cores");
         }
 
         private static string CompactStrategyHint(bool manual)
@@ -249,7 +249,7 @@ namespace PaviseApp
             return T("可选", "Available");
         }
 
-        // 推荐一颗核 和渲染单核同样的偏好 先首选范围（X3D 取大缓存组）和性能核 再避开 CPU 0 所在核
+        // 推荐一颗核 和自动双核同样的偏好 先首选范围（X3D 取大缓存组）和性能核 再避开 CPU 0 所在核
         // 只在可用范围里挑 选中这颗核里可用的全部逻辑 CPU 核心调度去掉了超线程时就只选剩下的那个线程
         private ulong SuggestedCore()
         {
@@ -549,7 +549,7 @@ namespace PaviseApp
                     T("使用限制", "Limits"), T("换处理器或改游戏核心范围后需重选", "Choose again after changing the CPU or the game's range") };
                 return new string[] {
                     T("适用情况", "Use case"), T("渲染线程频繁换核", "The render thread migrates frequently"),
-                    T("调整内容", "Changes"), T("固定到最合适的一颗物理核", "Pins it to the most suitable physical core"),
+                    T("调整内容", "Changes"), T("固定到最合适的两颗物理核", "Pins it to the two most suitable physical cores"),
                     T("使用限制", "Limits"), T("可开启整核避让", "Supports whole-core avoidance") };
             }
 
@@ -769,7 +769,7 @@ namespace PaviseApp
                 return manual;
             }
             CriticalThreadRule rule = CriticalThreadRule.UnifiedStrategy(SchedulingStrategy.RenderCore, avoid);
-            // 渲染单核开启整核避让时先核对容量
+            // 自动双核开启整核避让时先核对容量
             if (rule.ClearCore) failure = scopeError ?? rule.ClearCoreCapacityError(all, physical, allowed, reserved, trusted);
             return rule;
         }

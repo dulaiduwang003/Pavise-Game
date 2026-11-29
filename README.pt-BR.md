@@ -37,7 +37,7 @@ Na Biblioteca, o **Ajuste avançado** oferece a supressão do anti-cheat ACE por
 | Recurso | Descrição |
 | --- | --- |
 | **Aumento de prioridade das threads do jogo** | Controle por jogo no Ajuste avançado da Biblioteca, ativado por padrão. O Pavise reserva uma sessão de rastreamento do Windows ao iniciar quando algum jogo pode usar o recurso. A coleta leve identifica a thread de apresentação de quadros enquanto o jogo está em primeiro plano. Após uma interrupção, a coleta é retomada quando o jogo volta ao primeiro plano e permanece nele por 5 segundos. |
-| **Afinidade da thread de renderização** | Controle por jogo no Ajuste avançado da Biblioteca, desativado por padrão. Ao ativar, o Pavise pede confirmação e usa o modo salvo. Se não houver um modo salvo compatível, seleciona Um núcleo de renderização. Os dois modos permitem preservar o núcleo físico inteiro. |
+| **Afinidade da thread de renderização** | Controle por jogo no Ajuste avançado da Biblioteca, desativado por padrão. Ao ativar, o Pavise pede confirmação e usa o modo salvo. Se não houver um modo salvo compatível, seleciona Núcleo duplo automático. Os dois modos permitem preservar o núcleo físico inteiro. |
 | **Suprimir processos da família (LoL)** | Adicione League of Legends.exe à Biblioteca e entre em uma partida para o Pavise observar a renderização. Após a ativação, os aplicativos relacionados e inicializadores elegíveis seguem as regras comuns de segundo plano durante as partidas e são restaurados ao final. A proteção do jogo, da lista de permissões e da plataforma continua valendo. |
 | **Disfarce da GPU** | Na página Ambiente, escolha o modelo da GPU na lista para alterar no Windows os nomes das GPUs PCI dedicadas compatíveis. Os modelos dependem do fabricante da GPU e do tipo de dispositivo. GPUs Intel dedicadas usam nomes da NVIDIA. Notebooks e consoles portáteis usam modelos de notebook. Desktops e dispositivos de tipo desconhecido usam modelos de desktop. O cartão mostra o nome original e o nome visível de cada GPU. Todos os aplicativos veem os novos nomes. Confirme para reiniciar os drivers de vídeo ao trocar de modelo ou escolher Sem disfarce para restaurar os nomes originais. A seleção fica desativada durante a preparação ou execução de um jogo. Se a alteração estiver pendente, use Tentar novamente, exceto quando o Windows exigir a reinicialização do PC. Uma atualização do driver pode restaurar os nomes originais. |
 
@@ -45,10 +45,10 @@ Na Biblioteca, o **Ajuste avançado** oferece a supressão do anti-cheat ACE por
 
 | Modo | O que faz |
 | --- | --- |
-| **Um núcleo de renderização** | Fixa a thread de renderização no núcleo físico mais adequado. |
+| **Núcleo duplo automático** | Fixa a thread de renderização nos dois núcleos físicos mais adequados (quatro processadores lógicos com SMT). Com menos de três núcleos físicos disponíveis, nada é fixado. |
 | **Manual** | Fixa a thread de renderização em um a quatro processadores lógicos escolhidos na grade de CPUs. Se a topologia ou a faixa de CPUs do jogo mudar, refaça a seleção. |
 
-Os dois modos identificam a thread de renderização com amostragem leve dos eventos de apresentação de quadros. O modo Um núcleo de renderização dá prioridade aos núcleos de desempenho e depois aos preferidos pelo Windows (nos processadores X3D, ao grupo com mais cache L3). Em caso de empate, evita a CPU 0 e escolhe o núcleo de menor número.
+Os dois modos identificam a thread de renderização com amostragem leve dos eventos de apresentação de quadros. O modo Núcleo duplo automático dá prioridade aos núcleos de desempenho e depois aos preferidos pelo Windows (nos processadores X3D, ao grupo com mais cache L3). Em caso de empate, evita a CPU 0 e escolhe os núcleos de menor número, dois no total.
 
 Cada etapa de uma sessão de jogo gerenciada permite até duas coletas de cerca de 3,2 segundos. Se a sessão de coleta falhar ao iniciar antes de registrar qualquer evento, o Pavise tenta novamente até três vezes, aguardando 30, 60 e 120 segundos entre as tentativas, sem usar o limite de coletas. Alternar para fora da janela do jogo, sair da partida ou desativar a afinidade cancela as novas tentativas pendentes.
 
@@ -59,7 +59,8 @@ As configurações valem na próxima partida. Desativar a opção ou sair do jog
 > **O Pavise é gratuito e de código aberto, existe somente para Windows, e você pode continuar usando a versão que preferir. O único site oficial é https://pavise.club/. Sites falsos como pavise.com.cn estão distribuindo cópias piratas com malware. Não baixe nada deles e cuidado com o trojan Silver Fox. Se o uso da CPU ficar em 100% enquanto o Pavise estiver em execução, faça imediatamente uma verificação antivírus completa.**
 
 - O controle em segundo plano agora tem um único interruptor. Processos comuns em segundo plano ficam sem limites de CPU ou disco. O controle reforçado funciona quando o controle em segundo plano está ativo.
-- Os modos Um núcleo de renderização e Manual voltam a identificar a thread de renderização com captura completa. Quando todas as vagas de captura do sistema estão ocupadas, o Pavise avisa e tenta novamente assim que uma vaga é liberada.
+- Os modos Núcleo duplo automático e Manual voltam a identificar a thread de renderização com captura completa. Quando todas as vagas de captura do sistema estão ocupadas, o Pavise avisa e tenta novamente assim que uma vaga é liberada.
+- A afinidade da thread de renderização troca Um núcleo de renderização por Núcleo duplo automático, que fixa a thread nos dois núcleos físicos mais adequados. As configurações salvas são mantidas.
 - O Pavise agora identifica threads de renderização em jogos Vulkan e OpenGL.
 - Ao sair da janela do jogo durante a amostragem, o Pavise descarta a amostra e inicia uma nova coleta quando você volta.
 - A afinidade da thread de renderização tenta a identificação novamente a cada 30 segundos até conseguir, e sair da janela do jogo não consome mais as tentativas de identificação do aumento de prioridade das threads.

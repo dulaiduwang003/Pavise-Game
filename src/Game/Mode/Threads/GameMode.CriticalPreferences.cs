@@ -84,7 +84,7 @@ namespace PaviseApp
                 return rule.Topology == ManualCorePlan.Stamp(all, physical) && (rule.ManualMask & allowed) == rule.ManualMask
                     && RenderTargetShapeError(rule, rule.ManualMask) == null ? rule.ManualMask : 0;
             string reason;
-            return ChooseSingleRenderCore(allowed, physical, out reason);
+            return ChooseDualRenderCores(allowed, physical, out reason);
         }
 
         private void CaptureSessionCorePreferencesLocked(GameProfile profile, PolicySnapshot policy)

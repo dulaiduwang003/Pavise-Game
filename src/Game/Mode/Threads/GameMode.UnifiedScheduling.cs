@@ -252,7 +252,7 @@ namespace PaviseApp
                     NoteSchedulingEvidence(source, baseline);
                     phase.Evidence = reason + Logger.Text("；", "; ") + (source.Rule.IsManualPin
                         ? Logger.Text("手动亲和性：按所选逻辑 CPU 调整渲染线程的核心范围", "Manual affinity adjusts the render thread's CPU range to the selected logical processors")
-                        : Logger.Text("渲染单核：按物理核选择结果调整渲染线程的核心范围", "Single render core adjusts the render thread's CPU range based on physical-core selection"));
+                        : Logger.Text("自动双核：按选出的两颗物理核调整渲染线程的核心范围", "Auto dual core adjusts the render thread's CPU range to the two chosen physical cores"));
                     PrepareRenderAffinity(source, phase);
                     if (!string.IsNullOrEmpty(phase.AffinityNote)) phase.Evidence += Logger.Text("；", "; ") + phase.AffinityNote;
                     phase.ObservationOnly = phase.RenderTarget == 0;
@@ -424,22 +424,22 @@ namespace PaviseApp
 
         private static string StrategyName(CriticalThreadRule rule)
         {
-            string name = rule.IsManualPin ? Logger.Text("手动亲和性", "Manual affinity") : Logger.Text("渲染单核", "Single render core");
+            string name = rule.IsManualPin ? Logger.Text("手动亲和性", "Manual affinity") : Logger.Text("自动双核", "Auto dual core");
             return name + (rule.ClearCore ? Logger.Text("+整核避让", "+whole-core avoidance") : "");
         }
 
-        private static ulong ChooseSingleRenderCore(ulong allowed, ulong[] physical, out string reason)
-        { return RenderIsolationPlan.Choose(allowed, physical, CpuTopology.PerfMask, CpuTopology.CriticalPlacementPreferredMask, out reason); }
+        private static ulong ChooseDualRenderCores(ulong allowed, ulong[] physical, out string reason)
+        { return RenderIsolationPlan.ChooseDual(allowed, physical, CpuTopology.PerfMask, CpuTopology.CriticalPlacementPreferredMask, out reason); }
 
-        // 固定目标的位数 只有手动可以是多个逻辑 CPU 而且是 1 到 4 个 渲染单核选出来的必须是单个 CPU
-        // 硬绑定计划本身接受多位候选 这里把住只有手动多选才会交出多位目标 返回空表示合规
+        // 固定目标的位数 手动是 1 到 4 个逻辑 CPU 自动双核是两颗物理核的 2 到 4 个逻辑 CPU 返回空表示合规
         private static string RenderTargetShapeError(CriticalThreadRule rule, ulong target)
         {
             int count = AutoCores.CountBits(target);
             if (rule.IsManualPin)
                 return count >= 1 && count <= CriticalThreadRule.MaximumIsolated ? null
                     : Logger.Text("手动所选 CPU 有 ", "Manual selection has ") + count + Logger.Text(" 个，只支持 1 到 ", " CPUs; only 1 to ") + CriticalThreadRule.MaximumIsolated + Logger.Text(" 个", " are supported");
-            return count == 1 ? null : Logger.Text("渲染单核选出的目标不是单个 CPU（0x", "the render single-core target is not a single CPU (0x") + target.ToString("X") + Logger.Text("）", ")");
+            return count >= 2 && count <= CriticalThreadRule.MaximumIsolated ? null
+                : Logger.Text("自动双核选出的目标不是两颗物理核（0x", "the auto dual core target is not two physical cores (0x") + target.ToString("X") + Logger.Text("）", ")");
         }
 
         // 开始观察前只核验固定条件 实时进程范围和核心占用留到准入时核验
@@ -462,7 +462,7 @@ namespace PaviseApp
                 : null;
         }
 
-        // 渲染单核与手动的选核 渲染单核选一颗最合适的物理核 手动核验所选 CPU 仍在游戏范围内
+        // 自动双核与手动的选核 自动双核选两颗最合适的物理核 手动核验所选 CPU 仍在游戏范围内
         // 只在准入时选一次 选不出就本局不放置 原因写进 AffinityNote
         private void PrepareRenderAffinity(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
         {
@@ -498,7 +498,7 @@ namespace PaviseApp
             }
             else
             {
-                target = ChooseSingleRenderCore(allowed, physical, out reason);
+                target = ChooseDualRenderCores(allowed, physical, out reason);
                 if (target == 0)
                 { phase.AffinityNote = Logger.Text("未选出可用核心（", "No usable core chosen (") + reason + Logger.Text("），", "), ") + skipped; return; }
                 string shape = RenderTargetShapeError(source.Rule, target);

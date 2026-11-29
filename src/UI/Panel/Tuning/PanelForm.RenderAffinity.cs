@@ -71,7 +71,7 @@ namespace PaviseApp
             if (conflict == null)
                 return RecordSchedulingSave(profile.Id, PolicyCatalog.KeyAutoCores,
                     gameMode.SaveCoreConfiguration(profile.Id, expectedPlan, expectedRule, expectedEnabled, plan, enabled, initial, null, false, null, switchDraft));
-            string explanation = ThreadUi("新核心范围和渲染线程亲和性已选的 CPU 冲突。请在下面重新选核、改为渲染单核，或关闭渲染线程亲和性后保存。\n", "The new CPU range conflicts with the CPUs chosen for render thread affinity. Choose other CPUs below, switch to Single render core, or turn render thread affinity off to save.\n") + Lang.T(conflict);
+            string explanation = ThreadUi("新核心范围和渲染线程亲和性已选的 CPU 冲突。请在下面重新选核、改为自动双核，或关闭渲染线程亲和性后保存。\n", "The new CPU range conflicts with the CPUs chosen for render thread affinity. Choose other CPUs below, switch to Auto dual core, or turn render thread affinity off to save.\n") + Lang.T(conflict);
             using (var dialog = new RenderAffinityDialog(draft, initial, (rule, resource) =>
                 RecordSchedulingSave(profile.Id, PolicyCatalog.KeyAutoCores,
                     gameMode.SaveCoreConfiguration(profile.Id, expectedPlan, expectedRule, expectedEnabled, plan, enabled, rule,

@@ -114,7 +114,7 @@ namespace PaviseApp
             {
                 case "PerformancePreset": return F(key, T("运行模式"), T("选择智能/竞技，改变后台治理；托管参数相同"), T("按切屏需求和后台争用选择，不会自动打开所有功能"));
                 case "GmSuppress": return F(key, T("后台治理"), CatalogText("background.governance.ai.purpose"), CatalogText("background.governance.ai.scene"));
-                case PolicyCatalog.KeyGameScheduling: return F(key, T("渲染线程亲和性"), T("逐游戏开关，默认关。渲染单核和手动通过预留的系统采样会话完整识别渲染线程，名额被占用时等待预留恢复后重新采集。渲染单核将渲染线程固定在一颗物理核上，优先性能核、系统首选核（X3D 优先大三级缓存组），同等条件避开 CPU 0，再按编号选核。手动固定在所选的一到四个逻辑 CPU 上，拓扑变化后需重选。两种模式都可开启整核避让。优先级由深度调优的独立开关管理。"), T("CPU瓶颈、1% low偏低时对照；整核避让可能拖慢极度依赖多线程的游戏；保存下局生效，关闭立即撤回，关闭/退局/程序退出恢复本方修改并保留外部后续改动；效果因游戏而异"));
+                case PolicyCatalog.KeyGameScheduling: return F(key, T("渲染线程亲和性"), T("逐游戏开关，默认关。自动双核和手动通过预留的系统采样会话完整识别渲染线程，名额被占用时等待预留恢复后重新采集。自动双核将渲染线程固定在两颗物理核上，按性能核、系统首选核（X3D 优先大三级缓存组）的顺序选核，同等条件避开 CPU 0，再按编号选核；可用物理核不足三颗时不固定。手动固定在所选的一到四个逻辑 CPU 上，拓扑变化后需重选。两种模式都可开启整核避让。优先级由深度调优的独立开关管理。"), T("CPU瓶颈、1% low偏低时对照；整核避让可能拖慢极度依赖多线程的游戏；保存下局生效，关闭立即撤回，关闭/退局/程序退出恢复本方修改并保留外部后续改动；效果因游戏而异"));
                 case "GameFamilyBackground": return F(key, CatalogText("lib.family.suppress"), T("仅在英雄联盟对局中生效。符合条件的关联后台和本局启动链纳入普通后台治理，不收核，退局恢复。游戏渲染进程及其子进程、白名单和 Steam 平台保护仍生效。"), T("游戏库入口须为 League of Legends.exe，且已观测渲染。开启前需确认，可能影响加载、聊天或大厅。"));
                 case "GameDisableFullscreenOptimizationsV1": return F(key, T("逐游戏禁用全屏优化"), T("设置所选游戏的Windows全屏优化兼容标志"), T("排查显示或切屏问题；可能回退，下次启动游戏生效"));
                 case PolicyCatalog.KeyGameControlFlowGuard: return F(key, T("逐游戏关闭CFG"), T("按完整路径为所选游戏关闭Windows控制流防护（CFG）"), T("CPU瓶颈时可能略降开销；降低该游戏的漏洞防护，部分反作弊可能拒绝启动；下次启动游戏生效"));
@@ -190,7 +190,7 @@ namespace PaviseApp
                 F("GameLibrary", T("游戏库/自动入库/忽略名单"), T("添加程序/运行目标（含最小化/托盘游戏）、平台扫描/自动收录、搜索、重命名、换/还原封面、移除/撤销忽略；卡片深度调优含核心范围、渲染线程调度、ReBAR、全屏优化、CFG；英雄联盟卡片另有压制家族进程"), T("识别游戏；自动收录默认关闭，移除后防重复收录；入库仅待检测；入场须连续两窗有画面提交且GPU 3D≥3%，或≥10%且家族最高，无GPU数据不入场；强制接管除外，以前已确认渲染且文件未变的登记exe启动即入场，入场后低负载不退；已确认进程不被启动器改写；登记启动器仍切到渲染进程")),
                 F("GameForceTrigger", T("逐游戏强制接管"), T("对有明确EXE的游戏开启（需确认），该EXE进程存在即保持游戏会话"), T("正常识别失败时使用；误用于普通程序会错误触发游戏策略")),
                 F("GameCoreIsolation", T("逐游戏核心隔离/核心选择"), T("后台避让游戏整颗物理核；按全部/P核/E核/CCD(含缓存)/无SMT/补全SMT快捷选核；手动范围优先于游戏自设的线程分配，照常绑定并记录接管线程数；落核停止区分访问被拒、恢复未结清与读回不符，保留原始阶段和错误码，不凭权限失败断言反作弊拦截"), T("有备用核且拓扑/分配可靠；范围过小可能回退，不隔离中断")),
-                F("GameCriticalThreadHardRuleV1", T("逐游戏亲和性模式"), T("窗口可选渲染单核或手动。没有有效的已存模式时，开启后使用渲染单核。旧自动模式和多核协同按关闭处理。两种模式均可开启整核避让，手动可在 CPU 格子里选一到四个逻辑 CPU。旧专核强化按渲染单核加整核避让运行。只调优先级的旧方案、对照和温和提优按关闭处理。"), T("选核遵守游戏核心范围；整核避让后其他线程至少留两颗物理核；编辑下局生效，关闭立即恢复")),
+                F("GameCriticalThreadHardRuleV1", T("逐游戏亲和性模式"), T("窗口可选自动双核或手动。没有有效的已存模式时，开启后使用自动双核。旧自动模式和多核协同按关闭处理。两种模式均可开启整核避让，手动可在 CPU 格子里选一到四个逻辑 CPU。旧专核强化按自动双核加整核避让运行。只调优先级的旧方案、对照和温和提优按关闭处理。"), T("选核遵守游戏核心范围；整核避让后其他线程至少留两颗物理核；编辑下局生效，关闭立即恢复")),
                 F("LolColumnEnabled", T("英雄联盟专属卡片"), T("游戏库有LoL时卡片自动启用，提供借壳启动与对局真无头两个开关"), T("需核验LOL/客户端身份；受客户端版本影响")),
                 F("LolColumnCleanupEnabled", T("LoL借壳启动"), T("正常登录后LCU确认大厅可用，精确结束WeGame、Cross及腾讯附加进程；不注入、不改内存、不碰游戏文件；立即净化可手动执行（需LCU就绪）"), T("平台附属持续占用；WeGame社交/助手暂不可用")),
                 F("LolColumnHeadlessEnabled", T("LoL对局真无头"), T("进入对局后用LCU原生接口关闭大厅界面，对局结束由守护链拉起；大厅反复重生达上限本局熔断恢复；恢复界面可手动拉起"), T("大厅占CPU/GPU；需可靠客户端接口")),
@@ -392,7 +392,7 @@ namespace PaviseApp
             CriticalThreadRule effective = CriticalThreadRule.ParseForRuntime(rule.Encode());
             if (effective == null || effective.IsOff) return T("关闭");
             if (effective.IsManualPin) return T("手动·CPU") + CpuTopology.DescribeRanges(effective.ManualMask) + (effective.ClearCore ? T("·整核避让") : "");
-            return T("渲染单核") + (effective.ClearCore ? T("·整核避让") : "");
+            return T("自动双核") + (effective.ClearCore ? T("·整核避让") : "");
         }
 
         private static string SafeName(string value)

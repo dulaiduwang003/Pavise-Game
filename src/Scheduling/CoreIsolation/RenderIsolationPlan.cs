@@ -36,6 +36,24 @@ namespace PaviseApp
                 .ThenBy(cpu => (cpu & 1UL) != 0).ThenBy(cpu => cpu).First();
         }
 
+        // 自动双核 按 Choose 的顺序取前两颗物理核 返回这两颗核在授权范围内的全部逻辑 CPU
+        // 可用物理核不足三颗时不固定 否则渲染线程等于占满全部核心
+        internal static ulong ChooseDual(ulong allowed, ulong[] physicalCores, ulong performanceMask, ulong favoredMask, out string reason)
+        {
+            if (Choose(allowed, physicalCores, performanceMask, favoredMask, out reason) == 0) return 0;
+            List<ulong> cores = physicalCores.Where(core => (core & allowed) != 0)
+                .OrderByDescending(core => performanceMask != 0 && (core & performanceMask) != 0)
+                .ThenByDescending(core => favoredMask != 0 && (core & favoredMask) != 0)
+                .ThenBy(core => (core & 1UL) != 0)
+                .ThenBy(core => core).ToList();
+            if (cores.Count < 3)
+            {
+                reason = Logger.Text("可用物理核不足三颗，留不出两颗给渲染线程", "fewer than three usable physical cores; two cannot be set aside for the render thread");
+                return 0;
+            }
+            return (cores[0] | cores[1]) & allowed;
+        }
+
         // 清核后须至少剩两颗物理核 容量不足时仅保留固定与提优
         internal static bool LeavesRoomForOthers(ulong allowed, ulong[] physicalCores, ulong reservedCores)
         {

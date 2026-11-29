@@ -284,7 +284,7 @@ namespace PaviseApp
             if (rule.IsComparison || rule.IsRetiredStrategy || rule.IsOrchestration) return UnifiedOff();
             // 只调优先级的旧方案（游戏优先 渲染优先 依赖协同）没有放置内容 运行副本关闭
             if (rule.IsGamePriority || rule.IsDependencyBoost || rule.IsRenderStrategy && !rule.PinsRenderThread) return UnifiedOff();
-            // 旧的专核强化按渲染单核加整核避让运行
+            // 旧的专核强化按自动双核加整核避让运行
             if (rule.IsTimeCriticalRender) return UnifiedStrategy(SchedulingStrategy.RenderCore, true);
             // 手动规则原样运行 运行时再按当前拓扑和游戏范围核验
             return rule;
@@ -542,7 +542,8 @@ namespace PaviseApp
             if (!topologyTrusted || physical == null || physical.Length == 0 || all == 0)
                 return PerformancePolicy.Text("处理器拓扑不可验证，暂不能打开清核", "CPU topology could not be verified; clear core is unavailable");
             ulong usable = allowed & ~AutoCores.WholeCores(reserved, physical);
-            if (physical.Count(core => (core & usable) != 0) < 3)
+            // 自动双核占两颗 手动按一颗算 其他线程都至少留两颗
+            if (physical.Count(core => (core & usable) != 0) < (IsManualPin ? 3 : 4))
                 return PerformancePolicy.Text("清核后其他线程至少需要两颗物理核，请扩大游戏核心范围或关闭清核",
                     "Clearing a core leaves fewer than two physical cores for other threads; widen the game's CPU range or turn clear core off");
             return null;
