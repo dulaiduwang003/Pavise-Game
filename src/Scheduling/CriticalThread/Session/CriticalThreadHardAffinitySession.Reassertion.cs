@@ -30,7 +30,7 @@ namespace PaviseApp
         {
             internal HardThreadReceipt Row;
             internal HardThreadObserved Observed;
-            internal bool Owned, Started, Verified, ExitedWorker;
+            internal bool Owned, Started, Verified, ExitedWorker, ReleasedObservation;
             internal string Failure;
         }
 
@@ -53,6 +53,11 @@ namespace PaviseApp
                         || !plan.Target.Same(gate.Target)
                         || (Status != HardThreadStatus.Applied && Status != HardThreadStatus.AppliedCandidates && Status != HardThreadStatus.CoveragePending))
                         return RuntimePending(Logger.Text("没有可维护的原线程绑定", "no original thread binding to maintain"));
+                    if (independentRenderPlacement)
+                    {
+                        ResolveOrdinaryWorkerWrite(nowTicks);
+                        if (workerCommit != null) return RuntimePending(WorkerRecoveryDetail);
+                    }
                     if (!ResolveWorkerReclamation(nowTicks)) return RuntimePending(workerReclamationDetail);
                     if (plan.RequireWorkerCoverage)
                     {
@@ -64,20 +69,28 @@ namespace PaviseApp
                     ReclaimExitedWorkers(nowTicks);
                     if (workerReclamationPending) return RuntimePending(workerReclamationDetail);
                     var identities = new HashSet<string>(StringComparer.Ordinal);
+                    RuntimeMaskFact renderer = null;
                     foreach (HardThreadReceipt row in journal.Rows)
                     {
                         if (row.Terminal) continue;
+                        WorkerWrite recovering = workerWrite;
+                        if (recovering != null && row.Thread.Key == recovering.Thread.Key) continue;
                         if (!RuntimeReceiptValid(row, true) || !identities.Add(row.Thread.Key))
                             return RuntimePending(Logger.Text("运行期持久收据尚未结清或身份不符", "runtime durable receipt not settled or identity mismatch"));
                         bool exited = exitedClearWorkers.Contains(row.Thread.Key);
-                        facts.Add(new RuntimeMaskFact { Row = row, Owned = true, ExitedWorker = exited, Verified = exited });
+                        var fact = new RuntimeMaskFact { Row = row, Owned = true, ExitedWorker = exited, Verified = exited };
+                        if (independentRenderPlacement && plan.IsCandidate(row.Thread)) renderer = fact;
+                        else facts.Add(fact);
                     }
                     foreach (HardThreadReceipt row in UnchangedPlacements())
                     {
                         if (!RuntimeReceiptValid(row, false) || !identities.Add(row.Thread.Key))
                             return RuntimePending(Logger.Text("运行期只读覆盖身份不符", "runtime read-only coverage identity mismatch"));
-                        facts.Add(new RuntimeMaskFact { Row = row });
+                        var fact = new RuntimeMaskFact { Row = row };
+                        if (independentRenderPlacement && plan.IsCandidate(row.Thread)) renderer = fact;
+                        else facts.Add(fact);
                     }
+                    if (renderer != null) facts.Insert(0, renderer);
                     if (facts.Count == 0 || facts.Count > 512) return RuntimePending(Logger.Text("没有已接管的冻结线程范围", "no taken-over frozen thread scope"));
                     foreach (HardThreadChoice choice in plan.Choices)
                         if (!identities.Contains(choice.Thread.Key)) return RuntimePending(Logger.Text("原角色收据缺失；不替换线程身份", "original role receipt missing; thread identity not replaced"));
@@ -92,7 +105,7 @@ namespace PaviseApp
                         runtimeThreadHasExited = true;
                         return RuntimePending(Logger.Text("原游戏进程已退出；不写入复用的PID", "original game process exited; reused PID not written"));
                     }
-                    if (!RuntimeScopeKnown(scope)) return RuntimePending(Logger.Text("原进程范围、处理器组或CPU Sets尚未核验；保留原收据", "original process scope, processor group or CPU Sets not yet verified; original receipt retained"));
+                    if (!RuntimeScopeKnown(scope)) return RuntimeScopePending(scope, Logger.Text("原进程范围、处理器组或CPU Sets尚未核验；保留原收据", "original process scope, processor group or CPU Sets not yet verified; original receipt retained"));
                     IHardThreadPlacementBatch batch = null;
                     try
                     {
@@ -107,19 +120,27 @@ namespace PaviseApp
                         foreach (RuntimeMaskFact fact in facts)
                         {
                             if (!fact.Started) continue;
-                            fact.Observed = reads == null ? native.ReadThread(fact.Row.Thread) : reads.ReadPlacement(fact.Row.Thread);
+                            try { fact.Observed = reads == null ? native.ReadThread(fact.Row.Thread) : reads.ReadPlacement(fact.Row.Thread); }
+                            catch (Exception error)
+                            {
+                                if (!IsIndependentOrdinaryWorker(fact.Row.Thread) || error is ObjectDisposedException) throw;
+                                fact.Failure = error.Message + ThreadFact(fact.Row.Thread, null);
+                            }
                         }
                         if (batch != null) batch.Complete();
                     }
                     finally { if (batch != null) batch.Dispose(); }
-                    if (!RuntimeScopeKnown(ReadWriteScope()))
-                        return RuntimePending(Logger.Text("批次结束时进程范围无法确认；保留原收据", "process scope could not be confirmed at batch end; original receipt retained"));
+                    scope = ReadWriteScope();
+                    if (!RuntimeScopeKnown(scope)) return RuntimeScopePending(scope, Logger.Text("批次结束时进程范围无法确认；保留原收据", "process scope could not be confirmed at batch end; original receipt retained"));
                     RequireForwardAuthority();
                     int corrected = 0, retired = 0;
+                    bool releasedObservations = false;
+                    bool ordinaryCorrectionAttempted = false;
                     foreach (RuntimeMaskFact fact in facts)
                     {
                         if (!fact.Started) continue;
                         HardThreadReceipt row = fact.Row;
+                        if (fact.Failure != null) continue;
                         HardThreadObserved observed = fact.Observed;
                         if (observed != null && observed.Read == HardThreadRead.Gone)
                         {
@@ -149,10 +170,36 @@ namespace PaviseApp
                             Forget(row.Thread);
                             if (!fact.Owned)
                             {
+                                if (IsIndependentOrdinaryWorker(row.Thread))
+                                {
+                                    if ((observed.Mask & ~plan.Workers) == 0)
+                                    {
+                                        RememberUnchanged(row.Thread, observed);
+                                        fact.Verified = true;
+                                        continue;
+                                    }
+                                    // 只读覆盖没有写入归属。让下次清核按实时原掩码重新准入。
+                                    ForgetUnchanged(row.Thread);
+                                    fact.ReleasedObservation = true;
+                                    releasedObservations = true;
+                                }
                                 fact.Failure = Logger.Text("只读范围需要首次写入归属；等待有限准入，不在运行期无限重试", "read-only scope needs first-write ownership; waiting for bounded admission, no unbounded runtime retries") + ThreadFact(row.Thread, observed);
                                 continue;
                             }
-                            failure = CorrectRuntimeOwned(row, observed);
+                            bool ordinaryWorker = IsIndependentOrdinaryWorker(row.Thread);
+                            if (ordinaryWorker && !VerifyRuntimeRendererForWorkers(renderer))
+                            {
+                                fact.Failure = Logger.Text("本轮渲染线程绑定尚未核验，暂缓普通线程纠偏", "ordinary thread correction awaits verification of the render placement in this audit");
+                                continue;
+                            }
+                            bool attempted = false;
+                            try { failure = CorrectRuntimeOwned(row, observed, out attempted); }
+                            catch (Exception error)
+                            {
+                                if (!ordinaryWorker || error is ObjectDisposedException || error is HardThreadOperationException) throw;
+                                failure = error.Message;
+                            }
+                            if (ordinaryWorker && attempted) ordinaryCorrectionAttempted = true;
                             if (failure != null)
                             {
                                 fact.Failure = failure + ThreadFact(row.Thread, observed);
@@ -163,9 +210,11 @@ namespace PaviseApp
                         Confirm(row);
                         fact.Verified = true;
                     }
+                    if (ordinaryCorrectionAttempted) VerifyRuntimeRendererForWorkers(renderer);
                     RequireForwardAuthority();
                     ReclaimExitedWorkers(nowTicks);
                     if (workerReclamationPending) return RuntimePending(workerReclamationDetail);
+                    if (retired != 0 || releasedObservations) PruneTransientReads();
                     if (corrected > 0) LastReassertion = "运行期已纠正原线程范围；线程数=" + corrected + "；原始恢复值未改写";
                     var failures = new List<string>();
                     foreach (RuntimeMaskFact fact in facts)
@@ -179,13 +228,13 @@ namespace PaviseApp
                         + (retired == 0 ? "" : Logger.Text("；本轮已确认退出工作成员=", "; exitedWorkers=") + retired)
                         + (workerReclamationDetail.Length == 0 ? "" : Logger.Text("；", "; ") + workerReclamationDetail);
                     lastFailureKind = HardThreadFailureKind.None;
-                    if (retired != 0 && !workerReclamationPending) PruneTransientReads();
                     return true;
                 }
             }
             catch (ObjectDisposedException) { throw; }
             catch (Exception error)
             {
+                ForgetIndependentRenderer();
                 foreach (RuntimeMaskFact fact in facts) if (fact.Started) { fact.Verified = false; Forget(fact.Row.Thread); }
                 return RuntimePending(Logger.Text("运行期原线程核验暂停：", "runtime original-thread verification paused: ") + error.GetType().Name + Logger.Text("：", ": ") + error.Message);
             }
@@ -198,8 +247,8 @@ namespace PaviseApp
                         if (!fact.Verified) Forget(fact.Row.Thread);
                         runtimeMaskPolicy.Complete(fact.Row.Thread.Key, nowTicks, fact.Verified);
                     }
-                    if (fact.ExitedWorker && !exitedClearWorkers.Contains(fact.Row.Thread.Key))
-                        runtimeMaskPolicy.ForgetExited(fact.Row.Thread.Key);
+                    if (fact.ReleasedObservation || (fact.ExitedWorker && !exitedClearWorkers.Contains(fact.Row.Thread.Key)))
+                        runtimeMaskPolicy.ForgetUncontrolled(fact.Row.Thread.Key);
                 }
                 Volatile.Write(ref runtimeMaskRunning, 0);
             }
@@ -299,7 +348,7 @@ namespace PaviseApp
                 Forget(thread);
                 ForgetUnchanged(thread);
                 exitedClearWorkers.Remove(thread.Key);
-                runtimeMaskPolicy.ForgetExited(thread.Key);
+                runtimeMaskPolicy.ForgetUncontrolled(thread.Key);
             }
             workerReclamation = null;
             workerReclamationPending = false;
@@ -338,6 +387,15 @@ namespace PaviseApp
             return false;
         }
 
+        private bool VerifyRuntimeRendererForWorkers(RuntimeMaskFact renderer)
+        {
+            if (renderer == null || !renderer.Verified) return false;
+            if (VerifyRenderForWorkers()) return true;
+            renderer.Verified = false;
+            renderer.Failure = LastRuntimeDetail;
+            return false;
+        }
+
         private bool RuntimeReceiptValid(HardThreadReceipt row, bool owned)
         {
             return row != null && row.Thread != null && row.Phase == HardThreadPhase.Applied && row.PreviousKnown
@@ -347,8 +405,9 @@ namespace PaviseApp
                 && (!owned || journal.Revision > 0);
         }
 
-        private string CorrectRuntimeOwned(HardThreadReceipt row, HardThreadObserved current)
+        private string CorrectRuntimeOwned(HardThreadReceipt row, HardThreadObserved current, out bool attempted)
         {
+            attempted = false;
             // 已有持久归属覆盖这次纠正 外部后写值不成为新的原值 也不消耗首次准入预算
             HardThreadObserved runtimePreflight = native.ReadThread(row.Thread);
             string failure = RuntimePlacementReadFailure(row, runtimePreflight);
@@ -356,6 +415,7 @@ namespace PaviseApp
                 return Logger.Text("纠正前线程范围变化或暂不可读；", "thread scope changed or temporarily unreadable before correction; ") + (failure ?? Logger.Text("掩码再次变化", "mask changed again"));
             if (!RuntimeScopeKnown(ReadWriteScope())) return Logger.Text("纠正前实时核心范围不再包含冻结目标", "live core scope before correction no longer contains the frozen target");
             RequireForwardAuthority();
+            attempted = true;
             lastOperationNativeAttempt = true;
             ushort previousGroup;
             ulong previousMask;

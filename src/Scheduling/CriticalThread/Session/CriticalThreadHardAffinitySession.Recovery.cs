@@ -5,6 +5,26 @@ namespace PaviseApp
 {
     internal sealed partial class CriticalThreadHardAffinitySession
     {
+        private sealed class FullRestoreWrite
+        {
+            private readonly HardThreadReceipt intent;
+            internal bool NativeAttempted;
+            internal HardThreadReceipt NativePrevious;
+
+            internal FullRestoreWrite(HardThreadReceipt row) { intent = row.Clone(); }
+
+            internal bool MatchesIntent(HardThreadReceipt row)
+            {
+                return row.Phase == HardThreadPhase.RestoreIntent && !row.RestorePreviousKnown
+                    && row.Thread.Key == intent.Thread.Key && row.Group == intent.Group
+                    && row.Captured == intent.Captured && row.Applied == intent.Applied
+                    && row.PreviousKnown == intent.PreviousKnown && row.PreviousGroup == intent.PreviousGroup && row.Previous == intent.Previous
+                    && row.RestorePreviousGroup == intent.RestorePreviousGroup && row.RestorePrevious == intent.RestorePrevious
+                    && row.Detail == intent.Detail;
+            }
+        }
+
+        private readonly Dictionary<string, FullRestoreWrite> fullRestoreWrites = new Dictionary<string, FullRestoreWrite>(StringComparer.Ordinal);
 
         internal bool Restore()
         {
@@ -22,6 +42,165 @@ namespace PaviseApp
                 changed = true;
             }
             if (changed) SaveJournal(settled);
+        }
+
+        private bool TryRestoreOrdinaryWorker(HardThreadIdentity thread)
+        {
+            if (thread == null || plan == null || !plan.RequireWorkerCoverage
+                || plan.IsCandidate(thread) || plan.IsWorkerPlacement(thread))
+                throw new InvalidOperationException("ordinary worker recovery requires an original worker identity");
+            Forget(thread);
+            gate.RequireRecovery();
+            HardThreadReceipt row = Find(thread);
+            if (row == null) return true;
+            int index = receiptIndex[thread.Key];
+            HardThreadMachine machine = native.ReadMachine();
+            if (RestoreReceipt(index, machine, true) == HardThreadRead.Gone)
+            {
+                row = journal.Rows[index].Clone();
+                row.Phase = HardThreadPhase.Gone;
+                SaveRecoveryReceipt(index, row, true);
+            }
+            return Find(thread) == null;
+        }
+
+        // A worker may lose write authority while its original identity and receipt still need recovery.
+        private HardThreadRead RestoreReceipt(int index, HardThreadMachine machine, bool ordinaryWorkerOnly)
+        {
+            if (machine == null || machine.Read == HardThreadRead.Unknown) return HardThreadRead.Unknown;
+            if (machine.Read == HardThreadRead.Gone) return HardThreadRead.Gone;
+            HardThreadReceipt row = journal.Rows[index].Clone();
+            WorkerWrite scopedWrite = ordinaryWorkerOnly ? workerWrite : null;
+            FullRestoreWrite fullWrite;
+            if (ordinaryWorkerOnly || !fullRestoreWrites.TryGetValue(row.Thread.Key, out fullWrite) || !fullWrite.MatchesIntent(row))
+                fullWrite = null;
+            HardThreadReceipt nativePrevious = scopedWrite != null ? scopedWrite.NativeRestorePrevious
+                : fullWrite != null ? fullWrite.NativePrevious : null;
+            // 恢复返回值已确认时只补写账本，不再调用原生接口。
+            if (row.Phase == HardThreadPhase.RestoreIntent && nativePrevious != null)
+            {
+                row = nativePrevious.Clone();
+                SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+            }
+            HardThreadObserved observed = native.ReadThread(row.Thread);
+            if (observed == null) return HardThreadRead.Known;
+            if (observed.Read == HardThreadRead.Gone)
+            {
+                row.Phase = HardThreadPhase.Gone;
+                SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                return HardThreadRead.Known;
+            }
+            if (observed.Read != HardThreadRead.Known || !observed.CpuSetsEmpty || !machine.CpuSetsEmpty)
+                return HardThreadRead.Known;
+            if (ordinaryWorkerOnly && !CorrectionScopeKnown(machine)) return HardThreadRead.Known;
+            if (!row.PreviousKnown)
+            {
+                if (row.Detail == OrdinaryWorkerReceipt && row.Phase == HardThreadPhase.ApplyIntent
+                    && observed.Group == row.Group && machine.GroupCount == 1 && machine.Group == row.Group
+                    && row.Captured != row.Applied && (row.Captured & ~machine.ProcessMask) == 0 && observed.Mask == row.Captured)
+                {
+                    row.Phase = HardThreadPhase.NotApplied;
+                    SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                }
+                return HardThreadRead.Known;
+            }
+            // 只有同一会话确认尚未调用恢复写入，才能沿用已落盘意图继续。
+            bool restoreNotAttempted = scopedWrite != null ? !scopedWrite.NativeRestoreAttempted
+                : fullWrite != null && !fullWrite.NativeAttempted;
+            if (row.Phase == HardThreadPhase.RestoreIntent && !row.RestorePreviousKnown && !restoreNotAttempted)
+            {
+                if (row.Detail == OrdinaryWorkerReceipt && machine.GroupCount == 1 && machine.Group == row.PreviousGroup
+                    && observed.Group == row.PreviousGroup && observed.Mask == row.Previous
+                    && (row.Previous & ~machine.ProcessMask) == 0)
+                {
+                    row.Phase = HardThreadPhase.Restored;
+                    SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                }
+                return HardThreadRead.Known;
+            }
+            if (row.RestorePreviousKnown)
+            {
+                bool sameRestoreMask = row.RestorePreviousGroup == row.Group && row.RestorePrevious == row.Applied;
+                ulong previous = sameRestoreMask ? row.Previous : row.RestorePrevious;
+                ushort group = sameRestoreMask ? row.PreviousGroup : row.RestorePreviousGroup;
+                if (observed.Group == group && observed.Mask == previous)
+                {
+                    row.Phase = HardThreadPhase.Restored;
+                    SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                }
+                return HardThreadRead.Known;
+            }
+            if (observed.Group == row.PreviousGroup && observed.Mask == row.Previous)
+            {
+                row.Phase = HardThreadPhase.Restored;
+                SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                return HardThreadRead.Known;
+            }
+            if (observed.Group != row.Group || observed.Mask != row.Applied || row.PreviousGroup != machine.Group
+                || (row.Previous & ~machine.ProcessMask) != 0) return HardThreadRead.Known;
+
+            gate.RequireRecovery();
+            if (row.Phase != HardThreadPhase.RestoreIntent)
+            {
+                row.Phase = HardThreadPhase.RestoreIntent;
+                row.RestorePreviousKnown = false;
+                if (scopedWrite != null)
+                {
+                    scopedWrite.NativeRestoreAttempted = false;
+                    scopedWrite.NativeRestorePrevious = null;
+                }
+                else if (!ordinaryWorkerOnly)
+                {
+                    fullWrite = new FullRestoreWrite(row);
+                    fullRestoreWrites[row.Thread.Key] = fullWrite;
+                }
+                SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+            }
+            observed = native.ReadThread(row.Thread);
+            machine = native.ReadMachine();
+            if (machine != null && machine.Read == HardThreadRead.Gone) return HardThreadRead.Gone;
+            if (observed == null || observed.Read != HardThreadRead.Known || observed.Group != row.Group
+                || observed.Mask != row.Applied || !observed.CpuSetsEmpty || machine == null || machine.Read != HardThreadRead.Known
+                || machine.GroupCount != 1 || machine.Group != row.PreviousGroup || !machine.CpuSetsEmpty
+                || (row.Previous & ~machine.ProcessMask) != 0 || (ordinaryWorkerOnly && !CorrectionScopeKnown(machine)))
+            {
+                row.Phase = HardThreadPhase.Applied;
+                SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                return HardThreadRead.Known;
+            }
+            lastOperationNativeAttempt = true;
+            if (scopedWrite != null) scopedWrite.NativeRestoreAttempted = true;
+            if (fullWrite != null) fullWrite.NativeAttempted = true;
+            ushort previousGroup;
+            ulong previousMask;
+            if (native.Set(row.Thread, row.PreviousGroup, row.Previous, out previousGroup, out previousMask))
+            {
+                row.RestorePreviousKnown = true;
+                row.RestorePreviousGroup = previousGroup;
+                row.RestorePrevious = previousMask;
+                row.Phase = HardThreadPhase.RestorePreviousRecorded;
+                if (scopedWrite != null) scopedWrite.NativeRestorePrevious = row.Clone();
+                if (fullWrite != null) fullWrite.NativePrevious = row.Clone();
+                SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                observed = native.ReadThread(row.Thread);
+                if (previousGroup == row.Group && previousMask == row.Applied && observed != null
+                    && observed.Read == HardThreadRead.Known && observed.Group == row.PreviousGroup && observed.Mask == row.Previous
+                    && (!ordinaryWorkerOnly || (observed.CpuSetsEmpty && CorrectionScopeKnown(native.ReadMachine()))))
+                {
+                    row.Phase = HardThreadPhase.Restored;
+                    SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
+                }
+            }
+            return HardThreadRead.Known;
+        }
+
+        private void SaveRecoveryReceipt(int index, HardThreadReceipt row, bool ordinaryWorkerOnly)
+        {
+            HardThreadJournal next = journal.Clone();
+            next.Rows[index] = row.Clone();
+            if (ordinaryWorkerOnly) CommitIsolatedWorkerJournal(next);
+            else SaveJournal(next);
+            if (!ordinaryWorkerOnly && row.Terminal) fullRestoreWrites.Remove(row.Thread.Key);
         }
 
         private bool RestoreInternal(bool resetOperation)
@@ -49,99 +228,37 @@ namespace PaviseApp
                             verified.Clear();
                         }
                         gate.RequireRecovery();
+                        if (independentRenderPlacement && WorkerRecoveryPending)
+                        {
+                            if (!ObserveIsolatedWorkerCommit())
+                                throw new InvalidOperationException("ordinary worker journal commit is unverified before restoring the session");
+                            ResolveOrdinaryWorkerWrite(AutoCores.NowTicks, force: true);
+                            if (!ObserveIsolatedWorkerCommit())
+                                throw new InvalidOperationException("ordinary worker journal commit is unverified after settling its write");
+                        }
                         Reload();
-                        HardThreadMachine hardThreadMachine = null;
                         // 优先级已独立结清且没有亲和性恢复义务时 不用选核拓扑阻止空账本关闭
                         if (Pending())
                         {
-                            hardThreadMachine = native.ReadMachine();
-                            if (hardThreadMachine.Read == HardThreadRead.Unknown)
+                            HardThreadMachine machine = native.ReadMachine();
+                            if (machine == null || machine.Read == HardThreadRead.Unknown)
                                 throw new InvalidOperationException("original process identity is unknown");
-                            if (hardThreadMachine.Read == HardThreadRead.Gone) SettleExitedProcess();
+                            if (machine.Read == HardThreadRead.Gone)
+                            {
+                                SettleExitedProcess();
+                                rendererApplyCommit = null;
+                            }
+                            else ReconcileRendererApplyPrevious();
                         }
                         for (int rowsIndex = journal.Rows.Count - 1; rowsIndex >= 0; rowsIndex--)
                         {
-                            HardThreadReceipt hardThreadReceipt = journal.Rows[rowsIndex];
-                            if (!hardThreadReceipt.Terminal)
+                            HardThreadReceipt row = journal.Rows[rowsIndex];
+                            // 已知的原生前值尚未落盘时，不用较弱的当前范围观察结算该线程。
+                            if (row.Terminal || HasUnpersistedOrdinaryWorkerPrevious(row)) continue;
+                            if (RestoreReceipt(rowsIndex, native.ReadMachine(), false) == HardThreadRead.Gone)
                             {
-                                hardThreadMachine = native.ReadMachine();
-                                if (hardThreadMachine.Read != HardThreadRead.Unknown)
-                                {
-                                    if (hardThreadMachine.Read == HardThreadRead.Gone)
-                                    {
-                                        SettleExitedProcess();
-                                        break;
-                                    }
-                                    else
-                                    {
-                                        HardThreadObserved hardThreadObserved = native.ReadThread(hardThreadReceipt.Thread);
-                                        if (hardThreadObserved.Read == HardThreadRead.Gone)
-                                        {
-                                            hardThreadReceipt.Phase = HardThreadPhase.Gone;
-                                            Save();
-                                        }
-                                        else if (hardThreadObserved.Read == HardThreadRead.Known && hardThreadObserved.CpuSetsEmpty && hardThreadMachine.CpuSetsEmpty && hardThreadReceipt.PreviousKnown && (hardThreadReceipt.Phase != HardThreadPhase.RestoreIntent || hardThreadReceipt.RestorePreviousKnown))
-                                        {
-                                            if (hardThreadReceipt.RestorePreviousKnown)
-                                            {
-                                                bool sameRestoreMask = hardThreadReceipt.RestorePreviousGroup == hardThreadReceipt.Group && hardThreadReceipt.RestorePrevious == hardThreadReceipt.Applied;
-                                                ulong previous = (sameRestoreMask ? hardThreadReceipt.Previous : hardThreadReceipt.RestorePrevious);
-                                                ushort previousGroup2 = (sameRestoreMask ? hardThreadReceipt.PreviousGroup : hardThreadReceipt.RestorePreviousGroup);
-                                                if (hardThreadObserved.Group == previousGroup2 && hardThreadObserved.Mask == previous)
-                                                {
-                                                    hardThreadReceipt.Phase = HardThreadPhase.Restored;
-                                                    Save();
-                                                }
-                                            }
-                                            else if (hardThreadObserved.Group == hardThreadReceipt.PreviousGroup && hardThreadObserved.Mask == hardThreadReceipt.Previous)
-                                            {
-                                                hardThreadReceipt.Phase = HardThreadPhase.Restored;
-                                                Save();
-                                            }
-                                            else if (hardThreadObserved.Group == hardThreadReceipt.Group && hardThreadObserved.Mask == hardThreadReceipt.Applied && hardThreadReceipt.PreviousGroup == hardThreadMachine.Group && (hardThreadReceipt.Previous & ~hardThreadMachine.ProcessMask) == 0)
-                                            {
-                                                gate.RequireRecovery();
-                                                hardThreadReceipt.Phase = HardThreadPhase.RestoreIntent;
-                                                hardThreadReceipt.RestorePreviousKnown = false;
-                                                Save();
-                                                hardThreadReceipt = journal.Rows[rowsIndex];
-                                                hardThreadObserved = native.ReadThread(hardThreadReceipt.Thread);
-                                                hardThreadMachine = native.ReadMachine();
-                                                if (hardThreadMachine.Read == HardThreadRead.Gone)
-                                                {
-                                                    SettleExitedProcess();
-                                                    break;
-                                                }
-                                                if (hardThreadObserved.Read != 0 || hardThreadObserved.Group != hardThreadReceipt.Group || hardThreadObserved.Mask != hardThreadReceipt.Applied || !hardThreadObserved.CpuSetsEmpty || hardThreadMachine.Read != 0 || hardThreadMachine.GroupCount != 1 || hardThreadMachine.Group != hardThreadReceipt.PreviousGroup || !hardThreadMachine.CpuSetsEmpty || (hardThreadReceipt.Previous & ~hardThreadMachine.ProcessMask) != 0)
-                                                {
-                                                    hardThreadReceipt.Phase = HardThreadPhase.Applied;
-                                                    Save();
-                                                }
-                                                else
-                                                {
-                                                    lastOperationNativeAttempt = true;
-                                                    ushort previousGroup;
-                                                    ulong previousMask;
-                                                    if (native.Set(hardThreadReceipt.Thread, hardThreadReceipt.PreviousGroup, hardThreadReceipt.Previous, out previousGroup, out previousMask))
-                                                    {
-                                                        hardThreadReceipt.RestorePreviousKnown = true;
-                                                        hardThreadReceipt.RestorePreviousGroup = previousGroup;
-                                                        hardThreadReceipt.RestorePrevious = previousMask;
-                                                        hardThreadReceipt.Phase = HardThreadPhase.RestorePreviousRecorded;
-                                                        Save();
-                                                        hardThreadReceipt = journal.Rows[rowsIndex];
-                                                        hardThreadObserved = native.ReadThread(hardThreadReceipt.Thread);
-                                                        if (previousGroup == hardThreadReceipt.Group && previousMask == hardThreadReceipt.Applied && hardThreadObserved.Read == HardThreadRead.Known && hardThreadObserved.Group == hardThreadReceipt.PreviousGroup && hardThreadObserved.Mask == hardThreadReceipt.Previous)
-                                                        {
-                                                            hardThreadReceipt.Phase = HardThreadPhase.Restored;
-                                                            Save();
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                SettleExitedProcess();
+                                break;
                             }
                         }
                         bool settled = !Pending();
@@ -155,6 +272,11 @@ namespace PaviseApp
                         if (settled)
                         {
                             plan = null;
+                            workerWrite = null;
+                            workerCommit = null;
+                            nextWorkerRecovery = 0;
+                            workerRecoveryDetail = "";
+                            fullRestoreWrites.Clear();
                         }
                         return settled;
                     }

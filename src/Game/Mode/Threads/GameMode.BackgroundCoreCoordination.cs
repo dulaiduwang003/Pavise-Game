@@ -32,8 +32,12 @@ namespace PaviseApp
             HardThreadPlan plan = criticalPlan;
             CriticalThreadTargetLease owner = criticalOriginalTarget;
             if (plan == null || owner == null || owner.Revoked || criticalSession == null
+                || !criticalSession.RendererPlacementVerified(plan)
                 || plan.Target.SessionId != owner.SessionId || plan.Target.ProcessId != source.Pid
                 || plan.Target.ProcessCreation != source.Birth) return;
+            BackgroundCoreReservation existing = Volatile.Read(ref backgroundCoreReservation);
+            if (existing != null && ReferenceEquals(existing.Owner, owner) && ReferenceEquals(existing.Session, criticalSession)
+                && ReferenceEquals(existing.Plan, plan)) return;
             ulong chosen = 0;
             foreach (HardThreadChoice choice in plan.Choices) chosen |= choice.Mask;
             ulong physical = AutoCores.WholeCores(chosen, CpuTopology.PhysicalCoreMasks());
@@ -49,9 +53,7 @@ namespace PaviseApp
                 || !object.ReferenceEquals(reservation.Session, criticalSession)
                 || !object.ReferenceEquals(reservation.Plan, criticalPlan)
                 || reservation.Session.ThreadHasExited
-                || reservation.Session.Status == HardThreadStatus.Stopped
-                || reservation.Session.Status == HardThreadStatus.RecoveryPending
-                || reservation.Session.Status == HardThreadStatus.Unsupported) return 0;
+                || !reservation.Session.RendererPlacementVerified(reservation.Plan)) return 0;
             return ReservationSourceCurrent(reservation.Source) ? reservation.PhysicalMask : 0;
         }
 

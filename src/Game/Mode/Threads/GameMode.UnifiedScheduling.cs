@@ -24,6 +24,7 @@ namespace PaviseApp
             // 新线程接纳仅失败时扣次数 预算归属原阶段 规则往返不补充
             internal int ClearCoreFailures;
             internal bool RoleExitPending, RoleReviewAllowed;
+            internal bool RefreshRenderTarget;
             internal readonly HardThreadWorkerAdmissionBudget WorkerAdmissionBudget = new HardThreadWorkerAdmissionBudget();
         }
 
@@ -162,26 +163,26 @@ namespace PaviseApp
                 {
                     if (now < unifiedNextAudit) return true;
                     unifiedNextAudit = now + TimeSpan.FromSeconds(2).Ticks;
-                    bool maskKnown = criticalPlan == null || criticalSession.MaintainApplied(now);
-                    if (criticalSession.ThreadHasExited)
+                    if (ReconcileInactiveRenderPlan(source, phase, request, now)) return true;
+                    bool placementKnown = criticalSession.MaintainApplied(now);
+                    if (ReconcileInactiveRenderPlan(source, phase, request, now)) return true;
+                    if (criticalPlan.RequireWorkerCoverage)
                     {
-                        // 旧角色退出后先恢复 再重新识别 未知读值不构成退出证明
-                        phase.RoleExitPending = true;
-                        phase.RoleReviewAllowed = true;
-                        ReviewExitedRoles(source, phase, request, now);
-                        return true;
+                        if (!placementKnown) unifiedClearCoreCoverageKnown = false;
+                        if (criticalSession.RendererPlacementVerified(criticalPlan)) AdmitClearCoreNewcomers(source, phase, now);
+                        if (ReconcileInactiveRenderPlan(source, phase, request, now)) return true;
+                        unifiedClearedWorkers = criticalSession.ActiveReceipts.Count(receipt => !criticalPlan.IsCandidate(receipt.Thread));
                     }
-                    if (criticalPlan != null && criticalPlan.RequireWorkerCoverage) AdmitClearCoreNewcomers(source, phase, now);
+                    bool rendererKnown = criticalSession.RendererPlacementVerified(criticalPlan);
+                    if (rendererKnown) PublishBackgroundCoreReservation(source);
                     string detail = Logger.Text("策略=", "strategy=") + StrategyName(source.Rule) + Logger.Text("；运行期纠偏=无限；原角色冻结", "; runtimeCorrection=unlimited; original roles frozen")
-                        + Logger.Text("；亲和性=", "; affinity=") + DescribeUnifiedAffinity(phase, maskKnown)
+                        + Logger.Text("；亲和性=", "; affinity=") + DescribeUnifiedAffinity(phase, rendererKnown)
                         + Logger.Text("；本计划仅维护 CPU 范围", "; this plan only maintains CPU ranges");
-                    bool allKnown = maskKnown && criticalPlan != null;
                     // 复用现有核验结果 保留前台角色复核的身份确认
-                    if (request != null) request.ObserveIdentitySnapshot(allKnown, now);
-                    string clearCoreFailure = phase.WorkerAdmissionBudget.ReclamationFailures >= 3
+                    if (request != null) request.ObserveIdentitySnapshot(rendererKnown, now);
+                    string clearCoreFailure = criticalSession.WorkerRecoveryPending || phase.WorkerAdmissionBudget.ReclamationFailures >= 3
                         ? "lib.runtime.affinity.clearCoreRecovery" : phase.ClearCoreFailures >= 3 ? "lib.runtime.affinity.clearCore" : null;
-                    PublishUnifiedStateDetail(source, allKnown ? "active" : criticalPlan != null ? "conflict" : "observing",
-                        detail, allKnown, false, true, clearCoreFailure);
+                    PublishUnifiedStateDetail(source, rendererKnown ? "active" : "conflict", detail, rendererKnown, false, true, clearCoreFailure);
                     return true;
                 }
                 if (CriticalThreadHasRecoveryDebt(false))
@@ -280,6 +281,17 @@ namespace PaviseApp
                         PublishUnifiedStateDetail(source, "observing", Logger.Text("原渲染线程已退出或身份已变化；重新识别", "The original render thread exited or changed identity; identifying again"), false, false, false);
                         return true;
                     }
+                    if (phase.RefreshRenderTarget)
+                    {
+                        PrepareRenderAffinity(source, phase);
+                        if (phase.RefreshRenderTarget)
+                        {
+                            phase.NextInitial = now + TimeSpan.FromSeconds(10).Ticks;
+                            PublishUnifiedStateDetail(source, "observing", phase.AffinityNote, false, false, true);
+                            return true;
+                        }
+                        phase.ObservationOnly = phase.RenderTarget == 0;
+                    }
                 }
                 if (phase.ObservationOnly)
                 {
@@ -345,6 +357,35 @@ namespace PaviseApp
             else Logger.Error(line);
         }
 
+        private bool ReconcileInactiveRenderPlan(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, ThreadLayoutCaptureRequest request, long now)
+        {
+            if (criticalSession.ThreadHasExited)
+            {
+                // 未知读值不会撤回原绑定或启动角色替换。
+                phase.RoleExitPending = true;
+                phase.RoleReviewAllowed = true;
+                ReviewExitedRoles(source, phase, request, now);
+                return true;
+            }
+            if (criticalSession.HasActiveOriginalPlan(criticalPlan)) return false;
+
+            string detail = Logger.Format("原渲染绑定计划已失效，原因={0} {1}；{2}",
+                "Original render affinity plan is inactive, reason={0} {1}; {2}",
+                criticalSession.Status, criticalSession.LastFailureKind, criticalSession.Detail);
+            phase.RefreshRenderTarget = true;
+            phase.NextInitial = Math.Max(phase.NextInitial, now + TimeSpan.FromSeconds(10).Ticks);
+            unifiedClearCoreCoverageKnown = false;
+            unifiedClearedWorkers = unifiedClearCoreQuickScans = 0;
+            unifiedNextClearCoreScan = 0;
+            unifiedClearCoreNote = "";
+            bool restored = WithdrawCriticalThreadsLocked(detail);
+            PublishUnifiedStateDetail(source, restored ? "observing" : "recovery-pending", detail
+                + (restored ? Logger.Text("；原归属已结清，等待重新核验原角色", "; original ownership settled, waiting to reverify the original role")
+                    : Logger.Text("；原归属尚未结清，暂停新增绑定", "; original ownership not settled, new bindings paused")),
+                false, !restored, true, restored ? phase.FinalFailureKey : "lib.runtime.affinity.recovery");
+            return true;
+        }
+
         private void ReviewExitedRoles(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, ThreadLayoutCaptureRequest request, long now)
         {
             if (!WithdrawCriticalThreadsLocked(Logger.Text("关键角色已退出，先撤回原计划及清核限制，再检查剩余复核预算", "critical role exited; withdrawing the original plan and core-clearing limits before checking the remaining review budget")))
@@ -354,6 +395,7 @@ namespace PaviseApp
             }
             phase.RoleExitPending = false;
             phase.Roles = null;
+            phase.RefreshRenderTarget = false;
             phase.RenderTarget = 0; phase.RenderClear = false; phase.AffinityNote = null;
             // 恢复结清后才能使新证据获得准入资格 沿用原阶段全部预算 不沿用旧线程的原值或核心选择
             bool queued = phase.RoleReviewAllowed && request != null && request.RequestRenderRoleReview(now);
@@ -362,6 +404,7 @@ namespace PaviseApp
             phase.FinalFailureKey = queued && phase.InitialAttempts < 3 ? null : "lib.runtime.affinity.exited";
             phase.Evidence = queued ? Logger.Text("原角色退出，原计划及清核归属已结清；等待新角色证据", "original role exited; original plan and core-clearing ownership settled; waiting for new role evidence")
                 : Logger.Text("原角色退出；暂时无法复核，原计划及清核归属已结清", "original role exited; review currently unavailable; original plan and core-clearing ownership settled");
+            unifiedClearCoreCoverageKnown = false;
             unifiedClearedWorkers = unifiedClearCoreQuickScans = 0; unifiedClearCoreNote = "";
             unifiedNextRoleCheck = unifiedNextClearCoreScan = 0;
             PublishUnifiedStateDetail(source, "observing", phase.ObservationOnly ? phase.Evidence
@@ -393,10 +436,10 @@ namespace PaviseApp
                 unifiedClearCoreCoverageKnown = false;
                 unifiedClearCoreNote = "";
                 HardThreadChoice[] choices = { new HardThreadChoice(phase.Roles[0], phase.RenderTarget) };
-                if (phase.RenderClear) ApplyClearCore(source, choices);
+                if (phase.RenderClear && phase.ClearCoreFailures < 3) ApplyClearCore(source, phase, choices);
                 else
                 {
-                    criticalPlan = criticalSession.CreatePlan(choices, false, false, null, true);
+                    criticalPlan = criticalSession.CreatePlan(choices, false, phase.RenderClear, null, true);
                     if (!criticalSession.Apply(criticalPlan, phase.Roles, HardThreadCoverage.CandidatesOnly))
                         throw new HardThreadOperationException(criticalSession.LastFailureKind,
                             Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail);
@@ -463,9 +506,11 @@ namespace PaviseApp
         }
 
         // 自动双核与手动的选核 自动双核选两颗最合适的物理核 手动核验所选 CPU 仍在游戏范围内
-        // 只在准入时选一次 选不出就本局不放置 原因写进 AffinityNote
+        // 只在准入或重新接管前选核；重新接管可等待当前进程范围和占用变化。
         private void PrepareRenderAffinity(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
         {
+            bool rebuilding = phase.RefreshRenderTarget;
+            phase.RefreshRenderTarget = false;
             phase.RenderTarget = 0;
             phase.RenderClear = false;
             phase.AffinityNote = null;
@@ -474,7 +519,11 @@ namespace PaviseApp
             { phase.AffinityNote = Logger.Text("处理器拓扑不可核验，", "Processor topology cannot be verified, ") + skipped; return; }
             ulong mask;
             if (!ReadCriticalProcessMask(source.Pid, source.Birth, out mask) || mask == 0)
-            { phase.AffinityNote = Logger.Text("游戏当前进程范围不可核验，", "Game's current process range cannot be verified, ") + skipped; return; }
+            {
+                RenderTargetUnavailable(phase, rebuilding, skipped,
+                    Logger.Text("游戏当前进程范围不可核验", "The game's current process range cannot be verified"));
+                return;
+            }
             CriticalThreadAllowedRange scope;
             lock (sync) scope = CriticalThreadAllowedRange.For(CriticalPreferenceProfileLocked(source.Profile));
             if (scope.Error != null)
@@ -492,15 +541,28 @@ namespace PaviseApp
                 { phase.AffinityNote = Logger.Text("处理器拓扑已变化，手动选核作废，请重新选择；", "Processor topology changed, manual core selection is void, please choose again; ") + skipped; return; }
                 string shape = RenderTargetShapeError(source.Rule, chosen);
                 if (shape != null) { phase.AffinityNote = shape + Logger.Text("，", ", ") + skipped; return; }
-                if (chosen == 0 || (chosen & allowed) != chosen)
-                { phase.AffinityNote = Logger.Text("所选 CPU 不在游戏当前可用范围内或已被其他调度占用，", "Selected CPUs are outside the game's current usable range or taken by other scheduling, ") + skipped; return; }
+                if ((chosen & allowed) != chosen)
+                {
+                    bool canReturn = rebuilding && (chosen & scope.Mask) == chosen;
+                    string unavailable = canReturn
+                        ? Logger.Text("所选 CPU 暂不在游戏当前进程范围内，或已被其他调度占用", "Selected CPUs are temporarily outside the game's process range or reserved by other scheduling")
+                        : Logger.Text("所选 CPU 不在游戏当前可用范围内或已被其他调度占用", "Selected CPUs are outside the game's current usable range or taken by other scheduling");
+                    RenderTargetUnavailable(phase, canReturn, skipped, unavailable);
+                    return;
+                }
                 target = chosen;
             }
             else
             {
                 target = ChooseDualRenderCores(allowed, physical, out reason);
                 if (target == 0)
-                { phase.AffinityNote = Logger.Text("未选出可用核心（", "No usable core chosen (") + reason + Logger.Text("），", "), ") + skipped; return; }
+                {
+                    string configuredReason;
+                    bool canReturn = rebuilding && allowed != scope.Mask && ChooseDualRenderCores(scope.Mask, physical, out configuredReason) != 0;
+                    RenderTargetUnavailable(phase, canReturn, skipped,
+                        Logger.Text("未选出可用核心（", "No usable core chosen (") + reason + Logger.Text("）", ")"));
+                    return;
+                }
                 string shape = RenderTargetShapeError(source.Rule, target);
                 if (shape != null) { phase.AffinityNote = shape + Logger.Text("，", ", ") + skipped; return; }
             }
@@ -512,32 +574,31 @@ namespace PaviseApp
             phase.RenderTarget = target;
         }
 
-        // 先收紧其他游戏线程的原范围 让出目标物理核及 SMT 同核线程 再安置关键角色
-        // 不可读或无法避让的线程记为覆盖不足 批次受剩余日志容量限制 后续扫描补齐
-        private void ApplyClearCore(CriticalRuntimeSource source, HardThreadChoice[] choices)
+        private static void RenderTargetUnavailable(UnifiedSchedulingPhase phase, bool retry, string skipped, string reason)
         {
-            criticalPlan = criticalSession.CreatePlan(choices, true, true);
-            ThreadTimes all = ProcessSnapshotSource.SampleThreadIdentities(source.Pid, source.Birth, 0);
-            if (!CriticalThreadRuntimePolicy.Valid(all, source.Birth, AutoCores.NowTicks))
-                throw new InvalidOperationException(Logger.Text("清核需要可核验的线程快照", "Core clearing needs a verifiable thread snapshot"));
-            HardThreadCoverage coverage;
-            int uncovered;
-            HardThreadIdentity[] batch = ClearCoreBatch(all, criticalPlan, new HashSet<string>(StringComparer.Ordinal),
-                criticalSession.JournalRowCount, out coverage, out uncovered);
-            if (batch.Length == 0) throw new InvalidOperationException(Logger.Text("清核快照缺少关键角色或线程身份重复", "Core clearing snapshot lacks critical roles or has duplicate thread identities"));
-            if (!criticalSession.Apply(criticalPlan, batch, coverage))
-                throw new HardThreadOperationException(criticalSession.LastFailureKind,
-                    Logger.Text("清核首次范围未核验：", "Initial core clearing range not verified: ") + criticalSession.Detail);
-            RefreshClearCoreNote(all, uncovered);
-            unifiedClearCoreQuickScans = 0;
-            ScheduleClearCoreScan(AutoCores.NowTicks, uncovered);
-            Logger.Success(() => Logger.Format("游戏调度 {0} 清核已生效：渲染线程固定到 {1}，其余 {2} 个线程让出所在物理核，可用范围=0x{3}{4}；退局逐线程恢复原值", "Game scheduling {0} core clearing active: render thread pinned to {1}, the other {2} threads yield their physical cores, allowedMask=0x{3}{4}; exit restores original values per thread", source.Name, TargetProcessors(choices[0].Mask), unifiedClearedWorkers, criticalPlan.Workers.ToString("X"), unifiedClearCoreNote));
+            phase.RefreshRenderTarget = retry;
+            phase.AffinityNote = reason + (retry ? Logger.Text("；等待下一轮", "; waiting for the next check") : Logger.Text("，", ", ") + skipped);
         }
 
-        // 批内须包含关键角色 线程数与日志行数合计不超过 512 时整批提交
-        // 超限时按剩余行数提交关键角色和未覆盖线程 其余留待后续扫描
-        private static HardThreadIdentity[] ClearCoreBatch(ThreadTimes sample, HardThreadPlan plan, HashSet<string> covered,
-            int journalRows, out HardThreadCoverage coverage, out int uncovered)
+        // 先核验渲染绑定，再把已核验的物理核交给独立的清核接纳。
+        private void ApplyClearCore(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, HardThreadChoice[] choices)
+        {
+            criticalPlan = criticalSession.CreatePlan(choices, true, true);
+            if (!criticalSession.ApplyRenderPlan(criticalPlan))
+                throw new HardThreadOperationException(criticalSession.LastFailureKind,
+                    Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail);
+            unifiedNextClearCoreScan = 0;
+            unifiedClearCoreQuickScans = 0;
+            AdmitClearCoreNewcomers(source, phase, AutoCores.NowTicks, true);
+            if (criticalSession.ThreadHasExited || !criticalSession.HasActiveOriginalPlan(criticalPlan))
+                throw new HardThreadOperationException(criticalSession.LastFailureKind, criticalSession.Detail);
+            if (ClearCoreCoverageVerified() && criticalSession.RendererPlacementVerified(criticalPlan))
+                Logger.Success(() => Logger.Format("游戏调度 {0} 清核已生效：渲染线程固定到 {1}，其余 {2} 个线程让出所在物理核，可用范围=0x{3}{4}；退局逐线程恢复原值", "Game scheduling {0} core clearing active: render thread pinned to {1}, the other {2} threads yield their physical cores, allowedMask=0x{3}{4}; exit restores original values per thread", source.Name, TargetProcessors(choices[0].Mask), unifiedClearedWorkers, criticalPlan.Workers.ToString("X"), unifiedClearCoreNote));
+        }
+
+        // 批内须包含原角色；持久回执和只读放置共用容量。已排除的线程不占新成员名额。
+        private static HardThreadIdentity[] ClearCoreBatch(ThreadTimes sample, HardThreadPlan plan, HashSet<string> placed,
+            int occupiedSlots, ISet<string> excluded, out HardThreadCoverage coverage, out int uncovered)
         {
             coverage = HardThreadCoverage.Partial;
             uncovered = 0;
@@ -546,30 +607,36 @@ namespace PaviseApp
             var candidates = new List<HardThreadIdentity>();
             var known = new List<HardThreadIdentity>();
             var fresh = new List<HardThreadIdentity>();
+            int newCandidates = 0, excludedWorkers = 0;
             for (int index = 0; index < sample.Ids.Length; index++)
             {
                 if (sample.Ids[index] <= 0 || sample.Ids[index] > int.MaxValue || sample.Created[index] <= 0) continue;
                 var thread = new HardThreadIdentity((int)sample.Ids[index], sample.Created[index]);
                 if (!seen.Add(thread.Key)) return new HardThreadIdentity[0];
-                if (plan.IsCandidate(thread)) candidates.Add(thread);
-                else if (covered.Contains(thread.Key)) known.Add(thread);
+                if (plan.IsCandidate(thread))
+                {
+                    candidates.Add(thread);
+                    if (!placed.Contains(thread.Key)) newCandidates++;
+                }
+                else if (placed.Contains(thread.Key)) known.Add(thread);
+                else if (excluded != null && excluded.Contains(thread.Key)) excludedWorkers++;
                 else fresh.Add(thread);
             }
             if (candidates.Count != plan.Choices.Length) return new HardThreadIdentity[0];
-            if (journalRows + seen.Count <= 512)
+            int room = Math.Max(0, CriticalThreadHardAffinitySession.MaximumPlacementSlots - occupiedSlots - newCandidates);
+            uncovered = Math.Max(0, fresh.Count - room);
+            if (uncovered == 0 && excludedWorkers == 0 && seen.Count == sample.Ids.Length)
             {
-                coverage = seen.Count == sample.Ids.Length ? HardThreadCoverage.Complete : HardThreadCoverage.Partial;
+                coverage = HardThreadCoverage.Complete;
                 return known.Concat(fresh).Concat(candidates).ToArray();
             }
-            int room = Math.Max(0, 512 - journalRows - candidates.Count);
-            uncovered = Math.Max(0, fresh.Count - room);
             return fresh.Take(room).Concat(candidates).ToArray();
         }
 
         private void RefreshClearCoreNote(ThreadTimes sample, int uncovered)
         {
             HardThreadOwnership[] receipts = criticalSession.ActiveReceipts;
-            unifiedClearedWorkers = Math.Max(0, receipts.Length - (criticalPlan == null ? 0 : criticalPlan.Choices.Length));
+            unifiedClearedWorkers = receipts.Count(receipt => !criticalPlan.IsCandidate(receipt.Thread));
             var covered = new HashSet<string>(receipts.Select(receipt => receipt.Thread.Key), StringComparer.Ordinal);
             unifiedClearCoreCoverageKnown = uncovered == 0 && CriticalThreadRuntimePolicy.ValidShape(sample);
             if (unifiedClearCoreCoverageKnown)
@@ -583,46 +650,72 @@ namespace PaviseApp
                 + Logger.Text("；游戏线程总数=", "; totalGameThreads=") + sample.Ids.Length;
         }
 
-            // 前台每 10 秒检查新增线程 覆盖不完整时提前补扫 接纳累计失败三次后停止新增 保留已生效设置
-        private void AdmitClearCoreNewcomers(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now)
+        // 前台每 10 秒检查新增线程 覆盖不完整时提前补扫 接纳累计失败三次后停止新增 保留已生效设置
+        private void AdmitClearCoreNewcomers(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now, bool firstScan = false)
         {
-            if (criticalSession.WorkerReclamationPending)
-            {
-                unifiedClearCoreCoverageKnown = false;
-                unifiedClearCoreNote = Logger.Text("；", "; ") + criticalSession.WorkerReclamationDetail;
-                return;
-            }
-            if (phase.ClearCoreFailures >= 3 || now < unifiedNextClearCoreScan || smartSwitchedOut || RendererForegroundPid() != source.Pid) return;
+            if (PauseWorkerAdmissionForRecovery()) return;
+            if (phase.ClearCoreFailures >= 3 || now < unifiedNextClearCoreScan || smartSwitchedOut || RendererForegroundPid() != source.Pid
+                || !criticalSession.RendererPlacementVerified(criticalPlan)) return;
             unifiedNextClearCoreScan = now + TimeSpan.FromSeconds(10).Ticks;
             try
             {
                 unifiedClearCoreCoverageKnown = false;
-                ThreadTimes all = ProcessSnapshotSource.SampleThreadIdentities(source.Pid, source.Birth, 1500);
-                if (!CriticalThreadRuntimePolicy.Valid(all, source.Birth, AutoCores.NowTicks)) return;
-                var covered = new HashSet<string>(criticalSession.ActiveReceipts.Select(receipt => receipt.Thread.Key), StringComparer.Ordinal);
-                int newcomers = 0;
+                ThreadTimes all = ProcessSnapshotSource.SampleThreadIdentities(source.Pid, source.Birth, firstScan ? 0 : 1500);
+                if (!CriticalThreadRuntimePolicy.Valid(all, source.Birth, AutoCores.NowTicks))
+                {
+                    unifiedClearCoreNote = Logger.Text("；清核线程快照暂未核验", "; core-clearing thread snapshot has not been verified");
+                    ScheduleClearCoreScan(now, 0);
+                    return;
+                }
+                HashSet<string> placed = criticalSession.KnownPlacementKeys();
+                var liveIdentities = new HashSet<string>(StringComparer.Ordinal);
                 for (int index = 0; index < all.Ids.Length; index++)
-                    if (all.Ids[index] > 0 && all.Ids[index] <= int.MaxValue && all.Created[index] > 0
-                        && !covered.Contains(new HardThreadIdentity((int)all.Ids[index], all.Created[index]).Key)) newcomers++;
+                    liveIdentities.Add(new HardThreadIdentity((int)all.Ids[index], all.Created[index]).Key);
+                if (criticalPlan.Choices.Any(choice => !liveIdentities.Contains(choice.Thread.Key)))
+                {
+                    unifiedClearCoreNote = Logger.Text("；清核快照暂缺原渲染角色", "; core-clearing snapshot temporarily lacks the original renderer");
+                    ScheduleClearCoreScan(now, 0);
+                    return;
+                }
+                phase.WorkerAdmissionBudget.RetireMissing(liveIdentities);
+                int newcomers = liveIdentities.Count(identity => !placed.Contains(identity) && !phase.WorkerAdmissionBudget.Excluded.Contains(identity));
                 if (newcomers == 0) { RefreshClearCoreNote(all, 0); ScheduleClearCoreScan(now, 0); return; }
                 HardThreadCoverage coverage;
                 int uncovered;
-                HardThreadIdentity[] batch = ClearCoreBatch(all, criticalPlan, covered, criticalSession.JournalRowCount, out coverage, out uncovered);
+                HardThreadIdentity[] batch = ClearCoreBatch(all, criticalPlan, placed, criticalSession.PlacementSlotCount,
+                    phase.WorkerAdmissionBudget.Excluded, out coverage, out uncovered);
                 // 关键角色退出由运行期核验处理 行数用完属于覆盖不足 都不算接纳失败
                 if (batch.Length <= criticalPlan.Choices.Length)
                 {
-                    if (batch.Length != 0) unifiedClearCoreNote = Logger.Text("；会话记录行数已满，", "; session journal rows full, ") + newcomers + Logger.Text(" 个新线程未接纳；游戏线程总数=", " new threads not admitted; totalGameThreads=") + all.Ids.Length;
+                    if (batch.Length == 0)
+                        unifiedClearCoreNote = Logger.Text("；清核快照缺少原渲染角色或线程身份重复", "; core-clearing snapshot lacks the original renderer or contains duplicate identities");
+                    else unifiedClearCoreNote = Logger.Text("；会话记录行数已满，", "; session journal rows full, ") + newcomers + Logger.Text(" 个新线程未接纳；游戏线程总数=", " new threads not admitted; totalGameThreads=") + all.Ids.Length;
                     return;
                 }
                 if (criticalSession.AdmitNewThreads(batch, coverage)) { RefreshClearCoreNote(all, uncovered); ScheduleClearCoreScan(now, uncovered); }
-                else RecordClearCoreFailure(phase, criticalSession.Detail);
+                else if (!PauseWorkerAdmissionForRecovery() && criticalSession.RendererPlacementVerified(criticalPlan))
+                    RecordClearCoreFailure(phase, criticalSession.Detail);
             }
             catch (Exception error)
             {
-                RecordClearCoreFailure(phase, error.Message);
+                if (!PauseWorkerAdmissionForRecovery() && criticalSession.HasActiveOriginalPlan(criticalPlan))
+                    RecordClearCoreFailure(phase, error.Message);
                 Logger.RepeatedWarn("unified-clear-core", Logger.Format("清核接纳新线程未完成： {0}", "Core clearing admission of new threads did not complete: {0}", error.Message));
             }
         }
+
+        private bool PauseWorkerAdmissionForRecovery()
+        {
+            if (!criticalSession.WorkerRecoveryPending && !criticalSession.WorkerReclamationPending) return false;
+            unifiedClearCoreCoverageKnown = false;
+            unifiedNextClearCoreScan = 0;
+            unifiedClearCoreNote = Logger.Text("；", "; ") + (criticalSession.WorkerRecoveryPending
+                ? criticalSession.WorkerRecoveryDetail : criticalSession.WorkerReclamationDetail);
+            return true;
+        }
+
+        private bool ClearCoreCoverageVerified()
+        { return unifiedClearCoreCoverageKnown && criticalSession != null && !criticalSession.WorkerRecoveryPending && !criticalSession.WorkerReclamationPending; }
 
         // 覆盖不完整时允许 2 秒后补扫
         // 补扫最多连续两次 仍不完整（读不到或只能跑在目标核的线程）就回到 10 秒一轮 扫描不会因此变密
@@ -650,12 +743,16 @@ namespace PaviseApp
             if (criticalPlan == null) return Logger.Text("宽域，未接管掩码", "Wide scope, mask not managed") + note;
             if (!maskKnown) return criticalSession.LastRuntimeDetail + note;
             string bound = Logger.Text("指定 CPU 已读回", "Assigned CPU read back");
-            if (!criticalPlan.RequireWorkerCoverage) return bound + Logger.Text("；未清核，非整核独占", "; no core clearing, not whole-core exclusive") + note;
+            if (!criticalPlan.RequireWorkerCoverage)
+                return bound + Logger.Text("；未清核，非整核独占", "; no core clearing, not whole-core exclusive")
+                    + (phase.RenderClear && phase.ClearCoreFailures >= 3 ? Logger.Text("；清核接纳次数已用完", "; core-clearing admission attempts used up") : "") + note;
             ulong cleared = 0;
             foreach (HardThreadChoice choice in criticalPlan.Choices)
                 foreach (ulong core in CpuTopology.PhysicalCoreMasks())
                     if ((core & choice.Mask) != 0) cleared |= core;
-            return bound + Logger.Text("；清核：其余 ", "; core clearing: the other ") + unifiedClearedWorkers + Logger.Text(" 个线程已让出 CPU", " threads vacated CPU") + CpuTopology.DescribeRanges(cleared)
+            return bound + (ClearCoreCoverageVerified() ? Logger.Text("；清核：其余 ", "; core clearing: the other ")
+                : Logger.Text("；清核覆盖未完整核验，已确认 ", "; core-clearing coverage is incomplete; verified "))
+                + unifiedClearedWorkers + Logger.Text(" 个线程已让出 CPU", " threads vacated CPU") + CpuTopology.DescribeRanges(cleared)
                 + unifiedClearCoreNote + note;
         }
 
@@ -673,12 +770,20 @@ namespace PaviseApp
                 Logger.Info(Logger.Format("游戏调度 状态={0} 游戏={1} PID={2} 创建={3} 规则={4}；{5}", "Game scheduling state={0} game={1} PID={2} birth={3} rule={4}; {5}", state, source.Name, source.Pid, source.Birth, source.Rule.Encode(), detail));
             }
             ulong verifiedRenderMask = 0;
-            if (!recoveryPending && source.Rule.PinsRenderThread && criticalPlan != null && criticalSession != null)
+            if (!recoveryPending && source.Rule.PinsRenderThread && criticalPlan != null && criticalSession != null
+                && criticalSession.RendererPlacementVerified(criticalPlan))
                 foreach (HardThreadChoice choice in criticalPlan.Choices)
                     verifiedRenderMask |= criticalSession.VerifiedPlacementMask(choice.Thread);
+            bool cleared = applied && criticalPlan != null && criticalPlan.RequireWorkerCoverage;
+            bool partial = cleared && !ClearCoreCoverageVerified();
+            int workers = cleared ? unifiedClearedWorkers : 0;
+            CriticalThreadCoverageState coverage = partial ? CriticalThreadCoverageState.WorkersPartial
+                : cleared ? CriticalThreadCoverageState.WorkersSnapshotComplete
+                : applied ? CriticalThreadCoverageState.CandidatesOnly : CriticalThreadCoverageState.None;
             CriticalThreadUiState previous = criticalThreadUi;
             if (previous != null && state == unifiedLastState && libraryFailureKey == previous.LibraryFailureKey
-                && verifiedRenderMask == previous.RenderPlacementMask && now < unifiedNextUiPublish) return;
+                && verifiedRenderMask == previous.RenderPlacementMask && applied == previous.Applied && recoveryPending == previous.Pending
+                && coverage == previous.Coverage && workers == previous.Workers && now < unifiedNextUiPublish) return;
             unifiedNextUiPublish = now + TimeSpan.FromSeconds(2).Ticks;
             unifiedLastState = state;
             string uiDetail = detail;
@@ -690,13 +795,10 @@ namespace PaviseApp
                     : state == "unsupported" ? ThreadLayoutDescriptions.Text("", "This thread-control stage could not be started. Existing recovery ownership is retained; background governance is unaffected.", "")
                     : state == "observing" ? ThreadLayoutDescriptions.Text("", "No new thread control is active. Observation and restoration details are recorded in the log.", "")
                     : ThreadLayoutDescriptions.Text("", "Some fields are unverified or contested. The saved rule is retained; see the log for the affected field.", "一部の項目が未確認または競合中です。保存したルールを維持し、対象項目はログに記録します。");
+                if (partial)
+                    uiDetail = ThreadLayoutDescriptions.Text("渲染线程已核验，清核覆盖仍不完整。", "Render affinity read back. Core-clearing coverage is incomplete.", "レンダースレッドの固定を確認しました。コア回避の適用は一部に限られます。");
             }
-            bool cleared = applied && criticalPlan != null && criticalPlan.RequireWorkerCoverage;
-            bool partial = cleared && criticalSession != null && criticalSession.Status == HardThreadStatus.CoveragePending;
-            PublishCriticalThreadState(source, state, uiDetail, applied, recoveryPending, cleared ? unifiedClearedWorkers : 0, now,
-                partial ? CriticalThreadCoverageState.WorkersPartial
-                    : cleared ? CriticalThreadCoverageState.WorkersSnapshotComplete
-                    : applied ? CriticalThreadCoverageState.CandidatesOnly : CriticalThreadCoverageState.None, false, libraryFailureKey, verifiedRenderMask);
+            PublishCriticalThreadState(source, state, uiDetail, applied, recoveryPending, workers, now, coverage, false, libraryFailureKey, verifiedRenderMask);
         }
     }
 }

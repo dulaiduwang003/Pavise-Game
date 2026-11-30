@@ -34,7 +34,7 @@ namespace PaviseApp
 
         private HardThreadIdentity pendingApplied;
 
-        private HardThreadPlan plan;
+        private volatile HardThreadPlan plan;
 
         private volatile bool disposed;
 
@@ -126,6 +126,22 @@ namespace PaviseApp
             }
         }
 
+        internal bool HasActiveOriginalPlan(HardThreadPlan expected)
+        {
+            HardThreadStatus status = Status;
+            return !disposed && expected != null && ReferenceEquals(plan, expected)
+                && (status == HardThreadStatus.Applied || status == HardThreadStatus.AppliedCandidates
+                    || status == HardThreadStatus.CoveragePending);
+        }
+
+        internal bool RendererPlacementVerified(HardThreadPlan expected)
+        {
+            if (!HasActiveOriginalPlan(expected) || ThreadHasExited || workerCommit != null || WorkerReclamationPending) return false;
+            foreach (HardThreadChoice choice in expected.Choices)
+                if (VerifiedPlacementMask(choice.Thread) != choice.Mask) return false;
+            return true;
+        }
+
         internal string Detail
         {
             get
@@ -208,6 +224,7 @@ namespace PaviseApp
 
         private bool Pending()
         {
+            if (rendererApplyCommit != null) return true;
             foreach (HardThreadReceipt row in journal.Rows)
             {
                 if (!row.Terminal)

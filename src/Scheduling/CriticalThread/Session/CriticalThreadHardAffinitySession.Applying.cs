@@ -21,6 +21,14 @@ namespace PaviseApp
         }
         internal bool Blocked(HardThreadIdentity thread)
         { return Excluded.Contains(thread.Key) || failures.Count >= 512 && !failures.ContainsKey(thread.Key); }
+        internal void RetireMissing(ISet<string> live)
+        {
+            var departed = new List<string>();
+            foreach (string key in failures.Keys)
+                if (!live.Contains(key)) departed.Add(key);
+            foreach (string key in departed) failures.Remove(key);
+            Excluded.RemoveWhere(key => !live.Contains(key));
+        }
         internal void Failed(HardThreadIdentity thread)
         {
             int count;
@@ -32,6 +40,18 @@ namespace PaviseApp
 
     internal sealed partial class CriticalThreadHardAffinitySession
     {
+        internal const int MaximumPlacementSlots = 512;
+
+        private sealed class RendererApplyCommit
+        {
+            internal readonly HardThreadJournal Intent, Recorded;
+
+            internal RendererApplyCommit(HardThreadJournal intent, HardThreadJournal recorded)
+            { Intent = intent; Recorded = recorded; }
+        }
+
+        private RendererApplyCommit rendererApplyCommit;
+
         // 已经避让的线程只保留当前覆盖证据 它们没有本方写入 不进入持久恢复账本
         private readonly Dictionary<string, HardThreadReceipt> unchangedPlacements = new Dictionary<string, HardThreadReceipt>(StringComparer.Ordinal);
 
@@ -71,6 +91,17 @@ namespace PaviseApp
         internal int ObservedUnchangedCount
         {
             get { lock (factsGate) return plan == null ? 0 : unchangedPlacements.Count; }
+        }
+
+        internal int PlacementSlotCount { get { return JournalRowCount + ObservedUnchangedCount; } }
+
+        internal HashSet<string> KnownPlacementKeys()
+        {
+            var known = new HashSet<string>(StringComparer.Ordinal);
+            foreach (HardThreadReceipt row in journal.Rows)
+                if (!row.Terminal) known.Add(row.Thread.Key);
+            lock (factsGate) known.UnionWith(unchangedPlacements.Keys);
+            return known;
         }
 
         private HardThreadReceipt FindPlacement(HardThreadIdentity thread)
@@ -122,6 +153,19 @@ namespace PaviseApp
 
         internal bool Apply(HardThreadPlan requested, HardThreadIdentity[] threads, HardThreadCoverage coverage)
         {
+            return ApplyInitial(requested, threads, coverage, false);
+        }
+
+        internal bool ApplyRenderPlan(HardThreadPlan requested)
+        {
+            if (requested == null || !requested.RequireWorkerCoverage || !requested.PreserveOriginalMasks
+                || requested.Choices.Length != 1 || requested.WorkerPlacements.Length != 0)
+                throw InvalidRequest("render plan requires one original candidate with optional ordinary worker avoidance");
+            return ApplyInitial(requested, new[] { requested.Choices[0].Thread }, HardThreadCoverage.CandidatesOnly, true);
+        }
+
+        private bool ApplyInitial(HardThreadPlan requested, HardThreadIdentity[] threads, HardThreadCoverage coverage, bool separateRenderPlacement)
+        {
             if (threads != null)
             {
                 threads = (HardThreadIdentity[])threads.Clone();
@@ -168,6 +212,7 @@ namespace PaviseApp
                     if (!hashSet.Contains(placement.Thread.Key))
                         throw InvalidRequest(Logger.Text("辅助成员未出现在首次完整线程快照中", "auxiliary member absent from the first complete thread snapshot"));
                 ResetUnchanged();
+                independentRenderPlacement = separateRenderPlacement;
                 plan = requested;
                 return ApplyThreads(threads, coverage);
             });
@@ -224,6 +269,8 @@ namespace PaviseApp
                     lastFailureKind = HardThreadFailureKind.ObservationUnavailable;
                     return false;
                 }
+                if (independentRenderPlacement && HasActiveOriginalPlan(plan))
+                    return AdmitRenderWorkers(threads, coverage);
                 ReloadForForward();
                 if (Status == HardThreadStatus.RecoveryPending)
                 {
@@ -570,6 +617,17 @@ namespace PaviseApp
             }
         }
 
+        // 只有仍持有原生返回值的会话可补写，并须核对落盘意图或已经提交的回执。
+        private void ReconcileRendererApplyPrevious()
+        {
+            RendererApplyCommit pending = rendererApplyCommit;
+            if (pending == null) return;
+            if (SameReclamationJournal(journal, pending.Intent)) SaveJournal(pending.Recorded);
+            else if (!SameReclamationJournal(journal, pending.Recorded))
+                throw new InvalidOperationException("renderer journal changed before recording the native previous value");
+            rendererApplyCommit = null;
+        }
+
         private bool FailOperation(Exception error)
         {
             HardThreadOperationException ex = error as HardThreadOperationException;
@@ -616,7 +674,7 @@ namespace PaviseApp
 
         private void ValidateInput(HardThreadIdentity[] threads, HardThreadCoverage coverage)
         {
-            if (threads == null || threads.Length > 512 || !Enum.IsDefined(typeof(HardThreadCoverage), coverage))
+            if (threads == null || threads.Length > MaximumPlacementSlots || !Enum.IsDefined(typeof(HardThreadCoverage), coverage))
             {
                 throw InvalidRequest("bounded known thread input required");
             }
@@ -655,12 +713,13 @@ namespace PaviseApp
                 }
                 else if (Find(hardThreadIdentity) == null) unchangedInput++;
             }
-            if ((!plan.RequireWorkerCoverage && processedCount > 8) || journal.Rows.Count + unchangedInput + processedCount2 > 512)
+            int occupied = independentRenderPlacement ? PlacementSlotCount : journal.Rows.Count + unchangedInput;
+            if ((!plan.RequireWorkerCoverage && processedCount > 8) || occupied + processedCount2 > MaximumPlacementSlots)
             {
                 throw InvalidRequest("bounded worker batch required (input=" + threads.Length + " rows=" + journal.Rows.Count + " new=" + processedCount2 + " workers=" + processedCount + ")");
             }
             // 超出批次容量的线程留待后续扫描 不要求一次覆盖全量
-            if (plan.RequireWorkerCoverage && (coverage == HardThreadCoverage.CandidatesOnly || processedCount2 + journal.Rows.Count + unchangedInput > 512))
+            if (plan.RequireWorkerCoverage && coverage == HardThreadCoverage.CandidatesOnly && !independentRenderPlacement)
             {
                 throw InvalidRequest("complete bounded worker snapshot required (coverage=" + coverage + " input=" + threads.Length + " rows=" + journal.Rows.Count + " new=" + processedCount2 + ")");
             }
@@ -759,7 +818,8 @@ namespace PaviseApp
                     }
                 }
             }
-            bool fullCoverageRequired = coverage != HardThreadCoverage.Complete && coverage != HardThreadCoverage.CandidatesOnly;
+            bool fullCoverageRequired = coverage != HardThreadCoverage.Complete
+                && (coverage != HardThreadCoverage.CandidatesOnly || independentRenderPlacement);
             bool workersVerified = !plan.RequireWorkerCoverage;
             foreach (HardThreadIdentity thread in threads)
             {
@@ -814,7 +874,8 @@ namespace PaviseApp
                     lastFailureKind = HardThreadFailureKind.ObservationUnavailable;
                     continue;
                 }
-                if (appliedValue == hardThreadObserved2.Mask && !plan.SharedCandidate)
+                if (appliedValue == hardThreadObserved2.Mask && !plan.SharedCandidate
+                    && !(independentRenderPlacement && isCandidate))
                 {
                     if (plan.PreserveOriginalMasks) RememberUnchanged(thread, hardThreadObserved2);
                     continue;
@@ -854,11 +915,16 @@ namespace PaviseApp
                         if (plan.RequireWorkerCoverage && !isCandidate && RetireConfirmedWorkerExit(thread, native.ReadThread(thread))) continue;
                         throw new InvalidOperationException("native apply is unconfirmed");
                     }
+                    HardThreadJournal recorded = journal.Clone();
+                    item = recorded.Rows[recorded.Rows.Count - 1];
                     item.PreviousKnown = true;
                     item.PreviousGroup = previousGroup;
                     item.Previous = previousMask;
                     item.Phase = HardThreadPhase.PreviousRecorded;
-                    Save();
+                    if (independentRenderPlacement && isCandidate)
+                        rendererApplyCommit = new RendererApplyCommit(journal, recorded);
+                    SaveJournal(recorded);
+                    rendererApplyCommit = null;
                     item = journal.Rows[journal.Rows.Count - 1];
                     if (previousGroup != item.Group || previousMask != item.Captured)
                     {

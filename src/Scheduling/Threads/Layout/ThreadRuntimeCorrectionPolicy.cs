@@ -49,8 +49,8 @@ namespace PaviseApp
             }
         }
 
-        // 只供已证明退出且归属已结清的身份使用 删除存活属性会重填退避并掩盖原维护状态
-        internal void ForgetExited(string property)
+        // 只释放已结清的退出身份或已放弃的只读观察 保留仍有维护归属的属性及退避
+        internal void ForgetUncontrolled(string property)
         {
             lock (gate)
             {
