@@ -46,6 +46,8 @@ namespace PaviseApp
 
         private double chosenMedian;
 
+        private bool chosenWithoutExemptionQuery;
+
         internal const string FailureAction = "GlobalTimerResolutionLeaseV1";
 
         internal const int AuditSeconds = 5;
@@ -97,6 +99,8 @@ namespace PaviseApp
         private string acquisitionDetail;
 
         private bool nativeAcquisition;
+
+        private bool exemptionQueryUnavailable;
 
         internal string AcquisitionDetail
         {
@@ -232,54 +236,74 @@ namespace PaviseApp
         private int NativeSet(uint desired, bool acquire, out uint actual)
         {
             actual = 0;
-            if (acquire) nativeAcquisition = true;
-            if (acquire && Native.OsBuild() >= 22000)
+            if (acquire)
             {
-                int controlMask;
-                int stateMask;
-                int win32, ntStatus;
-                if (!Native.TryQueryPowerThrottling(new IntPtr(-1), out controlMask, out stateMask, out win32, out ntStatus))
-                {
-                    nativeFailure = PowerReadFailure("exemption-query", win32, ntStatus);
-                    TraceAcquisition("exemptionBefore=unreadable " + nativeFailure);
-                    return -1;
-                }
-                TraceAcquisition("exemptionBefore=" + controlMask + "/" + stateMask);
-                if (!exemptionOwned)
-                {
-                    originalControl = controlMask;
-                    originalState = stateMask;
-                }
-                if (!Native.TimerExemptOk(controlMask, stateMask))
-                {
-                    exemptionOwned = true;
-                    if (!Native.RestorePowerThrottling(new IntPtr(-1), controlMask | 4, stateMask & -5, out win32))
-                    {
-                        nativeFailure = "stage=exemption-write api=SetProcessInformation win32=" + win32;
-                        return -1;
-                    }
-                    int controlMask2;
-                    int stateMask2;
-                    if (!Native.TryQueryPowerThrottling(new IntPtr(-1), out controlMask2, out stateMask2, out win32, out ntStatus))
-                    {
-                        nativeFailure = PowerReadFailure("exemption-readback", win32, ntStatus);
-                        TraceAcquisition("exemptionAfter=unreadable " + nativeFailure);
-                        return -1;
-                    }
-                    TraceAcquisition("exemptionAfter=" + controlMask2 + "/" + stateMask2);
-                    if (!Native.TimerExemptOk(controlMask2, stateMask2))
-                    {
-                        nativeFailure = "stage=exemption-readback result=mismatch control=" + controlMask2 + " state=" + stateMask2;
-                        return -1;
-                    }
-                }
-                else TraceAcquisition("exemptionAfter=" + controlMask + "/" + stateMask + " already-confirmed");
+                bool firstNativeRequest = !nativeAcquisition;
+                nativeAcquisition = true;
+                if (!PrepareAcquisitionExemption(firstNativeRequest)) return -1;
             }
-            else if (acquire) TraceAcquisition("exemption=not-required");
             int status = Native.NtSetTimerResolution(desired, acquire, out actual);
             if (acquire) TraceAcquisition("ntSetStatus=0x" + status.ToString("X8") + " ntSetActual100ns=" + actual);
             if (status < 0) nativeFailure = TimerStatus(acquire ? "request" : "release", "NtSetTimerResolution", status);
             return status;
+        }
+
+        private bool PrepareAcquisitionExemption(bool firstNativeRequest)
+        {
+            if (exemptionQueryUnavailable) return true;
+            if (Native.OsBuild() < 22000)
+            {
+                TraceAcquisition("exemption=not-required");
+                return true;
+            }
+
+            IntPtr process = new IntPtr(-1);
+            int controlMask, stateMask, win32, ntStatus;
+            if (!Native.TryQueryPowerThrottling(process, out controlMask, out stateMask, out win32, out ntStatus))
+            {
+                string failure = PowerReadFailure("exemption-query", win32, ntStatus);
+                const int ErrorInvalidFunction = 1;
+                const int StatusNotImplemented = unchecked((int)0xC0000002);
+                // 只有首次读取明确未实现且尚未持有任何设置时，才只申请计时器。
+                if (firstNativeRequest && !HasResidue && win32 == ErrorInvalidFunction && ntStatus == StatusNotImplemented)
+                {
+                    exemptionQueryUnavailable = true;
+                    TraceAcquisition("exemption=unavailable " + failure);
+                    return true;
+                }
+                nativeFailure = failure;
+                TraceAcquisition("exemptionBefore=unreadable " + nativeFailure);
+                return false;
+            }
+            TraceAcquisition("exemptionBefore=" + controlMask + "/" + stateMask);
+            if (!exemptionOwned)
+            {
+                originalControl = controlMask;
+                originalState = stateMask;
+            }
+            if (Native.TimerExemptOk(controlMask, stateMask))
+            {
+                TraceAcquisition("exemptionAfter=" + controlMask + "/" + stateMask + " already-confirmed");
+                return true;
+            }
+
+            exemptionOwned = true;
+            if (!Native.RestorePowerThrottling(process, controlMask | 4, stateMask & -5, out win32))
+            {
+                nativeFailure = "stage=exemption-write api=SetProcessInformation win32=" + win32;
+                return false;
+            }
+            int verifiedControl, verifiedState;
+            if (!Native.TryQueryPowerThrottling(process, out verifiedControl, out verifiedState, out win32, out ntStatus))
+            {
+                nativeFailure = PowerReadFailure("exemption-readback", win32, ntStatus);
+                TraceAcquisition("exemptionAfter=unreadable " + nativeFailure);
+                return false;
+            }
+            TraceAcquisition("exemptionAfter=" + verifiedControl + "/" + verifiedState);
+            if (Native.TimerExemptOk(verifiedControl, verifiedState)) return true;
+            nativeFailure = "stage=exemption-readback result=mismatch control=" + verifiedControl + " state=" + verifiedState;
+            return false;
         }
 
         private static string TimerStatus(string stage, string api, int status)
@@ -488,6 +512,7 @@ namespace PaviseApp
             }
             acquisitionTrace = new StringBuilder();
             nativeAcquisition = false;
+            exemptionQueryUnavailable = false;
             try
             {
                 nativeFailure = null;
@@ -500,7 +525,8 @@ namespace PaviseApp
                 {
                     string failure;
                     if (!RequestStep(step, now, ref sample, out failure)) return Isolate(failure, now);
-                    // 本次运行已选过这一档且读回没变 直接沿用 不重测 也不重新比较
+                    // 豁免查询路径变了，保留原档位的尝试顺序，旧实测作废。
+                    if (exemptionQueryUnavailable != chosenWithoutExemptionQuery) chosenActual = 0;
                     if (step == chosenStep && Actual == chosenActual)
                     {
                         TraceAcquisition("step=" + step + " reused sleep1MedianMs=" + chosenMedian.ToString("F3", CultureInfo.InvariantCulture));
@@ -567,6 +593,7 @@ namespace PaviseApp
                 acquisitionDetail = acquisitionTrace.ToString();
                 acquisitionTrace = null;
                 nativeAcquisition = false;
+                exemptionQueryUnavailable = false;
             }
         }
 
@@ -657,6 +684,7 @@ namespace PaviseApp
             chosenStep = step;
             chosenActual = Actual;
             chosenMedian = median;
+            chosenWithoutExemptionQuery = exemptionQueryUnavailable;
             TraceAcquisition("chosen=" + step + " actual100ns=" + Actual);
         }
 
@@ -678,7 +706,7 @@ namespace PaviseApp
         private bool ConfirmAcquisitionExemption(int sample)
         {
             // 同步原生路径固定操作当前进程 PID 复用不能把申请重定向到其他进程
-            if (!nativeAcquisition || Native.OsBuild() < 22000) return true;
+            if (!nativeAcquisition || exemptionQueryUnavailable || Native.OsBuild() < 22000) return true;
             int control, state, win32, status;
             if (!Native.TryQueryPowerThrottling(new IntPtr(-1), out control, out state, out win32, out status))
             {
