@@ -621,11 +621,8 @@ namespace PaviseApp
                 Settings.UseTransientStoreForCurrentProcess();
                 if (args.Length == 4 && args[0] == "--restart-controller") return RestartedController(args);
                 GlobalMigration(); GameProfileMigration();
-                int[] logical = { 1, 2, 3, 4, 8, 12, 16, 24, 32 };
-                uint[] rates = { 0, 0, 3333, 2500, 1250, 833, 625, 417, 313 };
-                for (int i = 0; i < logical.Length; i++)
-                    Check(BackgroundGovernancePolicy.FocusCpuRate(logical[i]) == rates[i],
-                        "Focused CPU rate mismatch on " + logical[i] + " logical processors");
+                Check(BackgroundGovernancePolicy.FocusCpuRate == 1u,
+                    "Focused CPU rate must be 0.01% of total CPU capacity regardless of logical processor count");
                 Check(BackgroundGovernancePolicy.FocusIoBandwidth == 10L * 1024 * 1024, "Focused disk limit changed");
                 Check(RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.ReceiptKey) && RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.LegacyReceiptKey),
                     "Retired CPU cap receipts must still be swept by reset and settings archival");

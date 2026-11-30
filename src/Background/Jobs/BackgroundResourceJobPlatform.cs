@@ -84,21 +84,6 @@ namespace PaviseApp
         private static extern bool ProcessIdToSessionId(uint pid, out uint session);
         [DllImport("kernel32.dll")]
         private static extern uint GetCurrentProcessId();
-        [DllImport("kernel32.dll")]
-        private static extern uint GetActiveProcessorCount(ushort group);
-
-        internal static readonly int LogicalProcessorCount = ReadLogicalProcessorCount();
-
-        private static int ReadLogicalProcessorCount()
-        {
-            try
-            {
-                uint count = GetActiveProcessorCount(ushort.MaxValue);
-                if (count > 0 && count <= int.MaxValue) return (int)count;
-            }
-            catch (EntryPointNotFoundException) { }
-            return Environment.ProcessorCount;
-        }
 
         public IntPtr OpenTarget(int pid, long creation)
         {

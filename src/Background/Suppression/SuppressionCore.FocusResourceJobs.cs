@@ -393,7 +393,7 @@ namespace PaviseApp
         {
             var limits = new ResourceJobLimits
             {
-                CpuRate = BackgroundGovernancePolicy.FocusCpuRate(BackgroundResourceJobPlatform.LogicalProcessorCount),
+                CpuRate = BackgroundGovernancePolicy.FocusCpuRate,
                 IoBandwidth = BackgroundGovernancePolicy.FocusIoBandwidth,
                 LockIdle = true,
             };
