@@ -60,11 +60,16 @@ namespace PaviseApp {
             Check(threadBoost.Contains("reserva uma sessão de rastreamento do sistema ao iniciar")
                 && threadBoost.Contains("coleta leve em primeiro plano"),
                 "Portuguese thread boost catalog must describe reserved lightweight foreground sampling");
-            string[] currentNotes = { "优化性能与稳定性。", "Performance and stability improvements.", "Melhorias de desempenho e estabilidade." };
+            string[] currentNotes = { "「维护」页并入「常规」页。", "The Maintenance tab is merged into General.", "A guia Manutenção foi incorporada à guia Geral." };
             int[] noteLanguages = { Lang.Chinese, Lang.English, Lang.Portuguese };
             for (int i = 0; i < noteLanguages.Length; i++)
                 using (Lang.Override(noteLanguages[i]))
-                    Check(ReleaseNotes.Current.Count == 1 && ReleaseNotes.Current.Item(0) == currentNotes[i], "The current release note is missing a translation");
+                {
+                    ReleaseNote current = ReleaseNotes.Current;
+                    Check(current.Count == 13 && Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The current release note is missing a translation");
+                    for (int item = 0; noteLanguages[i] != Lang.Chinese && item < current.Count; item++)
+                        Check(!current.Item(item).Any(c => c >= '一' && c <= '鿿'), "The current release note is missing a translation: " + item);
+                }
             string feature = features.Split('\n').Single(line => line.Contains("[" + AntiCheatSuppressionPolicy.Key + "]"));
             Check(feature.Contains("somente aos processos ACE") && feature.Contains("EasyAntiCheat, BattlEye")
                 && feature.Contains("recebem apenas proteção") && !feature.Contains("a cada segundo")

@@ -25,6 +25,11 @@ namespace PaviseApp
 
         private const int MaxDonateId = 64;
 
+        // 用户关掉更新后 不再自动联网检查 也不显示任何更新提示 手动检查不受影响
+        internal const string DisabledSetting = "UpdateCheckDisabled";
+
+        internal static bool Disabled { get { return Settings.Load(DisabledSetting, false); } }
+
         public static void CheckAsync(Action<UpdateResult> done)
         {
             ThreadPool.QueueUserWorkItem(delegate
@@ -334,6 +339,15 @@ namespace PaviseApp
             {
                 return null;
             }
+        }
+
+        // 只从官网两个域名取文本 主域名失败换备用域名
+        internal static string FetchWebsiteText(string path)
+        {
+            if (string.IsNullOrEmpty(path) || path[0] != '/') return null;
+            string stamp = "?t=" + DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture);
+            return FetchText("https://pavise.club" + path + stamp)
+                ?? FetchText("https://pavise-website.2074055628.workers.dev" + path + stamp);
         }
 
         public static byte[] FetchBytes(string url, int maxBytes)

@@ -238,7 +238,7 @@ namespace PaviseApp
                 }
                 RefreshAccentLabels();
                 RefreshModeAccentLabels();
-                if (pageSettings == curPage && settingsTabs.Index == 3)
+                if (pageSettings == curPage && settingsTabs.Index == AboutTab)
                 {
                     RefreshAboutIcon();
                 }

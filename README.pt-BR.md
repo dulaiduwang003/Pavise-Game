@@ -18,7 +18,7 @@ O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia
 2. Execute o programa como administrador e adicione o arquivo executável do jogo à biblioteca.
 3. Revise a lista de aplicativos protegidos (*whitelist*) e as configurações do jogo. Inclua nela programas que precisam de recursos, como aplicativos de transmissão e de voz.
 4. Escolha os recursos, o modo **Inteligente** ou **Competitivo** e o nível de controle de processos em segundo plano. Ative a proteção e inicie o jogo.
-5. Ao terminar, confira o estado de restauração. Em **Configurações → Manutenção → Diagnóstico**, a aba **Alertas e erros** mostra avisos e falhas. **Informações** mostra mensagens informativas e operações bem-sucedidas. Em qualquer aba, é possível escolher onde salvar o registro de diagnóstico completo.
+5. Ao terminar, confira o estado de restauração. Em **Configurações → Geral → Diagnóstico**, a aba **Alertas e erros** mostra avisos e falhas. **Informações** mostra mensagens informativas e operações bem-sucedidas. Em qualquer aba, é possível escolher onde salvar o registro de diagnóstico completo.
 
 O modo **Inteligente** se adapta ao aplicativo em primeiro plano e à carga sustentada. Ao sair da janela do jogo, ele libera o controle em segundo plano. O modo **Competitivo** mantém esse controle, o plano de energia, a afinidade e o agendamento de threads durante a partida, inclusive quando você muda de janela. Também mantém as pausas já ativas de serviços do Windows Update e downloads em segundo plano, além do bloqueio de manutenção automática.
 
@@ -56,7 +56,19 @@ As configurações valem na próxima partida. Desativar a opção ou sair do jog
 
 ## Alterações na versão 3.3.2.0
 
-- Melhorias de desempenho e estabilidade.
+- As Configurações ganham a guia Créditos, com o autor, os colaboradores de código e os apoiadores. A lista é atualizada pelo site.
+- As Configurações ganham Desativar verificação de atualizações. Quando ativado, o Pavise não procura novas versões nem mostra avisos de atualização. Ainda é possível verificar e atualizar manualmente na página Sobre.
+- A guia Manutenção foi incorporada à guia Geral.
+- A identificação do thread de renderização e do reforço de threads espera menos e, por padrão, coleta apenas eventos de apresentação de quadros. Depois da fixação, o Pavise verifica periodicamente se o thread de apresentação mudou.
+- A fixação do thread de renderização e a liberação de núcleos dos threads comuns agora são tratadas separadamente, corrigindo a fixação que deixava de funcionar em partidas longas.
+- A liberação de núcleos agora registra e restaura threads em lote, com menos gravações em disco, e novos threads são detectados a cada 3 segundos.
+- A supressão focada agora usa um limite rígido de CPU de 0,01% do tempo total de CPU do sistema em todos os PCs.
+- O limite de tamanho do ReBAR é gravado como o valor de 64 bits do driver, valores antigos de 32 bits continuam sendo lidos e é possível escolher 1 GB ou 1,5 GB.
+- Os itens de virtualização em Aprimoramentos do sistema mostram o estado real do sistema e informam quando uma política ou o UEFI os bloqueia. Se a aplicação falhar, você pode desligar o item ou clicar no texto de status para tentar novamente.
+- Se a Biblioteca não puder ser salva, o Pavise a restaura e fecha, sem apagar dados. Se o arquivo não puder ser lido, o Pavise pergunta antes e, com sua permissão, faz backup da biblioteca antiga antes de criar uma nova.
+- Os threads em segundo plano do League of Legends agora só iniciam quando necessários.
+- Falhas na leitura do uso da GPU na Visão geral e identificações de threads sem sucesso agora são registradas como entradas normais, não como avisos.
+- Corrigida a resolução do temporizador que não era aumentada em versões do Windows que não conseguem consultar a isenção de limitação de energia.
 
 ## Alterações na versão 3.3.1.7
 

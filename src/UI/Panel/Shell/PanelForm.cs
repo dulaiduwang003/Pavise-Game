@@ -1057,6 +1057,7 @@ namespace PaviseApp
         private Toggle swAuto;
 
         private Toggle swAutoHide;
+        private Toggle swUpdateOff;
 
         private SettingCard cardShader;
 

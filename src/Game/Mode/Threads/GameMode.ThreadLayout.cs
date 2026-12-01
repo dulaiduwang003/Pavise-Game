@@ -49,7 +49,8 @@ namespace PaviseApp
                     {
                         string line = Logger.Text("线程识别 会话=", "Thread identification session=") + source.Serial + Logger.Text(" 游戏=", " game=") + source.Profile + " PID=" + source.Pid
                             + Logger.Text(" 创建=", " birth=") + source.Birth + Logger.Text(" 阶段=", " phase=") + stage + Logger.Text("；", "; ") + detail;
-                        if (usable) Logger.Info(line); else Logger.Warn(line);
+                        // 识别失败会自动重试 不算警告
+                        Logger.Info(line);
                     });
                 threadLayoutCapturePhases.Add(identity, request);
             }

@@ -271,8 +271,8 @@ namespace PaviseApp
             string[] labels = new string[4]
             {
                 Lang.T("sec.app"),
-                Lang.T("sec.maint"),
                 Lang.T("sec.appearance"),
+                PerformancePolicy.Text("鸣谢", "Credits"),
                 Lang.T("nav.about")
             };
             settingsTabs.SetTabs(labels, null);
@@ -280,7 +280,7 @@ namespace PaviseApp
             settingsTabPanels = new DBPanel[labels.Length];
             for (int i = 0; i < settingsTabPanels.Length; i++)
             {
-                settingsTabPanels[i] = i == 3 ? pageAbout : new SettingsWorkspaceCategoryPanel
+                settingsTabPanels[i] = i == AboutTab ? pageAbout : i == ContributorsTab ? BuildContributorsPage() : new SettingsWorkspaceCategoryPanel
                 {
                     Visible = (i == 0)
                 };
@@ -343,11 +343,12 @@ namespace PaviseApp
                     settingsWorkspaceTabs[k].AccessibleDescription = ((k == index) ? PerformancePolicy.Text("已选中", "Selected") : "");
                     settingsWorkspaceTabs[k].Invalidate();
                 }
-                if (index == 3)
+                if (index == AboutTab)
                 {
                     RefreshAboutIcon();
                     RefreshAboutUpdate();
                 }
+                if (index == ContributorsTab) ShowContributors();
                 LayoutSettingsWorkspace();
             });
             pageSettings.SizeChanged += delegate

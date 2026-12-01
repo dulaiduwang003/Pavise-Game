@@ -1049,7 +1049,7 @@ namespace PaviseApp
                 // 保留旧页面编号的调用入口 统一转到设置中的关于分类
                 index = (int)PageId.Settings;
                 nav.SelectSilently(index);
-                settingsTabs.Index = 3;
+                settingsTabs.Index = AboutTab;
             }
             bool environmentRequested = index == 5;
             if (environmentRequested)
@@ -1160,7 +1160,7 @@ namespace PaviseApp
                         LayoutPerformanceViewport();
                         RestorePagePosition(index);
                         if (environmentRequested) performanceGrid.Reveal(cardPerformanceEnvironmentBundle);
-                        if (aboutRequested) settingsTabs.Index = 3;
+                        if (aboutRequested) settingsTabs.Index = AboutTab;
                     }
                     if (pagePrepared)
                     {
@@ -1474,6 +1474,16 @@ namespace PaviseApp
                 CancelAutoHide();
             }
             swAutoHide.SetSilently(Settings.Load("AutoHideOnGame", true));
+        }
+        // 开关只管自动检查和提示 关于页手动检查与更新照常可用
+        private void OnUpdateOffToggle(object s, EventArgs e)
+        {
+            if (!Settings.Save(UpdateChecker.DisabledSetting, swUpdateOff.Checked))
+            {
+                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
+            }
+            swUpdateOff.SetSilently(UpdateChecker.Disabled);
+            RefreshUpdatePresentation();
         }
         private void OnEscHide(object s, KeyEventArgs e)
         {

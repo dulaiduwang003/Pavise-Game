@@ -737,7 +737,7 @@ namespace PaviseApp
                 int lowerBound = Math.Max(1, settingsWorkspaceViewport.ClientSize.Height - top - scaledDimension);
                 int frameTopValue = tabY + tabHeight + Theme.S(18);
                 int top2 = frameTopValue + Theme.S(8);
-                bool aboutSelected = settingsTabs.Index == 3;
+                bool aboutSelected = settingsTabs.Index == AboutTab;
                 int height = lowerBound;
                 int height2 = Math.Max(1, height - top2 - Theme.S(8));
                 settingsWorkspaceSurface.FrameTop = frameTopValue;
@@ -756,9 +756,9 @@ namespace PaviseApp
                 for (int pass = 0; pass < 2; pass++)
                 {
                     LayoutSettingsGeneral(settingsTabPanels[0]);
-                    LayoutSettingsMaintenance(settingsTabPanels[1]);
-                    LayoutSettingsAppearance(settingsTabPanels[2]);
+                    LayoutSettingsAppearance(settingsTabPanels[AppearanceTab]);
                     LayoutAboutViewport();
+                    LayoutContributors(settingsTabPanels[ContributorsTab]);
                     if (!aboutSelected) height = Math.Min(lowerBound, top2 + dBPanel2.AutoScrollMinSize.Height + Theme.S(8));
                     settingsWorkspaceSurface.Height = height;
                     dBPanel2.Height = Math.Max(1, height - top2 - Theme.S(8));
@@ -766,15 +766,6 @@ namespace PaviseApp
                 settingsWorkspaceSurface.DivisionX = 0;
                 settingsWorkspaceSurface.DivisionTop = 0;
                 settingsWorkspaceSurface.DivisionBottom = 0;
-                SettingsWorkspaceCategoryPanel settingsWorkspaceCategoryPanel = settingsTabPanels[0] as SettingsWorkspaceCategoryPanel;
-                if (settingsWorkspaceCategoryPanel != null)
-                {
-                    int settingsContentWidthResult = SettingsContentWidth(settingsWorkspaceCategoryPanel);
-                    settingsWorkspaceCategoryPanel.DivisionX = ((settingsContentWidthResult >= Theme.S(760)) ? (settingsContentWidthResult / 2) : 0);
-                    SettingsWorkspaceTile aiTuning = SettingsTile(settingsWorkspaceCategoryPanel, "SettingsAiTuning");
-                    settingsWorkspaceCategoryPanel.DivisionBottom = aiTuning != null ? aiTuning.Top - Theme.S(8) : 0;
-                    settingsWorkspaceCategoryPanel.Invalidate();
-                }
                 settingsWorkspaceSurface.Invalidate();
             }
             finally
@@ -784,91 +775,69 @@ namespace PaviseApp
         }
         private void LayoutSettingsGeneral(DBPanel panel)
         {
-            SettingsWorkspaceTile settingsWorkspaceTile = SettingsTile(panel, "SettingsStartup");
-            SettingsWorkspaceTile settingsWorkspaceTile2 = SettingsTile(panel, "SettingsAutoHide");
-            SettingsWorkspaceTile settingsWorkspaceTile3 = SettingsTile(panel, "SettingsExitGrace");
-            SettingsWorkspaceTile settingsWorkspaceTile4 = SettingsTile(panel, "SettingsLanguage");
+            // 常规与维护合在一页 两列时按行配对 其后 AI 调优整行 卸载放最底
+            SettingsWorkspaceTile[] grid = {
+                SettingsTile(panel, "SettingsStartup"), SettingsTile(panel, "SettingsExitGrace"),
+                SettingsTile(panel, "SettingsAutoHide"), SettingsTile(panel, "SettingsLanguage"),
+                SettingsTile(panel, "SettingsUpdateOff"), SettingsTile(panel, "SettingsLogs"),
+                SettingsTile(panel, "SettingsShader"), SettingsTile(panel, "SettingsReset")
+            };
             SettingsWorkspaceTile aiTuning = SettingsTile(panel, "SettingsAiTuning");
-            if (settingsWorkspaceTile == null || settingsWorkspaceTile2 == null || settingsWorkspaceTile3 == null || settingsWorkspaceTile4 == null || aiTuning == null)
+            SettingsWorkspaceTile uninstall = SettingsTile(panel, "SettingsUninstall");
+            foreach (SettingsWorkspaceTile tile in grid) if (tile == null) return;
+            if (aiTuning == null || uninstall == null)
             {
                 return;
             }
             Point autoScrollPosition = new Point(0, -panel.AutoScrollPosition.Y);
             panel.AutoScrollPosition = Point.Empty;
             int width = SettingsContentWidth(panel);
-            int scaledDimension = 1;
+            int gap = 1;
             int top = 0;
-            if (width >= Theme.S(760))
+            bool twoColumns = width >= Theme.S(760);
+            int column = (width - gap) / 2;
+            for (int i = 0; i < grid.Length; )
             {
-                int width2 = (width - scaledDimension) / 2;
-                int height = Math.Max(settingsWorkspaceTile.MeasureHeight(width2), settingsWorkspaceTile3.MeasureHeight(width2));
-                int height2 = Math.Max(settingsWorkspaceTile2.MeasureHeight(width2), settingsWorkspaceTile4.MeasureHeight(width2));
-                settingsWorkspaceTile.SetBounds(0, 0, width2, height);
-                settingsWorkspaceTile3.SetBounds(width2 + scaledDimension, 0, width - width2 - scaledDimension, height);
-                settingsWorkspaceTile2.SetBounds(0, height, width2, height2);
-                settingsWorkspaceTile4.SetBounds(width2 + scaledDimension, height, width - width2 - scaledDimension, height2);
-                top = height + height2;
-            }
-            else
-            {
-                SettingsWorkspaceTile[] settingsWorkspaceTileItems = { settingsWorkspaceTile, settingsWorkspaceTile2, settingsWorkspaceTile3, settingsWorkspaceTile4 };
-                foreach (SettingsWorkspaceTile settingsWorkspaceTile7 in settingsWorkspaceTileItems)
+                if (twoColumns)
                 {
-                    settingsWorkspaceTile7.SetBounds(0, top, width, settingsWorkspaceTile7.MeasureHeight(width));
-                    top = settingsWorkspaceTile7.Bottom;
+                    int height = Math.Max(grid[i].MeasureHeight(column), grid[i + 1].MeasureHeight(width - column - gap));
+                    grid[i].SetBounds(0, top, column, height);
+                    grid[i + 1].SetBounds(column + gap, top, width - column - gap, height);
+                    top += height;
+                    i += 2;
+                }
+                else
+                {
+                    grid[i].SetBounds(0, top, width, grid[i].MeasureHeight(width));
+                    top = grid[i].Bottom;
+                    i++;
                 }
             }
-            settingsWorkspaceTile.BottomSeparator = true;
-            settingsWorkspaceTile2.BottomSeparator = true;
-            settingsWorkspaceTile3.BottomSeparator = true;
-            settingsWorkspaceTile4.BottomSeparator = true;
+            int gridBottom = top;
             aiTuning.SetBounds(0, top, width, aiTuning.MeasureHeight(width));
-            top = aiTuning.Bottom;
-            aiTuning.BottomSeparator = false;
-            SettingsWorkspaceTile[] settingsWorkspaceTileItems2 = { settingsWorkspaceTile, settingsWorkspaceTile2, settingsWorkspaceTile3, settingsWorkspaceTile4, aiTuning };
-            foreach (SettingsWorkspaceTile settingsWorkspaceTile8 in settingsWorkspaceTileItems2)
+            uninstall.SetBounds(0, aiTuning.Bottom, width, uninstall.MeasureHeight(width));
+            top = uninstall.Bottom;
+            for (int i = 0; i < grid.Length; i++)
             {
-                settingsWorkspaceTile8.ArrangeContent();
+                grid[i].TabIndex = i;
+                grid[i].BottomSeparator = true;
+                grid[i].ArrangeContent();
             }
-            panel.AutoScrollMinSize = new Size(0, top);
-            panel.AutoScrollPosition = autoScrollPosition;
-        }
-        private void LayoutSettingsMaintenance(DBPanel panel)
-        {
-            SettingsWorkspaceTile[] tiles = {
-                SettingsTile(panel, "SettingsLogs"), SettingsTile(panel, "SettingsShader"),
-                SettingsTile(panel, "SettingsReset"), SettingsTile(panel, "SettingsUninstall")
-            };
-            foreach (SettingsWorkspaceTile tile in tiles) if (tile == null) return;
-            int width = SettingsContentWidth(panel), gap = 1;
-            bool twoColumns = width >= Theme.S(760);
-            int column = twoColumns ? (width - gap) / 2 : width;
-            Point scroll = new Point(0, -panel.AutoScrollPosition.Y);
-            panel.AutoScrollPosition = Point.Empty;
-            int top = 0;
-            for (int i = 0; i < tiles.Length; i += twoColumns ? 2 : 1)
-            {
-                int height = tiles[i].MeasureHeight(column);
-                if (twoColumns) height = Math.Max(height, tiles[i + 1].MeasureHeight(width - column - gap));
-                tiles[i].SetBounds(0, top, column, height);
-                if (twoColumns) tiles[i + 1].SetBounds(column + gap, top, width - column - gap, height);
-                top += height;
-            }
-            for (int i = 0; i < tiles.Length; i++)
-            {
-                tiles[i].TabIndex = i;
-                tiles[i].BottomSeparator = twoColumns ? i < 2 : i < tiles.Length - 1;
-                tiles[i].ArrangeContent();
-            }
+            aiTuning.TabIndex = grid.Length;
+            aiTuning.BottomSeparator = true;
+            aiTuning.ArrangeContent();
+            uninstall.TabIndex = grid.Length + 1;
+            uninstall.BottomSeparator = false;
+            uninstall.ArrangeContent();
             SettingsWorkspaceCategoryPanel category = panel as SettingsWorkspaceCategoryPanel;
             if (category != null)
             {
                 category.DivisionX = twoColumns ? width / 2 : 0;
-                category.DivisionBottom = twoColumns ? tiles[0].Bottom - Theme.S(8) : 0;
+                category.DivisionBottom = twoColumns ? gridBottom - Theme.S(8) : 0;
                 category.Invalidate();
             }
             panel.AutoScrollMinSize = new Size(0, top);
-            panel.AutoScrollPosition = scroll;
+            panel.AutoScrollPosition = autoScrollPosition;
         }
         private void LayoutSettingsAppearance(DBPanel panel)
         {

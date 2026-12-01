@@ -70,7 +70,7 @@ Requirements: **Windows 10 version 2004 (build 19041) or later, .NET Framework 4
 1. Download to a permanent folder. If using the complete ZIP, extract all accompanying files together.
 2. Run as administrator, add the actual game EXE, and review the whitelist and per-game settings.
 3. Select the features you want, choose Smart or Competitive mode and the background governance level, then enable the guard and start your game.
-4. After leaving the game, check the restoration status. For troubleshooting, export the complete diagnostic log from **Settings → Maintenance → Diagnostic log**.
+4. After leaving the game, check the restoration status. For troubleshooting, export the complete diagnostic log from **Settings → General → Diagnostic log**.
 
 Before upgrading, exit the game and close the old version normally. In-app updates are under **About → Check for updates** and preserve your personal data.
 
@@ -189,7 +189,19 @@ While a game session owns a power plan, the guard keeps verifying the active pla
 
 ## 3.3.2.0 release notes
 
-- Performance and stability improvements.
+- Settings adds a Credits tab listing the author, code contributors and supporters. The list updates from the website.
+- Settings adds Turn off update checks. When on, Pavise stops checking for new versions and shows no update prompts. You can still check and update manually on the About page.
+- The Maintenance tab is merged into General.
+- Render thread and thread boost identification waits less and samples only frame-presentation events by default. After binding, Pavise periodically checks whether the presenting thread has changed.
+- Render thread pinning and ordinary thread core clearing are now handled separately, fixing pinning that stopped working in long matches.
+- Core clearing now records and restores threads in batches with fewer disk writes, and new threads are picked up every 3 seconds.
+- Focused suppression now uses a hard CPU cap of 0.01% of total system CPU time on every PC.
+- The ReBAR size limit is written as the driver's 64-bit value, older 32-bit values are still read, and 1 GB or 1.5 GB can be selected.
+- Virtualization items in System enhancements show the actual system state and say when a policy or UEFI blocks them. When applying fails, you can switch the item off or click the status text to retry.
+- If the Library fails to save, Pavise restores it and exits instead of clearing data. If the file cannot be read, Pavise asks first and, once you agree, backs up the old library before creating a new one.
+- League of Legends background threads now start only when needed.
+- Overview GPU usage read failures and unsuccessful thread identification are now logged as normal entries instead of warnings.
+- Fixed timer resolution not being raised on Windows versions that cannot query the power throttling exemption.
 
 ## 3.3.1.7 release notes
 
@@ -384,7 +396,7 @@ Initial discovery, acquisition, write failures, and restoration retries have exe
 
 The chat groups are currently full. You can also find me on Douyin by searching for ID **44601770838** to report problems or share your experience.
 
-Include **the Pavise version, Windows version, CPU and GPU, game name, relevant settings, and reproduction steps** in a report. To include the events surrounding a warning or error, export the complete diagnostic log from **Settings → Maintenance → Diagnostic log**.
+Include **the Pavise version, Windows version, CPU and GPU, game name, relevant settings, and reproduction steps** in a report. To include the events surrounding a warning or error, export the complete diagnostic log from **Settings → General → Diagnostic log**.
 
 For frame drops, stutter, or latency, compare the same scene with and without Pavise, and mention recent Windows, game, or driver updates.
 

@@ -528,11 +528,11 @@ namespace PaviseApp
             }
             if (previewMode == "settings-appearance" && pageIndex == 8 && settingsTabs != null)
             {
-                settingsTabs.Index = 2;
+                settingsTabs.Index = AppearanceTab;
             }
             if (previewMode == "settings-maint" && pageIndex == 8 && settingsTabs != null)
             {
-                settingsTabs.Index = 1;
+                settingsTabs.Index = 0;
             }
             Application.DoEvents();
             StopPageReveal();

@@ -12,8 +12,10 @@ namespace PaviseApp
         {
             if (lblAboutUpdate != null && !lblAboutUpdate.IsDisposed)
             {
-                bool updateAvailable = latestUpdate != null && UpdateChecker.IsNewer(latestUpdate.Latest, App.Version);
-                lblAboutUpdate.Text = (updateAvailable ? Lang.F("site.about.found", latestUpdate.Latest) : ((latestUpdate != null) ? Lang.T("site.about.latest") : Lang.T("site.about.wait")));
+                bool disabled = UpdateChecker.Disabled;
+                bool updateAvailable = !disabled && latestUpdate != null && UpdateChecker.IsNewer(latestUpdate.Latest, App.Version);
+                lblAboutUpdate.Text = disabled ? PerformancePolicy.Text("更新检查已关闭", "Update checks are off")
+                    : updateAvailable ? Lang.F("site.about.found", latestUpdate.Latest) : ((latestUpdate != null) ? Lang.T("site.about.latest") : Lang.T("site.about.wait"));
                 lblAboutUpdate.ForeColor = (updateAvailable ? Theme.Green : Theme.Faint);
             }
         }
@@ -813,7 +815,7 @@ namespace PaviseApp
         }
         private void RefreshUpdatePresentation()
         {
-            bool visibleValue = latestUpdate != null && UpdateChecker.IsNewer(latestUpdate.Latest, App.Version);
+            bool visibleValue = !UpdateChecker.Disabled && latestUpdate != null && UpdateChecker.IsNewer(latestUpdate.Latest, App.Version);
             if (btnUpdateHint != null && !btnUpdateHint.IsDisposed)
             {
                 btnUpdateHint.Text = (visibleValue ? Lang.F("site.update.available", latestUpdate.Latest) : "");
@@ -1155,6 +1157,10 @@ namespace PaviseApp
                 if (swAutoHide != null)
                 {
                     swAutoHide.SetSilently(Settings.Load("AutoHideOnGame", true));
+                }
+                if (swUpdateOff != null)
+                {
+                    swUpdateOff.SetSilently(UpdateChecker.Disabled);
                 }
                 if (swLogWrites != null)
                 {

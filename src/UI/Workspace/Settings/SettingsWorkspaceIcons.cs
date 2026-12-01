@@ -44,6 +44,22 @@ namespace PaviseApp
                             new PointF(22f, 15f)
                         });
                         break;
+                    case "update":
+                        graphics.DrawArc(pen, 5, 5, 22, 22, -60, 300);
+                        graphics.DrawLines(pen, new PointF[3]
+                        {
+                            new PointF(21f, 3f),
+                            new PointF(22f, 8.5f),
+                            new PointF(16.5f, 9.5f)
+                        });
+                        graphics.DrawLine(pen, 16, 11, 16, 21);
+                        graphics.DrawLines(pen, new PointF[3]
+                        {
+                            new PointF(12f, 17f),
+                            new PointF(16f, 21f),
+                            new PointF(20f, 17f)
+                        });
+                        break;
                     case "clock":
                         graphics.DrawEllipse(pen, 3, 3, 26, 26);
                         graphics.DrawLine(pen, 16, 8, 16, 16);

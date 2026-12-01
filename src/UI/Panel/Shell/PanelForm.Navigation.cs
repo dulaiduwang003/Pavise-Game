@@ -132,7 +132,7 @@ namespace PaviseApp
                 if (active)
                 {
                     RefreshSlowStateAsync();
-                    if (settingsTabs.Index == 3) RefreshAboutIcon();
+                    if (settingsTabs.Index == AboutTab) RefreshAboutIcon();
                 }
             }, null);
         }

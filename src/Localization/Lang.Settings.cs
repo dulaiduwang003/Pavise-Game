@@ -80,6 +80,8 @@ namespace PaviseApp
             messages.Add("set.autostart", new string[2] { "开机自启", "Launch at startup" });
             messages.Add("set.autostart.n", new string[3] { "管理员任务后台启动，不弹界面；原 EXE 改名不影响自启。", "Starts silently via an admin task; renaming the original EXE keeps autostart working.", "管理者タスクで画面を表示せず起動。元の EXE を改名しても自動起動できます。" });
             messages.Add("set.autohide", new string[2] { "检测到游戏后自动收起窗口", "Auto-hide window when a game is detected" });
+            messages.Add("set.updateoff", new string[2] { "关闭更新检查", "Turn off update checks" });
+            messages.Add("set.updateoff.n", new string[2] { "不再自动检查新版本，也不显示任何更新提示；需要时可在关于页手动检查与更新。", "Stops automatic version checks and hides all update prompts. You can still check and update manually on the About page." });
             messages.Add("set.autohide.n", new string[2] { "检测到游戏 10 秒后收回托盘；每局仅一次。", "Hides to tray 10 seconds after game detection, once per match." });
             messages.Add("contact.title", new string[2] { "反馈与交流", "Feedback & Community" });
             messages.Add("contact.sub", new string[2] { "反馈问题、提出建议或交流使用。", "Report issues, suggest features or discuss usage." });

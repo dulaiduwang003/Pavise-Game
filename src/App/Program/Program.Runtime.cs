@@ -1058,7 +1058,11 @@ namespace PaviseApp
                 {
                     updTimer.Stop();
                     updTimer.Dispose();
-                    if (!Volatile.Read(ref exiting))
+                    if (UpdateChecker.Disabled)
+                    {
+                        Logger.Info(() => PerformancePolicy.Text("更新检查已关闭 本次启动不检查新版本", "Update checks are off; skipped the startup check"));
+                    }
+                    else if (!Volatile.Read(ref exiting))
                     {
                         UpdateChecker.CheckAsync(delegate(UpdateResult r)
                         {

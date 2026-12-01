@@ -8,7 +8,7 @@ namespace PaviseApp
     {
         internal static readonly OverviewGpuSamplingBudget Shared = new OverviewGpuSamplingBudget(
             delegate { return PerformanceTuning.RecoveryCycleSerial; },
-            delegate { return Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency); }, Logger.Warn);
+            delegate { return Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency); }, Logger.Info);
 
         internal readonly object Sync = new object();
         private readonly Func<long> readCycle;
