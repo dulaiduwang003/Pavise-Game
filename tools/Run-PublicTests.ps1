@@ -17,6 +17,7 @@ $suites = @(
     @{Name='SecurityStartup'; Arguments=''},
     @{Name='SourceCleanup'; Arguments=''},
     @{Name='ChineseLogs'; Arguments=''},
+    @{Name='BuiltinProtectionCatalog'; Arguments=''},
     @{Name='PortugueseLanguage'; Arguments=''},
     @{Name='PortugueseIntegration'; Arguments=''}
 )

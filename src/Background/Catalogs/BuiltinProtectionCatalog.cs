@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+
+namespace PaviseApp
+{
+    // 一个内置保护域的登记项 判定字段只读 可在后台线程调用
+    internal sealed class BuiltinProtectionGroup
+    {
+        internal string Id;
+
+        // (进程名, 映像路径) -> 是否属于本组；null 表示只展示不判定
+        internal Func<string, string, bool> Match;
+
+        // 是否进入 FamilyBoundary.CatalogProtected 的运行期聚合
+        internal bool RuntimeProtected;
+
+        // 焦点阻塞原因后缀；null 表示不参与焦点分类
+        internal string FocusReason;
+
+        // 本组的数据来源类型 漏接自检据此判断目录类是否已登记
+        internal Type[] Sources;
+    }
+
+    // 内置保护域的单一登记表 白名单行、运行期聚合与焦点原因都从这里派生
+    internal static class BuiltinProtectionCatalog
+    {
+        // 平台启动器名单只在焦点判定里用 原在 GameMode.BackgroundFocus 内
+        private static readonly HashSet<string> PlatformFocusClients = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "EpicGamesLauncher", "EpicWebHelper", "EADesktop", "EABackgroundService", "EALauncher", "Origin",
+            "UbisoftConnect", "UbisoftGameLauncher", "upc", "Battle.net", "Battle.net Helper", "BlizzardBrowser",
+            "GalaxyClient", "GalaxyClient Helper", "RockstarGamesLauncher", "SocialClubHelper", "RiotClientServices",
+            "RiotClientUx", "RiotClientUxRender", "XboxPcApp", "GamingApp", "HoYoPlay", "Playnite.DesktopApp", "Playnite.FullscreenApp",
+            "Amazon Games", "AmazonGames", "itch", "Garena", "GarenaPlatform", "NexonLauncher", "NGM",
+            "PURPLE", "DMMGamePlayer", "DMMGamePlayerFastLauncher", "NetEaseGameLauncher"
+        };
+
+        // 数组顺序 = 焦点判定优先级（先命中先返回） 运行期聚合与顺序无关
+        internal static readonly BuiltinProtectionGroup[] Groups = new BuiltinProtectionGroup[]
+        {
+            new BuiltinProtectionGroup
+            {
+                Id = "anticheat",
+                Match = delegate(string name, string path) { return AntiCheatCatalog.IsAntiCheatProcess(name, path); },
+                RuntimeProtected = true,
+                FocusReason = "anticheat",
+                Sources = new Type[] { typeof(AntiCheatCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "platform",
+                Match = delegate(string name, string path) { return IsPlatformClient(name); },
+                RuntimeProtected = false,
+                FocusReason = "platform",
+                Sources = new Type[] { typeof(PlatformRuntimePolicy) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "voice",
+                Match = delegate(string name, string path) { return VoiceChatCatalog.IsVoiceChatProcess(name, path); },
+                RuntimeProtected = true,
+                FocusReason = "voice",
+                Sources = new Type[] { typeof(VoiceChatCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "streaming",
+                Match = delegate(string name, string path) { return StreamingToolCatalog.IsStreamingToolProcess(name, path); },
+                RuntimeProtected = true,
+                FocusReason = "streaming",
+                Sources = new Type[] { typeof(StreamingToolCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "overlay",
+                Match = delegate(string name, string path) { return OverlayHostCatalog.ShouldProtectProcess(name, path); },
+                RuntimeProtected = false,
+                FocusReason = "overlay",
+                Sources = new Type[] { typeof(OverlayHostCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "peripheral",
+                Match = delegate(string name, string path) { return PeripheralCatalog.IsInputChainProcess(name, path); },
+                RuntimeProtected = true,
+                FocusReason = "peripheral",
+                Sources = new Type[] { typeof(PeripheralCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "hardware",
+                // 硬件控制与外设共用同一个焦点原因 与改前代码一致
+                Match = delegate(string name, string path) { return HardwareControlCatalog.IsHardwareControlProcess(name); },
+                RuntimeProtected = true,
+                FocusReason = "peripheral",
+                Sources = new Type[] { typeof(HardwareControlCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "security",
+                Match = delegate(string name, string path) { return SecurityProductCatalog.IsSecurityProduct(path); },
+                RuntimeProtected = true,
+                FocusReason = "security",
+                Sources = new Type[] { typeof(SecurityProductCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "accelerator",
+                Match = delegate(string name, string path) { return NetAcceleratorCatalog.IsAcceleratorLikeName(name) || NetAcceleratorCatalog.IsAcceleratorLikePath(path); },
+                RuntimeProtected = true,
+                FocusReason = "accelerator",
+                Sources = new Type[] { typeof(NetAcceleratorCatalog) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "roster",
+                Match = delegate(string name, string path) { return SelfProtectedRoster.Contains(name); },
+                RuntimeProtected = false,
+                FocusReason = "whitelist",
+                Sources = new Type[] { typeof(SelfProtectedRoster), typeof(ProtectedGameRoster) }
+            },
+            new BuiltinProtectionGroup
+            {
+                Id = "wegame",
+                Match = delegate(string name, string path) { return WeGameRuntimeProtection.IsCriticalRuntime(name, path); },
+                RuntimeProtected = true,
+                FocusReason = null,
+                Sources = new Type[] { typeof(WeGameRuntimeProtection) }
+            }
+        };
+
+        private static bool IsPlatformClient(string name)
+        {
+            return PlatformRuntimePolicy.RuntimePlatform(name) != null || PlatformFocusClients.Contains(name);
+        }
+
+        internal static bool IsRuntimeProtected(string name, string path)
+        {
+            foreach (BuiltinProtectionGroup group in Groups)
+            {
+                if (!group.RuntimeProtected || group.Match == null) continue;
+                if (group.Match(name, path)) return true;
+            }
+            return false;
+        }
+
+        internal static string TryFocusReason(string name, string path)
+        {
+            foreach (BuiltinProtectionGroup group in Groups)
+            {
+                if (group.FocusReason == null || group.Match == null) continue;
+                if (group.Match(name, path)) return group.FocusReason;
+            }
+            return null;
+        }
+
+        // 单组判定 供释放策略与后续的开关层使用
+        internal static bool IsProtecting(string id, string name, string path)
+        {
+            foreach (BuiltinProtectionGroup group in Groups)
+            {
+                if (!string.Equals(group.Id, id, StringComparison.Ordinal)) continue;
+                return group.Match != null && group.Match(name, path);
+            }
+            return false;
+        }
+    }
+}

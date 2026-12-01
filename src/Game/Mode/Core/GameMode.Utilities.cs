@@ -966,7 +966,7 @@ namespace PaviseApp
         }
         private bool TryProtectOverlayHost(int pid, long creation, string name, string imagePath)
         {
-            if (pid <= 4 || !OverlayHostCatalog.ShouldProtectProcess(name, imagePath))
+            if (pid <= 4 || !BuiltinProtectionCatalog.IsProtecting("overlay", name, imagePath))
             {
                 return false;
             }
