@@ -142,13 +142,6 @@ namespace PaviseApp
             return count;
         }
 
-#if PAVISE_SELFTEST
-        internal static void ResetCache()
-        {
-            lock (lk) cache = null;
-        }
-#endif
-
         public static string[] Names()
         {
             lock (lk)

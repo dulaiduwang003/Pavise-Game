@@ -4,8 +4,6 @@ namespace PaviseApp
 {
     internal static class MpoTweak
     {
-        private const string DwmKey = "SOFTWARE\\Microsoft\\Windows\\Dwm";
-
         private const string Val = "OverlayTestMode";
 
         private const int DisableValue = 5;

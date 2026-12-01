@@ -11,58 +11,8 @@ namespace PaviseApp
         internal Func<int, IntPtr> CorePlacementOpenForTest;
         internal Func<IntPtr, ulong?> CoreAffinityReadForTest;
 
-        internal bool ProbeStopIsolationWorker() { return StopCoreIsolation(); }
-
-        internal void ProbeBeginAutoCores(AutoCorePlan plan)
-        {
-            corePlan = plan;
-            coreObservationOnly = false;
-            corePreset = PerformancePreset.Competitive;
-            coreAllowed = true;
-            corePolicyCheckTicks = AutoCores.NowTicks;
-            coreGovernor = NewCoreGovernor();
-            ResetCoreWatch();
-        }
-
-        internal AutoCoreGovernor ProbeGovernor { get { return coreGovernor; } }
-
         internal bool ProbeCoreEngaged { get { return coreEngaged; } }
 
-        internal bool ProbeExclusivePlacement(IntPtr handle, int pid, long creation, ulong original, ulong target)
-        {
-            RendererTestForeground = delegate { return pid; };
-            uint[] ids = Native.QueryCpuSets(handle);
-            if (ids == null) return false;
-            CrashGuard.MarkBoostProcess(pid, creation, Native.ImageName(handle), Native.NORMAL_PRIORITY_CLASS, original, 2, -1, ids);
-            gameBoost[pid] = new Snap { Creation = creation, Aff = original, CpuSets = ids, Name = "core-test-child" };
-            var pass = new BoostPass { Exclusive = true, DesiredMask = target,
-                RendererPid = pid, RendererCreation = creation, RendererName = "core-test-child" };
-            string text; bool verified;
-            return ApplyPlacementStage(handle, pid, pass, true, true, out text, out verified) && verified;
-        }
-
-        internal bool ProbeSharedPlacement(IntPtr handle, int pid, long creation, ulong original)
-        {
-            gameBoost[pid] = new Snap { Creation = creation, Aff = original, CpuSets = new uint[0], Name = Native.ImageName(handle) };
-            var pass = new BoostPass { DesiredMask = allMask, RendererPid = pid, RendererCreation = creation };
-            string text; bool verified;
-            return ApplyPlacementStage(handle, pid, pass, true, true, out text, out verified) && verified;
-        }
-
-        internal bool ProbePinExclusive(IntPtr handle, int pid, long creation, ulong original, ulong target)
-        {
-            if (!CrashGuard.MarkBoostProcess(pid, creation, Native.ImageName(handle), Native.NORMAL_PRIORITY_CLASS,
-                original, 2, -1, Native.QueryCpuSets(handle))) return false;
-            var snap = new Snap { Creation = creation, Aff = original, Name = "core-test-child" };
-            var pass = new BoostPass { Exclusive = true, DesiredMask = target,
-                RendererPid = pid, RendererCreation = creation, RendererName = "core-test-child" };
-            return PinExclusive(handle, pid, pass, snap);
-        }
-
-        internal bool ProbeRestoreHardPin(int pid)
-        {
-            return RestoreHardPin(pid);
-        }
 #endif
         private bool ReleaseExclusive()
         {

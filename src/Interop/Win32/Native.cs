@@ -215,9 +215,6 @@ namespace PaviseApp
         }
 
         [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool CloseHandle(IntPtr h);
 
         [DllImport("kernel32.dll", SetLastError = true)]

@@ -242,7 +242,15 @@ namespace PaviseApp
         {
             get
             {
-                return On("GameNvRebarV1");
+                return On("GameNvRebarV1") || NvRebarLarge;
+            }
+        }
+
+        public bool NvRebarLarge
+        {
+            get
+            {
+                return ValueOf("GameNvRebarV1") == "2";
             }
         }
 

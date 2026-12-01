@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -57,6 +58,34 @@ namespace PaviseApp
             {
                 return readUnavailable;
             }
+        }
+
+        // 内容读得到但认不出来 只有这种情况才问用户要不要换新库
+        internal bool Unreadable
+        {
+            get
+            {
+                return loadFailed && !readUnavailable;
+            }
+        }
+
+        internal const string UnreadableSuffix = ".unreadable-";
+
+        // 挪开不删 未完成的事务记录对不上新库 要一起挪
+        internal static void SetAside(string dir)
+        {
+            string suffix = UnreadableSuffix + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+            foreach (string name in new[] { LibraryIgnoreTransaction.ReceiptFileName, FileName })
+            {
+                string file = Path.Combine(dir, name);
+                if (File.Exists(file)) File.Move(file, file + suffix);
+            }
+        }
+
+        internal static bool IsSetAside(string name)
+        {
+            return name.StartsWith(FileName + UnreadableSuffix, StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith(LibraryIgnoreTransaction.ReceiptFileName + UnreadableSuffix, StringComparison.OrdinalIgnoreCase);
         }
 
         private sealed class ProfileReadUnavailableException : IOException

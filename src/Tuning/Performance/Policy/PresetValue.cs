@@ -88,19 +88,6 @@ namespace PaviseApp
             return list.ToArray();
         }
 
-        public static string[] VisibleChoices()
-        {
-            PerformancePreset[] orderResult = Order();
-            string[] textEntries = new string[orderResult.Length];
-            for (int i = 0; i < orderResult.Length; i++)
-            {
-                int iSnapshot = i;
-                int visibleChoicesValue = (int)orderResult[i];
-                textEntries[iSnapshot] = visibleChoicesValue.ToString(CultureInfo.InvariantCulture);
-            }
-            return textEntries;
-        }
-
         public static PerformancePreset[] VisibleOrder()
         {
             return Order();

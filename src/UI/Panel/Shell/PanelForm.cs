@@ -360,6 +360,7 @@ namespace PaviseApp
                 family.Checked = showLolOptimization && profile.SuppressFamilyBackground;
                 family.Gated = !item.RendererObserved;
                 rebar.Checked = corePolicy.NvRebar;
+                rebar.Summary = rebar.Checked ? (corePolicy.NvRebarLarge ? "1.5 GB" : "1 GB") : "";
                 lowLatency.Checked = corePolicy.NvLowLatency;
                 fullscreen.Checked = profile.DisableFullscreenOptimizations;
                 antiCheat.Checked = AntiCheatSuppressionPolicy.Enabled(profile);
@@ -1052,8 +1053,6 @@ namespace PaviseApp
         private DonateDialog donateDialog;
 
         private readonly List<Action> policySync = new List<Action>();
-
-        private readonly Dictionary<Control, Dictionary<Control, int>> stackBase = new Dictionary<Control, Dictionary<Control, int>>();
 
         private Toggle swAuto;
 

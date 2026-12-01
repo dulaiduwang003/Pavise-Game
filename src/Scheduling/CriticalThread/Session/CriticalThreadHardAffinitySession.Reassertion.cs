@@ -73,8 +73,7 @@ namespace PaviseApp
                     foreach (HardThreadReceipt row in journal.Rows)
                     {
                         if (row.Terminal) continue;
-                        WorkerWrite recovering = workerWrite;
-                        if (recovering != null && row.Thread.Key == recovering.Thread.Key) continue;
+                        if (PendingWorkerWrite(row.Thread) != null) continue;
                         if (!RuntimeReceiptValid(row, true) || !identities.Add(row.Thread.Key))
                             return RuntimePending(Logger.Text("运行期持久收据尚未结清或身份不符", "runtime durable receipt not settled or identity mismatch"));
                         bool exited = exitedClearWorkers.Contains(row.Thread.Key);

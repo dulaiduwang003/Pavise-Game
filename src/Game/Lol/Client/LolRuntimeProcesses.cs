@@ -35,12 +35,6 @@ namespace PaviseApp
             "browser", "crashpad_handler", "teniodl", "wegameupdate", "crossproxy", "lolaicoach", "aicoachapp", "icreatelol", "tqmcenter", "yxqxunyou"
         };
 
-        private static readonly string[] CleanupCandidateNames = new string[16]
-        {
-            "wegame", "wegame_env", "wegameclient", "pallas", "rail", "tcls_core", "browser", "crashpad_handler", "teniodl", "wegameupdate",
-            "crossproxy", "lolaicoach", "aicoachapp", "icreatelol", "tqmcenter", "yxqxunyou"
-        };
-
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 

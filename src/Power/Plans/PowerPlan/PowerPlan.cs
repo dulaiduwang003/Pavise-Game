@@ -42,8 +42,6 @@ namespace PaviseApp
 
         private static readonly Guid PowerSaver = new Guid("a1841308-3541-4fab-bc81-f71556f20b4a");
 
-        private static readonly string[] UltimateNames = new string[2] { "卓越性能", "Ultimate Performance" };
-
         private static string machineSig;
 
         private static readonly object lk = new object();

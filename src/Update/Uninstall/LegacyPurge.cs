@@ -355,6 +355,7 @@ namespace PaviseApp
                     return true;
                 }
             }
+            if (GameProfileStore.IsSetAside(name)) return true;
             string[] uniqueTempDataFiles = UniqueTempDataFiles;
             foreach (string filePath2 in uniqueTempDataFiles)
             {

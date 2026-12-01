@@ -116,6 +116,8 @@ namespace PaviseApp
             return true;
         }
 
+        private const int ClientExitSamples = 4;
+
         internal static bool ConfirmClientExit(bool scanSucceeded, bool clientRunning, bool gameRunning, ref int absentSamples)
         {
             if (scanSucceeded)
@@ -129,7 +131,7 @@ namespace PaviseApp
                     absentSamples++;
                 }
             }
-            return absentSamples >= 4;
+            return absentSamples >= ClientExitSamples;
         }
 
         private void ResetMatchSafetyStateLocked()
@@ -183,6 +185,15 @@ namespace PaviseApp
             }
             catch
             {
+            }
+            lock (stateLock)
+            {
+                if (!running || disposed || (worker != null && worker.IsAlive)) return;
+            }
+            if (!NeedsProcessIdentity()) return;
+            lock (stateLock)
+            {
+                if (running && !disposed && (worker == null || !worker.IsAlive)) StartWorkerLocked();
             }
         }
 

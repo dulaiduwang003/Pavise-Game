@@ -296,7 +296,7 @@ namespace PaviseApp
             {
                 list.Add(new KeyValuePair<string, uint>("rebarfeat", 1u));
                 list.Add(new KeyValuePair<string, uint>("rebaropt", 1u));
-                list.Add(new KeyValuePair<string, uint>("rebarsize", 1073741824u));
+                list.Add(new KeyValuePair<string, uint>("rebarsize", plan.RebarLarge ? NvApi.RebarSizeLarge : NvApi.RebarSizeDefault));
             }
             string dlssMode = plan.DlssMode;
             switch (dlssMode)

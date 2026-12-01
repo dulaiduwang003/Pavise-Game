@@ -297,15 +297,25 @@ namespace PaviseApp
                 }
                 if (gameMode.ProfileStoreSaveFailed)
                 {
-                    int files;
-                    string failure;
-                    bool tryResetUserData = TryResetUserData(dir, delegate
+                    // 写失败时磁盘上的旧库还在 任何情况都不删用户数据
+                    bool tamerStopped = tamer.Stop();
+                    bool gameStopped = gameMode.Stop();
+                    if (!gameMode.ProfileStoreUnreadable)
                     {
-                        bool tamerStopped = tamer.Stop();
-                        bool gameStopped = gameMode.Stop();
-                        return tamerStopped && gameStopped;
-                    }, out files, out failure);
-                    PaviseDialog.Error(null, Lang.T("store.savefatal.title"), tryResetUserData ? Lang.F("store.savefatal.body", dir) : Lang.F("store.savefatal.deletefail", dir, failure));
+                        PaviseDialog.Error(null, Lang.T("store.savefatal.title"), Lang.F(tamerStopped && gameStopped ? "store.savefatal.body" : "store.savefatal.stopfail", dir));
+                    }
+                    else if (PaviseDialog.Confirm(null, Lang.T("store.savefatal.title"), Lang.F("store.unreadable.body", dir), DlgKind.Warn,
+                        Lang.T("store.unreadable.aside"), Lang.T("store.unreadable.exit")))
+                    {
+                        try
+                        {
+                            GameProfileStore.SetAside(dir);
+                        }
+                        catch (Exception error)
+                        {
+                            PaviseDialog.Error(null, Lang.T("store.savefatal.title"), Lang.F("store.unreadable.asidefail", dir, error.Message));
+                        }
+                    }
                     return;
                 }
                 object startGate = new object();
@@ -397,7 +407,7 @@ namespace PaviseApp
                 int resetStarted = 0;
                 int normalExitStarted = 0;
                 int normalExitCompleted = 0;
-                int fatalResetPending = 0;
+                int storeFailurePending = 0;
                 int selfUpdateStopping = 0;
                 Func<bool> panelRequestsStopping = () => Volatile.Read(ref normalExitStarted) != 0
                     || Volatile.Read(ref resetStarted) != 0 || Volatile.Read(ref exiting);
@@ -575,15 +585,15 @@ namespace PaviseApp
                     Volatile.Write(ref runtimeStopped, succeeded ? 1 : 0);
                     return succeeded;
                 };
-                Action<bool, bool> resetDataAndExit = null;
+                Action<bool> exitAfterStoreFailure = null;
                 Action doExit = delegate
                 {
                     if (SelfUpdateGate.IsBusy) { UpdateDialog.ActivateCurrent(); return; }
                     if (Volatile.Read(ref resetStarted) == 0)
                     {
-                        if (gameMode.ProfileStoreSaveFailed && resetDataAndExit != null)
+                        if (gameMode.ProfileStoreSaveFailed && exitAfterStoreFailure != null)
                         {
-                            resetDataAndExit(true, true);
+                            exitAfterStoreFailure(true);
                         }
                         else if (Interlocked.CompareExchange(ref normalExitStarted, 1, 0) == 0)
                         {
@@ -593,9 +603,9 @@ namespace PaviseApp
                                 Volatile.Write(ref normalExitCompleted, 1);
                                 if (!uiDispatcher.Post(delegate
                                 {
-                                    if (gameMode.ProfileStoreSaveFailed || Volatile.Read(ref fatalResetPending) != 0)
+                                    if (gameMode.ProfileStoreSaveFailed || Volatile.Read(ref storeFailurePending) != 0)
                                     {
-                                        resetDataAndExit(true, true);
+                                        exitAfterStoreFailure(true);
                                     }
                                     else if (Volatile.Read(ref resetStarted) == 0)
                                     {
@@ -700,12 +710,13 @@ namespace PaviseApp
                         }, shutdownFailed);
                     }
                 };
-                resetDataAndExit = delegate(bool fatal, bool closeApplication)
+                exitAfterStoreFailure = delegate(bool closeApplication)
                 {
-                    // 关闭或保存失败时 更新流程不能删除用户数据
+                    // 只停机还原并退出 不删用户数据
                     if (Volatile.Read(ref selfUpdateStopping) != 0 || SelfUpdateGate.IsBusy)
                     {
-                        if (fatal) { Volatile.Write(ref fatalResetPending, 1); Logger.Info("自更新期间延后数据重置，保留用户数据", "Data reset deferred during self-update; user data retained"); }
+                        Volatile.Write(ref storeFailurePending, 1);
+                        Logger.Info("自更新期间延后因游戏库写入失败的退出", "Exit after a game library write failure deferred during self-update");
                         UpdateDialog.ActivateCurrent();
                         return;
                     }
@@ -713,10 +724,7 @@ namespace PaviseApp
                     {
                         if (closeApplication && Volatile.Read(ref normalExitStarted) != 0 && Volatile.Read(ref normalExitCompleted) == 0)
                         {
-                            if (fatal)
-                            {
-                                Volatile.Write(ref fatalResetPending, 1);
-                            }
+                            Volatile.Write(ref storeFailurePending, 1);
                         }
                         else if (Interlocked.CompareExchange(ref resetStarted, 1, 0) == 0)
                         {
@@ -726,26 +734,21 @@ namespace PaviseApp
                             }
                             Action action2 = delegate
                             {
-                                int files2;
-                                string failure2;
-                                bool cleared = TryResetUserData(dir, stopRuntime, out files2, out failure2, closeApplication ? reportResetProgress : null);
+                                bool stopped = false;
+                                try
+                                {
+                                    stopped = stopRuntime();
+                                }
+                                catch (Exception error)
+                                {
+                                    Logger.LogFailure(Logger.Text("游戏库写入失败后的停机还原", "Shutdown after a game library write failure"), error);
+                                }
                                 Action action3 = delegate
                                 {
                                     try
                                     {
                                         IWin32Window owner = (panel.IsDisposed ? null : panel);
-                                        if (fatal)
-                                        {
-                                            PaviseDialog.Error(owner, Lang.T("store.savefatal.title"), cleared ? Lang.F("store.savefatal.body", dir) : Lang.F("store.savefatal.deletefail", dir, failure2));
-                                        }
-                                        else if (cleared)
-                                        {
-                                            PaviseDialog.Success(owner, "PAVISE AUTO", Lang.F("wipe.done", files2));
-                                        }
-                                        else
-                                        {
-                                            PaviseDialog.Warn(owner, "PAVISE AUTO", Lang.F("wipe.failed", failure2));
-                                        }
+                                        PaviseDialog.Error(owner, Lang.T("store.savefatal.title"), Lang.F(stopped ? "store.savefatal.body" : "store.savefatal.stopfail", dir));
                                     }
                                     finally
                                     {
@@ -818,7 +821,7 @@ namespace PaviseApp
                 {
                     if (!uiDispatcher.Post(delegate
                     {
-                        resetDataAndExit(true, true);
+                        exitAfterStoreFailure(true);
                     }))
                     {
                         try
@@ -844,7 +847,7 @@ namespace PaviseApp
                     }
                     if (gameMode.ProfileStoreSaveFailed)
                     {
-                        resetDataAndExit(true, false);
+                        exitAfterStoreFailure(false);
                     }
                 };
                 gameMode.ProfileStoreSaveFailure += action;

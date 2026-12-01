@@ -189,6 +189,7 @@ namespace PaviseApp
             {
                 return true;
             }
+            if (GameProfileStore.IsSetAside(name)) return true;
             string[] atomicFiles = AtomicFiles;
             foreach (string filePath in atomicFiles)
             {

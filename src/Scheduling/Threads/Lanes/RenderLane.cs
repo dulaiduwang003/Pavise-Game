@@ -1243,11 +1243,6 @@ namespace PaviseApp
         internal static Func<int, long, Candidate, int, PinOutcome> PinCandidateForTest;
         internal static Func<int, long, int, SampleResult> SampleForTest;
 
-        internal static PinOutcome TryPinNativeForTest(int pid, long creation, Candidate candidate, int gen)
-        {
-            return TryPin(pid, creation, candidate, "owned-thread-test", gen, false);
-        }
-
         internal static void RunWorkerForTest(int pid, long creation)
         {
             int gen;

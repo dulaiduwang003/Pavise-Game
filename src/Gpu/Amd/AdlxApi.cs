@@ -48,15 +48,6 @@ namespace PaviseApp
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int FnGpuOutByte(IntPtr self, IntPtr gpu, out byte value);
 
-#pragma warning disable 0649
-        private struct GpuLuid
-        {
-            internal uint Low;
-
-            internal int High;
-        }
-#pragma warning restore 0649
-
         private const ulong FullVersion = 281496451547260uL;
 
         // 只搜 System32 驱动把 amdadlx64.dll 装在那里 程序目录可能被普通权限进程写入

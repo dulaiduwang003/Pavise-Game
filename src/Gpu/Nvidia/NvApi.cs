@@ -175,6 +175,11 @@ namespace PaviseApp
 
         public const uint SettingRebarSizeLimit = 983295u;
 
+        private const uint SettingTypeQword = 4u;
+
+        // 实测写入类型与驱动已有类型不同时的返回值
+        private const int StatusSettingTypeMismatch = -168;
+
         public const uint SettingDlssSrOverride = 283385345u;
 
         public const uint SettingDlssSrPreset = 283385331u;
@@ -188,6 +193,8 @@ namespace PaviseApp
         public const uint ShaderCacheOn = 1u;
 
         public const uint RebarSizeDefault = 1073741824u;
+
+        public const uint RebarSizeLarge = 1610612736u;
 
         public const uint DlssPresetJ = 10u;
 
@@ -461,7 +468,9 @@ namespace PaviseApp
                 case -160:
                     return 0;
                 case 0:
-                    if (setting.SettingId == settingId && setting.SettingType == 0 && setting.Version == VersionOf<DrsSetting>(1) && setting.SettingLocation <= 3)
+                    // 大小上限是 64 位 旧版写进去的是 32 位 两种都要读得出来
+                    if (setting.SettingId == settingId && (setting.SettingType == 0 || (settingId == SettingRebarSizeLimit && setting.SettingType == SettingTypeQword
+                        && BitConverter.ToUInt32(setting.CurrentPad, 0) == 0)) && setting.Version == VersionOf<DrsSetting>(1) && setting.SettingLocation <= 3)
                     {
                         value = setting.CurrentValue;
                         return (setting.SettingLocation == 0) ? 1 : 0;
@@ -491,10 +500,13 @@ namespace PaviseApp
                 DrsSetting drsSetting = default(DrsSetting);
                 drsSetting.Version = VersionOf<DrsSetting>(1);
                 drsSetting.SettingId = settingId;
-                drsSetting.SettingType = 0u;
+                drsSetting.SettingType = settingId == SettingRebarSizeLimit ? SettingTypeQword : 0u;
                 drsSetting.CurrentValue = value;
                 DrsSetting setting = drsSetting;
                 status = drsSetSetting(session, profile, ref setting);
+                // 旧版留下的 32 位值类型不对 先删掉再写
+                if (status == StatusSettingTypeMismatch && settingId == SettingRebarSizeLimit && drsDeleteSetting(session, profile, settingId) == 0)
+                    status = drsSetSetting(session, profile, ref setting);
                 return status == 0;
             }
             catch

@@ -564,54 +564,6 @@ namespace PaviseApp
                 }
             }
         }
-        private void RestackCards(Control panel)
-        {
-            Dictionary<Control, int> value;
-            if (!stackBase.TryGetValue(panel, out value))
-            {
-                return;
-            }
-            List<int[]> list = new List<int[]>();
-            Theme.S(8);
-            foreach (Control control3 in panel.Controls)
-            {
-                SettingCard settingCard = control3 as SettingCard;
-                int value2;
-                if (settingCard != null && value.TryGetValue(settingCard, out value2) && settingCard.Collapsible)
-                {
-                    int remainingHeight = settingCard.Height - settingCard.ExpandedHeight;
-                    if (remainingHeight != 0)
-                    {
-                        list.Add(new int[2] { value2, remainingHeight });
-                    }
-                }
-            }
-            ScrollableControl scrollableControl = panel as ScrollableControl;
-            int top = ((scrollableControl != null) ? scrollableControl.AutoScrollPosition.Y : 0);
-            panel.SuspendLayout();
-            foreach (Control control4 in panel.Controls)
-            {
-                int value3;
-                if (!value.TryGetValue(control4, out value3))
-                {
-                    continue;
-                }
-                int restackCardsValue = 0;
-                foreach (int[] item in list)
-                {
-                    if (item[0] < value3)
-                    {
-                        restackCardsValue += item[1];
-                    }
-                }
-                int topValue = value3 + restackCardsValue + top;
-                if (control4.Top != topValue)
-                {
-                    control4.Top = topValue;
-                }
-            }
-            panel.ResumeLayout();
-        }
         private void LayoutCompactSettingsAppearance(DBPanel panel)
         {
             Point autoScrollPosition = new Point(0, -panel.AutoScrollPosition.Y);

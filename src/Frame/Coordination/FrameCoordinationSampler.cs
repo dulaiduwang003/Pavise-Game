@@ -1047,8 +1047,9 @@ namespace PaviseApp
                 frameCoordinationTrace.OwnDrainedCleanup(evidence2.ReleasePropertyNames);
                 long windowStartUtc = discoverPresenter ? DateTime.UtcNow.ToFileTimeUtc() : 0;
                 evidence2.Begin = Stopwatch.GetTimestamp();
-                evidence2.Half = evidence2.Begin + Stopwatch.Frequency * 8 / 5;
-                evidence2.End = evidence2.Begin + Stopwatch.Frequency * 16 / 5;
+                // 每半 0.8 秒 主导线程仍要至少 16 次提交 约 20 帧每秒以上才够
+                evidence2.Half = evidence2.Begin + Stopwatch.Frequency * 4 / 5;
+                evidence2.End = evidence2.Begin + Stopwatch.Frequency * 8 / 5;
 #if PAVISE_SELFTEST
                 if (layoutObservation && !evidence2.PresenterLayout)
                     evidence2.Relation = new ThreadRelationCollector(frameCoordinationSample2.Threads, evidence2.Begin,

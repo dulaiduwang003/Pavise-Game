@@ -216,8 +216,6 @@ namespace PaviseApp
 
         private string[] criticalChoiceLabels = new string[0];
 
-        private static readonly object criticalStateLogGate = new object();
-
         private readonly object sync = new object();
 
         private readonly List<GameProfile> profiles = new List<GameProfile>();
@@ -323,8 +321,6 @@ namespace PaviseApp
         private volatile bool panicReq;
 
         private int panicSeq;
-
-        private readonly object panicCallGate = new object();
 
         private int panicServed;
 

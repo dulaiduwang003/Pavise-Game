@@ -33,20 +33,6 @@ namespace PaviseApp
 
         private const uint DEVPROP_TYPE_STRING = 18u;
 
-        private const uint DEVPROP_TYPE_GUID = 13u;
-
-        private static readonly DEVPROPKEY BusReportedDescKey = new DEVPROPKEY
-        {
-            fmtid = new Guid(1410045054u, 35648, 17852, 168, 162, 106, 11, 137, 76, 189, 162),
-            pid = 4u
-        };
-
-        private static readonly DEVPROPKEY ContainerIdKey = new DEVPROPKEY
-        {
-            fmtid = new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"),
-            pid = 2u
-        };
-
         private static readonly DEVPROPKEY ServiceKey = new DEVPROPKEY
         {
             fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"),
@@ -105,17 +91,6 @@ namespace PaviseApp
                 Logger.Info(Lang.T("log.presentdevices.1") + ex.Message);
             }
             return list;
-        }
-
-        public static string BusReportedDesc(string instanceId)
-        {
-            return StringProperty(instanceId, BusReportedDescKey);
-        }
-
-        internal static Guid ContainerId(string instanceId)
-        {
-            byte[] raw = ReadProperty(instanceId, ContainerIdKey, DEVPROP_TYPE_GUID);
-            return raw != null && raw.Length == 16 ? new Guid(raw) : Guid.Empty;
         }
 
         internal static string ServiceName(string instanceId)

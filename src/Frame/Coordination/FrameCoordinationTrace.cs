@@ -32,12 +32,6 @@ namespace PaviseApp
 #endif
             return Environment.OSVersion.Version.Build;
         }
-        internal static bool PresentIdListed(Guid provider, ushort id)
-        {
-            ushort[] ids = provider == FrameCoordinationSampler.Dxgi ? DxgiPresentIds : provider == FrameCoordinationSampler.D3d9 ? D3d9PresentIds
-                : provider == DxgKrnl ? DxgKrnlPresentIds : null;
-            return ids != null && Array.IndexOf(ids, id) >= 0;
-        }
         // EVENT_FILTER_TYPE_EVENT_ID Windows 8.1 起可用
         internal const uint EventIdFilterType = 0x80000200;
         // 提前分配缓冲池 避免短探测窗口内扩容

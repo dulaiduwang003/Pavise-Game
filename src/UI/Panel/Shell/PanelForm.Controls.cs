@@ -422,7 +422,6 @@ namespace PaviseApp
             }
             accentLabels.Clear();
             policySync.Clear();
-            stackBase.Clear();
             for (int i = 0; i < modeAccentLabels.Length; i++)
             {
                 modeAccentLabels[i] = null;

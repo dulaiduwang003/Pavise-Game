@@ -1171,11 +1171,6 @@ namespace PaviseApp
             squeezeCache = null;
         }
 
-        internal static void InjectCacheDomainsForTest(KeyValuePair<uint, ulong>[] domains)
-        {
-            cacheDomains = new List<KeyValuePair<uint, ulong>>(
-                domains ?? new KeyValuePair<uint, ulong>[0]);
-        }
 #endif
     }
 }

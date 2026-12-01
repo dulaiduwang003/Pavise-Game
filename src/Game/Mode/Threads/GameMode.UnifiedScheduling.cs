@@ -11,6 +11,8 @@ namespace PaviseApp
         private sealed class UnifiedSchedulingPhase
         {
             internal int InitialAttempts;
+            // 最近一次接管成功的时刻 0 表示当前没有接管
+            internal long PlacedAt;
             internal long NextInitial;
             internal string InitialFailure, FinalFailureKey;
             internal HardThreadIdentity[] Roles;
@@ -161,6 +163,17 @@ namespace PaviseApp
                 }
                 if (criticalSession != null)
                 {
+                    if (request != null && request.PresenterChanged)
+                    {
+                        Logger.Info(Logger.Format("游戏调度 {0} 提交线程已更换，撤回原绑定并重新识别", "Game scheduling {0} presenting thread changed; withdrawing the binding and identifying again", source.Name));
+                        SettleHeldPlacement(phase, now);
+                        phase.RoleExitPending = true;
+                        phase.RoleReviewAllowed = true;
+                        ReviewExitedRoles(source, phase, request, now);
+                        return true;
+                    }
+                    // 到期的提交线程复查 只读采集
+                    if (observingRequest) WantCriticalRoles(source);
                     if (now < unifiedNextAudit) return true;
                     unifiedNextAudit = now + TimeSpan.FromSeconds(2).Ticks;
                     if (ReconcileInactiveRenderPlan(source, phase, request, now)) return true;
@@ -212,7 +225,7 @@ namespace PaviseApp
                     bool needsObserver = observingRequest;
                     if (!needsObserver && request.NeedsIdentitySnapshot(now))
                     {
-                        unifiedNextRoleCheck = now + TimeSpan.FromSeconds(5).Ticks;
+                        unifiedNextRoleCheck = now + TimeSpan.FromSeconds(1).Ticks;
                         long captureDue = request.NextCaptureDueTicks;
                         if (now < captureDue) unifiedNextRoleCheck = Math.Min(unifiedNextRoleCheck, captureDue);
                         request.ObserveIdentitySnapshot(NativeFrameThreads.ProcessState(source.Pid, source.Birth) == 0, now);
@@ -302,6 +315,7 @@ namespace PaviseApp
                 phase.NextInitial = now + TimeSpan.FromSeconds(10).Ticks;
                 startingAffinity = true;
                 StartUnifiedThreadControl(source, phase);
+                phase.PlacedAt = AutoCores.NowTicks;
                 phase.InitialFailure = null;
                 phase.FinalFailureKey = null;
             }
@@ -357,10 +371,18 @@ namespace PaviseApp
             else Logger.Error(line);
         }
 
+        // 稳定接管过的绑定失效后重新给足次数 短时间内反复失效仍受三次限制
+        private static void SettleHeldPlacement(UnifiedSchedulingPhase phase, long now)
+        {
+            if (phase.PlacedAt != 0 && now - phase.PlacedAt >= TimeSpan.FromSeconds(60).Ticks) phase.InitialAttempts = 0;
+            phase.PlacedAt = 0;
+        }
+
         private bool ReconcileInactiveRenderPlan(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, ThreadLayoutCaptureRequest request, long now)
         {
             if (criticalSession.ThreadHasExited)
             {
+                SettleHeldPlacement(phase, now);
                 // 未知读值不会撤回原绑定或启动角色替换。
                 phase.RoleExitPending = true;
                 phase.RoleReviewAllowed = true;
@@ -369,6 +391,7 @@ namespace PaviseApp
             }
             if (criticalSession.HasActiveOriginalPlan(criticalPlan)) return false;
 
+            SettleHeldPlacement(phase, now);
             string detail = Logger.Format("原渲染绑定计划已失效，原因={0} {1}；{2}",
                 "Original render affinity plan is inactive, reason={0} {1}; {2}",
                 criticalSession.Status, criticalSession.LastFailureKind, criticalSession.Detail);
@@ -650,13 +673,16 @@ namespace PaviseApp
                 + Logger.Text("；游戏线程总数=", "; totalGameThreads=") + sample.Ids.Length;
         }
 
-        // 前台每 10 秒检查新增线程 覆盖不完整时提前补扫 接纳累计失败三次后停止新增 保留已生效设置
+        // 新线程的检查间隔 整批落盘后没有新线程就不写盘
+        internal static int ClearCoreScanSeconds = 3;
+
+        // 前台定期检查新增线程 覆盖不完整时提前补扫 接纳累计失败三次后停止新增 保留已生效设置
         private void AdmitClearCoreNewcomers(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now, bool firstScan = false)
         {
             if (PauseWorkerAdmissionForRecovery()) return;
             if (phase.ClearCoreFailures >= 3 || now < unifiedNextClearCoreScan || smartSwitchedOut || RendererForegroundPid() != source.Pid
                 || !criticalSession.RendererPlacementVerified(criticalPlan)) return;
-            unifiedNextClearCoreScan = now + TimeSpan.FromSeconds(10).Ticks;
+            unifiedNextClearCoreScan = now + TimeSpan.FromSeconds(ClearCoreScanSeconds).Ticks;
             try
             {
                 unifiedClearCoreCoverageKnown = false;
@@ -724,7 +750,7 @@ namespace PaviseApp
             bool quick = !unifiedClearCoreCoverageKnown && uncovered == 0 && unifiedClearCoreQuickScans < 2;
             if (unifiedClearCoreCoverageKnown) unifiedClearCoreQuickScans = 0;
             else if (quick) unifiedClearCoreQuickScans++;
-            unifiedNextClearCoreScan = now + TimeSpan.FromSeconds(quick ? 2 : 10).Ticks;
+            unifiedNextClearCoreScan = now + TimeSpan.FromSeconds(quick ? 2 : ClearCoreScanSeconds).Ticks;
         }
 
         private void RecordClearCoreFailure(UnifiedSchedulingPhase phase, string detail)

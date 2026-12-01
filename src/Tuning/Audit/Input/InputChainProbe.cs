@@ -26,33 +26,6 @@ namespace PaviseApp
 
         internal const string KeyboardClassGuid = "{4d36e96b-e325-11ce-bfc1-08002be10318}";
 
-        internal static bool SplitUsbInstance(string instanceId, out string hardware, out string instance)
-        {
-            hardware = null;
-            instance = null;
-            if (string.IsNullOrEmpty(instanceId))
-            {
-                return false;
-            }
-            if (!instanceId.StartsWith("USB\\", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-            int length = "USB\\".Length;
-            int matchIndex = instanceId.IndexOf('\\', length);
-            if (matchIndex < 0 || matchIndex + 1 >= instanceId.Length)
-            {
-                return false;
-            }
-            hardware = instanceId.Substring(length, matchIndex - length);
-            instance = instanceId.Substring(matchIndex + 1);
-            if (hardware.Length > 0)
-            {
-                return instance.Length > 0;
-            }
-            return false;
-        }
-
         internal static string CleanDesc(string raw)
         {
             if (string.IsNullOrEmpty(raw))

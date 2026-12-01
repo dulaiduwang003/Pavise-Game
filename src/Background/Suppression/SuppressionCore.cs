@@ -15,8 +15,9 @@ namespace PaviseApp
 
         private static string FailurePhaseIdentity(Entry entry, string action)
         {
-            return action + "/" + PerformanceTuning.RecoveryCycleSerial + "/" + entry.Level + "/"
-                + entry.AntiCheatLevel + "/" + entry.BackgroundLevel + "/" + entry.RecoveryExitObserved;
+            // 每轮每个条目都会拼一次 枚举取数值 不走枚举名的反射
+            return action + "/" + PerformanceTuning.RecoveryCycleSerial + "/" + (int)entry.Level + "/"
+                + (int)entry.AntiCheatLevel + "/" + (int)entry.BackgroundLevel + "/" + entry.RecoveryExitObserved;
         }
 
         private static FailureBudget FailureBudgetFor(Entry entry, string action)
@@ -173,6 +174,10 @@ namespace PaviseApp
             public ulong SqueezeAff;
 
             public bool BackgroundPlacementOwned;
+
+            // 本轮收核已统一落盘的目标 以及没收成时要撤回的原记账
+            public ulong SqueezePrepared, SqueezePriorApplied, SqueezePriorPrevious;
+            public bool SqueezePriorOwned;
 
             // 后台 Job 回执继续独占亲和性恢复所有权 中性化后也不提前转交
             public bool BackgroundJobPlacement, BackgroundJobActive;

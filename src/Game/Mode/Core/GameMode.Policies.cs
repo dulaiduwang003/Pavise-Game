@@ -31,9 +31,9 @@ namespace PaviseApp
         internal void ResetNvApplyAttempts()
         {
         }
-        internal NvGamePlan RefreshAutomaticNvPlan(bool maxPerf, bool cache, bool onAc, bool rebar = false, bool lowLatency = false)
+        internal NvGamePlan RefreshAutomaticNvPlan(bool maxPerf, bool cache, bool onAc, bool rebar = false, bool lowLatency = false, bool rebarLarge = false)
         {
-            NvGamePlan nvGamePlan = NvGamePlan.ForAutomatic(maxPerf, cache, onAc, rebar, lowLatency);
+            NvGamePlan nvGamePlan = NvGamePlan.ForAutomatic(maxPerf, cache, onAc, rebar, lowLatency, rebarLarge);
             int automaticKey = nvGamePlan.AutomaticKey;
             lock (sync)
             {
@@ -131,6 +131,8 @@ namespace PaviseApp
             lock (sync)
             {
                 if (session != Interlocked.Read(ref gameSessionStarts)) return originalActive;
+                // 不想开 也没开 没有待恢复或受限标记 这一步没有事可做 不读失败记录
+                if (!want && !active && !envRestorePending.Contains(key) && !envFused.Contains(key)) return false;
                 syncEnvFailureIsolationSucceeded = SyncEnvFailureIsolation(key);
                 if (envRestorePending.Contains(key))
                 {

@@ -1,6 +1,6 @@
 # Pavise — guia inicial em português brasileiro
 
-> Este guia acompanha a versão 3.3.1.7 do código-fonte. Selecione **PT-BR** em **Configurações → Geral** para exibir a interface em português. A exportação do registro de diagnóstico preserva o formato original. Consulte o [README em inglês](README.md) para a documentação completa e possíveis atualizações.
+> Este guia acompanha a versão 3.3.2.0 do código-fonte. Selecione **PT-BR** em **Configurações → Geral** para exibir a interface em português. A exportação do registro de diagnóstico preserva o formato original. Consulte o [README em inglês](README.md) para a documentação completa e possíveis atualizações.
 
 O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia recursos durante jogos. De acordo com as configurações escolhidas, ele pode reduzir a competição de aplicativos em segundo plano por CPU, disco e GPU, e restaurar as alterações temporárias ao final da partida.
 
@@ -50,9 +50,13 @@ Na Biblioteca, o **Ajuste avançado** oferece a supressão do anti-cheat ACE por
 
 Os dois modos identificam a thread de renderização com amostragem leve dos eventos de apresentação de quadros. O modo Núcleo duplo automático dá prioridade aos núcleos de desempenho e depois aos preferidos pelo Windows (nos processadores X3D, ao grupo com mais cache L3). Em caso de empate, evita a CPU 0 e escolhe os núcleos de menor número, dois no total.
 
-Cada etapa de uma sessão de jogo gerenciada permite até duas coletas de cerca de 3,2 segundos. Se a sessão de coleta falhar ao iniciar antes de registrar qualquer evento, o Pavise tenta novamente até três vezes, aguardando 30, 60 e 120 segundos entre as tentativas, sem usar o limite de coletas. Alternar para fora da janela do jogo, sair da partida ou desativar a afinidade cancela as novas tentativas pendentes.
+Cada etapa de uma sessão de jogo gerenciada permite até duas coletas de cerca de 1,6 segundo. Se a sessão de coleta falhar ao iniciar antes de registrar qualquer evento, o Pavise tenta novamente até três vezes, aguardando 30, 60 e 120 segundos entre as tentativas, sem usar o limite de coletas. Alternar para fora da janela do jogo, sair da partida ou desativar a afinidade cancela as novas tentativas pendentes.
 
 As configurações valem na próxima partida. Desativar a opção ou sair do jogo restaura os ajustes. As configurações salvas como Automático ou Coordenação multicore são tratadas como desativadas.
+
+## Alterações na versão 3.3.2.0
+
+- Melhorias de desempenho e estabilidade.
 
 ## Alterações na versão 3.3.1.7
 

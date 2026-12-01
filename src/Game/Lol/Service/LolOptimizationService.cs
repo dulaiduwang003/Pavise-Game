@@ -337,15 +337,9 @@ namespace PaviseApp
                 lastError = "";
                 updatedUtc = DateTime.UtcNow;
                 stopEvent.Reset();
-                int generation = ++runGeneration;
-                worker = new Thread((ThreadStart)delegate
-                {
-                    WorkerLoop(generation);
-                });
-                worker.IsBackground = true;
-                worker.Name = "Pavise LoL Runtime";
-                worker.Start();
             }
+            if (NeedsProcessIdentity()) Poke();
+            else GoIdle();
             RaiseChanged();
         }
 

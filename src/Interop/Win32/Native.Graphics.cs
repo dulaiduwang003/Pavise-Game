@@ -26,24 +26,6 @@ namespace PaviseApp
             public uint hAdapter;
         }
 
-        public struct D3dkmtQueryVideoMemoryInfo
-        {
-            public IntPtr hProcess;
-
-            public uint hAdapter;
-
-            public uint MemorySegmentGroup;
-
-            public ulong Budget;
-
-            public ulong CurrentUsage;
-
-            public ulong CurrentReservation;
-
-            public ulong AvailableForReservation;
-
-            public uint PhysicalAdapterIndex;
-        }
 #pragma warning restore 0649
 
         [DllImport("gdi32.dll")]
@@ -51,9 +33,6 @@ namespace PaviseApp
 
         [DllImport("gdi32.dll")]
         public static extern int D3DKMTCloseAdapter(ref D3dkmtCloseAdapter p);
-
-        [DllImport("gdi32.dll")]
-        public static extern int D3DKMTQueryVideoMemoryInfo(ref D3dkmtQueryVideoMemoryInfo p);
 
         [DllImport("gdi32.dll")]
         public static extern int D3DKMTGetProcessSchedulingPriorityClass(IntPtr h, out int cls);

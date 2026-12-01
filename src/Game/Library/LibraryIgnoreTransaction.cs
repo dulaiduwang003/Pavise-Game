@@ -9,6 +9,8 @@ namespace PaviseApp
 {
     internal sealed class LibraryIgnoreTransaction
     {
+        internal const string ReceiptFileName = "Pavise.library-ignore.txn";
+
         internal const string FileName = "Pavise.library-ignore.txn";
 
         internal const string IgnoreFileName = "Pavise.autoignore.txt";
@@ -38,7 +40,7 @@ namespace PaviseApp
             store = profileStore;
             profilePath = Path.Combine(directory, "Pavise.profiles.dat");
             ignorePath = Path.Combine(directory, "Pavise.autoignore.txt");
-            receiptPath = Path.Combine(directory, "Pavise.library-ignore.txn");
+            receiptPath = Path.Combine(directory, ReceiptFileName);
             RecoveryPending = File.Exists(receiptPath);
         }
 

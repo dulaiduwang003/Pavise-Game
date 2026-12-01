@@ -89,6 +89,69 @@ namespace PaviseApp
                 || PerformanceTuning.RecoveryCycleSerial + "/" + EnforceBackgroundAffinity != phase);
         }
 
+        // 首次收核先统一记账落盘一次 之后逐个收核不再各写一遍
+        internal void PrepareSqueezes(IEnumerable<int> pids, ulong squeezeMask)
+        {
+            lock (sync)
+            {
+                if (BackgroundJobBackend || squeezeMask == 0) return;
+                long now = DateTime.UtcNow.Ticks;
+                List<Entry> prepared = new List<Entry>();
+                foreach (int pid in pids)
+                {
+                    Entry entry;
+                    if (!map.TryGetValue(pid, out entry) || !SqueezeOwnedBy(entry, SuppressReason.Background)
+                        || entry.OrigPri == uint.MaxValue || !entry.Journaled || entry.Creation <= 0 || entry.SqueezeAff != 0
+                        || entry.BackgroundJobPlacement || entry.BackgroundRestorePending || entry.AutomaticLayoutSets != null
+                        || entry.SqueezeRefused || entry.GaveUp || now < entry.SqueezeRetryAt) continue;
+                    ulong requested = squeezeMask & (entry.OrigAff == 0 ? allMask : entry.OrigAff);
+                    ulong target = requested == 0 ? 0 : SuppressionAffinityPolicy.SqueezeTarget(requested, entry.OrigAff, entry.OrigCpuSets, allMask, CpuTopology.MultiGroup);
+                    if (target == 0) continue;
+                    entry.SqueezePrepared = target;
+                    entry.SqueezePriorOwned = entry.BackgroundPlacementOwned;
+                    entry.SqueezePriorApplied = entry.BackgroundApplied;
+                    entry.SqueezePriorPrevious = entry.BackgroundPrevious;
+                    entry.BackgroundPlacementOwned = true;
+                    entry.BackgroundApplied = target;
+                    prepared.Add(entry);
+                }
+                if (prepared.Count != 0 && !SaveJournalLocked(true)) RevertPreparedSqueezes(prepared);
+            }
+        }
+
+        // 没收成的撤回记账 合并写一次
+        internal void FinishSqueezes()
+        {
+            lock (sync)
+            {
+                if (RevertPreparedSqueezes(map.Values)) SaveJournalLocked();
+            }
+        }
+
+        private static bool RevertPreparedSqueezes(IEnumerable<Entry> entries)
+        {
+            bool reverted = false;
+            foreach (Entry entry in entries)
+            {
+                if (entry.SqueezePrepared == 0) continue;
+                if (SqueezeStillPrepared(entry, entry.SqueezePrepared))
+                {
+                    entry.BackgroundPlacementOwned = entry.SqueezePriorOwned;
+                    entry.BackgroundApplied = entry.SqueezePriorApplied;
+                    entry.BackgroundPrevious = entry.SqueezePriorPrevious;
+                    reverted = true;
+                }
+                entry.SqueezePrepared = 0;
+            }
+            return reverted;
+        }
+
+        private static bool SqueezeStillPrepared(Entry entry, ulong target)
+        {
+            return target != 0 && entry.SqueezePrepared == target && entry.SqueezeAff == 0 && !entry.BackgroundJobPlacement
+                && !entry.BackgroundRestorePending && entry.BackgroundPlacementOwned && entry.BackgroundApplied == target;
+        }
+
         public bool SetSqueeze(int pid, long creation, string name, ulong squeezeMask, SuppressReason reason, out bool changed)
         {
             changed = false;
@@ -202,6 +265,7 @@ namespace PaviseApp
                         {
                             return false;
                         }
+                        bool prepared = SqueezeStillPrepared(currentEntry, squeezeAffValue);
                         bool backgroundPlacementOwned = currentEntry.BackgroundPlacementOwned;
                         bool priorJobPlacement = currentEntry.BackgroundJobPlacement;
                         // 将恢复回执移交 Job 前 先恢复旧亲和性所有权
@@ -225,7 +289,8 @@ namespace PaviseApp
                             currentEntry.BackgroundJobPlacement = true;
                             currentEntry.BackgroundJobs = backgroundAffinityJobs; currentEntry.BackgroundPid = pid;
                         }
-                        if (!SaveJournalLocked(true))
+                        currentEntry.SqueezePrepared = 0;
+                        if (!prepared && !SaveJournalLocked(true))
                         {
                             currentEntry.BackgroundPlacementOwned = backgroundPlacementOwned;
                             currentEntry.BackgroundJobPlacement = priorJobPlacement;
@@ -308,10 +373,14 @@ namespace PaviseApp
                             {
                                 ScheduleAfterApply(currentEntry, true, pid);
                             }
-                            currentEntry.BackgroundPrevious = 0uL;
-                            if (!SaveJournalLocked())
+                            // 首次收核时写前那次落盘已经是 0 内容相同 不再写一遍
+                            if (currentEntry.BackgroundPrevious != 0uL)
                             {
-                                currentEntry.BackgroundPrevious = squeezeAff;
+                                currentEntry.BackgroundPrevious = 0uL;
+                                if (!SaveJournalLocked())
+                                {
+                                    currentEntry.BackgroundPrevious = squeezeAff;
+                                }
                             }
                             changed = squeezeAff != squeezeAffValue;
                             ok = true;

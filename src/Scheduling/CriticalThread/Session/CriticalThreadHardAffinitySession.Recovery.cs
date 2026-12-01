@@ -194,6 +194,60 @@ namespace PaviseApp
             return HardThreadRead.Known;
         }
 
+        // 普通线程整批还原 先逐条改回并读回 再一次落盘 中途崩溃时账上仍是已接管 下次照原值继续
+        // 读不到 被改过或写不进的行不动 留给后面的逐条流程
+        private void RestoreOrdinaryBatch()
+        {
+            if (!journal.Rows.Exists(row => !row.Terminal && row.Detail == OrdinaryWorkerReceipt)) return;
+            HardThreadMachine machine = native.ReadMachine();
+            if (machine == null || machine.Read != HardThreadRead.Known || machine.GroupCount != 1 || !machine.CpuSetsEmpty) return;
+            gate.RequireRecovery();
+            HardThreadJournal settled = journal.Clone();
+            int changed = 0;
+            foreach (HardThreadReceipt row in settled.Rows)
+            {
+                if (row.Terminal || row.Detail != OrdinaryWorkerReceipt || !row.PreviousKnown || row.RestorePreviousKnown
+                    || row.Phase == HardThreadPhase.RestoreIntent || row.PreviousGroup != machine.Group
+                    || (row.Previous & ~machine.ProcessMask) != 0 || PendingWorkerWrite(row.Thread) != null
+                    || fullRestoreWrites.ContainsKey(row.Thread.Key)) continue;
+                try { if (RestoreOrdinaryRow(row)) changed++; }
+                catch (ObjectDisposedException) { throw; }
+                // 单条读写异常不影响其他线程 这一行留给逐条流程
+                catch (Exception error) { Logger.RepeatedInfo("render-clear-core-worker-restore", error.Message + ThreadFact(row.Thread, null)); }
+            }
+            if (changed != 0) SaveJournal(settled);
+        }
+
+        private bool RestoreOrdinaryRow(HardThreadReceipt row)
+        {
+            HardThreadObserved observed = native.ReadThread(row.Thread);
+            if (observed == null || observed.Read == HardThreadRead.Unknown) return false;
+            if (observed.Read == HardThreadRead.Gone) { row.Phase = HardThreadPhase.Gone; return true; }
+            if (!observed.CpuSetsEmpty) return false;
+            if (observed.Group != row.PreviousGroup || observed.Mask != row.Previous)
+            {
+                if (observed.Group != row.Group || observed.Mask != row.Applied) return false;
+                lastOperationNativeAttempt = true;
+                ushort group;
+                ulong mask;
+                if (!native.Set(row.Thread, row.PreviousGroup, row.Previous, out group, out mask)) return false;
+                if (group != row.Group || mask != row.Applied)
+                {
+                    // 读和写之间被别人改过 记下被覆盖的值 交给逐条流程
+                    row.RestorePreviousKnown = true;
+                    row.RestorePreviousGroup = group;
+                    row.RestorePrevious = mask;
+                    row.Phase = HardThreadPhase.RestorePreviousRecorded;
+                    return true;
+                }
+                observed = native.ReadThread(row.Thread);
+                if (observed == null || observed.Read != HardThreadRead.Known || observed.Group != row.PreviousGroup
+                    || observed.Mask != row.Previous) return false;
+            }
+            row.Phase = HardThreadPhase.Restored;
+            return true;
+        }
+
         private void SaveRecoveryReceipt(int index, HardThreadReceipt row, bool ordinaryWorkerOnly)
         {
             HardThreadJournal next = journal.Clone();
@@ -250,6 +304,7 @@ namespace PaviseApp
                             }
                             else ReconcileRendererApplyPrevious();
                         }
+                        RestoreOrdinaryBatch();
                         for (int rowsIndex = journal.Rows.Count - 1; rowsIndex >= 0; rowsIndex--)
                         {
                             HardThreadReceipt row = journal.Rows[rowsIndex];
@@ -273,6 +328,7 @@ namespace PaviseApp
                         {
                             plan = null;
                             workerWrite = null;
+                            workerBatch.Clear();
                             workerCommit = null;
                             nextWorkerRecovery = 0;
                             workerRecoveryDetail = "";

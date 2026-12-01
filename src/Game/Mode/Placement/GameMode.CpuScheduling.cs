@@ -258,24 +258,30 @@ namespace PaviseApp
                 return;
             }
             core.EnforceBackgroundAffinity = true;
+            var squeeze = new List<Tuple<int, long, string>>();
+            var exempt = new HashSet<int>();
             foreach (int item in core.PidsWith(SuppressReason.Background))
             {
-                if (GameBackgroundReservedCores() != reserved) break;
                 long creation = core.CreationOf(item);
                 string processName = core.NameOf(item);
-                if (creation > 0 && !string.IsNullOrEmpty(processName))
+                if (creation <= 0 || string.IsNullOrEmpty(processName) || TryProtectHardwareControlBackground(item, creation, processName)) continue;
+                if (item == foreground || item == coreWatchPid || protectedPids.Contains(item) || WeGameRuntimeProtection.IsProtectedRuntimeName(processName) || PeripheralCatalog.IsInputAudioLike(processName))
+                    exempt.Add(item);
+                squeeze.Add(Tuple.Create(item, creation, processName));
+            }
+            try
+            {
+                core.PrepareSqueezes(squeeze.FindAll(item => !exempt.Contains(item.Item1)).ConvertAll(item => item.Item1), backgroundMask);
+                foreach (Tuple<int, long, string> item in squeeze)
                 {
-                    if (TryProtectHardwareControlBackground(item, creation, processName)) continue;
+                    if (GameBackgroundReservedCores() != reserved) break;
                     bool changed;
-                    if (item == foreground || item == coreWatchPid || protectedPids.Contains(item) || WeGameRuntimeProtection.IsProtectedRuntimeName(processName) || PeripheralCatalog.IsInputAudioLike(processName))
-                    {
-                        core.SetSqueeze(item, creation, processName, 0uL, SuppressReason.Background, out changed);
-                    }
-                    else
-                    {
-                        core.SetSqueeze(item, creation, processName, backgroundMask, SuppressReason.Background, out changed);
-                    }
+                    core.SetSqueeze(item.Item1, item.Item2, item.Item3, exempt.Contains(item.Item1) ? 0uL : backgroundMask, SuppressReason.Background, out changed);
                 }
+            }
+            finally
+            {
+                core.FinishSqueezes();
             }
             // 计数结果不用 这一遍按 Job 核验每个后台条目 核验不过的转入待恢复
             core.SqueezedCount(SuppressReason.Background);

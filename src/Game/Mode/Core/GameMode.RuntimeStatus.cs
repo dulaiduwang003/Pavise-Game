@@ -222,6 +222,11 @@ namespace PaviseApp
             get { return profileStore.ReadUnavailable; }
         }
 
+        internal bool ProfileStoreUnreadable
+        {
+            get { return profileStore.Unreadable; }
+        }
+
         public bool ProfileStoreSaveFailed
         {
             get

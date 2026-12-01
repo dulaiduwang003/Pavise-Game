@@ -340,7 +340,7 @@ namespace PaviseApp
         }
         internal static NvGamePlan AutomaticPreStagePlan(PolicySnapshot policy, bool onAc)
         {
-            return NvGamePlan.ForAutomatic(policy.NvMaxPerf, policy.NvShaderCacheMax, onAc, policy.NvRebar, policy.NvLowLatency);
+            return NvGamePlan.ForAutomatic(policy.NvMaxPerf, policy.NvShaderCacheMax, onAc, policy.NvRebar, policy.NvLowLatency, policy.NvRebarLarge);
         }
         private bool RunPreStagedMutation(Action mutation)
         {

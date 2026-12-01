@@ -21,7 +21,7 @@ namespace PaviseApp
                     {
                         SetError(Lang.T("lol.err.cycle"));
                     }
-                    if (Volatile.Read(ref runGeneration) != generation)
+                    if (Volatile.Read(ref runGeneration) != generation || TryRetireWorker())
                     {
                         break;
                     }
@@ -32,8 +32,10 @@ namespace PaviseApp
                     bool gameRunningSnapshot;
                     bool headlessActiveSnapshot;
                     bool recoveryMarked;
+                    bool clientExitConfirmed;
                     lock (stateLock)
                     {
+                        clientExitConfirmed = clientAbsentSamples >= ClientExitSamples;
                         serviceEnabled = enabled;
                         cleanupEnabledSnapshot = cleanupEnabled;
                         headlessEnabledSnapshot = headlessEnabled;
@@ -42,7 +44,7 @@ namespace PaviseApp
                         headlessActiveSnapshot = headlessActive;
                         recoveryMarked = !string.IsNullOrEmpty(headlessLeaseRoot);
                     }
-                    int millisecondsTimeout = WorkerDelayMs(serviceEnabled, cleanupEnabledSnapshot, headlessEnabledSnapshot, clientRunningSnapshot, gameRunningSnapshot, headlessActiveSnapshot, recoveryMarked);
+                    int millisecondsTimeout = WorkerDelayMs(serviceEnabled, cleanupEnabledSnapshot, headlessEnabledSnapshot, clientRunningSnapshot, gameRunningSnapshot, headlessActiveSnapshot, recoveryMarked, clientExitConfirmed);
                     if (WaitHandle.WaitAny(waitHandles, millisecondsTimeout) == 0)
                     {
                         break;
@@ -67,7 +69,32 @@ namespace PaviseApp
             }
         }
 
-        internal static int WorkerDelayMs(bool serviceEnabled, bool cleanupEnabled, bool headlessEnabled, bool clientRunning, bool gameRunning, bool headlessActive, bool recoveryMarked)
+        // 功能都没开 也没有待恢复的无头标记时不留线程 之后由 Poke 重新拉起
+        private bool TryRetireWorker()
+        {
+            if (NeedsProcessIdentity()) return false;
+            lock (stateLock)
+            {
+                // Poke 先置位再取锁 置过位就再跑一轮 不会丢唤醒
+                if (!object.ReferenceEquals(worker, Thread.CurrentThread) || pokeEvent.WaitOne(0)) return false;
+                worker = null;
+                return true;
+            }
+        }
+
+        private void StartWorkerLocked()
+        {
+            int generation = ++runGeneration;
+            worker = new Thread((ThreadStart)delegate
+            {
+                WorkerLoop(generation);
+            });
+            worker.IsBackground = true;
+            worker.Name = "Pavise LoL Runtime";
+            worker.Start();
+        }
+
+        internal static int WorkerDelayMs(bool serviceEnabled, bool cleanupEnabled, bool headlessEnabled, bool clientRunning, bool gameRunning, bool headlessActive, bool recoveryMarked, bool clientExitConfirmed)
         {
             if (headlessActive || recoveryMarked)
             {
@@ -79,7 +106,8 @@ namespace PaviseApp
             }
             if (!clientRunning && !gameRunning)
             {
-                return 15000;
+                // 客户端启动有进程事件唤醒 确认退出后只留很慢的兜底
+                return clientExitConfirmed ? 120000 : 15000;
             }
             if (headlessEnabled)
             {

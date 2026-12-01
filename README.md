@@ -13,7 +13,7 @@
 **A free, open-source runtime resource orchestrator for Windows games.**<br>
 Intelligent background suppression during play helps your existing hardware devote more of its performance to the current game.
 
-**Source version 3.3.1.7 · Intelligent background suppression · Per-game configuration · Diagnostic logs**
+**Source version 3.3.2.0 · Intelligent background suppression · Per-game configuration · Diagnostic logs**
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0-d6b451?style=flat-square&labelColor=171a21)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/dulaiduwang003/Pavise-Game?style=flat-square&labelColor=171a21&color=d6b451)](https://github.com/dulaiduwang003/Pavise-Game/releases/latest)
@@ -24,7 +24,7 @@ Intelligent background suppression during play helps your existing hardware devo
 
 </div>
 
-> This repository provides **Pavise source code, build instructions, and runnable regression tests**. The current source version is 3.3.1.7. Available downloads and published release notes are listed on the [releases page](https://github.com/dulaiduwang003/Pavise-Game/releases/latest).
+> This repository provides **Pavise source code, build instructions, and runnable regression tests**. The current source version is 3.3.2.0. Available downloads and published release notes are listed on the [releases page](https://github.com/dulaiduwang003/Pavise-Game/releases/latest).
 
 ## Why runtime resource orchestration?
 
@@ -98,7 +98,7 @@ Development experiments on Microsoft background governance, Job limits, recovery
 
 ## Complete feature list
 
-The following lists the features and sub-capabilities in the current 3.3.1.7 source. Availability depends on Windows, hardware, drivers, and the game. See the [user guide](https://pavise.club/en/docs/v3/) for instructions.
+The following lists the features and sub-capabilities in the current 3.3.2.0 source. Availability depends on Windows, hardware, drivers, and the game. See the [user guide](https://pavise.club/en/docs/v3/) for instructions.
 
 <details>
 <summary>View the complete feature list</summary>
@@ -143,7 +143,7 @@ The following lists the features and sub-capabilities in the current 3.3.1.7 sou
 **Performance priority** and **Game thread boost** are two per-game switches in Library → Advanced tuning, on by default for every game; there is no global switch. Turn either off for a game that does not need it; the change applies next session.
 
 - Performance priority: during matches the game process runs at High (an existing Realtime category is kept), disk I/O and GPU scheduling priority are raised, and high-performance QoS is locked so the game is not moved to efficiency cores when unfocused or covered. Original values are recorded and restored when it is turned off or the game ends; later changes by other programs are preserved.
-- **Game thread boost** samples frame presentations for about 3.2 seconds after the renderer has run for two minutes and the game is in the foreground. It sets the identified frame-submitting thread to TIME_CRITICAL. Pavise reserves one Windows trace session at startup for this feature. Switching away discards a capture in progress. A retry starts after the game has been back in the foreground for 5 seconds. After at most 5 unsuccessful captures per phase, a fallback raises the busiest thread two levels (unavailable in Handheld). Pavise checks boosted threads every 5 seconds and releases them if the game changes their priority or they exit. Other apps such as voice, streaming, or recording may slow down when the CPU is saturated.
+- **Game thread boost** samples frame presentations for about 1.6 seconds once the renderer has run for about 3 seconds and the game is in the foreground. It sets the identified frame-submitting thread to TIME_CRITICAL. Pavise reserves one Windows trace session at startup for this feature. Switching away discards a capture in progress. A retry starts after the game has been back in the foreground for 5 seconds. After at most 5 unsuccessful captures per phase, a fallback raises the busiest thread two levels (unavailable in Handheld). Pavise checks boosted threads every 5 seconds and releases them if the game changes their priority or they exit. Other apps such as voice, streaming, or recording may slow down when the CPU is saturated.
 
 **Render thread affinity** in Library → Advanced tuning is a per-game switch, off by default, with a warning that results vary by game and hardware. It only decides which cores threads run on and never changes thread or process priority. The dialog offers two modes. Enabling affinity uses the saved mode. If there is no supported saved mode, it defaults to Auto dual core.
 
@@ -152,11 +152,11 @@ The following lists the features and sub-capabilities in the current 3.3.1.7 sou
 | **Auto dual core** | Pins the identified render thread to the two most suitable physical cores (four logical CPUs with SMT), with optional whole-core avoidance. Nothing is pinned with fewer than three usable physical cores. It does not depend on load, so it also pins in GPU-bound games. |
 | **Manual** | Choose one to four logical CPUs in the core grid; the render thread runs only on them, with optional whole-core avoidance. Choose again after changing the processor or the game's CPU range. |
 
-Auto dual core and Manual identify the render thread by lightly sampling frame presentation events. Auto dual core prioritizes performance cores on hybrid CPUs, then cores preferred by Windows (the 3D V-Cache CCD on X3D CPUs). Among otherwise equal cores, it avoids CPU 0 and picks the lowest-numbered cores, two in total. Whole-core avoidance only constrains covered game threads and leaves at least two physical cores for them; system tasks can still use those cores, so it is not system-wide exclusivity. New game threads are checked every 10 seconds, with a rescan 2 seconds later (at most twice in a row) when coverage is incomplete.
+Auto dual core and Manual identify the render thread by lightly sampling frame presentation events. Auto dual core prioritizes performance cores on hybrid CPUs, then cores preferred by Windows (the 3D V-Cache CCD on X3D CPUs). Among otherwise equal cores, it avoids CPU 0 and picks the lowest-numbered cores, two in total. Whole-core avoidance only constrains covered game threads and leaves at least two physical cores for them; system tasks can still use those cores, so it is not system-wide exclusivity. New game threads are checked every 3 seconds, with a rescan 2 seconds later (at most twice in a row) when coverage is incomplete.
 
 Strategies that only adjusted priority (Game priority, Render priority, Dependency coordination) are now handled by the two per-game switches and their saved rules run as off. Rules saved under either name, Automatic or Multicore coordination, are treated as off. Dedicated rendering runs as Auto dual core, and Enhanced dedicated rendering also enables whole-core avoidance. Changes apply next session; turning it off revokes write eligibility at once and restores owned changes. Real frame-time gains must be judged by comparing 1% lows in a fixed scene, not inferred from setting readback.
 
-Auto dual core and Manual capture for about 3.2 seconds at a time and retry every 30 seconds after a failed identification until it succeeds. Captures run only while the game is in the foreground, and a capture interrupted by switching away does not count as a failure. When system capture slots are taken, Pavise waits for a free slot. Leaving the match or disabling affinity cancels pending retries. When a critical role exits, Pavise restores the original plan, including any avoidance limits on other threads, and then identifies the replacement role.
+Auto dual core and Manual capture for about 1.6 seconds at a time and retry every 30 seconds after a failed identification until it succeeds. Captures run only while the game is in the foreground, and a capture interrupted by switching away does not count as a failure. When system capture slots are taken, Pavise waits for a free slot. Leaving the match or disabling affinity cancels pending retries. When a critical role exits, Pavise restores the original plan, including any avoidance limits on other threads, and then identifies the replacement role.
 
 ## Background governance
 
@@ -186,6 +186,10 @@ Render placement and whole-core avoidance stay within the game's allowed CPU ran
 Smart and Competitive share power parameters. With managed power, laptops retain the previous policy and desktops use CPU-matched presets. If a high-performance template is missing, the original plan can be checked and copied as a candidate. Supported handhelds leave power management to Windows and vendor software.
 
 While a game session owns a power plan, the guard keeps verifying the active plan and managed parameters and writes back external changes. Repeated external edits do not change the user's choice to No switching. Checks and writes are serial; repeated conflicts slow the response interval to at most 15 seconds, with rate-limited logs. Initial acquisition, plan creation, write failures, monitor-registration failures, and restoration retain finite retry budgets. Restoration preserves later external changes. Reselect the power plan if an older version changed it to No switching.
+
+## 3.3.2.0 release notes
+
+- Performance and stability improvements.
 
 ## 3.3.1.7 release notes
 

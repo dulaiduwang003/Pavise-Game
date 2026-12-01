@@ -32,6 +32,8 @@ namespace PaviseApp
 
             public bool NvRebar;
 
+            public bool NvRebarLarge;
+
             public bool NvLowLatency;
 
             public string NvDlss;

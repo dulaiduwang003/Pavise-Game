@@ -359,7 +359,7 @@ namespace PaviseApp
                         string value;
                         bool specified = profile.Overrides.TryGetValue(key, out value);
                         if (!specified) value = PolicyResolver.RawGlobalValue(key);
-                        text.AppendLine("  [" + key + "] " + (specified ? T("逐游戏保存=") : T("未逐游戏设置，默认=")) + OnOff(value == "1"));
+                        text.AppendLine("  [" + key + "] " + (specified ? T("逐游戏保存=") : T("未逐游戏设置，默认=")) + OnOff(value == "1" || value == "2") + (value == "2" ? " 1.5 GB" : ""));
                     }
                     string coreRaw;
                     profile.Overrides.TryGetValue(ManualCorePlan.Key, out coreRaw);

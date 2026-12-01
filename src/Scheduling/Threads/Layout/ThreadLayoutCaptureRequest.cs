@@ -35,7 +35,7 @@ namespace PaviseApp
         }
 
         internal ThreadLayoutCaptureRequest(int pid, long birth, string identity, long now,
-            Action<string, string, bool> writer, FrameLayoutCapture capture = FrameLayoutCapture.Render)
+            Action<string, string, bool> writer, FrameLayoutCapture capture = FrameLayoutCapture.Presenter)
         {
             Pid = pid; Birth = birth; Identity = identity; report = writer; Capture = capture;
             createdAt = foregroundSince = now;
@@ -71,15 +71,54 @@ namespace PaviseApp
             }
         }
 
-        // 开局一两分钟游戏多在编译着色器 加载资源 CPU 最满 测到的线程关系也不稳定 首次采集等对局稳定后再做
-        internal static int StartupSettleSeconds = 120;
+        // 只认谁在提交画面 不测线程关系 首次采集只等画面起来和前台稳定 测试可以改
+        internal static int StartupSettleSeconds = 1;
+        internal static int FirstForegroundSeconds = 1;
+
+        // 接管后只复查提交线程换没换 先 30 秒一次 之后每 120 秒一次 为 0 时不复查
+        internal static int VerifySeconds = 30;
+        private const int VerifyRepeatSeconds = 120, VerifyConfirmSeconds = 5;
+        private long verifyAt;
+        private bool verifying, presenterChanged;
+        private HardThreadIdentity changedPresenter;
+
+        // 连续两次复查都是同一条新线程在提交
+        internal bool PresenterChanged { get { lock (gate) return !canceled && presenterChanged; } }
+
+        private long VerifyDueLocked()
+        {
+            return verifyAt == 0 || presenterChanged ? long.MaxValue
+                : Math.Max(verifyAt, foregroundSince + TimeSpan.FromSeconds(FirstForegroundSeconds).Ticks);
+        }
+
+        private void FinishVerifyLocked(FrameCoordinationSample sample, long now)
+        {
+            var evidence = new UnifiedThreadCaptureEvidence(sample, now);
+            bool known = sample != null && sample.Pid == Pid && sample.Birth == Birth && evidence.Valid && evidence.Presenter != null
+                && sample.PresentStreamsKnown && sample.PresentStreamCount == 1 && unifiedBaseline != null;
+            if (!known || evidence.Presenter.Key == unifiedBaseline.Presenter.Key)
+            {
+                changedPresenter = null;
+                verifyAt = now + TimeSpan.FromSeconds(VerifyRepeatSeconds).Ticks;
+            }
+            else if (changedPresenter != null && changedPresenter.Key == evidence.Presenter.Key)
+            {
+                presenterChanged = true;
+                verifyAt = 0;
+            }
+            else
+            {
+                changedPresenter = evidence.Presenter;
+                verifyAt = now + TimeSpan.FromSeconds(VerifyConfirmSeconds).Ticks;
+            }
+        }
 
         private long NextCaptureDueLocked()
         {
             if (canceled || capturing || !foreground) return long.MaxValue;
-            if (appliedAt > 0) return long.MaxValue;
+            if (appliedAt > 0) return VerifyDueLocked();
             if (baselineState == BaselineState.Pending)
-                return Math.Max(createdAt + TimeSpan.FromSeconds(StartupSettleSeconds).Ticks, foregroundSince + TimeSpan.FromSeconds(15).Ticks);
+                return Math.Max(createdAt + TimeSpan.FromSeconds(StartupSettleSeconds).Ticks, foregroundSince + TimeSpan.FromSeconds(FirstForegroundSeconds).Ticks);
             if (baselineState == BaselineState.CoolingDown
                 || baselineState == BaselineState.WaitingForReservation && ReservationRecoveredLocked())
                 return Math.Max(nextBaselineAt, foregroundSince + TimeSpan.FromSeconds(30).Ticks);
@@ -139,6 +178,7 @@ namespace PaviseApp
                 failures = 0;
                 finalFailureKey = null;
                 appliedAt = 0;
+                verifyAt = 0; presenterChanged = false; changedPresenter = null;
                 unifiedBaseline = null;
                 baselineState = BaselineState.CoolingDown; nextBaselineAt = now + TimeSpan.FromSeconds(5).Ticks;
                 return true;
@@ -151,7 +191,8 @@ namespace PaviseApp
             lock (gate)
             {
                 if (now < NextCaptureDueLocked() || !IdentityReadyLocked(now)) return false;
-                stage = 0;
+                verifying = appliedAt > 0;
+                stage = verifying ? 1 : 0;
                 capturing = true; captureForegroundLost = false; attempts++;
                 return true;
             }
@@ -171,7 +212,7 @@ namespace PaviseApp
             int completedAttempts;
             lock (gate)
             {
-                if (!capturing || stage != 0) return;
+                if (!capturing || stage != (verifying ? 1 : 0)) return;
                 capturing = false;
                 if (canceled) return;
                 changedDuringCapture = appliedAt > 0;
@@ -183,6 +224,13 @@ namespace PaviseApp
                     identityConfirmations = 0;
                     lastIdentitySnapshot = 0;
                     foregroundSince = now;
+                    return;
+                }
+                if (verifying)
+                {
+                    // 复查不占识别次数 也不改原基线
+                    attempts--;
+                    FinishVerifyLocked(sample, now);
                     return;
                 }
                 evidence = new UnifiedThreadCaptureEvidence(sample, now);
@@ -302,7 +350,7 @@ namespace PaviseApp
                     + Logger.Text("；连续身份确认=", "; consecutiveIdentityConfirmations=") + identityConfirmations + "/2"
                     + Logger.Text("；下次采集=", "; nextCapture=") + (NextCaptureDueLocked() == long.MaxValue ? Logger.Text("当前无新增采集", "none scheduled")
                         : Logger.Text("至少等待", "in at least ") + Math.Ceiling(Math.Max(0, NextCaptureDueLocked() - now) / (double)TimeSpan.TicksPerSecond) + Logger.Text("秒", " s"))
-                    + Logger.Text("；接管后观察=", "; postTakeoverObservation=") + (appliedAt > 0 ? Logger.Text("已停止追加", "no further captures") : Logger.Text("尚未施加干预", "no intervention yet"));
+                    + Logger.Text("；接管后观察=", "; postTakeoverObservation=") + (appliedAt > 0 ? verifyAt > 0 ? Logger.Text("只复查提交线程", "presenter recheck only") : Logger.Text("已停止追加", "no further captures") : Logger.Text("尚未施加干预", "no intervention yet"));
             }
         }
 
@@ -316,6 +364,7 @@ namespace PaviseApp
             {
                 if (canceled || appliedAt != 0) return;
                 appliedAt = now;
+                verifyAt = VerifySeconds > 0 && unifiedBaseline != null ? now + TimeSpan.FromSeconds(VerifySeconds).Ticks : 0;
                 if (unifiedBaseline == null) baselineState = BaselineState.Intervened;
                 failure = capturing ? null : pendingFailure;
                 pendingFailure = null;

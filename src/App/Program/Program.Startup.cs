@@ -141,6 +141,7 @@ namespace PaviseApp
             }
         }
 
+#if PAVISE_SELFTEST
         internal static bool TryResetUserData(string dir, Func<bool> stopRuntime, out int files, out string failure, Action<string> progress = null)
         {
             files = 0;
@@ -173,6 +174,7 @@ namespace PaviseApp
                 return false;
             }
         }
+#endif
 
     }
 }

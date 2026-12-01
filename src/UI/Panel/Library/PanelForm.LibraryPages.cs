@@ -316,6 +316,7 @@ namespace PaviseApp
                 return;
             }
             bool enable = !PolicyResolver.For(current).NvRebar;
+            string value = "0";
             string targetPath = current.ExecutablePath;
             GameConfigurationDialog initiator = libraryConfigurationDialog;
             rebarChangeBusy = true;
@@ -338,9 +339,18 @@ namespace PaviseApp
                         PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.rebar"), Lang.T(blocked));
                         return;
                     }
-                    if (!PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.rebar"), Lang.T("lib.rebar.warn"), DlgKind.Warn) || base.IsDisposed || base.Disposing)
+                    using (TierPicker size = new TierPicker
                     {
-                        return;
+                        Labels = new[] { "1 GB", "1.5 GB" },
+                        AccessibleName = Lang.T("lib.rebar.size"),
+                        Size = new Size(Theme.S(180), Theme.S(30))
+                    })
+                    {
+                        if (!PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.rebar"), Lang.T("lib.rebar.warn"), DlgKind.Warn, size, 468) || base.IsDisposed || base.Disposing)
+                        {
+                            return;
+                        }
+                        value = size.Index == 1 ? "2" : "1";
                     }
                     current = FindLibraryProfile(id);
                     if (current == null || !string.Equals(current.ExecutablePath, targetPath, StringComparison.OrdinalIgnoreCase))
@@ -348,7 +358,7 @@ namespace PaviseApp
                         return;
                     }
                 }
-                if (!gameMode.SetProfileOverride(id, "GameNvRebarV1", enable ? "1" : "0") && !gameMode.ProfileStoreSaveFailed)
+                if (!gameMode.SetProfileOverride(id, "GameNvRebarV1", value) && !gameMode.ProfileStoreSaveFailed)
                 {
                     PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.rebar"), Lang.T("lib.family.save.failed"));
                 }

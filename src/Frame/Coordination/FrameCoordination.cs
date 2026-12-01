@@ -52,6 +52,10 @@ namespace PaviseApp
 
         private static bool observing;
 
+        // 提优租约期内的只读观察线程 与提优线程分开 不占用 worker 也不撤回已生效的提优
+        private static Thread leaseObserver;
+        private static int leaseObserverEpoch;
+
         private static readonly object captureSessionGate = new object();
 
         private static readonly Dictionary<int, FrameCaptureSession> captureSessions = new Dictionary<int, FrameCaptureSession>();
@@ -74,9 +78,6 @@ namespace PaviseApp
                 return state;
             }
         }
-
-        // 游戏线程提优的界面状态 写入器对指定进程所处的阶段 只认当前写入目标 观察模式和其他进程一律算空闲
-        internal enum ClassicPhase { Idle, Capturing, Applied, Waiting, Stopped, YieldedToGame }
 
         internal static bool HasResidue
         {
@@ -185,7 +186,10 @@ namespace PaviseApp
         }
 
         // 游戏进程运行多久之后才开始线程协同 测试可以改成 0
-        internal static int StartupSettleMs = 120000;
+        internal static int StartupSettleMs = 3000;
+        // 提优生效后复查提交线程换没换 先 30 秒一次 之后每 120 秒一次 为 0 时不复查
+        internal static int VerifyLeaseMs = 30000;
+        private const int VerifyRepeatMs = 120000;
         private const int ForegroundSettleMs = 5000;
 
         private static bool Wait(int ms, Func<bool> alive)
@@ -248,7 +252,7 @@ namespace PaviseApp
             Func<bool> func = () => Current(epoch, admitted);
             try
             {
-                // 采集与提优都等对局稳定 游戏进程运行满两分钟后才开始 避开开局编译着色器 加载资源的高峰
+                // 等画面起来就采集 只收提交事件 不必避开加载高峰
                 long ageMs = (DateTime.UtcNow.ToFileTimeUtc() - created) / 10000;
                 if (ageMs >= 0 && ageMs < StartupSettleMs && !Wait((int)(StartupSettleMs - ageMs), func)) return;
                 while (func())
@@ -348,7 +352,7 @@ namespace PaviseApp
                     SetPendingCaptureFailure(session, null);
                     state = 2;
                     Logger.SuccessFormat("线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7}", "FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents);
-                    // 健康租约不需要定期恢复 ETW 采样或重新应用
+                    int verifyIn = VerifyLeaseMs, changedTid = 0;
                     while (Wait(LeaseCheckMs, func))
                     {
                         bool healthy;
@@ -369,6 +373,23 @@ namespace PaviseApp
                             }
                             break;
                         }
+                        if (VerifyLeaseMs <= 0 || (verifyIn -= LeaseCheckMs) > 0) continue;
+                        // 只看谁在提交画面 不撤提优 连续两次都是同一条新线程才结束租约重新识别
+                        FrameCoordinationSample check = TakeCapture(target, created, func, foregroundOwner);
+                        if (!func()) break;
+                        if (check == null || !check.Valid || check.PresentTid == frameCoordinationSample.PresentTid)
+                        {
+                            changedTid = 0;
+                            verifyIn = VerifyRepeatMs;
+                            continue;
+                        }
+                        if (check.PresentTid == changedTid)
+                        {
+                            Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("提交线程已更换；恢复原线程并重新识别", "Presenting thread changed; restoring the old thread and identifying again")));
+                            break;
+                        }
+                        changedTid = check.PresentTid;
+                        verifyIn = LeaseCheckMs;
                     }
                     break;
                 }
@@ -852,11 +873,11 @@ namespace PaviseApp
             {
                 closed = true;
                 Interlocked.Increment(ref generation);
-                Thread thread = worker;
-                if (thread == Thread.CurrentThread) return false;
+                Thread thread = worker, observer = leaseObserver;
+                if (thread == Thread.CurrentThread || observer == Thread.CurrentThread) return false;
                 // ETW 停止可能阻塞 由清理任务持有会话并结清回执
                 if (closeTask == null || closeTask.IsCompleted)
-                    closeTask = Task.Run(() => CloseCore(thread, stopwatch, timeout));
+                    closeTask = Task.Run(() => CloseCore(thread, observer, stopwatch, timeout));
                 pending = closeTask;
             }
             return pending.Wait(RemainingCloseMs(stopwatch, timeout)) && pending.Result;
@@ -865,10 +886,14 @@ namespace PaviseApp
         private static int RemainingCloseMs(Stopwatch stopwatch, int timeout)
         { return (int)Math.Max(0L, timeout - stopwatch.ElapsedMilliseconds); }
 
-        private static bool CloseCore(Thread thread, Stopwatch stopwatch, int timeout)
+        private static bool CloseCore(Thread thread, Thread observer, Stopwatch stopwatch, int timeout)
         {
             bool result = FrameCoordinationTrace.CloseIdentity(RemainingCloseMs(stopwatch, timeout));
             if (thread != null && thread.IsAlive && !thread.Join(RemainingCloseMs(stopwatch, timeout)))
+            {
+                return false;
+            }
+            if (observer != null && observer.IsAlive && !observer.Join(RemainingCloseMs(stopwatch, timeout)))
             {
                 return false;
             }
@@ -906,6 +931,14 @@ namespace PaviseApp
                 }
                 if (worker != null && worker.IsAlive)
                 {
+                    if (!observing && pid == target && birth == created && state == 2)
+                    {
+                        // 提优已生效 在租约期内另开只读观察 不为采集撤回提优
+                        StartLeaseObserverLocked(target, created, admitted, request);
+                        return;
+                    }
+                    // 提优正在采集或写入 等它有结果再决定 不打断也不撤回
+                    if (!observing && pid == target && birth == created && state == 1) return;
                     if ((observing && (pid != target || birth != created))
                         || (!observing && object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))
                             && request.NeedsCapture(AutoCores.NowTicks)))
@@ -949,6 +982,8 @@ namespace PaviseApp
         {
             lock (sync)
             {
+                // 租约期观察只撤自己的代次 不能连带撤回提优
+                Interlocked.Increment(ref leaseObserverEpoch);
                 if (observing && worker != null && worker.IsAlive)
                 {
                     Interlocked.Increment(ref generation);
@@ -974,6 +1009,54 @@ namespace PaviseApp
                 restoreSucceeded &= FrameCoordinationTrace.Heal();
             }
             return restoreSucceeded;
+        }
+
+        // 调用方持有 sync 且提优租约正在生效 提优代次改变 观察资格撤销或进程退出都会停下本次采集
+        private static void StartLeaseObserverLocked(int target, long created, Func<bool> admitted, ThreadLayoutCaptureRequest request)
+        {
+            if (leaseObserver != null && leaseObserver.IsAlive) return;
+            int stage;
+            if (!object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))
+                || !request.TryBegin(AutoCores.NowTicks, out stage)) return;
+            int lease = Volatile.Read(ref generation);
+            int epoch = Interlocked.Increment(ref leaseObserverEpoch);
+            Func<bool> alive = () => Volatile.Read(ref leaseObserverEpoch) == epoch && Current(lease, admitted);
+            try
+            {
+                leaseObserver = new Thread((ThreadStart)delegate
+                {
+                    ObserveDuringLease(target, created, alive, request, stage);
+                });
+                leaseObserver.IsBackground = true;
+                leaseObserver.Name = "Pavise.FrameLeaseObserver";
+                leaseObserver.Priority = ThreadPriority.BelowNormal;
+                leaseObserver.Start();
+            }
+            catch (Exception error)
+            {
+                leaseObserver = null;
+                request.Complete(stage, new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                    .Reject(FrameCaptureIssue.CaptureFailed, Logger.Text("观察线程启动失败：", "Observer thread failed to start: ") + error.GetType().Name + " " + error.Message));
+            }
+        }
+
+        private static void ObserveDuringLease(int target, long created, Func<bool> alive, ThreadLayoutCaptureRequest request, int stage)
+        {
+            try
+            {
+                TakeObserverCapture(target, created, alive, request, stage);
+            }
+            catch (Exception ex)
+            {
+                request.Cancel(ex.GetType().Name + " " + ex.Message);
+            }
+            finally
+            {
+                lock (sync)
+                {
+                    if (object.ReferenceEquals(leaseObserver, Thread.CurrentThread)) leaseObserver = null;
+                }
+            }
         }
 
         private static void Observe(int target, long created, int epoch, Func<bool> admitted, ThreadLayoutCaptureRequest request, int stage)
@@ -1308,7 +1391,9 @@ namespace PaviseApp
                     return sample = new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
                         .Reject(FrameCaptureIssue.Canceled, Logger.Text("本次观察开始前资格已撤销，未启动采集", "eligibility revoked before this observation began; capture not started"));
                 // 恢复失败也结算本次有限观察 不能靠反复重建观察线程绕过预算
-                if (!(Restore() & FrameCoordinationTrace.Heal()))
+                // 只识别谁在提交画面 线程优先级不影响结论 租约期内的观察不撤回提优
+                bool keepBoost = object.ReferenceEquals(Volatile.Read(ref leaseObserver), Thread.CurrentThread);
+                if (!((keepBoost || Restore()) & FrameCoordinationTrace.Heal()))
                     return sample = new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
                         .Reject(FrameCaptureIssue.TraceStopFailed, Logger.Text("既有线程或采集通道恢复尚未核验，未启动本次采集", "restore of existing threads or the capture channel not verified yet; this capture not started"));
                 sample = FrameCoordinationSampler.Capture(target, created, alive, request.Capture);
@@ -1328,13 +1413,14 @@ namespace PaviseApp
         internal static Func<int, long, int> ProcessStateForTest;
         internal static bool DrainWorkerForTest(int timeout)
         {
-            Thread current; lock (sync) current = worker;
-            return current == null || !current.IsAlive || current != Thread.CurrentThread && current.Join(timeout);
+            Thread current, observer; lock (sync) { current = worker; observer = leaseObserver; }
+            return (current == null || !current.IsAlive || current != Thread.CurrentThread && current.Join(timeout))
+                && (observer == null || !observer.IsAlive || observer != Thread.CurrentThread && observer.Join(timeout));
         }
         internal static void ResetWorkerForTest()
         {
             if (!DrainWorkerForTest(1000)) throw new InvalidOperationException("Capture test worker has not stopped");
-            lock (sync) { closed = false; worker = null; pid = 0; birth = 0; state = 0; ++generation; observing = false; }
+            lock (sync) { closed = false; worker = null; leaseObserver = null; pid = 0; birth = 0; state = 0; ++generation; observing = false; }
             ResetCaptureSessionsForTest();
             CaptureForTest = null; WaitForTest = null; ProcessStateForTest = null;
         }

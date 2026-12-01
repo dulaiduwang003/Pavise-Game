@@ -168,18 +168,5 @@ namespace PaviseApp
             return "spare";
         }
 
-        internal static bool WindowUsable(ThreadTimes before, ThreadTimes after)
-        {
-            if (before == null || after == null || before.Creation != after.Creation)
-            {
-                return false;
-            }
-            long remainingTicks = after.Ticks - before.Ticks;
-            if (remainingTicks >= 40000000)
-            {
-                return remainingTicks <= 600000000;
-            }
-            return false;
-        }
     }
 }

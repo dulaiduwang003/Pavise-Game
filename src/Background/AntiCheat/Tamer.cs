@@ -314,7 +314,6 @@ namespace PaviseApp
             Action changed = AceCoreMarkersChanged;
             if (changed != null) changed();
         }
-        private bool affinityFastWake;
         private long nextAuditTicks;
         private int auditResetRequested;
         private string auditLayoutKey;
@@ -449,30 +448,6 @@ namespace PaviseApp
                 return true;
             }
             return false;
-        }
-
-        public int GroupState(string key)
-        {
-            if (Paused)
-            {
-                return 0;
-            }
-            lock (sync)
-            {
-                bool currentEnabled;
-                if (!enabled.TryGetValue(key, out currentEnabled) || !currentEnabled)
-                {
-                    return 0;
-                }
-            }
-            int throttled;
-            int protectedCnt;
-            core.AntiCheatGroupCountsCached(key, out throttled, out protectedCnt);
-            if (throttled <= 0)
-            {
-                return 2;
-            }
-            return 1;
         }
 
         public void Start()
@@ -847,7 +822,6 @@ namespace PaviseApp
                     nextTargetAudits[key] = due = now + TimeSpan.FromMilliseconds(AuditInterval(core.AntiCheatJobLocked(pid, birth))).Ticks;
                 if (nextAuditTicks == 0 || due < nextAuditTicks) nextAuditTicks = due;
             }
-            affinityFastWake = false;
         }
 
         private AntiCheatAffinityGameContext GovernanceContext()
