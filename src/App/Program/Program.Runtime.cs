@@ -741,7 +741,7 @@ namespace PaviseApp
                                 }
                                 catch (Exception error)
                                 {
-                                    Logger.LogFailure(Logger.Text("游戏库写入失败后的停机还原", "Shutdown after a game library write failure"), error);
+                                    Logger.LogFailure(Logger.Text("游戏库写入失败后的停机", "Shutdown after a game library write failure"), error);
                                 }
                                 Action action3 = delegate
                                 {

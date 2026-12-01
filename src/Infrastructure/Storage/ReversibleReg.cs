@@ -80,20 +80,21 @@ namespace PaviseApp
                     }
                     registryKey.SetValue(valName, newVal, kind);
                     object value2 = registryKey.GetValue(valName);
-                    if (value2 == null)
-                    {
-                        return false;
-                    }
-                    bool sameByKindSucceeded = SameByKind(value2, newVal);
+                    bool sameByKindSucceeded = value2 != null && SameByKind(value2, newVal);
                     if (sameByKindSucceeded)
                     {
                         Settings.SaveStr(slot, originalPartResult + AppliedSep + Encode(newVal));
                     }
+                    else
+                    {
+                        Logger.Info(() => valName + Lang.T("log.reversiblereg.12"));
+                    }
                     return sameByKindSucceeded;
                 }
             }
-            catch
+            catch (Exception error)
             {
+                Logger.Info(() => valName + Lang.T("log.reversiblereg.13") + error.Message);
                 return false;
             }
         }

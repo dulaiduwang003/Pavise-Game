@@ -123,6 +123,7 @@ namespace PaviseApp
             bool cpu = LegacyEnhancementRequested(PerformanceActionCatalog.CpuMitigations);
             bool expanded = CpuMitigationsExpanded;
             bool audio = LegacyEnhancementRequested(PerformanceActionCatalog.AudioIdle);
+            RecheckVbsProblems(vbs);
             lock (gate)
             {
                 foreach (SystemEnhancementPart part in SystemEnhancementParts)
@@ -157,6 +158,36 @@ namespace PaviseApp
                 }
             }
             return result;
+        }
+
+        // 存下来的失败 不支持或旧版整组失败只代表当时 每次启动按系统实际值重判一次 结果只放内存
+        private static void RecheckVbsProblems(int requested)
+        {
+            foreach (SystemEnhancementPart part in SystemEnhancementParts)
+            {
+                if (part > SystemEnhancementPart.Hypervisor) break;
+                VbsParts flag = VbsPart(part);
+                if ((requested & (int)flag) == 0) continue;
+                string key = EnhancementKey(part);
+                lock (gate)
+                {
+                    if (states.ContainsKey(key) || busy.Contains(key)) continue;
+                    string saved = Settings.LoadStr(key + "State", "");
+                    if (saved.Length == 0) saved = Settings.LoadStr(EnvironmentVbsKey + "State", "");
+                    if (saved != "failed" && saved != "stopped" && saved != "unsupported" && !EnhancementBlocked(saved)) continue;
+                }
+                string state = !VbsTweak.AlreadyOff(flag) ? VbsTweak.BlockedState(flag) ?? "failed"
+                    : (VbsTweak.OwnedParts & flag) != 0 ? "unverified" : "external";
+                lock (gate)
+                {
+                    if (!states.ContainsKey(key) && !busy.Contains(key)) states[key] = state;
+                }
+            }
+        }
+
+        internal static bool EnhancementBlocked(string state)
+        {
+            return state == "policy-forced" || state == "uefi-locked";
         }
 
         internal static EnvironmentBundleObservation ReadEnvironmentBundle(SystemEnhancementObservation[] parts = null)
@@ -316,19 +347,22 @@ namespace PaviseApp
             string key = EnhancementKey(part);
             bool changed = false;
             Func<bool> prepare = delegate { changed = !EnvironmentWorkClosing && SaveEnvironmentBoot(key); return changed; };
-            bool success;
+            bool success = false;
+            string state;
             try
             {
                 success = on ? VbsTweak.Disable(flag, prepare) : !owns || RestoreWithBudget(
                     new PerformanceActionStore.Receipt { Id = EnvironmentVbsKey, Target = part.ToString() }, 3,
                     () => VbsTweak.Restore(flag, prepare));
+                state = EnhancementCompletionState(key, on, changed, success);
             }
-            catch (NotSupportedException)
+            catch (NotSupportedException blocked)
             {
-                SetState(key, on ? "unsupported" : "restore-failed");
-                return false;
+                state = on ? blocked.Message : "restore-failed";
             }
-            SetState(key, EnhancementCompletionState(key, on, changed, success));
+            SetState(key, state);
+            if (!success)
+                Logger.Info(Logger.Format("系统增强 {0} | {1}", "System enhancement {0} | {1}", part, Lang.T("env.enhance.state." + state)));
             return success;
         }
 

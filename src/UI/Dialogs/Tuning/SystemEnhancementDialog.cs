@@ -152,6 +152,8 @@ namespace PaviseApp
             body.Controls.AddRange(new Control[] { title, detail, status, toggle, line });
             rows.Add(part, new Row { Switch = toggle, Status = status, Description = description });
             toggle.CheckedChanged += delegate { Change(part, toggle.Checked); };
+            // 没应用上时点状态文字重试 开关照常能关
+            status.Click += delegate { if (toggle.Enabled && CanRetry(rows[part])) Change(part, true); };
             y = line.Bottom + Theme.S(2);
         }
 
@@ -182,8 +184,6 @@ namespace PaviseApp
                 RefreshRows();
                 return;
             }
-            // 开着但没应用上 点一下是重试不是关闭
-            if (!value && CanRetry(row)) value = true;
             row.Target = value;
             row.Pending = true;
             row.SubmissionFailed = false;
@@ -225,7 +225,8 @@ namespace PaviseApp
                 row.Switch.Enabled = editable && observation != null && observation.Supported
                     && !observation.Busy && !row.Pending && !(isCpu && cpuBusy);
                 row.Status.Text = status;
-                row.Status.ForeColor = IsFailure(state) || state == "retry" || state == "pending-reboot" || state == "restore-pending-reboot"
+                row.Status.Cursor = state == "retry" && row.Switch.Enabled ? Cursors.Hand : Cursors.Default;
+                row.Status.ForeColor = IsFailure(state) || state == "retry" || PerformanceTuning.EnhancementBlocked(state) || state == "pending-reboot" || state == "restore-pending-reboot"
                     ? Theme.Warning : selected ? Theme.Accent : Theme.Dim;
                 row.Switch.AccessibleDescription = row.Description + " " + status;
             }

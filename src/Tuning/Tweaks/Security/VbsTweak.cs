@@ -20,13 +20,6 @@ namespace PaviseApp
 
     internal static class VbsTweak
     {
-        public struct State
-        {
-            public bool WmiOk;
-
-            public bool VbsRunning;
-        }
-
         private const string DgKey = "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard";
 
         private const string HvciKey = DgKey + "\\Scenarios\\HypervisorEnforcedCodeIntegrity";
@@ -127,31 +120,21 @@ namespace PaviseApp
             return ReadHvLaunch(out ok) == "off" && ok;
         }
 
-        public static bool BlockedReason(out string reasonKey)
+        // 已经是关的就不用改 策略或锁定强制时以 VBS 实际没在运行为准
+        internal static bool AlreadyOff(VbsParts parts)
         {
-            return BlockedReason(VbsParts.All, out reasonKey);
+            return CurrentlyConfiguredOff(parts) && (BlockedState(parts) == null || !VbsRunning());
         }
 
-        private static bool BlockedReason(VbsParts parts, out string reasonKey)
+        internal static string BlockedState(VbsParts parts)
         {
 #if PAVISE_SELFTEST
-            if (BlockedReasonForTest == null) throw new InvalidOperationException("Unmocked VBS policy query");
-            reasonKey = BlockedReasonForTest(parts);
-            return reasonKey != null;
+            if (BlockedStateForTest == null) throw new InvalidOperationException("Unmocked VBS policy query");
+            return BlockedStateForTest(parts);
 #else
-            reasonKey = null;
             bool changesVbs = (parts & (VbsParts.VirtualizationSecurity | VbsParts.Hypervisor)) != 0;
-            if (changesVbs && ReadDword("SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard", VbsValue) == 1)
-            {
-                reasonKey = "vbs.blocked.policy";
-                return true;
-            }
-            if ((changesVbs && ReadDword(DgKey, "Locked") == 1) || ReadDword(HvciKey, "Locked") == 1)
-            {
-                reasonKey = "vbs.blocked.lock";
-                return true;
-            }
-            return false;
+            if (changesVbs && ReadDword("SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard", VbsValue) == 1) return "policy-forced";
+            return (changesVbs && ReadDword(DgKey, "Locked") == 1) || ReadDword(HvciKey, "Locked") == 1 ? "uefi-locked" : null;
 #endif
         }
 
@@ -175,39 +158,26 @@ namespace PaviseApp
             }
         }
 
-        public static State Query()
+        // 查不到就当在运行 不放行
+        private static bool VbsRunning()
         {
-            State result = default(State);
+            bool running = true;
             try
             {
-                using (ManagementObjectSearcher managementObjectSearcher = new ManagementObjectSearcher("root\\Microsoft\\Windows\\DeviceGuard", "SELECT VirtualizationBasedSecurityStatus FROM Win32_DeviceGuard"))
-                {
-                    using (ManagementObjectCollection managementObjectCollection = managementObjectSearcher.Get())
-                    {
-                        using (ManagementObjectCollection.ManagementObjectEnumerator managementObjectEnumerator = managementObjectCollection.GetEnumerator())
+                using (var searcher = new ManagementObjectSearcher("root\\Microsoft\\Windows\\DeviceGuard", "SELECT VirtualizationBasedSecurityStatus FROM Win32_DeviceGuard"))
+                using (ManagementObjectCollection found = searcher.Get())
+                    foreach (ManagementObject item in found)
+                        using (item)
                         {
-                            if (managementObjectEnumerator.MoveNext())
-                            {
-                                ManagementObject managementObject = (ManagementObject)managementObjectEnumerator.Current;
-                                using (managementObject)
-                                {
-                                    result.WmiOk = true;
-                                    object instance = managementObject["VirtualizationBasedSecurityStatus"];
-                                    if (instance != null)
-                                    {
-                                        result.VbsRunning = Convert.ToInt32(instance) == 2;
-                                    }
-                                }
-                            }
+                            object status = item["VirtualizationBasedSecurityStatus"];
+                            if (status != null) running = Convert.ToInt32(status) == 2;
                         }
-                    }
-                }
             }
-            catch
+            catch (Exception error)
             {
-                result.WmiOk = false;
+                Logger.Info(Logger.Format("VBS 运行状态读取失败 | {0}", "VBS running state read failed | {0}", error.Message));
             }
-            return result;
+            return running;
         }
 
 #if PAVISE_SELFTEST
@@ -216,7 +186,7 @@ namespace PaviseApp
         internal static Func<bool> DisableForTest = null;
         internal static Func<bool> RestoreForTest = null;
         internal static Func<VbsParts, ReversibleReg> RegistryForTest;
-        internal static Func<VbsParts, string> BlockedReasonForTest;
+        internal static Func<VbsParts, string> BlockedStateForTest;
         // bcdedit 调用交给替身 没注入同样拒绝 本该交给 bcdedit.exe 的参数只会交到启动进程的接缝 接缝没注入也拒绝
         internal static BcdCall BcdForTest = null;
         internal static BcdCall BcdStartForTest = null;
@@ -240,12 +210,19 @@ namespace PaviseApp
             if (parts == VbsParts.None) return true;
             lock (lk)
             {
-                string reasonKey;
-                if (BlockedReason(parts, out reasonKey))
-                    throw new NotSupportedException(Lang.T(reasonKey));
+                string blocked = BlockedState(parts);
+                if (blocked != null)
+                {
+                    if (AlreadyOff(parts)) return true;
+                    throw new NotSupportedException(blocked);
+                }
 
                 VbsParts legacy;
-                if (!InitializePartReceipts(out legacy)) return false;
+                if (!InitializePartReceipts(out legacy))
+                {
+                    Logger.Error(Lang.T("log.vbstweak.15"));
+                    return false;
+                }
                 bool applied = true;
                 if ((parts & VbsParts.MemoryIntegrity) != 0)
                     applied &= DisableRegistryPart(VbsParts.MemoryIntegrity, prepare);
@@ -286,8 +263,12 @@ namespace PaviseApp
             if (current == "off") return true;
 
             string original;
-            if (!Settings.TryLoadStr(HypervisorReceiptKey, out original)) return false;
-            if (original.Length == 0 && !Settings.SaveStrDurable(HypervisorReceiptKey, current)) return false;
+            if (!Settings.TryLoadStr(HypervisorReceiptKey, out original)
+                || original.Length == 0 && !Settings.SaveStrDurable(HypervisorReceiptKey, current))
+            {
+                Logger.Error(Lang.T("log.vbstweak.15"));
+                return false;
+            }
             return (prepare == null || prepare()) && WriteHvLaunch("off");
         }
 
@@ -355,10 +336,12 @@ namespace PaviseApp
         private static bool WriteHvLaunch(string launch)
         {
             int code;
-            RunBcd(launch == ReversibleReg.Absent ? "/deletevalue hypervisorlaunchtype" : "/set hypervisorlaunchtype " + launch, out code);
-            if (code != 0) return false;
-            bool read;
-            return ReadHvLaunch(out read) == launch && read;
+            string output = RunBcd(launch == ReversibleReg.Absent ? "/deletevalue hypervisorlaunchtype" : "/set hypervisorlaunchtype " + launch, out code);
+            bool read = false;
+            string current = code == 0 ? ReadHvLaunch(out read) : null;
+            if (read && current == launch) return true;
+            Logger.Error(Lang.T("log.vbstweak.3") + code + " | " + (code == 0 ? current : output.Trim()));
+            return false;
         }
 
         internal static bool ShouldRestoreHvLaunch(string current, string original)
@@ -471,8 +454,9 @@ namespace PaviseApp
                     }
                 }
             }
-            catch
+            catch (Exception error)
             {
+                Logger.Error("bcdedit " + args + " | " + error.Message);
                 return "";
             }
 #endif

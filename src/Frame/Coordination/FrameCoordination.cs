@@ -385,7 +385,7 @@ namespace PaviseApp
                         }
                         if (check.PresentTid == changedTid)
                         {
-                            Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("提交线程已更换；恢复原线程并重新识别", "Presenting thread changed; restoring the old thread and identifying again")));
+                            Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("提交线程已更换；放开原线程并重新识别", "Presenting thread changed; releasing the old thread and identifying again")));
                             break;
                         }
                         changedTid = check.PresentTid;
