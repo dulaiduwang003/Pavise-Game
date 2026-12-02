@@ -151,6 +151,9 @@ namespace PaviseApp
 
             public uint OrigPri;
             public bool OrdinaryValues, OrdinaryPriorityOwned, OrdinaryTimerOwned, OrdinaryOwnershipJournalPending;
+
+            // 上次核对时的进程 CPU 时间和时刻 用来判断被改回普通档的进程是否仍在大量占用 CPU
+            public long ReapplyCpu, ReapplyTicks;
             public OrdinaryFields OrdinaryResnapshot;
 
             public ulong OrigAff;

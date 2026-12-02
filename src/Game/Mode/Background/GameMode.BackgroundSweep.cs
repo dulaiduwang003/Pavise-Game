@@ -341,7 +341,8 @@ namespace PaviseApp
                         if (!RunBackgroundPolicy(epoch, () => ready = PrepareFocusedBackground(procEntry))) return;
                         if (!ready) continue;
                     }
-                    if (!focused && procEntry.Creation > 0 && scanTime - procEntry.Creation < 20000000) continue;
+                    if (!focused && procEntry.Creation > 0 && scanTime - procEntry.Creation < 20000000
+                        && !ServiceSpawnedBackground(pid, imagePath, whitelist)) continue;
                     suppressionLevel = (EffSuppress ? BackgroundLevel() : SuppressionLevel.None);
                     string trackedName = core.NameOf(pid);
                     if (trackedName != null)
@@ -537,6 +538,24 @@ namespace PaviseApp
             BackgroundReleaseState state = core.ReleaseBackgroundForRenderer(pid, creation, name);
             if (state == BackgroundReleaseState.Ready || state == BackgroundReleaseState.Gone) ReportUntrack(pid);
             return true;
+        }
+
+        // 服务和计划任务在用户会话里拉起的进程（各类更新器 维护任务）不会是游戏 不用等新生宽限 一出现就治理
+        // 应用商店和 Xbox 游戏也由 svchost 激活 按安装目录排除 仍走宽限等游戏识别
+        private static readonly HashSet<string> serviceHostParents = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "svchost", "taskhostw", "taskeng", "services", "wmiprvse"
+        };
+
+        private static bool ServiceSpawnedBackground(int pid, string imagePath, WhitelistEvaluation whitelist)
+        {
+            int parent;
+            string parentName;
+            if (!whitelist.Parents.TryGetValue(pid, out parent) || parent <= 4 || !whitelist.Names.TryGetValue(parent, out parentName)) return false;
+            if (!serviceHostParents.Contains(WhitelistRule.NormalizeName(parentName))) return false;
+            string image = WhitelistRule.NormalizeImagePath(imagePath);
+            return image.Length > 0 && image.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) < 0
+                && image.IndexOf("\\XboxGames\\", StringComparison.OrdinalIgnoreCase) < 0;
         }
 
         // 名单里的微软后台工作进程 键为进程编号 值为核对过的映像路径

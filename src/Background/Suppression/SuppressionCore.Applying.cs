@@ -859,6 +859,35 @@ namespace PaviseApp
             }
         }
 
+        // 普通后台的 Idle 每局只设一次 浏览器等程序切标签时会把优先级改回普通 压制随之失效
+        // 只对被改回低于普通 普通或高于普通 并且自上次核对以来仍占用超过 5% 单核的进程重新设回 Idle
+        // 改成高或实时的视为用户有意设置 不动 恢复时当前仍是 Idle 才还原原值 所以重新压不影响退局恢复
+        internal const double OrdinaryReapplyCpuShare = 0.05;
+
+        private const uint ReapplyBelowNormal = 0x4000, ReapplyNormal = 0x20, ReapplyAboveNormal = 0x8000;
+
+        internal static bool OrdinaryReapplyWanted(uint currentPriority, long previousCpu, long previousTicks, long cpu, long ticks)
+        {
+            if (currentPriority != ReapplyBelowNormal && currentPriority != ReapplyNormal && currentPriority != ReapplyAboveNormal) return false;
+            if (previousTicks <= 0 || ticks <= previousTicks || previousCpu < 0 || cpu < previousCpu) return false;
+            return (double)(cpu - previousCpu) / (ticks - previousTicks) >= OrdinaryReapplyCpuShare;
+        }
+
+        private void ReapplyOrdinaryIdle(IntPtr handle, Entry entry, int pid, long cpu, long ticks)
+        {
+            long previousCpu = entry.ReapplyCpu, previousTicks = entry.ReapplyTicks;
+            entry.ReapplyCpu = cpu;
+            entry.ReapplyTicks = ticks;
+            if (!entry.OrdinaryValues || !entry.OrdinaryPriorityOwned || entry.FocusJob != null || entry.ResourceJobName != null
+                || (entry.Reasons & SuppressReason.AntiCheat) != 0) return;
+            uint current = Native.GetPriorityClass(handle);
+            if (!OrdinaryReapplyWanted(current, previousCpu, previousTicks, cpu, ticks)) return;
+            if (AccountBackgroundWrite(entry, Native.SetPriorityClass(handle, IdlePriorityClass)))
+                SuccessLogBatch.Record("ordinary-idle-reapplied", entry.Name, pid, entry.Creation, "from=0x" + current.ToString("X"));
+            else
+                LogSkippedOrdinaryField(entry, "priority-reapply", System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+        }
+
         private static void LogSkippedOrdinaryField(Entry entry, string field, int error)
         {
             Logger.Warn(Logger.Format("后台治理跳过单项 进程={0} 编号={1} 原因={2} 错误={3}",
@@ -979,6 +1008,7 @@ namespace PaviseApp
                     {
                         return true;
                     }
+                    if (reason == SuppressReason.Background) ReapplyOrdinaryIdle(processHandle, appliedEntry, pid, cpu, ticks);
                     if (!(HasAntiCheatResources(appliedEntry) && AntiCheatThrottled(appliedEntry)) && !GpuPolicyNeedsRelease(appliedEntry) && VerifyBackgroundJob(appliedEntry) && ResourceJobMatches(appliedEntry, pid) && ThrottleMatches(processHandle, level, origPri, origAff, appliedEntry.OrigCpuSets, AntiCheatThrottled(appliedEntry), DesiredAffinityOf(appliedEntry), PlacementIsProtected(appliedEntry)))
                     {
                         if (!appliedEntry.Applied && appliedEntry.ReconcileFailures > 0)

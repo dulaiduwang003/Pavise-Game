@@ -23,11 +23,57 @@ namespace PaviseApp
             {
                 string[] request = line.Split(' ');
                 bool ok = request[0] == "priority" ? Native.SetPriorityClass(self, uint.Parse(request[1]))
+                    : request[0] == "spin" ? Spin(int.Parse(request[1]))
                     : request[0] == "boost" ? Native.TrySetBoostDisabled(self, request[1] == "1")
                     : Native.RestorePowerThrottling(self, int.Parse(request[1]), int.Parse(request[2]));
                 Console.WriteLine(ok ? "ok" : "error " + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
             }
             return 0;
+        }
+
+        // 让受测进程自己占用一段 CPU 模拟被改回普通档后仍在忙的后台
+        private static bool Spin(int milliseconds)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            long sink = 0;
+            while (watch.ElapsedMilliseconds < milliseconds) sink += watch.ElapsedTicks & 1;
+            return sink >= 0;
+        }
+
+        private static void OrdinaryIdleReapply()
+        {
+            const long Second = TimeSpan.TicksPerSecond;
+            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, 0, Second, Second), "The first audit must only record a CPU baseline");
+            Check(SuppressionCore.OrdinaryReapplyWanted(0x20, 0, Second, Second * 6 / 100, 2 * Second), "A normal-priority process using 6% of a core was left unsuppressed");
+            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, Second, Second * 4 / 100, 2 * Second), "A nearly idle process was suppressed again");
+            Check(SuppressionCore.OrdinaryReapplyWanted(0x4000, 0, Second, Second, 2 * Second)
+                && SuppressionCore.OrdinaryReapplyWanted(0x8000, 0, Second, Second, 2 * Second), "Below/above-normal busy processes were not suppressed again");
+            foreach (uint kept in new[] { 0x40u, 0x80u, 0x100u, 0u })
+                Check(!SuppressionCore.OrdinaryReapplyWanted(kept, 0, Second, Second, 2 * Second), "Idle, high, realtime or unreadable priority was rewritten: 0x" + kept.ToString("X"));
+            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 5 * Second, Second, Second, 2 * Second), "A CPU counter that went backwards was trusted");
+            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, 2 * Second, Second, 2 * Second), "A zero-length interval was trusted");
+
+            int occurrence = 0;
+            foreach (uint changed in new[] { 32u, 128u })
+            {
+                using (var worker = new OwnedWorker())
+                {
+                    var core = new SuppressionCore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reapply-" + occurrence++ + ".state"));
+                    worker.Change("priority 32");
+                    Acquire(core, worker);
+                    Check(Native.GetPriorityClass(worker.Handle) == 64, "Reapply fixture did not start at Idle");
+                    worker.Change("priority " + changed);
+                    Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Baseline audit lost the process");
+                    Check(Native.GetPriorityClass(worker.Handle) == changed, "The baseline audit rewrote priority before measuring CPU use");
+                    worker.Change("spin 400");
+                    Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Busy audit lost the process");
+                    uint expected = changed == 32u ? 64u : changed;
+                    Check(Native.GetPriorityClass(worker.Handle) == expected,
+                        "Busy process changed to 0x" + changed.ToString("X") + " ended at 0x" + Native.GetPriorityClass(worker.Handle).ToString("X"));
+                    Check(core.Release(worker.Pid, SuppressReason.Background), "Reapply fixture did not release");
+                    Check(Native.GetPriorityClass(worker.Handle) == (changed == 32u ? 32u : changed), "Release after reapply did not restore the original priority");
+                }
+            }
         }
 
         private sealed class OwnedWorker : IDisposable
@@ -627,7 +673,7 @@ namespace PaviseApp
                 Check(RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.ReceiptKey) && RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.LegacyReceiptKey),
                     "Retired CPU cap receipts must still be swept by reset and settings archival");
                 NativeOrdinaryValues(); NativeOrdinarySessionsAndRelease();
-                JournalPublishRetries(); OrdinaryOwnershipFailure();
+                JournalPublishRetries(); OrdinaryOwnershipFailure(); OrdinaryIdleReapply();
                 Console.WriteLine("PASS Background governance runtime: " + checks + " checks; native priority and timer on owned processes; isolated settings and profile storage"); return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }

@@ -101,7 +101,7 @@ As configurações valem na próxima partida. Desativar a opção ou sair do jog
 - O nível Insano foi removido; o controle em segundo plano mantém Normal e Agressivo.
 - Normal aplica ajustes por processo, sem limites de CPU ou disco.
 - Os dois níveis continuam verificando o modo de eficiência, a prioridade de E/S 0 e a prioridade de memória 1.
-- A prioridade de CPU e a supressão de pedidos do temporizador em processos comuns são definidas na primeira aplicação de cada partida. No modo Inteligente, só são reaplicados os ajustes restaurados ao sair da janela.
+- A prioridade de CPU e a supressão de pedidos do temporizador em processos comuns são definidas na primeira aplicação de cada partida. Se um aplicativo voltar a prioridade de CPU para abaixo do normal, normal ou acima do normal e continuar usando mais de 5% de um núcleo, a prioridade ociosa é aplicada de novo; alta ou tempo real é mantida como escolha intencional. No modo Inteligente, só são reaplicados os ajustes restaurados ao sair da janela.
 - Aplicativos comuns em segundo plano mantêm os aumentos dinâmicos de prioridade do Windows e seus núcleos originais.
 - Agressivo limita cada processo comum em segundo plano a três núcleos lógicos e 10 MiB/s de disco. Em máquinas com até quatro núcleos lógicos, só o limite de disco é aplicado.
 - A lista de permissões ganhou o controle reforçado. No nível Agressivo, cada grupo divide um núcleo lógico e 10 MiB/s com prioridade ociosa fixa. Processos que não entrarem no grupo recebem limites individuais. Em máquinas com até dois núcleos lógicos, só o limite de disco e a prioridade fixa são aplicados.
