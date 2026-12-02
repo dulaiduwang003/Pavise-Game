@@ -151,6 +151,7 @@ namespace PaviseApp
                     if (string.IsNullOrEmpty(state)) state = requested ? "unverified" : "off";
                     if (!requested && (state == "pending-reboot" || state == "ready")) state = "restore-failed";
                     if (requested && (state == "off" || state == "restored" || state == "restore-pending-reboot")) state = "unverified";
+                    if (requested && supported && !working) state = LiveEnhancementState(part, state);
                     if (working) state = applying ? "working" : "restoring";
                     else if (!supported) state = "unsupported";
                     result[(int)part] = new SystemEnhancementObservation
@@ -158,6 +159,17 @@ namespace PaviseApp
                 }
             }
             return result;
+        }
+
+        // 快速启动和还原软件会让启动标识停在旧值 读得到实际状态的项以实际状态为准
+        // 实际已生效就算生效 启动标识显示重启过却仍未生效 说明被还原或被系统强制
+        private static string LiveEnhancementState(SystemEnhancementPart part, string state)
+        {
+            if (state != "pending-reboot" && state != "ready" && state != "unverified") return state;
+            EnhancementLiveEffect live = SystemEnhancementLiveState.Read(part);
+            if (live == EnhancementLiveEffect.Active) return "ready";
+            if (live == EnhancementLiveEffect.Inactive && state == "ready") return "not-effective";
+            return state;
         }
 
         // 存下来的失败 不支持或旧版整组失败只代表当时 每次启动按系统实际值重判一次 结果只放内存

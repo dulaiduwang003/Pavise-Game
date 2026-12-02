@@ -1840,6 +1840,7 @@ namespace PaviseApp
             { "env.enhance.state.failed", "Falha ao aplicar" },
             { "env.enhance.state.retry", "Falha ao aplicar · Clique aqui para tentar novamente" },
             { "env.enhance.state.stopped", "Falha ao aplicar · Execução interrompida" },
+            { "env.enhance.state.not-effective", "Não ativo após reiniciar" },
             { "env.enhance.state.restore-failed", "Falha ao restaurar" },
             { "env.enhance.ai.operation", "Ambiente → Melhorias do sistema → Ajustar → controle individual" },
             { "env.enhance.ai.requested", "Aplicação solicitada" },

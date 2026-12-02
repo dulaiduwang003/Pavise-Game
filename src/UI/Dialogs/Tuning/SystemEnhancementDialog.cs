@@ -240,7 +240,7 @@ namespace PaviseApp
 
         private static bool IsFailure(string state)
         {
-            return state == "failed" || state == "stopped" || state == "restore-failed";
+            return state == "failed" || state == "stopped" || state == "restore-failed" || state == "not-effective";
         }
 
         private static Label TextLabel(string text, float size, bool bold, Color color)

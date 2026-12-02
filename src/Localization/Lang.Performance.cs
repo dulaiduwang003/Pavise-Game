@@ -149,6 +149,7 @@ namespace PaviseApp
             messages.Add("env.enhance.state.failed", new string[3] { "应用失败", "Apply failed", "適用失敗" });
             messages.Add("env.enhance.state.retry", new string[3] { "应用失败 · 点此重试", "Apply failed · Click here to retry", "適用失敗 · ここをクリックで再試行" });
             messages.Add("env.enhance.state.stopped", new string[3] { "应用失败 · 已停止", "Apply failed · Stopped", "適用失敗 · 停止済み" });
+            messages.Add("env.enhance.state.not-effective", new string[3] { "重启后未生效", "Not active after restart", "再起動後も未適用" });
             messages.Add("env.enhance.state.restore-failed", new string[3] { "恢复失败", "Restore failed", "復元失敗" });
             messages.Add("env.enhance.ai.operation", new string[3] { "环境页 → 系统增强 → 调整 → 独立开关", "Environment → System enhancements → Adjust → individual switch", "環境 → システム強化 → 調整 → 個別スイッチ" });
             messages.Add("env.enhance.ai.requested", new string[3] { "请求应用", "Application requested", "適用を要求済み" });
