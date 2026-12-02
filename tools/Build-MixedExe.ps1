@@ -257,7 +257,6 @@ try {
     $linkLines.Add('kernel32.lib')
     if ($ProductResources) {
         # csc 的 -resource 放进 netmodule 后会被 link.exe 丢掉 托管资源改由链接器嵌入
-        $linkLines.Add('/ASSEMBLYRESOURCE:"' + (Join-Path $sourceRoot 'tools\Uninstall-Rtss.ps1') + '",Pavise.LegacyCleanup.RtssUninstall.ps1')
         foreach ($plan in @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'src\Assets\PowerPlans') -Filter '*.pow' | Sort-Object Name)) {
             $linkLines.Add('/ASSEMBLYRESOURCE:"' + $plan.FullName + '",Pavise.PowerPlans.' + $plan.Name)
         }

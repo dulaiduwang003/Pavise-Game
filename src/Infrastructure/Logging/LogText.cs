@@ -222,7 +222,6 @@ namespace PaviseApp
             new Fragment("Legacy NVIDIA recovery paused after 3 failures; journals and ownership retained", "旧 NVIDIA 配置恢复连续失败三次后暂停，保留日志和所有权"),
             new Fragment("Legacy NVIDIA recovery pending: ", "旧 NVIDIA 配置等待恢复： "),
             new Fragment("Legacy NVIDIA recovery queue failed: ", "旧 NVIDIA 配置恢复入队失败： "),
-            new Fragment("Legacy RTSS cleanup did not complete; ownership was retained for retry.", "旧 RTSS 清理未完成，保留所有权供有限恢复使用。"),
             new Fragment("Legacy component cleanup retained its receipt: ", "旧组件清理保留回执： "),
             new Fragment("Legacy component cleanup: ", "旧组件清理： "),
             new Fragment("Legacy core placement recovery failure=", "旧核心放置恢复失败="),

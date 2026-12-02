@@ -184,7 +184,7 @@ foreach ($identityType in $identityAssembly.GetTypes()) {
 $identityPanel = $identityAssembly.GetType('PaviseApp.PanelForm', $true)
 if ($null -ne $identityAssembly.GetType('PaviseApp.PageId', $true).GetField('Monitoring', $identityFlags)) { throw 'Retired monitoring page is present.' }
 if ($null -ne $identityPanel.GetMethod('BuildGamePerformancePage', $identityFlags)) { throw 'Retired game-performance workspace is present.' }
-if ($null -eq $identityAssembly.GetManifestResourceStream('Pavise.LegacyCleanup.RtssUninstall.ps1')) { throw 'Ownership-checked legacy cleanup is missing.' }
+if ($null -ne $identityAssembly.GetManifestResourceStream('Pavise.LegacyCleanup.RtssUninstall.ps1')) { throw 'Retired RTSS cleanup script is still embedded.' }
 $identityInputQueue = $identityAssembly.GetType('PaviseApp.InputMythTweak', $true)
 foreach ($identityMethod in @('Repair', 'NeedsRepair', 'Describe', 'MouseQueueSize', 'KeyboardQueueSize', 'IsTampered')) {
     if ($null -ne $identityInputQueue.GetMethod($identityMethod, $identityFlags)) { throw "Retired input queue correction is present: $identityMethod" }

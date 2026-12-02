@@ -61,7 +61,7 @@ if errorlevel 1 goto err
 goto identity
 :ilonly
 rem 同一份源码编出的纯 IL 版本 原生代码从 DLL 镜像加载 只给要用反射加载程序的测试和发布检查用
-"%CSC%" -nologo -target:winexe -optimize+ -codepage:65001 -define:PAVISE_STABILITY_COMPARISON -win32icon:src\Assets\Pavise.ico -win32manifest:"%MANIFEST%" -out:"%OUT%" %REFS% -resource:"tools\Uninstall-Rtss.ps1",Pavise.LegacyCleanup.RtssUninstall.ps1 @"%POWER_RESOURCE_RSP%" -recurse:src\*.cs
+"%CSC%" -nologo -target:winexe -optimize+ -codepage:65001 -define:PAVISE_STABILITY_COMPARISON -win32icon:src\Assets\Pavise.ico -win32manifest:"%MANIFEST%" -out:"%OUT%" %REFS% @"%POWER_RESOURCE_RSP%" -recurse:src\*.cs
 if errorlevel 1 goto err
 :identity
 echo [2/2] checking implementation and version identity...
@@ -78,8 +78,6 @@ if /i not "%PAVISE_OUTPUT_DIR%"=="%CD%\" (
     if errorlevel 1 goto err
     copy /y "NOTICE" "%PAVISE_OUTPUT_DIR%NOTICE" >nul
     if errorlevel 1 goto err
-    copy /y "tools\Uninstall-Rtss.ps1" "%PAVISE_OUTPUT_DIR%Uninstall-Rtss.ps1" >nul
-    if errorlevel 1 goto err
 )
 echo Build OK -^> %OUT%
 call :restorecp
@@ -88,7 +86,7 @@ goto :eof
 :selftest
 if "%~3"=="" set OUT=build\Pavise.selftest.exe
 echo [selftest] compiling isolated regression runner...
-"%CSC%" -nologo -target:exe -platform:x64 -optimize+ -codepage:65001 -main:PaviseApp.OfficialBuildContractChecks -out:"%OUT%" %REFS% -resource:"tools\Uninstall-Rtss.ps1",Pavise.LegacyCleanup.RtssUninstall.ps1 @"%POWER_RESOURCE_RSP%" -recurse:src\*.cs tests\Official3106\BuildContractChecks.cs
+"%CSC%" -nologo -target:exe -platform:x64 -optimize+ -codepage:65001 -main:PaviseApp.OfficialBuildContractChecks -out:"%OUT%" %REFS% @"%POWER_RESOURCE_RSP%" -recurse:src\*.cs tests\Official3106\BuildContractChecks.cs
 set BUILD_EXIT=%ERRORLEVEL%
 call :restorecp
 exit /b %BUILD_EXIT%
