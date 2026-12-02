@@ -27,21 +27,21 @@ namespace PaviseApp
     internal sealed class ManagedPowerPresetSelection
     {
         internal readonly ManagedPowerPreset Preset;
-        internal readonly bool PreserveParking, PreferOem, IsExplicit;
+        internal readonly bool PreserveParking, PreferOem;
         internal readonly string Reason;
 
         internal ManagedPowerPresetSelection(ManagedPowerPreset preset, bool preserveParking,
-            bool preferOem, bool isExplicit, string reason)
+            bool preferOem, string reason)
         {
             Preset = preset; PreserveParking = preserveParking; PreferOem = preferOem;
-            IsExplicit = isExplicit; Reason = reason;
+            Reason = reason;
         }
     }
 
     internal sealed partial class ManagedPowerPreset
     {
-        internal static ManagedPowerPresetSelection Resolve(ManagedPowerHardwareFacts facts,
-            bool aggressive, string explicitSourceChoice)
+        // 智能和竞技共用同一套托管参数 只按硬件路由 旧的来源偏好已退役
+        internal static ManagedPowerPresetSelection Resolve(ManagedPowerHardwareFacts facts)
         {
             bool preserveParking = facts != null && facts.AsymmetricCache;
             string name = facts == null ? "" : (facts.CpuName ?? "").ToUpperInvariant();
@@ -57,18 +57,6 @@ namespace PaviseApp
                 if (facts.Workstation || Regex.IsMatch(name, @"\b(?:XEON|EPYC|THREADRIPPER|OPTERON)\b"))
                     return Chosen("universal", preserveParking, "workstation-or-server; universal source");
             }
-            if (!string.IsNullOrWhiteSpace(explicitSourceChoice)
-                && !string.Equals(explicitSourceChoice, "auto", StringComparison.OrdinalIgnoreCase))
-            {
-                ManagedPowerPreset explicitSource = Find(explicitSourceChoice);
-                if (explicitSource == null)
-                    return new ManagedPowerPresetSelection(null, preserveParking, true, true,
-                        "explicit-source-unavailable; keep OEM/base");
-                // 显式来源仅覆盖自动选择 不代表已验证硬件兼容性
-                return new ManagedPowerPresetSelection(explicitSource, preserveParking, false, true,
-                    "explicit-plan; preserve baseline preferences and topology adaptation");
-            }
-
             if (facts == null) return Oem(false, "hardware-facts-unavailable");
             if (arm)
                 return Oem(preserveParking, "ARM; keep OEM/base");
@@ -84,8 +72,6 @@ namespace PaviseApp
             if (amd == intel) return Oem(preserveParking, "unknown-cpu-vendor; keep OEM/base");
 
             bool mobile = facts.Mobile || IsMobileName(name, intel);
-            if (mobile && !aggressive)
-                return Chosen("universal", preserveParking, "mobile-smart; universal source");
             if (mobile && (Regex.IsMatch(name, @"\b\d{3,5}(?:HK|HX(?:3D)?)\b")
                 || (name.IndexOf("ULTRA", StringComparison.Ordinal) >= 0 && facts.EfficiencyClassCount > 2)))
                 return Chosen("universal", preserveParking,
@@ -99,8 +85,7 @@ namespace PaviseApp
                     return Chosen("amd-x3d", preserveParking,
                         preserveParking ? "AMD-asymmetric-cache-X3D; preserve baseline parking and topology policies"
                             : "AMD-single-cache-class-X3D; X3D source");
-                return Chosen(aggressive ? "amd-lowlat" : "amd-generic", preserveParking,
-                    aggressive ? "AMD-competitive; low-latency source" : "AMD-smart; generic source");
+                return Chosen("amd-lowlat", preserveParking, "AMD; low-latency source");
             }
 
             if (!mobile && Regex.IsMatch(name, @"\b\d{3,5}(?:KF|KS|K)\b"))
@@ -129,12 +114,12 @@ namespace PaviseApp
 
         private static ManagedPowerPresetSelection Chosen(string id, bool preserveParking, string reason)
         {
-            return new ManagedPowerPresetSelection(Find(id), preserveParking, false, false, reason);
+            return new ManagedPowerPresetSelection(Find(id), preserveParking, false, reason);
         }
 
         private static ManagedPowerPresetSelection Oem(bool preserveParking, string reason)
         {
-            return new ManagedPowerPresetSelection(null, preserveParking, true, false, reason);
+            return new ManagedPowerPresetSelection(null, preserveParking, true, reason);
         }
 
     }

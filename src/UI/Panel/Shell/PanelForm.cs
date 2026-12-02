@@ -615,7 +615,7 @@ namespace PaviseApp
 
         private sealed class UiPalette
         {
-            private readonly Color[] colors = new Color[27]
+            private readonly Color[] colors = new Color[25]
             {
                 Theme.Bg,
                 Theme.Nav,
@@ -639,11 +639,9 @@ namespace PaviseApp
                 Theme.ModeColor(PerformancePreset.Standard),
                 Theme.ModeColor(PerformancePreset.Competitive),
                 Theme.ModeColor(PerformancePreset.Extreme),
-                Theme.ModeColor(PerformancePreset.Handheld),
                 Theme.ModeColor2(PerformancePreset.Standard),
                 Theme.ModeColor2(PerformancePreset.Competitive),
-                Theme.ModeColor2(PerformancePreset.Extreme),
-                Theme.ModeColor2(PerformancePreset.Handheld)
+                Theme.ModeColor2(PerformancePreset.Extreme)
             };
 
             internal Color Remap(Color source, UiPalette next)

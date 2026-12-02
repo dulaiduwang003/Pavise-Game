@@ -61,11 +61,9 @@ namespace PaviseApp
             return "\"" + detail.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
         }
 
-        private static ManagedPowerPresetSelection SelectManagedPreset(bool aggressive)
+        private static ManagedPowerPresetSelection SelectManagedPreset()
         {
-            ManagedPowerHardwareFacts facts = ReadManagedHardwareFacts();
-            // 已退役的来源偏好不能覆盖设备策略路由
-            return ManagedPowerPreset.Resolve(facts, aggressive, "auto");
+            return ManagedPowerPreset.Resolve(ReadManagedHardwareFacts());
         }
 
         private static string PresetFingerprint(ManagedPowerPresetSelection selection)
@@ -432,7 +430,7 @@ namespace PaviseApp
             var plans = ManagedPlans as IManagedPowerPresetPlans;
             if (plans == null || !ReadManagedPolicy(out record) || record == null || !record.CurrentTemplate
                 || record.Plan != scheme || record.Base == scheme || plans.Current() == scheme) return false;
-            ManagedPowerPresetSelection selection = SelectManagedPreset(aggressive);
+            ManagedPowerPresetSelection selection = SelectManagedPreset();
             if (selection.Preset == null || record.Source != selection.Preset.Id || record.Fingerprint != PresetFingerprint(selection)) return false;
             try
             {
@@ -507,7 +505,7 @@ namespace PaviseApp
                     return NoteIntactMismatch("legacy-fingerprint");
                 return repair == null ? Legacy3110ManagedIntact(scheme, aggressive) : Legacy3110ManagedRepair(scheme, aggressive, repair);
             }
-            ManagedPowerPresetSelection selection = SelectManagedPreset(aggressive);
+            ManagedPowerPresetSelection selection = SelectManagedPreset();
             if (selection.Preset == null || record.Source != selection.Preset.Id || record.Fingerprint != PresetFingerprint(selection))
                 return NoteIntactMismatch("preset-fingerprint");
             HashSet<Guid> laboratory = LaboratoryPower.OwnedSettings(scheme);

@@ -1,0 +1,44 @@
+﻿param([string]$OutputDirectory)
+$ErrorActionPreference='Stop'
+$workspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+if(-not $OutputDirectory){$OutputDirectory=Join-Path $workspace ('build/CpuSaturation-'+[guid]::NewGuid().ToString('N'))}
+$output=[IO.Path]::GetFullPath($OutputDirectory)
+if(Test-Path -LiteralPath $output){throw 'Use a fresh output directory.'}
+$null=New-Item -ItemType Directory -Path $output
+$manifest=@()
+foreach($relative in @('src/Scheduling/Cpu/CpuSaturation.cs','tests/CpuSaturationChecks.cs')){
+ $source=Join-Path $workspace $relative
+ $copy=Join-Path $output ([IO.Path]::GetFileName($relative))
+ Copy-Item -LiteralPath $source -Destination $copy
+ $manifest+=[pscustomobject]@{Source=$source;Frozen=$copy;SHA256=(Get-FileHash -LiteralPath $copy).Hash}
+}
+$manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $output 'source-manifest.json') -Encoding UTF8
+$cpuPath=Join-Path $output 'CpuSaturation.cs'
+$cpuText=[IO.File]::ReadAllText($cpuPath)
+$timePattern='\[DllImport\("kernel32\.dll", SetLastError = true\)\]\s*private static extern bool GetSystemTimes\(out long idle, out long kernel, out long user\);'
+$groupPattern='\[DllImport\("kernel32\.dll"\)\]\s*private static extern ushort GetActiveProcessorGroupCount\(\);'
+if([regex]::Matches($cpuText,$timePattern).Count -ne 1 -or [regex]::Matches($cpuText,$groupPattern).Count -ne 1){throw 'CPU native fixture boundaries must each match once.'}
+$cpuText=[regex]::Replace($cpuText,$timePattern,'private static bool GetSystemTimes(out long idle, out long kernel, out long user) { return CpuSaturationChecks.ReadNativeTimes(out idle, out kernel, out user); }')
+$cpuText=[regex]::Replace($cpuText,$groupPattern,'private static ushort GetActiveProcessorGroupCount() { return CpuSaturationChecks.ReadNativeGroups(); }')
+[IO.File]::WriteAllText($cpuPath,$cpuText,(New-Object Text.UTF8Encoding($false)))
+$compiled=@($manifest.Frozen)
+$exe=Join-Path $output 'CpuSaturationChecks.exe'
+$compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+& $compiler /nologo /target:exe /optimize+ /platform:x64 /codepage:65001 /main:PaviseApp.CpuSaturationChecks ('/out:'+$exe) /reference:System.dll /reference:System.Core.dll $compiled *> (Join-Path $output 'compile.log')
+if($LASTEXITCODE -ne 0){Get-Content -LiteralPath (Join-Path $output 'compile.log');throw 'CPU saturation checks compile failed'}
+$start=New-Object Diagnostics.ProcessStartInfo
+$start.FileName=$exe;$start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.WindowStyle='Hidden'
+$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
+$child=[Diagnostics.Process]::Start($start)
+try{
+ $stdout=$child.StandardOutput.ReadToEndAsync();$stderr=$child.StandardError.ReadToEndAsync()
+ if(-not $child.WaitForExit(10000)){$child.Kill();throw 'Owned CPU saturation fixture timed out'}
+ $result=$stdout.Result+$stderr.Result
+ [IO.File]::WriteAllText((Join-Path $output 'result.txt'),$result)
+ Write-Output $result
+ if($child.ExitCode -ne 0){throw 'CPU saturation checks failed'}
+}finally{$child.Dispose()}
+$drift=@($manifest|Where-Object{(Get-FileHash -LiteralPath $_.Source).Hash -ne $_.SHA256}|Select-Object -ExpandProperty Source)
+[pscustomobject]@{Passed=$true;NativeSamples=$false;ProductStarted=$false;SourceDrift=$drift}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $output 'verification.json') -Encoding UTF8
+if($drift.Count -ne 0){throw 'Source drifted during checks'}
+Write-Output ('OUTPUT '+$output)

@@ -5,26 +5,9 @@ namespace PaviseApp
 {
     internal static class PresetValue
     {
-        public static bool HandheldSupported
-        {
-            get
-            {
-                return false;
-            }
-        }
-
         public static bool IsCompetitive(PerformancePreset mode)
         {
             if (mode != PerformancePreset.Competitive)
-            {
-                return mode == PerformancePreset.Extreme;
-            }
-            return true;
-        }
-
-        public static bool IsRetired(PerformancePreset mode)
-        {
-            if (mode != PerformancePreset.Handheld)
             {
                 return mode == PerformancePreset.Extreme;
             }

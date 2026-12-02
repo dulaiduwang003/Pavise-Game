@@ -18,7 +18,7 @@ namespace PaviseApp
             case CriticalThreadBoostCoupling.BoostDisabled:
                 return PerformancePolicy.Text("游戏资源优先级已关闭，线程提优不运行", "Game resource priority is off, so thread boost does not run");
             case CriticalThreadBoostCoupling.CandidateUnsupported:
-                return PerformancePolicy.Text("高负载线程提优在掌机档不运行", "Busy-thread boost does not run in Handheld");
+                return PerformancePolicy.Text("高负载线程提优在当前场景不运行", "Busy-thread boost does not run in the current scene");
             case CriticalThreadBoostCoupling.CandidateSelected:
                 return PerformancePolicy.Text("线程提优：高负载线程", "Thread boost: busy threads");
             case CriticalThreadBoostCoupling.FrameSelected:

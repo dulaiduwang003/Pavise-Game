@@ -8,7 +8,7 @@ if (Test-Path -LiteralPath $output) { throw 'Use a new output directory; earlier
 $null = New-Item -ItemType Directory -Path $output
 $suites = @(
     @{Name='DpiScaling'; Arguments=''},
-    @{Name='SmartGovernanceThreshold'; Arguments=''},
+    @{Name='CpuSaturation'; Arguments=''},
     @{Name='BackgroundGovernanceRuntime'; Arguments=''},
     @{Name='AutomaticRetryOwner'; Arguments=''},
     @{Name='ConsumerRecovery'; Arguments=''},

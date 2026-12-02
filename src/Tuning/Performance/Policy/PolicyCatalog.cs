@@ -90,7 +90,6 @@ namespace PaviseApp
 
         public const string GroupGraphics = "cfg.group.gpu";
 
-        public static readonly string[] HandheldBlocked = new string[0];
 
         private static readonly PolicyItem[] Items = new PolicyItem[20]
         {

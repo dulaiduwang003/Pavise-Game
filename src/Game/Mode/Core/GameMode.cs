@@ -64,12 +64,6 @@ namespace PaviseApp
 
 
 
-        private readonly AdaptiveGuard adaptiveGuard = new AdaptiveGuard();
-
-        private readonly CpuSaturation adaptivePressure = new CpuSaturation(AdaptiveGuard.EnterUtilization, AdaptiveGuard.ExitUtilization);
-
-        private volatile bool adaptiveEscalated;
-
         private bool autoAddPreferenceUnsaved;
 
         private string autoIgnorePath;
@@ -582,18 +576,6 @@ namespace PaviseApp
         private int whiteFamilyMembersVersion;
 
         private Dictionary<int, long> runtimeFamilyMembers = new Dictionary<int, long>();
-
-        private bool AdaptiveEscalationWanted
-        {
-            get
-            {
-                if (AutomationPolicySnapshot.AdaptiveEscalation && !stopping)
-                {
-                    return !panicReq;
-                }
-                return false;
-            }
-        }
 
         public bool AutoAddFullscreen
         {

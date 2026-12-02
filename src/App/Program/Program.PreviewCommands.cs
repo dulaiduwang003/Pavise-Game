@@ -26,7 +26,7 @@ namespace PaviseApp
             }
             if (args.Length >= 2 && args[0] == "--geniconpng")
             {
-                PerformancePreset mode = ((args.Length >= 3 && args[2] == "extreme") ? PerformancePreset.Extreme : ((args.Length >= 3 && args[2] == "competitive") ? PerformancePreset.Competitive : ((args.Length >= 3 && args[2] == "handheld") ? PerformancePreset.Handheld : PerformancePreset.Standard)));
+                PerformancePreset mode = ((args.Length >= 3 && args[2] == "extreme") ? PerformancePreset.Extreme : ((args.Length >= 3 && args[2] == "competitive") ? PerformancePreset.Competitive : PerformancePreset.Standard));
                 try
                 {
                     using (Bitmap bitmap = IconArt.Render(256, mode, true))

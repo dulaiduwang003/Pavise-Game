@@ -20,7 +20,7 @@ O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia
 4. Escolha os recursos, o modo **Inteligente** ou **Competitivo** e o nível de controle de processos em segundo plano. Ative a proteção e inicie o jogo.
 5. Ao terminar, confira o estado de restauração. Em **Configurações → Geral → Diagnóstico**, a aba **Alertas e erros** mostra avisos e falhas. **Informações** mostra mensagens informativas e operações bem-sucedidas. Em qualquer aba, é possível escolher onde salvar o registro de diagnóstico completo.
 
-O modo **Inteligente** se adapta ao aplicativo em primeiro plano e à carga sustentada. Ao sair da janela do jogo, ele libera o controle em segundo plano. O modo **Competitivo** mantém esse controle, o plano de energia, a afinidade e o agendamento de threads durante a partida, inclusive quando você muda de janela. Também mantém as pausas já ativas de serviços do Windows Update e downloads em segundo plano, além do bloqueio de manutenção automática.
+O modo **Inteligente** aplica o alcance completo enquanto o jogo está em primeiro plano, incluindo aplicativos com janelas. Ao sair da janela do jogo, ele libera o controle em segundo plano. O modo **Competitivo** mantém esse controle, o plano de energia, a afinidade e o agendamento de threads durante a partida, inclusive quando você muda de janela. Também mantém as pausas já ativas de serviços do Windows Update e downloads em segundo plano, além do bloqueio de manutenção automática.
 
 ## Controle em segundo plano
 

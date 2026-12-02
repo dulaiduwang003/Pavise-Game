@@ -97,18 +97,6 @@ namespace PaviseApp
             }
         }
 
-        public bool AdaptiveEscalation
-        {
-            get
-            {
-                if (SuppressBackground)
-                {
-                    return PerformancePolicy.SceneUsesAdaptiveEscalation(Preset);
-                }
-                return false;
-            }
-        }
-
         public bool ProcessorTuning
         {
             get

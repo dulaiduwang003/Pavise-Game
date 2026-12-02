@@ -176,7 +176,6 @@ namespace PaviseApp
                 return;
             }
             Logger.Info(Logger.Format("前台 [{0}] 事件=切出 场景=智能 后台策略=释放 电源策略=保留 亲和性策略=保留{1}", "FOCUS [{0}] event=switched-out scene=smart backgroundPolicy=release powerPolicy=retain affinityPolicy=retain{1}", AutomationSession, switchedOutForegroundNameOffset));
-            ResetAdaptiveGuard();
         }
         private void OnSessionSwitchedBack(bool returning)
         {
@@ -623,7 +622,6 @@ namespace PaviseApp
                     {
                         Logger.Info(origin);
                     }
-                    ResetAdaptiveGuard();
                     Interlocked.Exchange(ref boostFirstStampTicks, DateTime.UtcNow.Ticks);
                     BeginSessionPolicy();
                     ReportBegin(runningGame);
@@ -637,7 +635,6 @@ namespace PaviseApp
                         activeGame = runningGame;
                     }
                     Logger.Info(() => Lang.T("log.gamemode.46") + runningGame);
-                    ResetAdaptiveGuard();
                     Interlocked.Exchange(ref boostFirstStampTicks, DateTime.UtcNow.Ticks);
                     ReleaseBackground(Lang.T("t.gamemodeenv.41"));
                     ReportFinish();
@@ -678,10 +675,6 @@ namespace PaviseApp
                 ApplyGameProcessActions(processSnapshot);
                 StepCriticalThreadRuntime();
                 ReconcileBackgroundCoreReservation(processSnapshot, gamePids, smartSceneSwitchedOut);
-                if (!smartSceneSwitchedOut)
-                {
-                    StepAdaptiveGuard();
-                }
             }
             else if (active)
             {

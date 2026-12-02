@@ -34,7 +34,7 @@ namespace PaviseApp
                 if (selected != "managed") return selected;
                 if (UsesLegacyManagedPolicy())
                     return selected + ":" + Legacy3110Source + ":" + Legacy3110Fingerprint(aggressive);
-                ManagedPowerPresetSelection selection = SelectManagedPreset(aggressive);
+                ManagedPowerPresetSelection selection = SelectManagedPreset();
                 return selection.Preset == null ? selected + ":OEM/base:" + selection.Reason
                     : selected + ":" + selection.Preset.Id + ":" + PresetFingerprint(selection);
             }

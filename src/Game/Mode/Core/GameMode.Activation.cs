@@ -135,7 +135,6 @@ namespace PaviseApp
             {
                 preStagedNvPath = null;
             }
-            ResetAdaptiveGuard();
             bool runSessionRecoveryRouteSucceeded3 = RunSessionRecoveryRoute("unboost", () => UnboostGames());
             FrameCoordination.FinishCaptureFailures();
             EndAutoCores();

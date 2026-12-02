@@ -468,9 +468,6 @@ namespace PaviseApp
             case "standard":
                 standard = PerformancePreset.Standard;
                 break;
-            case "handheld":
-                standard = PerformancePreset.Handheld;
-                break;
             case "competitive":
                 standard = PerformancePreset.Competitive;
                 break;

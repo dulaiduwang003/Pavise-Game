@@ -14,7 +14,7 @@ namespace PaviseApp
             { "AI调优提示词", "Prompt de ajustes com IA" },
             { "CPU 型号：", "Modelo da CPU: " },
             { "CPU 拓扑", "Topologia da CPU" },
-            { "CPU≥70%持续10秒扩围，每局最多3次；<60%持续5秒后平稳120秒恢复；切出释放并保护前台", "Expande o controle após CPU em 70% ou mais por 10 segundos, no máximo três vezes por partida; depois de ficar abaixo de 60% por cinco segundos e estável por 120 segundos, retorna ao alcance normal. Ao alternar para outro aplicativo, libera o controle e protege o primeiro plano." },
+            { "游戏前台期间完整范围治理（带窗口的应用也纳入）；切出释放并保护前台", "Aplica o alcance completo enquanto o jogo está em primeiro plano, incluindo aplicativos com janelas. Ao alternar para outro aplicativo, libera o controle e protege o primeiro plano." },
             { "DO争网或磁盘；仅处理此组件，不控制Steam等下载器", "Para disputa de rede ou disco pela Otimização de Entrega. Controla apenas esse componente, não downloaders como o Steam." },
             { "EPP 功耗让路适用性", "Disponibilidade do ajuste de EPP" },
             { "FTH补丁确实介入；可能影响容错，不是全局关闭所有兼容机制", "A camada FTH está realmente ativa. O ajuste pode afetar a tolerância a falhas; não desativa todos os mecanismos de compatibilidade do sistema." },

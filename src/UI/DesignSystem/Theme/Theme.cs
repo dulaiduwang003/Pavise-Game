@@ -395,12 +395,6 @@ namespace PaviseApp
                     return Color.FromArgb(255, 61, 82);
                 }
                 return Color.FromArgb(222, 36, 58);
-            case PerformancePreset.Handheld:
-                if (!light)
-                {
-                    return Color.FromArgb(255, 148, 46);
-                }
-                return Color.FromArgb(176, 92, 12);
             default:
                 if (!light)
                 {
@@ -430,12 +424,6 @@ namespace PaviseApp
                     return Color.FromArgb(178, 22, 48);
                 }
                 return Color.FromArgb(152, 14, 36);
-            case PerformancePreset.Handheld:
-                if (!light)
-                {
-                    return Color.FromArgb(178, 92, 16);
-                }
-                return Color.FromArgb(122, 56, 4);
             default:
                 if (!light)
                 {

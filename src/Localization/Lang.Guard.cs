@@ -59,13 +59,12 @@ namespace PaviseApp
             messages.Add("mode.global.title", new string[2] { "全局默认模式", "Global default mode" });
             messages.Add("mode.global.sub", new string[2] { "所有游戏统一使用", "Used by all games" });
             messages.Add("mode.policy.active", new string[2] { "当前实际行为 {0}", "Current effective behavior {0}" });
-            messages.Add("mode.pick.standard", new string[2] { "后台治理生效时，CPU 持续达到 70% 会扩大治理范围，负载回落后收回。切出游戏时释放后台治理，并保护前台程序。", "While background governance is active, sustained CPU usage of 70% widens its scope. Scope narrows as load falls. Switching away releases governance and protects foreground apps." });
+            messages.Add("mode.pick.standard", new string[2] { "后台治理生效时，游戏在前台期间按完整范围治理，带窗口的应用也纳入。切出游戏时释放后台治理，并保护前台程序。", "While background governance is active, the full scope applies while the game is in the foreground, including apps with windows. Switching away releases governance and protects foreground apps." });
             messages.Add("mode.pick.competitive", new string[2] { "后台治理生效时采用更广范围，切出游戏后继续治理。符合条件的前台程序也受治理，游戏、白名单及依赖仍受保护。", "With governance active, Competitive uses a wider scope and keeps governance active when switching away. It covers eligible foreground apps and protects games, whitelist entries and dependencies." });
             messages.Add("gm.dwmboost", new string[2] { "DWM 合成调度", "DWM composition scheduling" });
             messages.Add("preset.standard", new string[2] { "智能", "Smart" });
             messages.Add("preset.extreme", new string[2] { "极限", "Extreme" });
             messages.Add("preset.competitive", new string[2] { "电竞", "Esports" });
-            messages.Add("preset.handheld", new string[2] { "掌机", "Handheld" });
             messages.Add("mode.locked.ingame", new string[3] { "对局进行中，禁止切换模式；退出游戏后可切换。关闭守护不会提前解锁。", "Mode switching is locked during a game. Exit the game to switch; disabling protection does not unlock it.", "対局中はモードを変更できません。ゲーム終了後に変更できます。保護を停止しても解除されません。" });
             messages.Add("detect.learned", new string[2] { "命中已确认的渲染进程", "Matched a confirmed renderer process" });
             messages.Add("detect.fullscreen", new string[2] { "前台全屏画面", "Foreground fullscreen frame" });

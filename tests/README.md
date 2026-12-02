@@ -19,7 +19,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Run-PublicTests.ps
 | 入口 `tools/Test-*.ps1` | 验证内容 | 隔离方式 |
 | --- | --- | --- |
 | `DpiScaling` | 界面缩放、屏幕边界与缩放偏好兼容 | 实际缩放代码，屏幕、DPI 与设置使用内存替身，不显示窗口 |
-| `SmartGovernanceThreshold` | 智能场景负载阈值、持续时间与退出滞回 | 固定输入与受控时钟，不采集实际 CPU 负载 |
+| `CpuSaturation` | CPU 饱和判定的门槛、持续时间与退出滞回 | 固定输入与受控时钟，不采集实际 CPU 负载 |
 | `BackgroundGovernanceRuntime` | 正常／激进后台治理、提优限制与原值恢复 | 内存回调；原生提优往返仅作用于测试进程自身 |
 | `AutomaticRetryOwner` | 恢复所有权、预算耗尽、A→B→A 与新会话边界 | 从源码提取待测方法，用内存夹具替代其依赖 |
 | `ConsumerRecovery` | 各调用方的恢复路由、失败边界和持有状态 | 完整产品源码，恢复接口使用内存回调 |

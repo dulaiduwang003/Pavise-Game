@@ -2,39 +2,7 @@ using System;
 
 namespace PaviseApp
 {
-    internal static class Logger
-    {
-        internal static void Log(Func<string> text) { }
-        internal static void Info(Func<string> text) { }
-    }
-    internal static class Lang { internal static string T(string text) { return text; } }
-
-    internal sealed class AdaptiveRoundFixture
-    {
-        private readonly AdaptiveGuard adaptiveGuard = new AdaptiveGuard();
-        private readonly CpuSaturation adaptivePressure = new CpuSaturation(AdaptiveGuard.EnterUtilization, AdaptiveGuard.ExitUtilization);
-        private bool adaptiveEscalated;
-        private long now;
-        internal bool AdaptiveEscalationWanted = true;
-        internal bool Escalated { get { return adaptiveEscalated; } }
-        internal int Episodes { get { return adaptiveGuard.Episodes; } }
-        private long AdaptiveNow() { return now; }
-        private double AdaptiveSample() { return adaptivePressure.Sample(); }
-
-        // Insert production step
-        // Insert production reset
-
-        internal void Tick(long when, bool busy)
-        {
-            now = when;
-            SmartGovernanceThresholdChecks.NativeIdle += busy ? 40 : 120;
-            SmartGovernanceThresholdChecks.NativeKernel += 150;
-            SmartGovernanceThresholdChecks.NativeUser += 50;
-            StepAdaptiveGuard();
-        }
-    }
-
-    internal static class SmartGovernanceThresholdChecks
+    internal static class CpuSaturationChecks
     {
         private static int checks;
         private const long Second = TimeSpan.TicksPerSecond;
@@ -43,8 +11,9 @@ namespace PaviseApp
             checks++;
             if (!value) throw new InvalidOperationException(message);
         }
+        // 自定义门槛的滞回行为 用 70/60 作为样例
         private static CpuSaturation Smart()
-        { return new CpuSaturation(AdaptiveGuard.EnterUtilization, AdaptiveGuard.ExitUtilization); }
+        { return new CpuSaturation(0.7, 0.6); }
 
         private static void SmartBoundaries()
         {
@@ -59,7 +28,7 @@ namespace PaviseApp
             Check(cpu.Update(0.599, 56 * Second - 1), "The full five-second low-pressure hold is required");
             Check(!cpu.Update(0.599, 56 * Second), "Below 60% for five seconds must clear pressure");
             cpu.Reset();
-            Check(!cpu.Update(0.75, 0) && cpu.Update(0.75, 10 * Second), "Reset must keep Smart thresholds");
+            Check(!cpu.Update(0.75, 0) && cpu.Update(0.75, 10 * Second), "Reset must keep custom thresholds");
             cpu.Reset();
             Check(!cpu.Update(0.75, 0) && !cpu.Update(0.69, 9 * Second)
                 && !cpu.Update(0.75, 10 * Second) && !cpu.Update(0.75, 19 * Second)
@@ -75,57 +44,6 @@ namespace PaviseApp
             Check(!cpu.Update(0.9, 21 * Second) && cpu.Update(0.9, 31 * Second), "Default 90% confirmation changed");
             Check(cpu.Update(0.8, 40 * Second) && cpu.Update(0.8, 60 * Second), "Default exit boundary changed");
             Check(cpu.Update(0.79, 61 * Second) && !cpu.Update(0.79, 66 * Second), "Default 80% exit changed");
-        }
-
-        private static void GuardTiming()
-        {
-            var cpu = Smart(); var guard = new AdaptiveGuard();
-            Check(guard.Step(cpu.Update(0.75, 0), 0) == 0, "Guard entered on one sample");
-            Check(guard.Step(cpu.Update(0.75, 10 * Second), 10 * Second) == 1, "Guard did not expand at sustained 70%");
-            Check(guard.Step(cpu.Update(0.55, 11 * Second), 11 * Second) == 0, "Guard relaxed before pressure cleared");
-            Check(guard.Step(cpu.Update(0.55, 16 * Second), 16 * Second) == 0, "Guard must retain its relaxation delay");
-            Check(guard.Step(cpu.Update(0.55, 136 * Second - 1), 136 * Second - 1) == 0, "Guard relaxed before 120 calm seconds");
-            Check(guard.Step(cpu.Update(0.55, 136 * Second), 136 * Second) == -1, "Guard did not relax after 120 calm seconds");
-            for (int episode = 1; episode <= 2; episode++)
-            {
-                long start = (200 + episode * 200) * Second;
-                Check(guard.Step(true, start) == 1, "Existing episode allowance changed");
-                Check(guard.Step(false, start + Second) == 0
-                    && guard.Step(false, start + 121 * Second) == -1, "Repeated episode did not settle");
-            }
-            Check(guard.Episodes == AdaptiveGuard.MaxEpisodes && guard.Step(true, 1000 * Second) == 0,
-                "Existing three-episode bound changed");
-        }
-
-        private static void ExhaustedAdaptiveRoundSkipsNativeReads()
-        {
-            var round = new AdaptiveRoundFixture();
-            NativeGroups = 1; NativeReads = 0;
-            NativeIdle = NativeKernel = NativeUser = 0;
-            for (int episode = 1; episode <= 3; episode++)
-            {
-                long now = (episode * 200) * Second;
-                round.Tick(now, true);
-                round.Tick(now + Second, true);
-                round.Tick(now + 11 * Second, true);
-                Check(round.Escalated && round.Episodes == episode, "native guard lost an escalation");
-                int before = NativeReads;
-                round.Tick(now + 12 * Second, false);
-                round.Tick(now + 17 * Second, false);
-                Check(round.Escalated && NativeReads == before + 2, "guard stopped sampling during its last active episode");
-                round.Tick(now + 137 * Second, false);
-                Check(!round.Escalated && NativeReads == before + 3, "guard failed to sample the final de-escalation");
-            }
-            int exhausted = NativeReads;
-            for (int i = 0; i < 5; i++) round.Tick((800 + i) * Second, true);
-            Console.WriteLine("Exhausted adaptive native queries for five rounds=" + (NativeReads - exhausted));
-            Check(NativeReads == exhausted && !round.Escalated, "settled adaptive guard still queried native CPU");
-            round.AdaptiveEscalationWanted = false;
-            round.Tick(900 * Second, true);
-            Check(round.Episodes == 0 && NativeReads == exhausted, "disabled guard did not reset without sampling");
-            round.AdaptiveEscalationWanted = true;
-            round.Tick(901 * Second, true);
-            Check(NativeReads == exhausted + 1 && !round.Escalated, "new adaptive phase did not sample again");
         }
 
         private static void InvalidInput()
@@ -189,9 +107,9 @@ namespace PaviseApp
         {
             try
             {
-                SmartBoundaries(); OtherConsumersUnchanged(); GuardTiming(); InvalidInput(); NativeCounterScope(); ExhaustedAdaptiveRoundSkipsNativeReads();
-                Console.WriteLine("PASS Smart governance thresholds assertions=" + checks
-                    + "; Smart=70/60; other_users=90/80; confirmation=10s; exit_hold=5s; relaxation=120s; native_samples=false; Pavise_started=false");
+                SmartBoundaries(); OtherConsumersUnchanged(); InvalidInput(); NativeCounterScope();
+                Console.WriteLine("PASS CPU saturation assertions=" + checks
+                    + "; custom=70/60; default=90/80; confirmation=10s; exit_hold=5s; native_samples=false; Pavise_started=false");
                 return 0;
             }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

@@ -21,9 +21,6 @@ namespace PaviseApp
             messages.Add("log.export.diagnostics.saved", new string[3] { "完整原始诊断日志已导出：", "The complete raw diagnostic log was exported:", "元の診断ログ全体を出力しました：" });
             messages.Add("log.export.filter", new string[3] { "日志文件 (*.log)|*.log|文本文件 (*.txt)|*.txt", "Log files (*.log)|*.log|Text files (*.txt)|*.txt", "ログファイル (*.log)|*.log|テキストファイル (*.txt)|*.txt" });
             messages.Add("log.export.failed", new string[3] { "日志导出失败：", "Could not export the log:", "ログを出力できませんでした：" });
-            messages.Add("log.adaptive.1", new string[2] { "自适应压制 CPU 达到70%并持续10秒 已临时扩大后台范围 当前周期第 ", "Adaptive suppression: CPU at or above 70% for 10 seconds; temporarily widened background control. Current-cycle episode " });
-            messages.Add("log.adaptive.2", new string[2] { "智能后台治理：负载恢复并稳定，已恢复常规范围", "Smart background control: load recovered and stayed calm; restored the normal scope" });
-            messages.Add("log.adaptive.3", new string[2] { "智能后台治理：已结束临时扩大范围，升档状态与采样已复位", "Smart background control: temporary wider scope ended; escalation state and sampling reset" });
             messages.Add("log.backdrop.1", new string[2] { "背景封面 复制图片失败", "Backdrop: copying the image failed" });
             messages.Add("log.backdrop.2", new string[2] { "背景封面 删除图片失败", "Backdrop: deleting the image failed" });
             messages.Add("log.backdrop.3", new string[2] { "背景封面 读取图片失败", "Backdrop: reading the image failed" });

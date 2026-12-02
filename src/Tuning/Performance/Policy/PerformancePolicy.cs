@@ -116,14 +116,11 @@ namespace PaviseApp
             }
         }
 
+        // 智能和竞技在游戏前台时都按完整范围治理 带窗口的应用也纳入 区别只在切出游戏时智能释放 竞技保留
+        // 智能切出时整轮释放 不再扫描 所以完整范围只在游戏前台期间生效
         internal static bool SceneUsesWideBackgroundScope(PerformancePreset mode)
         {
-            return PresetValue.IsCompetitive(mode);
-        }
-
-        internal static bool SceneUsesAdaptiveEscalation(PerformancePreset mode)
-        {
-            return mode == PerformancePreset.Standard;
+            return mode == PerformancePreset.Standard || PresetValue.IsCompetitive(mode);
         }
 
         internal static bool SceneTunesProcessor(PerformancePreset mode)

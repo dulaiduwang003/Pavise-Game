@@ -960,10 +960,6 @@ namespace PaviseApp
                 Native.CloseHandle(intPtr);
             }
         }
-        internal static bool IsHandheld(PerformancePreset mode)
-        {
-            return false;
-        }
         private bool TryProtectOverlayHost(int pid, long creation, string name, string imagePath)
         {
             if (pid <= 4 || !OverlayHostCatalog.ShouldProtectProcess(name, imagePath))

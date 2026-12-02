@@ -259,7 +259,7 @@ namespace PaviseApp
             bool legacy = UsesLegacyManagedPolicy();
             var legacyCreator = plans as IManagedPowerLegacy3110Plans;
             var presetCreator = plans as IManagedPowerPresetPlans;
-            ManagedPowerPresetSelection selection = legacy ? null : SelectManagedPreset(requestedAggressive);
+            ManagedPowerPresetSelection selection = legacy ? null : SelectManagedPreset();
             if (!legacy && selection.Preset == null)
             {
                 // 桌面 CPU 或平台证据不受支持时 保留实际 OEM 或用户电源计划

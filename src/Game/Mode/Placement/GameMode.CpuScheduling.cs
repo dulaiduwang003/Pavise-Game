@@ -519,7 +519,7 @@ namespace PaviseApp
 #if PAVISE_SELFTEST
             if (LaneSupportedForTest != null) return LaneSupportedForTest(mode);
 #endif
-            return !IsHandheld(mode);
+            return true;
         }
     }
 }

@@ -176,7 +176,7 @@ namespace PaviseApp
         {
             get
             {
-                float scaleRatio = ((!immersive) ? 0.00312f : ((artworkMode == PerformancePreset.Competitive) ? 0.004f : ((artworkMode == PerformancePreset.Handheld) ? 0.0037f : ((artworkMode == PerformancePreset.Extreme) ? 0.00365f : 0.0035f))));
+                float scaleRatio = ((!immersive) ? 0.00312f : ((artworkMode == PerformancePreset.Competitive) ? 0.004f : ((artworkMode == PerformancePreset.Extreme) ? 0.00365f : 0.0035f)));
                 return (float)Math.Min(base.Width, base.Height) * scaleRatio;
             }
         }
@@ -657,19 +657,8 @@ namespace PaviseApp
             double animationTime = seconds * (guardEnabled ? 1.0 : 0.35);
             DrawModeMotion(g, animationTime, primaryAccent);
             g.Restore(motionState);
-            float hubBobOffset = ((artworkMode == PerformancePreset.Handheld) ? ((float)Math.Sin(animationTime * Math.PI / 3.0) * 2.2f * DesignScale) : 0f);
-            if (artworkMode == PerformancePreset.Handheld)
-            {
-                Rectangle rectangle = Rectangle.Ceiling(new RectangleF((float)base.Width * 0.5f - 83f * DesignScale, DesignCenterY - 42f * DesignScale, 166f * DesignScale, 87f * DesignScale));
-                g.InterpolationMode = InterpolationMode.Bilinear;
-                Rectangle source = rectangle;
-                source.Offset(-staticLayers.HubBounds.X, -staticLayers.HubBounds.Y);
-                DrawLayer(g, staticLayers.HubLayer, (transitionLayers == null) ? null : transitionLayers.HubLayer, new RectangleF(rectangle.X, (float)rectangle.Y + hubBobOffset, rectangle.Width, rectangle.Height), source);
-            }
-            else
-            {
-                DrawLayerAt(g, staticLayers.HubLayer, (transitionLayers == null) ? null : transitionLayers.HubLayer, staticLayers.HubBounds.Location);
-            }
+            DrawLayerAt(g, staticLayers.HubLayer, (transitionLayers == null) ? null : transitionLayers.HubLayer, staticLayers.HubBounds.Location);
+
             motionState = BeginDesign(g);
             DrawFrontLight(g, animationTime, primaryAccent);
             g.Restore(motionState);
@@ -914,7 +903,7 @@ namespace PaviseApp
 
         private Rectangle HubCacheBounds()
         {
-            RectangleF rectangleF = ((artworkMode == PerformancePreset.Handheld) ? new RectangleF(-84f, -43f, 168f, 90f) : ((artworkMode == PerformancePreset.Extreme) ? new RectangleF(-56f, -65f, 112f, 130f) : new RectangleF(-96f, -67f, 192f, 130f)));
+            RectangleF rectangleF = ((artworkMode == PerformancePreset.Extreme) ? new RectangleF(-56f, -65f, 112f, 130f) : new RectangleF(-96f, -67f, 192f, 130f));
             float designScale = DesignScale;
             return Rectangle.Ceiling(new RectangleF((float)base.Width * 0.5f + rectangleF.X * designScale, DesignCenterY + rectangleF.Y * designScale, Math.Max(1f, rectangleF.Width * designScale), Math.Max(1f, rectangleF.Height * designScale)));
         }
@@ -1002,7 +991,7 @@ namespace PaviseApp
 
         private void DrawFrameDetails(Graphics g, Color accent)
         {
-            string message = ((artworkMode == PerformancePreset.Extreme) ? "04 / ARC REACTOR" : ((artworkMode == PerformancePreset.Competitive) ? "02 / TARGET LOCK" : ((artworkMode == PerformancePreset.Handheld) ? "03 / MOBILE CORE" : "01 / ADAPTIVE CORE")));
+            string message = ((artworkMode == PerformancePreset.Extreme) ? "04 / ARC REACTOR" : ((artworkMode == PerformancePreset.Competitive) ? "02 / TARGET LOCK" : "01 / ADAPTIVE CORE"));
             LabelText(g, "SYS / 3.0", Theme.Mono(6.5f), Theme.Faint, new RectangleF(Theme.S(12), Theme.S(12), Theme.S(64), Theme.S(14)));
             LabelText(g, gameActive ? "LIVE LINK" : (guardEnabled ? "READY" : "OFFLINE"), Theme.Mono(6.5f), gameActive ? Theme.Green : Theme.Faint, new RectangleF(base.Width - Theme.S(84), Theme.S(12), Theme.S(72), Theme.S(14)));
             // 对局中核心动画停止逐帧重绘 在 LIVE LINK 下面标明 免得看起来像界面卡住
@@ -1130,48 +1119,6 @@ namespace PaviseApp
             {
                 DrawExtremeStructure(g, c);
             }
-            else if (artworkMode == PerformancePreset.Handheld)
-            {
-                Halo(g, new RectangleF(-130f, -130f, 260f, 260f), c, Theme.LightMode ? 20 : 65);
-                GraphicsState gstate = g.Save();
-                g.RotateTransform(-22f);
-                using (Pen pen = new Pen(Col.Alpha(c, 55), 0.8f))
-                {
-                    g.DrawEllipse(pen, -117, -70, 234, 140);
-                }
-                using (Pen pen2 = new Pen(Col.Alpha(c, 120), 2f))
-                {
-                    g.DrawArc(pen2, -122, -75, 244, 150, 203, 44);
-                    g.DrawArc(pen2, -122, -75, 244, 150, 23, 44);
-                }
-                g.Restore(gstate);
-                Halo(g, new RectangleF(-88f, 53f, 176f, 39f), c, 65);
-                for (int i = 0; i < 3; i++)
-                {
-                    using (Pen pen3 = new Pen(Col.Alpha(c, 70 - i * 18), 0.8f))
-                    {
-                        g.DrawEllipse(pen3, -77 - i * 7, 67 - i * 5, 154 + i * 14, 20 + i * 10);
-                    }
-                }
-                for (int j = -1; j <= 1; j += 2)
-                {
-                    gstate = g.Save();
-                    g.ScaleTransform(j, 1f);
-                    PointF[] points = new PointF[7]
-                    {
-                        new PointF(93f, -33f),
-                        new PointF(105f, -23f),
-                        new PointF(105f, 22f),
-                        new PointF(94f, 33f),
-                        new PointF(89f, 26f),
-                        new PointF(94f, 19f),
-                        new PointF(94f, -20f)
-                    };
-                    Armor(g, points, c);
-                    GlowLine(g, new PointF(105f, -16f), new PointF(105f, 16f), c, 0.8f);
-                    g.Restore(gstate);
-                }
-            }
             else
             {
                 DrawCompetitiveStructure(g, c);
@@ -1186,28 +1133,6 @@ namespace PaviseApp
                 DrawExtremeMotion(g, seconds, c, motionStrength, false);
                 return;
             }
-            if (artworkMode == PerformancePreset.Handheld)
-            {
-                GraphicsState gstate = g.Save();
-                g.RotateTransform(-22f);
-                DrawOrbitFlow(g, 117f, 70f, seconds * 45.0, c, motionStrength, false);
-                g.Restore(gstate);
-                for (int i = 0; i < 12; i++)
-                {
-                    float particleProgress = (float)((seconds / 3.0 + (double)i / 12.0) % 1.0);
-                    float particleAngle = -60 + i * 11;
-                    using (Pen pen = new Pen(Col.Alpha(c, (int)(65.0 * Math.Sin((double)particleProgress * Math.PI) * (double)motionStrength)), 0.8f))
-                    {
-                        g.DrawLine(pen, particleAngle, 72f - particleProgress * 80f, particleAngle, 65f - particleProgress * 80f);
-                    }
-                }
-                float pulseStrength = 0.5f + 0.5f * (float)Math.Sin(seconds * Math.PI / 3.0);
-                using (Pen pen2 = new Pen(Col.Alpha(c, (int)((80f + 90f * pulseStrength) * motionStrength)), 1.6f))
-                {
-                    g.DrawArc(pen2, -79, 64, 158, 25, 15, 145);
-                    return;
-                }
-            }
             DrawCompetitiveMotion(g, seconds, c, motionStrength, false);
         }
 
@@ -1217,17 +1142,6 @@ namespace PaviseApp
             if (artworkMode == PerformancePreset.Extreme)
             {
                 DrawExtremeMotion(g, seconds, c, lightStrength, true);
-            }
-            else if (artworkMode == PerformancePreset.Handheld)
-            {
-                GraphicsState gstate = g.Save();
-                g.RotateTransform(-22f);
-                using (Pen pen = new Pen(Col.Alpha(c, (int)(80f * lightStrength)), 0.8f))
-                {
-                    g.DrawArc(pen, -117, -70, 234, 140, 0, 180);
-                }
-                DrawOrbitFlow(g, 117f, 70f, seconds * 45.0, c, lightStrength, true);
-                g.Restore(gstate);
             }
             else
             {
@@ -1240,44 +1154,6 @@ namespace PaviseApp
             if (artworkMode == PerformancePreset.Extreme)
             {
                 DrawExtremeHub(g, a);
-            }
-            else if (artworkMode == PerformancePreset.Handheld)
-            {
-                Armor(g, Capsule(-80f, -39f, 160f, 78f, 16f), a);
-                Armor(g, Capsule(-44f, -31f, 88f, 62f, 7f), a);
-                using (LinearGradientBrush brush = new LinearGradientBrush(new Rectangle(-37, -25, 74, 50), Col.Lerp(Theme.Inset, a, 0.25f), Theme.Inset, 60f))
-                {
-                    g.FillRectangle(brush, -37, -25, 74, 50);
-                }
-                Halo(g, new RectangleF(-38f, -29f, 76f, 58f), a, 70);
-                GlowLine(g, new PointF(-68f, -35f), new PointF(60f, -35f), a, 0.85f);
-                using (Pen pen = new Pen(Col.Lerp(a, Theme.Fg, 0.6f), 2.3f))
-                {
-                    g.DrawLine(pen, -69, -6, -53, -6);
-                    g.DrawLine(pen, -61, -14, -61, 2);
-                }
-                using (SolidBrush brush2 = new SolidBrush(a))
-                {
-                    g.FillEllipse(brush2, 57, -15, 4, 4);
-                    g.FillEllipse(brush2, 66, -6, 4, 4);
-                    g.FillEllipse(brush2, 57, 3, 4, 4);
-                    g.FillEllipse(brush2, 48, -6, 4, 4);
-                }
-                using (Pen pen2 = new Pen(Col.Alpha(a, 110), 1.2f))
-                {
-                    g.DrawEllipse(pen2, -62, 12, 10, 10);
-                    g.DrawEllipse(pen2, 53, 15, 8, 8);
-                }
-                PointF[] points = new PointF[6]
-                {
-                    new PointF(5f, -20f),
-                    new PointF(-16f, 4f),
-                    new PointF(-2f, 4f),
-                    new PointF(-6f, 22f),
-                    new PointF(17f, -5f),
-                    new PointF(3f, -5f)
-                };
-                Plate(g, points, Col.Lerp(a, Theme.Fg, 0.25f), 255);
             }
             else
             {

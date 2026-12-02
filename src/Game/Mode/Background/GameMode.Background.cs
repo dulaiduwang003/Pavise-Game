@@ -6,61 +6,9 @@ namespace PaviseApp
 {
     internal partial class GameMode
     {
-        private void StepAdaptiveGuard()
-        {
-            if (!AdaptiveEscalationWanted)
-            {
-                bool adaptiveEscalatedSnapshot = adaptiveEscalated;
-                ResetAdaptiveGuard();
-                if (adaptiveEscalatedSnapshot)
-                {
-                    Logger.Log(() => Lang.T("log.adaptive.3"));
-                }
-                return;
-            }
-            if (!adaptiveGuard.Escalated && adaptiveGuard.Episodes >= AdaptiveGuard.MaxEpisodes) return;
-            long now = AdaptiveNow();
-            int stepResult = adaptiveGuard.Step(adaptivePressure.Update(AdaptiveSample(), now), now);
-            if (stepResult > 0)
-            {
-                adaptiveEscalated = true;
-                Logger.Log(() => Lang.T("log.adaptive.1") + adaptiveGuard.Episodes + "/" + 3);
-            }
-            else if (stepResult < 0)
-            {
-                adaptiveEscalated = false;
-                Logger.Info(() => Lang.T("log.adaptive.2"));
-            }
-        }
-        private void ResetAdaptiveGuard()
-        {
-            adaptiveGuard.Reset();
-            adaptivePressure.Reset();
-            adaptiveEscalated = false;
-        }
-        private long AdaptiveNow()
-        {
-            return DateTime.UtcNow.Ticks;
-        }
-        private double AdaptiveSample()
-        {
-            return adaptivePressure.Sample();
-        }
         private bool WideBackgroundScope(PolicySnapshot policy)
         {
-            if (policy != null)
-            {
-                if (!policy.WideBackgroundScope)
-                {
-                    if (adaptiveEscalated)
-                    {
-                        return policy.AdaptiveEscalation;
-                    }
-                    return false;
-                }
-                return true;
-            }
-            return false;
+            return policy != null && policy.WideBackgroundScope;
         }
         private void ClearBackgroundSqueezes()
         {

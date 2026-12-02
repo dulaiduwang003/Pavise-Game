@@ -42,6 +42,7 @@ namespace PaviseApp
         private static readonly ReadOnlyCollection<ManagedPowerPreset> sources = Array.AsReadOnly(new[]
         {
             new ManagedPowerPreset("excellent", "卓越性能", "excellent_performance.pow", "c02d0ddbba34b3afcf01ec8bfdf70e34b701d25d5232770c2d76ede807a5ae0f"),
+            // 自动路由已不再选它 保留是为了读懂旧版本留下的托管计划记录 删掉会让这些记录读取失败
             new ManagedPowerPreset("amd-generic", "AMD 通用", "amd_generic.pow", "8ff95d1fa4f8d0024d210276be6b8ee3c72480cd23e723bf2fe73ba50b7ac7ec"),
             new ManagedPowerPreset("intel-non-k", "Intel Non-K", "intel_non_k.pow", "c768f9114f5b584becedd960b4d2c28a6e604fe39cec327f05c9f8e3834bbf5c"),
             new ManagedPowerPreset("intel-k-series", "Intel K 系列性能", "intel_k_series.pow", "182c0aca7058baff1d10f7b6cf87e73f42168e613a7db738c9e9c3ca0433f1bc"),
