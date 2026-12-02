@@ -196,6 +196,7 @@ namespace PaviseApp
         internal static bool BoostActionNeedsProcessSetInformation(string action)
         { return action != "GameGpuPriority"; }
 
+        // 高性能 QoS 是尽力而为 系统或安全软件不支持时恢复原值并在本局跳过 只记日志 不在界面报失败
         private static void NotePriorityFailure(BoostPass pass, string action)
         {
             if (pass.PriorityFailureKey != null || !ActionFailureStore.ReadExecutionSnapshot(action, pass.ActionTarget).Stopped) return;
@@ -204,7 +205,6 @@ namespace PaviseApp
             case "GamePriority": pass.PriorityFailureKey = "lib.runtime.priority.cpu"; break;
             case "GameIoPriority": pass.PriorityFailureKey = "lib.runtime.priority.io"; break;
             case "GameGpuPriority": pass.PriorityFailureKey = "lib.runtime.priority.gpu"; break;
-            case "GameEcoQoS": pass.PriorityFailureKey = "lib.runtime.priority.qos"; break;
             }
         }
 

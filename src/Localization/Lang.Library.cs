@@ -73,7 +73,6 @@ namespace PaviseApp
             messages.Add("lib.runtime.priority.cpu", new string[2] { "CPU 优先级设置失败", "Could not set CPU priority" });
             messages.Add("lib.runtime.priority.io", new string[2] { "磁盘 I/O 优先级设置失败", "Could not set disk I/O priority" });
             messages.Add("lib.runtime.priority.gpu", new string[2] { "GPU 优先级设置失败", "Could not set GPU priority" });
-            messages.Add("lib.runtime.priority.qos", new string[2] { "高性能 QoS 设置失败", "Could not set high-performance QoS" });
             messages.Add("lib.runtime.target.exited", new string[2] { "目标进程已退出", "The target process has exited" });
             messages.Add("lib.runtime.capture.reservationOccupied", new string[2] { "系统采样名额被占用", "System capture slots are occupied" });
             messages.Add("lib.runtime.capture.noPresent", new string[2] { "采集期间未检测到画面提交 无法识别渲染线程", "No frame presentations were detected. The render thread could not be identified" });

@@ -2009,7 +2009,6 @@ namespace PaviseApp
             { "lib.runtime.priority.cpu", "Falha ao definir a prioridade da CPU" },
             { "lib.runtime.priority.io", "Falha ao definir a prioridade de E/S do disco" },
             { "lib.runtime.priority.gpu", "Falha ao definir a prioridade da GPU" },
-            { "lib.runtime.priority.qos", "Falha ao definir a QoS de alto desempenho" },
             { "lib.runtime.target.exited", "O processo de destino foi encerrado" },
             { "lib.runtime.capture.reservationOccupied", "As vagas de captura do sistema estão ocupadas" },
             { "lib.runtime.capture.noPresent", "Nenhuma apresentação de quadro foi detectada. Não foi possível identificar a thread de renderização" },
