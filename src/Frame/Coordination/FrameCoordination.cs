@@ -187,9 +187,9 @@ namespace PaviseApp
 
         // 游戏进程运行多久之后才开始线程协同 测试可以改成 0
         internal static int StartupSettleMs = 3000;
-        // 提优生效后复查提交线程换没换 先 30 秒一次 之后每 120 秒一次 为 0 时不复查
+        // 提优生效后复查提交线程换没换 先 30 秒一次 之后每 60 秒一次 为 0 时不复查
         internal static int VerifyLeaseMs = 30000;
-        private const int VerifyRepeatMs = 120000;
+        private const int VerifyRepeatMs = 60000;
         private const int ForegroundSettleMs = 5000;
 
         private static bool Wait(int ms, Func<bool> alive)
@@ -357,16 +357,23 @@ namespace PaviseApp
                     {
                         bool healthy;
                         bool priorityReleased;
+                        int leaseState;
                         lock (ThreadPriorityReservation.Gate)
                         {
-                            healthy = LeaseHealthy();
+                            leaseState = LeaseState();
+                            healthy = leaseState == LeaseOk;
                             int releaseVersion = Volatile.Read(ref priorityReleaseVersion);
                             priorityReleased = releaseVersion != appliedReleaseVersion && LeaseReturnedByReservation();
                             if (healthy) appliedReleaseVersion = releaseVersion;
                         }
                         if (!healthy)
                         {
-                            if (!priorityReleased)
+                            // 换地图 改分辨率时引擎可能重建渲染线程 线程退出不是游戏在接管优先级 放开后由下一轮重新识别
+                            if (!priorityReleased && leaseState == LeaseThreadGone)
+                            {
+                                Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("提优线程已退出；放开并重新识别", "A boosted thread exited; releasing and identifying again")));
+                            }
+                            else if (!priorityReleased)
                             {
                                 YieldBoostToGame(session);
                                 Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("线程状态已变化；恢复自有设置并停止本进程重复提优", "Thread state changed; owned settings restored and repeated boosting stopped for this process")));
@@ -381,6 +388,14 @@ namespace PaviseApp
                         {
                             changedTid = 0;
                             verifyIn = VerifyRepeatMs;
+                            if (check != null && check.Valid && frameCoordinationSample.WorkerTid <= 0 && !session.WorkerProbeDone)
+                            {
+                                FrameCoordinationSample upgraded;
+                                int probe = TryAddWorker(target, created, name, func, canApply, foregroundOwner, session,
+                                    frameCoordinationSample, ref appliedReleaseVersion, out upgraded);
+                                if (probe > 0) frameCoordinationSample = upgraded;
+                                else if (probe < 0) break;
+                            }
                             continue;
                         }
                         if (check.PresentTid == changedTid)
@@ -676,24 +691,89 @@ namespace PaviseApp
 
         private static bool LeaseHealthy()
         {
+            return LeaseState() == LeaseOk;
+        }
+
+        private const int LeaseOk = 0, LeaseThreadGone = 1, LeaseChanged = 2;
+
+        // 区分被提优的线程已退出和优先级被别人改动 前者重新识别 后者视为游戏接管 停止重复提优
+        private static int LeaseState()
+        {
             lock (mutation)
             {
                 string value;
                 List<FrameThreadReceipt> result;
                 if (!Settings.TryLoadStr("FrameCoordinationJournalV1", out value) || value.Length == 0 || !Parse(value, out result))
                 {
-                    return false;
+                    return LeaseChanged;
                 }
+                bool gone = false;
                 foreach (FrameThreadReceipt item in result)
                 {
                     int priority;
-                    if (platform.Read(item, out priority) != 0 || priority != item.Applied)
+                    int read = platform.Read(item, out priority);
+                    if (read > 0) { gone = true; continue; }
+                    if (read != 0 || priority != item.Applied)
                     {
-                        return false;
+                        return LeaseChanged;
                     }
                 }
-                return FrameMemoryProtection.Healthy();
+                if (gone) return LeaseThreadGone;
+                return FrameMemoryProtection.Healthy() ? LeaseOk : LeaseChanged;
             }
+        }
+
+        // 提交线程确认稳定后 每局补做一次带调度事件的完整采样 找出最常唤醒提交线程的主逻辑线程一并提优
+        // 超出事件或 CPU 预算 丢事件 没有稳定工作线程都不再重试 本局保持只提优提交线程
+        // 返回 1 已补充 0 保持原状 -1 补充失败且原提优也没能恢复 调用方结束本轮 由下一轮重新识别
+        private static int TryAddWorker(int target, long created, string name, Func<bool> alive, Func<bool> canApply,
+            Func<int, bool> foregroundOwner, FrameCaptureSession session, FrameCoordinationSample current,
+            ref int appliedReleaseVersion, out FrameCoordinationSample upgraded)
+        {
+            upgraded = null;
+            lock (captureSessionGate) session.WorkerProbeDone = true;
+            FrameCoordinationSample full = TakeWorkerCapture(target, created, alive, foregroundOwner);
+            if (!alive()) return 0;
+            if (full == null || !full.Valid || full.WorkerTid <= 0 || full.PresentTid != current.PresentTid)
+            {
+                string outcome = full == null ? Logger.Text("采样不可用", "capture unavailable")
+                    : !full.Valid ? full.Issue + " " + full.Detail
+                    : full.WorkerTid <= 0 ? Logger.Text("没有稳定的主逻辑线程", "no stable main thread")
+                    : Logger.Text("提交线程不一致", "presenting thread differs");
+                Logger.Info(Logger.Format("线程协同 {0} | {1}{2} 采样CPU毫秒={3}", "FRAME {0} | {1}{2} sampleCpuMs={3}", name,
+                    Logger.Text("本局不补充主逻辑线程：", "Main-thread boost not added this session: "), outcome,
+                    full == null ? "0" : full.CpuMs.ToString("F1", CultureInfo.InvariantCulture)));
+                return 0;
+            }
+            bool applied, restored = false;
+            lock (ThreadPriorityReservation.Gate)
+            {
+                appliedReleaseVersion = Volatile.Read(ref priorityReleaseVersion);
+                applied = ApplyIsolated(full, canApply, name);
+                if (!applied) restored = ApplyIsolated(current, canApply, name);
+            }
+            if (!applied)
+            {
+                Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name,
+                    restored ? Logger.Text("主逻辑线程提优未生效；保持只提优提交线程", "Main-thread boost was not applied; keeping the presenting-thread boost")
+                        : Logger.Text("主逻辑线程提优未生效；放开并重新识别", "Main-thread boost was not applied; releasing and identifying again")));
+                return restored ? 0 : -1;
+            }
+            Logger.SuccessFormat("线程协同 {0} | 已补充主逻辑线程 工作线程={1} 采样CPU毫秒={2} 系统事件={3} 丢失事件={4}",
+                "FRAME {0} | Main thread added worker={1} sampleCpuMs={2} systemEvents={3} lostEvents={4}",
+                name, full.WorkerTid, full.CpuMs.ToString("F1", CultureInfo.InvariantCulture), full.SystemEvents, full.LostEvents);
+            upgraded = full;
+            return 1;
+        }
+
+        private static FrameCoordinationSample TakeWorkerCapture(int target, long created, Func<bool> alive, Func<int, bool> foregroundOwner)
+        {
+#if PAVISE_SELFTEST
+            // 测试替换了常规采样却没给完整采样替身时不做真实采集
+            if (WorkerCaptureForTest != null) return WorkerCaptureForTest(target, created, alive);
+            if (CaptureForTest != null) return null;
+#endif
+            return FrameCoordinationSampler.Capture(target, created, alive, FrameLayoutCapture.None, presenterOnly: false, foregroundOwner: foregroundOwner);
         }
 
         internal static bool Restore()
@@ -1409,6 +1489,7 @@ namespace PaviseApp
 
 #if PAVISE_SELFTEST
         internal static Func<int, long, Func<bool>, FrameCoordinationSample> CaptureForTest;
+        internal static Func<int, long, Func<bool>, FrameCoordinationSample> WorkerCaptureForTest;
         internal static Func<int, Func<bool>, bool> WaitForTest;
         internal static Func<int, long, int> ProcessStateForTest;
         internal static bool DrainWorkerForTest(int timeout)
@@ -1422,7 +1503,7 @@ namespace PaviseApp
             if (!DrainWorkerForTest(1000)) throw new InvalidOperationException("Capture test worker has not stopped");
             lock (sync) { closed = false; worker = null; leaseObserver = null; pid = 0; birth = 0; state = 0; ++generation; observing = false; }
             ResetCaptureSessionsForTest();
-            CaptureForTest = null; WaitForTest = null; ProcessStateForTest = null;
+            CaptureForTest = null; WorkerCaptureForTest = null; WaitForTest = null; ProcessStateForTest = null;
         }
         internal static void ResetCaptureSessionsForTest()
         { lock (captureSessionGate) { captureSessions.Clear(); captureSessionsLoaded = captureSessionStoreFailed = false; } }
