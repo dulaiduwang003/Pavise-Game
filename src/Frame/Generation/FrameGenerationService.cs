@@ -10,7 +10,8 @@ namespace PaviseApp
     internal static class FrameGenerationService
     {
         internal const string PreferenceKey = PolicyCatalog.KeyGameFrameGeneration;
-        internal const string MultiplierKey = PolicyCatalog.KeyGameFrameMultiplier;
+        // 只用 2× 每两张原帧之间补 1 帧 原生工具的其他倍率只供单独测试
+        internal const int Multiplier = 2;
         internal const int Passthrough = 4, PausedAfterPassthrough = 5;
         private static readonly object Gate = new object();
         private static Target desired;
@@ -38,19 +39,6 @@ namespace PaviseApp
         {
             string value;
             return profile != null && profile.Overrides.TryGetValue(PreferenceKey, out value) && value == "1";
-        }
-
-        internal static int MultiplierFor(GameProfile profile)
-        {
-            string value;
-            if (profile == null || !profile.Overrides.TryGetValue(MultiplierKey, out value)) return 2;
-            switch (value)
-            {
-                case "3": return 3;
-                case "4": return 4;
-                case "6": return 6;
-                default: return 2;
-            }
         }
 
         internal static int StatusFor(string profileId)
@@ -82,7 +70,7 @@ namespace PaviseApp
             return pid > 0 && pid == Volatile.Read(ref helperPid);
         }
 
-        internal static void Request(string profile, int pid, long birth, int multiplier = 2)
+        internal static void Request(string profile, int pid, long birth)
         {
             lock (Gate)
             {
@@ -93,8 +81,8 @@ namespace PaviseApp
                 }
                 else
                 {
-                    if (MatchesProfile(profile) && desired.Pid == pid && desired.Birth == birth && desired.Multiplier == multiplier) return;
-                    desired = new Target { Profile = profile, Pid = pid, Birth = birth, Multiplier = multiplier };
+                    if (MatchesProfile(profile) && desired.Pid == pid && desired.Birth == birth) return;
+                    desired = new Target { Profile = profile, Pid = pid, Birth = birth, Multiplier = Multiplier };
                 }
                 if (stop != null) stop.Set();
                 if (worker == null && desired != null)

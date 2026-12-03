@@ -48,13 +48,15 @@ namespace PaviseApp
         public readonly Dictionary<string, string> Overrides = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // GameAceSuppressionV1 和 GameAceGovernanceV1 是旧版反作弊开关 读取时丢弃 不换算成别的设置 逐游戏开关用 GameAntiCheatSuppressionV2
-        private static readonly string[] RetiredOverrideKeys = new string[41]
+        // GameIGpuFrameMultiplierV1 是开发版的补帧倍率 现固定 2× 读取时丢弃
+        private static readonly string[] RetiredOverrideKeys = new string[42]
         {
             "GameAceSuppressionV1", "GameAceGovernanceV1",
             "GmDisplaySolo", "GmMemShield", "GmGpuClockLockV1", "GmCacheWarm", "GmCacheWarmV2", "GmManualCorePlanV1", "GmCoreMask", "GmStrictCores", "GmCoreDomainAlt", "GmHeavySqueezeV2", "GmHeavyCoreMaskV1",
             "AutoRecording", "AutoInput", "AutoGraphics", "GmEnglishInputV1", "GmStandbyCleanerV2", "GmPauseUpdate", "GmPauseServices", "NvMaxPerf", "NvLowLat", "NvSmoothMotion",
             "NvShaderCache", "NvRebar", "NvDlss", "AmdAntiLag", "AmdAfmf", "GmIntelEnduranceV1", "GmGpuPowerMax", "GmWsTrimV1", "GmIdlePolicyV1", "AutoBackgroundCoreLayoutV1",
-            "AutoLaptopPerformanceV1", "AutoLaptopPerformanceV2", "GmLaptopPerfV1", "GmAggressive", "GmAdaptiveEscalateV1", "PowerPlanOn", "GmRenderLane", "FrameCoordination"
+            "AutoLaptopPerformanceV1", "AutoLaptopPerformanceV2", "GmLaptopPerfV1", "GmAggressive", "GmAdaptiveEscalateV1", "PowerPlanOn", "GmRenderLane", "FrameCoordination",
+            "GameIGpuFrameMultiplierV1"
         };
 
         public bool SuppressFamilyBackground

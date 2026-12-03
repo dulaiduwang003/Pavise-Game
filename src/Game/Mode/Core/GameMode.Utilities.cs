@@ -521,7 +521,7 @@ namespace PaviseApp
         }
         private void NotifyOverridePolicyChanged(string key, bool effectiveOn)
         {
-            if (key == FrameGenerationService.PreferenceKey || key == FrameGenerationService.MultiplierKey)
+            if (key == FrameGenerationService.PreferenceKey)
             {
                 SyncFrameGeneration();
                 RaiseLibraryChanged();

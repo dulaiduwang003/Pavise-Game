@@ -143,6 +143,14 @@ namespace PaviseApp
             GameProfile profile = FindLibraryProfile(item.Profile.Id);
             if (profile == null) return;
             bool enabled = !FrameGenerationService.IsEnabled(profile);
+            // 实验性功能 开启前说明适用场景和风险 关闭不用确认
+            if (enabled && !PaviseDialog.Confirm(LibraryDialogOwner, FrameGenerationTitle(), Lang.T("lib.framegen.confirm"), DlgKind.Warn,
+                Lang.T("lib.framegen.confirm.ok"), Lang.T("dlg.cancel")))
+            {
+                RefreshGames();
+                SelectProfile(profile.Id);
+                return;
+            }
             if (!gameMode.SetProfileOverride(profile.Id, FrameGenerationService.PreferenceKey, enabled ? "1" : "0"))
             {
                 if (!gameMode.ProfileStoreSaveFailed)
@@ -151,6 +159,8 @@ namespace PaviseApp
             RefreshGames();
             SelectProfile(profile.Id);
         }
+
+        internal static string FrameGenerationTitle() { return Lang.T("lib.framegen") + " · " + Lang.T("lib.framegen.experimental"); }
 
         // 关闭 CFG 前确认风险 恢复直接保存 写入和撤销都由逐 exe 设置组件按记录完成
         private void ToggleGameControlFlowGuard(GameLibraryItem item)
@@ -514,7 +524,7 @@ namespace PaviseApp
             };
             contextMenuStrip2.Items.Add(toolStripMenuItem3);
             bool frameGenerationEnabled = FrameGenerationService.IsEnabled(selected.Profile);
-            ToolStripMenuItem frameGeneration = new ToolStripMenuItem(Lang.T("lib.framegen"));
+            ToolStripMenuItem frameGeneration = new ToolStripMenuItem(FrameGenerationTitle());
             frameGeneration.Name = "libraryFrameGenerationMenu";
             frameGeneration.Checked = frameGenerationEnabled;
             frameGeneration.ToolTipText = Lang.T("lib.framegen.tip");
@@ -527,11 +537,6 @@ namespace PaviseApp
             if (frameGenerationEnabled)
                 scaledDimension = Math.Max(scaledDimension, Theme.S(54) + TextRenderer.MeasureText(
                     frameGeneration.Text + " " + frameBadge, contextMenuStrip2.Font).Width);
-            ToolStripMenuItem frameSettings = new ToolStripMenuItem(Lang.T("lib.framegen") + " · " + AutoText("调整", "Adjust"));
-            frameSettings.Name = "libraryFrameGenerationSettingsMenu";
-            frameSettings.Click += delegate { invoke(delegate { ShowFrameGenerationOptions(selected); }); };
-            contextMenuStrip2.Items.Add(frameSettings);
-            scaledDimension = Math.Max(scaledDimension, Theme.S(36) + TextRenderer.MeasureText(frameSettings.Text, contextMenuStrip2.Font).Width);
             contextMenuStrip2.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem toolStripMenuItem4 = new ToolStripMenuItem(Lang.T("btn.remove"));
             toolStripMenuItem4.ForeColor = Theme.Danger;

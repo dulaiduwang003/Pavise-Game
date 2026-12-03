@@ -187,7 +187,6 @@ namespace PaviseApp
             // NVIDIA 预渲染 1 帧 默认关 启动游戏前写入 退局恢复
             private readonly FamilySuppressionSwitch lowLatency;
             private readonly FamilySuppressionSwitch frameGeneration;
-            private readonly GameCardDetailsButton frameGenerationDetails;
 
             private readonly FamilySuppressionSwitch fullscreen;
 
@@ -227,17 +226,7 @@ namespace PaviseApp
                 family = MakeOption("libraryFamilyToggle", Lang.T("lib.family.suppress"), false, form.ToggleGameFamilySuppression);
                 rebar = MakeOption("libraryRebarToggle", Lang.T("lib.rebar"), false, form.ToggleGameRebar);
                 lowLatency = MakeOption("libraryLowLatencyToggle", Lang.T("lib.lowlatency"), false, form.ToggleGameLowLatency);
-                frameGeneration = MakeOption("libraryFrameGenerationToggle", Lang.T("lib.framegen"), true, form.ToggleGameFrameGeneration);
-                frameGenerationDetails = new GameCardDetailsButton
-                {
-                    Name = "libraryFrameGenerationSettings", OwnerRow = frameGeneration, ShowAdjustLabel = true
-                };
-                int adjustTextWidth = TextRenderer.MeasureText(frameGenerationDetails.Text, frameGenerationDetails.Font,
-                    Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
-                frameGeneration.DetailsWidth = Math.Max(62, Dpi.U(adjustTextWidth) + 22);
-                frameGenerationDetails.Click += delegate { if (item != null) owner.ShowFrameGenerationOptions(item); };
-                Controls.Add(frameGenerationDetails);
-                frameGeneration.DetailsOverlay = frameGenerationDetails;
+                frameGeneration = MakeOption("libraryFrameGenerationToggle", Lang.T("lib.framegen"), false, form.ToggleGameFrameGeneration);
                 fullscreen = MakeOption("libraryFullscreenToggle", Lang.T("lib.fso"), false, form.ToggleGameFullscreenOptimizations);
                 controlFlowGuard = MakeOption("libraryCfgToggle", Lang.T("lib.cfg"), false, form.ToggleGameControlFlowGuard);
                 core.IconKey = "core";
@@ -291,9 +280,8 @@ namespace PaviseApp
                 rebar.TabIndex = 7;
                 lowLatency.TabIndex = 8;
                 frameGeneration.TabIndex = 9;
-                frameGenerationDetails.TabIndex = 10;
-                fullscreen.TabIndex = 11;
-                controlFlowGuard.TabIndex = 12;
+                fullscreen.TabIndex = 10;
+                controlFlowGuard.TabIndex = 11;
                 RefreshItem(initial);
                 failureTimer.Tick += delegate { RefreshSchedulingFailures(); };
                 HandleCreated += delegate { failureTimer.Enabled = Visible; };
@@ -379,11 +367,10 @@ namespace PaviseApp
                 rebar.Summary = rebar.Checked ? (corePolicy.NvRebarLarge ? "1.5 GB" : "1 GB") : "";
                 lowLatency.Checked = corePolicy.NvLowLatency;
                 frameGeneration.Checked = FrameGenerationService.IsEnabled(profile);
+                frameGeneration.Summary = Lang.T("lib.framegen.experimental");
                 frameGeneration.AccessibleName = profile.Name + " · " + Lang.T("lib.framegen");
                 frameGeneration.AccessibleDescription = Lang.T("lib.framegen.tip");
                 tips.SetToolTip(frameGeneration, frameGeneration.AccessibleName + Environment.NewLine + frameGeneration.AccessibleDescription);
-                frameGenerationDetails.AccessibleName = frameGeneration.AccessibleName + " · " + frameGenerationDetails.Text;
-                tips.SetToolTip(frameGenerationDetails, frameGenerationDetails.AccessibleName);
                 fullscreen.Checked = profile.DisableFullscreenOptimizations;
                 antiCheat.Checked = AntiCheatSuppressionPolicy.Enabled(profile);
                 antiCheat.Summary = Lang.T(antiCheat.Checked ? "lib.ace.on" : "lib.ace.off");
@@ -499,11 +486,9 @@ namespace PaviseApp
                     int width = Math.Max(1, base.Width);
                     FamilySuppressionSwitch[] otherRows = new[] { rebar, lowLatency, frameGeneration, fullscreen, controlFlowGuard };
                     family.Bounds = Rectangle.Empty;
-                    string frameTitle = Lang.T("lib.framegen");
-                    int frameWidth = FamilySuppressionSwitch.PreferredWidth(frameTitle, true) + Theme.S(frameGeneration.DetailsWidth - 26);
                     int minimumOtherWidth = Theme.S(240);
                     foreach (FamilySuppressionSwitch row in otherRows)
-                        minimumOtherWidth = Math.Max(minimumOtherWidth, row == frameGeneration ? frameWidth : row.PreferredSize.Width);
+                        minimumOtherWidth = Math.Max(minimumOtherWidth, row.PreferredSize.Width);
 
                     // 左栏标题后要容纳摘要、开关和“调整”。两栏都放得下才并排。
                     int summaryColumn = Math.Max(Math.Max(core.NaturalSummaryLeft(), affinity.NaturalSummaryLeft()),
@@ -541,13 +526,6 @@ namespace PaviseApp
                     {
                         row.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(40));
                         rowTop = row.Bottom + Theme.S(8);
-                        if (row == frameGeneration)
-                        {
-                            frameGeneration.Text = row.Width >= frameWidth ? frameTitle : Lang.T("lib.framegen.compact");
-                            int adjustWidth = Theme.S(frameGeneration.DetailsWidth + 2);
-                            frameGenerationDetails.SetBounds(row.Right - adjustWidth - Theme.S(1), row.Top + Theme.S(2), adjustWidth, Theme.S(36));
-                            frameGenerationDetails.BringToFront();
-                        }
                     }
                     int uOffset = Dpi.U(Math.Max(antiCheat.Bottom, controlFlowGuard.Bottom)) + 8;
                     extensionTitle.Visible = extension != null;
