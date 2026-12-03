@@ -54,6 +54,23 @@ namespace PaviseApp
             return (cores[0] | cores[1]) & allowed;
         }
 
+        // 自动双核不清核时 渲染线程和其他游戏线程共用那两颗核 只有渲染线程是主要负载才值得固定
+        // 负载分散在很多线程上的游戏 固定只会让渲染线程在两颗核都忙时排队
+        internal static int DominantSharePercent = 35;
+        internal static int LoadWindowSeconds = 10, LoadRetrySeconds = 30;
+
+        // 返回 1 够重可以固定 0 不够重 -1 这段时间不能用来判断（窗口太短 太长 或游戏几乎没在跑）
+        internal static int JudgeLoad(long elapsed, long threadCpu, long processCpu, out int sharePercent)
+        {
+            sharePercent = 0;
+            long window = System.TimeSpan.FromSeconds(LoadWindowSeconds).Ticks;
+            if (elapsed < window || elapsed > window * 4 || threadCpu < 0 || processCpu < threadCpu) return -1;
+            // 整个游戏用不到五分之一颗核 多半在加载或最小化
+            if (processCpu * 5 < elapsed) return -1;
+            sharePercent = (int)(threadCpu * 100 / processCpu);
+            return sharePercent >= DominantSharePercent ? 1 : 0;
+        }
+
         // 清核后须至少剩两颗物理核 容量不足时仅保留固定与提优
         internal static bool LeavesRoomForOthers(ulong allowed, ulong[] physicalCores, ulong reservedCores)
         {

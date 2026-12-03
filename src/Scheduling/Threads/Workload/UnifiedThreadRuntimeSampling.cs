@@ -42,6 +42,35 @@ namespace PaviseApp
             finally { Native.CloseHandle(process); }
         }
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+
+        // 读渲染线程和整个进程的累计 CPU 时间 单位 100ns 两次读数相减得到一段时间内的占比
+        internal static bool ReadLoad(int pid, long birth, HardThreadIdentity role, out long threadCpu, out long processCpu)
+        {
+            threadCpu = processCpu = 0;
+            if (pid <= 0 || birth <= 0 || role == null) return false;
+            IntPtr process = Native.OpenProcess(0x1000, false, pid);
+            if (process == IntPtr.Zero) return false;
+            try
+            {
+                long created, exited, kernel, user;
+                if (!GetProcessTimes(process, out created, out exited, out kernel, out user) || created != birth || exited != 0) return false;
+                processCpu = kernel + user;
+                IntPtr thread = Native.OpenThread(0x800, false, role.Tid);
+                if (thread == IntPtr.Zero) return false;
+                try
+                {
+                    if (Native.QueryThreadOwnerPid(thread) != pid) return false;
+                    if (!Native.GetThreadTimes(thread, out created, out exited, out kernel, out user) || created != role.Creation || exited != 0) return false;
+                    threadCpu = kernel + user;
+                    return true;
+                }
+                finally { Native.CloseHandle(thread); }
+            }
+            finally { Native.CloseHandle(process); }
+        }
+
         private static HardThreadRead OpenFailure()
         {
             return Marshal.GetLastWin32Error() == 87 ? HardThreadRead.Gone : HardThreadRead.Unknown;

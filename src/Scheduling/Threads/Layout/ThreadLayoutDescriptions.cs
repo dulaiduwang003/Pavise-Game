@@ -26,8 +26,8 @@ namespace PaviseApp
         internal static string SingleCoreHint()
         {
             return PerformancePolicy.Text(
-                "从画面提交事件识别渲染线程，把它固定到两颗最合适的物理核（开了超线程就是 4 个逻辑 CPU），减少换核。GPU 瓶颈的游戏也会固定。",
-                "Identifies the render thread from frame presentation events and pins it to the two most suitable physical cores (four logical CPUs with SMT) to reduce migration. This also applies to GPU-bound games.");
+                "从画面提交事件识别渲染线程，把它固定到两颗最合适的物理核（开了超线程就是 4 个逻辑 CPU），减少换核。不开整核避让时，只有渲染线程是游戏的主要负载才固定；负载分散在很多线程上的游戏只识别、不固定。GPU 瓶颈的游戏也会固定。",
+                "Identifies the render thread from frame presentation events and pins it to the two most suitable physical cores (four logical CPUs with SMT) to reduce migration. Without whole-core avoidance it pins only when the render thread is the game's main load; games that spread load across many threads are identified but not pinned. This also applies to GPU-bound games.");
         }
 
         internal static string ManualHint()

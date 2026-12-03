@@ -115,7 +115,7 @@ namespace PaviseApp
             {
                 case "PerformancePreset": return F(key, T("运行模式"), T("选择智能/竞技，改变后台治理；托管参数相同"), T("按切屏需求和后台争用选择，不会自动打开所有功能"));
                 case "GmSuppress": return F(key, T("后台治理"), CatalogText("background.governance.ai.purpose"), CatalogText("background.governance.ai.scene"));
-                case PolicyCatalog.KeyGameScheduling: return F(key, T("渲染线程亲和性"), T("逐游戏开关，默认关。自动双核和手动通过预留的系统采样会话完整识别渲染线程，名额被占用时等待预留恢复后重新采集。自动双核将渲染线程固定在两颗物理核上，按性能核、系统首选核（X3D 优先大三级缓存组）的顺序选核，同等条件避开 CPU 0，再按编号选核；可用物理核不足三颗时不固定。手动固定在所选的一到四个逻辑 CPU 上，拓扑变化后需重选。两种模式都可开启整核避让。优先级由深度调优的独立开关管理。"), T("CPU瓶颈、1% low偏低时对照；整核避让可能拖慢极度依赖多线程的游戏；保存下局生效，关闭立即撤回，关闭/退局/程序退出恢复本方修改并保留外部后续改动；效果因游戏而异"));
+                case PolicyCatalog.KeyGameScheduling: return F(key, T("渲染线程亲和性"), T("逐游戏开关，默认关。自动双核和手动通过预留的系统采样会话完整识别渲染线程，名额被占用时等待预留恢复后重新采集。自动双核将渲染线程固定在两颗物理核上，按性能核、系统首选核（X3D 优先大三级缓存组）的顺序选核，同等条件避开 CPU 0，再按编号选核；可用物理核不足三颗时不固定。自动双核不开整核避让时，先测一段渲染线程占游戏 CPU 的比例，达到 35% 才固定；负载分散在很多线程上的游戏只识别、不固定，之后每隔一段复测。手动固定在所选的一到四个逻辑 CPU 上，拓扑变化后需重选。两种模式都可开启整核避让。优先级由深度调优的独立开关管理。"), T("CPU瓶颈、1% low偏低时对照；整核避让可能拖慢极度依赖多线程的游戏；保存下局生效，关闭立即撤回，关闭/退局/程序退出恢复本方修改并保留外部后续改动；效果因游戏而异"));
                 case "GameFamilyBackground": return F(key, CatalogText("lib.family.suppress"), T("仅在英雄联盟对局中生效。符合条件的关联后台和本局启动链纳入普通后台治理，不收核，退局恢复。游戏渲染进程及其子进程、白名单和 Steam 平台保护仍生效。"), T("游戏库入口须为 League of Legends.exe，且已观测渲染。开启前需确认，可能影响加载、聊天或大厅。"));
                 case "GameDisableFullscreenOptimizationsV1": return F(key, T("逐游戏禁用全屏优化"), T("设置所选游戏的Windows全屏优化兼容标志"), T("排查显示或切屏问题；可能回退，下次启动游戏生效"));
                 case PolicyCatalog.KeyGameControlFlowGuard: return F(key, T("逐游戏关闭CFG"), T("按完整路径为所选游戏关闭Windows控制流防护（CFG）"), T("CPU瓶颈时可能略降开销；降低该游戏的漏洞防护，部分反作弊可能拒绝启动；下次启动游戏生效"));

@@ -5,6 +5,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <atomic>
@@ -45,6 +46,20 @@ std::runtime_error captureError(char const* operation, winrt::hresult_error cons
     char code[11]{};
     std::snprintf(code, sizeof(code), "0x%08X", static_cast<unsigned>(error.code().value));
     return std::runtime_error(std::string(operation) + " (" + code + ") " + winrt::to_string(error.message()));
+}
+
+// 无边框截取要先向系统申请一次 未打包的桌面程序会直接获准 旧系统没有这个接口时保留系统边框
+bool borderlessAllowed() noexcept {
+    static const bool allowed = [] {
+        try {
+            using winrt::Windows::Graphics::Capture::GraphicsCaptureAccess;
+            using winrt::Windows::Graphics::Capture::GraphicsCaptureAccessKind;
+            using winrt::Windows::Security::Authorization::AppCapabilityAccess::AppCapabilityAccessStatus;
+            return GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless).get()
+                == AppCapabilityAccessStatus::Allowed;
+        } catch (...) { return false; }
+    }();
+    return allowed;
 }
 
 template<class T>
@@ -109,6 +124,10 @@ struct WindowCapture::Impl {
         }
         if (auto options = session.try_as<winrt::Windows::Graphics::Capture::IGraphicsCaptureSession2>()) {
             try { options.IsCursorCaptureEnabled(false); } catch (winrt::hresult_error const&) {}
+        }
+        // 去掉系统画在游戏窗口外的黄色截取边框
+        if (auto options = session.try_as<winrt::Windows::Graphics::Capture::IGraphicsCaptureSession3>(); options && borderlessAllowed()) {
+            try { options.IsBorderRequired(false); } catch (winrt::hresult_error const&) {}
         }
         if (managed && managed->Foreground() != window) throw ManagedWindowChanged();
         session.StartCapture();

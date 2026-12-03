@@ -27,6 +27,9 @@ namespace PaviseApp
             internal int ClearCoreFailures;
             internal bool RoleExitPending, RoleReviewAllowed;
             internal bool RefreshRenderTarget;
+            // 自动双核不清核时 先量一段渲染线程占游戏 CPU 的比例 够重才固定
+            internal bool LoadPending, LoadNoted;
+            internal long LoadStart, LoadThreadCpu, LoadProcessCpu;
             internal readonly HardThreadWorkerAdmissionBudget WorkerAdmissionBudget = new HardThreadWorkerAdmissionBudget();
         }
 
@@ -267,14 +270,15 @@ namespace PaviseApp
                     phase.Evidence = reason + Logger.Text("；", "; ") + (source.Rule.IsManualPin
                         ? Logger.Text("手动亲和性：按所选逻辑 CPU 调整渲染线程的核心范围", "Manual affinity adjusts the render thread's CPU range to the selected logical processors")
                         : Logger.Text("自动双核：按选出的两颗物理核调整渲染线程的核心范围", "Auto dual core adjusts the render thread's CPU range to the two chosen physical cores"));
-                    PrepareRenderAffinity(source, phase);
-                    if (!string.IsNullOrEmpty(phase.AffinityNote)) phase.Evidence += Logger.Text("；", "; ") + phase.AffinityNote;
-                    phase.ObservationOnly = phase.RenderTarget == 0;
-                    Logger.Info(Logger.Format("游戏调度 角色准入： {0} PID={1} 创建={2} 规则={3} 角色={4} 目标CPU={5} 计划整核避让={6}；{7}；性能收益需实测",
-                        "Game scheduling role admission: {0} PID={1} birth={2} rule={3} role={4} targetCpu={5} plannedWholeCoreAvoidance={6}; {7}; performance gains require measurement",
-                        source.Name, source.Pid, source.Birth, source.Rule.Encode(), roles[0].Key,
-                        phase.RenderTarget == 0 ? Logger.Text("无", "none") : TargetProcessors(phase.RenderTarget),
-                        phase.RenderClear ? Logger.Text("开", "on") : Logger.Text("关", "off"), phase.Evidence));
+                    phase.LoadPending = RenderLoadGated(source.Rule);
+                    phase.LoadNoted = false;
+                    if (phase.LoadPending)
+                    {
+                        BeginRenderLoadWindow(source, phase, now);
+                        PublishUnifiedStateDetail(source, "observing", RenderLoadMeasuring(), false, false, false);
+                        return true;
+                    }
+                    AdmitRenderPlacement(source, phase);
                 }
                 else
                 {
@@ -289,12 +293,23 @@ namespace PaviseApp
                     {
                         // 接管前线程就没了 重新识别
                         phase.Roles = null;
+                        phase.LoadPending = false;
                         phase.RenderTarget = 0; phase.RenderClear = false; phase.AffinityNote = null;
                         request.RequestRenderRoleReview(now);
                         PublishUnifiedStateDetail(source, "observing", Logger.Text("原渲染线程已退出或身份已变化；重新识别", "The original render thread exited or changed identity; identifying again"), false, false, false);
                         return true;
                     }
-                    if (phase.RefreshRenderTarget)
+                    if (phase.LoadPending)
+                    {
+                        string waiting;
+                        if (!FinishRenderLoadWindow(source, phase, now, out waiting))
+                        {
+                            PublishUnifiedStateDetail(source, "observing", waiting, false, false, false);
+                            return true;
+                        }
+                        AdmitRenderPlacement(source, phase);
+                    }
+                    else if (phase.RefreshRenderTarget)
                     {
                         PrepareRenderAffinity(source, phase);
                         if (phase.RefreshRenderTarget)
@@ -339,6 +354,72 @@ namespace PaviseApp
                 Logger.RepeatedInfo("unified-game-scheduling", Logger.Format("游戏调度核验未完成： {0}", "Game scheduling verification did not complete: {0}", error.Message));
             }
             return true;
+        }
+
+        // 手动选核和开了整核避让的都是用户明确要的 不设门槛 只有自动双核不清核时才先看负载
+        private static bool RenderLoadGated(CriticalThreadRule rule)
+        {
+            return RenderIsolationPlan.DominantSharePercent > 0 && !rule.IsManualPin && !rule.ClearCore;
+        }
+
+        private static string RenderLoadMeasuring()
+        {
+            return Logger.Text("已识别渲染线程；正在测量它占游戏 CPU 的比例，够重才固定核心", "Render thread identified; measuring its share of the game's CPU before pinning");
+        }
+
+        private static void BeginRenderLoadWindow(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now)
+        {
+            phase.LoadStart = UnifiedThreadRuntimeSampling.ReadLoad(source.Pid, source.Birth, phase.Roles[0], out phase.LoadThreadCpu, out phase.LoadProcessCpu) ? now : 0;
+        }
+
+        // 返回 true 表示渲染线程够重 可以继续选核 否则 detail 说明还在等什么
+        private bool FinishRenderLoadWindow(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now, out string detail)
+        {
+            detail = RenderLoadMeasuring();
+            long threadCpu, processCpu;
+            if (phase.LoadStart == 0 || !UnifiedThreadRuntimeSampling.ReadLoad(source.Pid, source.Birth, phase.Roles[0], out threadCpu, out processCpu))
+            {
+                BeginRenderLoadWindow(source, phase, now);
+                return false;
+            }
+            int share;
+            int verdict = RenderIsolationPlan.JudgeLoad(now - phase.LoadStart, threadCpu - phase.LoadThreadCpu, processCpu - phase.LoadProcessCpu, out share);
+            if (verdict < 0)
+            {
+                // 窗口还没满就继续等 其余情况（切出去太久 游戏几乎没在跑）重新开始量
+                if (now - phase.LoadStart >= TimeSpan.FromSeconds(RenderIsolationPlan.LoadWindowSeconds).Ticks) BeginRenderLoadWindow(source, phase, now);
+                return false;
+            }
+            if (verdict > 0)
+            {
+                phase.LoadPending = false;
+                phase.Evidence += Logger.Text("；渲染线程占游戏 CPU ", "; render thread share of game CPU ") + share + "%";
+                return true;
+            }
+            detail = Logger.Format("已识别渲染线程，它只占游戏 CPU 的 {0}%（低于 {1}%），负载分散在其他线程上，暂不固定核心；继续观察",
+                "Render thread identified but it uses only {0}% of the game's CPU (below {1}%); load is spread across other threads, not pinning; still observing",
+                share, RenderIsolationPlan.DominantSharePercent);
+            if (!phase.LoadNoted)
+            {
+                phase.LoadNoted = true;
+                Logger.Info(Logger.Format("游戏调度 {0} PID={1} 角色={2} {3}", "Game scheduling {0} PID={1} role={2} {3}", source.Name, source.Pid, phase.Roles[0].Key, detail));
+            }
+            // 加载界面和对局里的负载差别很大 隔一段再量 变重了再固定
+            phase.NextInitial = now + TimeSpan.FromSeconds(RenderIsolationPlan.LoadRetrySeconds).Ticks;
+            phase.LoadStart = 0;
+            return false;
+        }
+
+        private void AdmitRenderPlacement(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
+        {
+            PrepareRenderAffinity(source, phase);
+            if (!string.IsNullOrEmpty(phase.AffinityNote)) phase.Evidence += Logger.Text("；", "; ") + phase.AffinityNote;
+            phase.ObservationOnly = phase.RenderTarget == 0;
+            Logger.Info(Logger.Format("游戏调度 角色准入： {0} PID={1} 创建={2} 规则={3} 角色={4} 目标CPU={5} 计划整核避让={6}；{7}；性能收益需实测",
+                "Game scheduling role admission: {0} PID={1} birth={2} rule={3} role={4} targetCpu={5} plannedWholeCoreAvoidance={6}; {7}; performance gains require measurement",
+                source.Name, source.Pid, source.Birth, source.Rule.Encode(), phase.Roles[0].Key,
+                phase.RenderTarget == 0 ? Logger.Text("无", "none") : TargetProcessors(phase.RenderTarget),
+                phase.RenderClear ? Logger.Text("开", "on") : Logger.Text("关", "off"), phase.Evidence));
         }
 
         private static string RenderAffinityFailureKey(Exception error)
