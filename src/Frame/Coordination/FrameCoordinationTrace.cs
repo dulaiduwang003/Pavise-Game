@@ -46,6 +46,9 @@ namespace PaviseApp
         internal sealed class Reservation
         {
             private const uint BufferKB = 64, MaximumBuffers = 512, FlushSeconds = 1;
+            // 系统本就按每个逻辑处理器至少 2 块分配 这里预留到 4 块 开采时不必边用边申请 上限 64 块约 4MB
+            internal static uint PreallocatedBuffers
+            { get { return (uint)Math.Min(64, Math.Max(8, Environment.ProcessorCount * 4)); } }
             private const uint Mode = Native.EventTraceRealTimeMode | SystemLoggerMode;
             private const uint FileModes = 0x0000000f | 0x00000020 | 0x00000200 | 0x00003000;
             private const uint PrivateOrBufferedModes = 0x00020800 | 0x00000400;
@@ -105,7 +108,7 @@ namespace PaviseApp
             {
                 if (OwnsSession) return VerifyIdle();
                 var value = new Native.EventTraceProperties { WnodeGuid = id, WnodeClientContext = 1,
-                    WnodeFlags = Native.WnodeFlagTracedGuid, BufferSize = BufferKB, MinimumBuffers = 0,
+                    WnodeFlags = Native.WnodeFlagTracedGuid, BufferSize = BufferKB, MinimumBuffers = PreallocatedBuffers,
                     MaximumBuffers = MaximumBuffers, LogFileMode = Mode, FlushTimer = FlushSeconds };
                 IntPtr pointer = ReserveProperties(Name, value, false);
                 try

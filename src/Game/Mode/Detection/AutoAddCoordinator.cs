@@ -40,8 +40,6 @@ namespace PaviseApp
 
             internal int Misses;
 
-            internal int Confirmations;
-
             internal long Creation;
 
             internal long EvidenceAt;
@@ -57,6 +55,8 @@ namespace PaviseApp
         private readonly ProcessActionFailureBudget failureBudget = new ProcessActionFailureBudget();
         private readonly Dictionary<string, Attempt> attempts = new Dictionary<string, Attempt>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, long> rejectUntil = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        // 只有仍在前台且身份连续可核验的进程 才能沿用上一轮的弱 GPU 证据
+        private Attempt pendingConfirmation;
         private int currentEpoch;
         private long gateTicks;
 
@@ -78,7 +78,11 @@ namespace PaviseApp
         // 守护开关 自动入库开关或忽略名单变化后 已经在采样的那一轮作废
         internal void Invalidate()
         {
-            Interlocked.Increment(ref currentEpoch);
+            lock (host.Sync)
+            {
+                Interlocked.Increment(ref currentEpoch);
+                pendingConfirmation = null;
+            }
         }
 
         internal void OpenGate()
@@ -91,13 +95,21 @@ namespace PaviseApp
         {
             rejectUntil.Remove(path);
             attempts.Remove(path);
-            Interlocked.Increment(ref currentEpoch);
+            Invalidate();
             Interlocked.Exchange(ref gateTicks, 0L);
         }
 
         internal void TryForegroundGame()
         {
             if (!host.AutoAddOn || host.Stopping || !host.GuardEnabled || host.ProfileStoreSaveFailed || host.AutoIgnoreLoadFailed || host.LibraryRecoveryPending)
+            {
+                return;
+            }
+            long now = DateTime.UtcNow.Ticks;
+#if PAVISE_SELFTEST
+            if (NowForTest != null) now = NowForTest();
+#endif
+            if (now < Interlocked.Read(ref gateTicks))
             {
                 return;
             }
@@ -109,23 +121,24 @@ namespace PaviseApp
                 epoch = Volatile.Read(ref currentEpoch);
             }
             ForegroundGameWindowSnapshot window;
-            if (activeSnapshot || !ForegroundWindow(out window) || window.Pid <= 0 || window.Pid == host.SelfPid)
+            if (activeSnapshot || !ForegroundWindow(out window) || !window.FullscreenLike || window.Pid <= 0 || window.Pid == host.SelfPid)
             {
+                DiscardConfirmation(epoch);
                 return;
             }
             int pid = window.Pid;
-            long now = DateTime.UtcNow.Ticks;
-#if PAVISE_SELFTEST
-            if (NowForTest != null) now = NowForTest();
-#endif
-            if (now < gateTicks)
-            {
-                return;
-            }
             Interlocked.Exchange(ref gateTicks, now + TimeSpan.FromSeconds(5.0).Ticks);
             GameProcessSnapshot identity;
-            if (!CaptureIdentity(pid, out identity) || !GameSessionDetector.IsLibraryCandidate(identity.Name, identity.Path, host.WindowsPrefix) || identity.Pid != pid || identity.Creation <= 0)
+            if (!CaptureIdentity(pid, out identity) || identity == null || identity.Pid != pid || identity.Creation <= 0)
             {
+                DiscardConfirmation(epoch);
+                return;
+            }
+            // 共享宿主的 EXE 路径认不出它当前跑的是哪个应用
+            if (WhitelistRule.IsUnsafeFamilyAnchor(identity.Path)
+                || !GameSessionDetector.IsLibraryCandidate(identity.Name, identity.Path, host.WindowsPrefix))
+            {
+                DiscardConfirmation(epoch);
                 return;
             }
             identity = new GameProcessSnapshot
@@ -137,19 +150,28 @@ namespace PaviseApp
             };
             string path = identity.Path;
             if (!failureBudget.Allowed(pid, identity.Creation, path, "capture")
-                || !failureBudget.Allowed(pid, identity.Creation, path, "save")) return;
+                || !failureBudget.Allowed(pid, identity.Creation, path, "save"))
+            {
+                DiscardConfirmation(epoch);
+                return;
+            }
             lock (host.Sync)
             {
+                if (Canceled(epoch)) return;
                 if (host.IgnoredLocked(path))
                 {
+                    pendingConfirmation = null;
                     return;
                 }
                 Attempt value;
-                if (attempts.TryGetValue(path, out value) && (value.Pid != pid || value.Creation != identity.Creation))
+                attempts.TryGetValue(path, out value);
+                if (value != null && (value.Pid != pid || value.Creation != identity.Creation))
                 {
                     attempts.Remove(path);
                     rejectUntil.Remove(path);
+                    value = null;
                 }
+                if (pendingConfirmation != value) pendingConfirmation = null;
                 long value2;
                 if (rejectUntil.TryGetValue(path, out value2) && now < value2)
                 {
@@ -157,6 +179,7 @@ namespace PaviseApp
                 }
                 if (host.LibraryClaimsLocked(path))
                 {
+                    pendingConfirmation = null;
                     return;
                 }
                 value = AttemptLocked(path, now);
@@ -175,7 +198,7 @@ namespace PaviseApp
                 {
                     try
                     {
-                        Finish(identity, window.FullscreenLike, epoch, now);
+                        Finish(identity, epoch, now);
                     }
                     catch (Exception ex)
                     {
@@ -217,6 +240,14 @@ namespace PaviseApp
             }
             return true;
         }
+        private void DiscardConfirmation(int epoch)
+        {
+            if (Volatile.Read(ref pendingConfirmation) == null) return;
+            lock (host.Sync)
+            {
+                if (epoch == currentEpoch) pendingConfirmation = null;
+            }
+        }
         private void RecordCaptureFailure(int pid, long creation, string path, string phase, string reason)
         {
             int count = failureBudget.Failed(pid, creation, path, "capture");
@@ -224,7 +255,7 @@ namespace PaviseApp
             if (count == 3) Logger.Warn(line);
             else Logger.Info(line);
         }
-        private void Finish(GameProcessSnapshot identity, bool fullscreen, int epoch, long now)
+        private void Finish(GameProcessSnapshot identity, int epoch, long now)
         {
             if (Canceled(epoch))
             {
@@ -257,14 +288,6 @@ namespace PaviseApp
             }
             if (double.IsNaN(value) || double.IsInfinity(value) || value < 10.0)
             {
-                lock (host.Sync)
-                {
-                    Attempt value2;
-                    if (attempts.TryGetValue(path, out value2))
-                    {
-                        value2.Confirmations = 0;
-                    }
-                }
                 RememberReject(path, now);
                 Note(path, "ActivityWaiting", null, now);
                 return;
@@ -276,14 +299,19 @@ namespace PaviseApp
             }
             ForegroundGameWindowSnapshot window;
             GameProcessSnapshot identity2;
-            if (activeSnapshot || Canceled(epoch) || !ForegroundWindow(out window) || window.Pid != pid || !CaptureIdentity(pid, out identity2) || identity2 == null || identity2.Pid != pid || identity2.Creation != identity.Creation || !GameMode.SameLibraryPath(identity2.Path, path))
+            if (activeSnapshot || Canceled(epoch) || !ForegroundWindow(out window) || !window.FullscreenLike || window.Pid != pid
+                || !CaptureIdentity(pid, out identity2) || identity2 == null || identity2.Pid != pid
+                || identity2.Creation != identity.Creation || !GameMode.SameLibraryPath(identity2.Path, path))
             {
+                DiscardConfirmation(epoch);
                 return;
             }
             lock (host.Sync)
             {
-                if (Canceled(epoch) || !host.AutoDetectedCommitAllowed(path))
+                if (Canceled(epoch)) return;
+                if (!host.AutoDetectedCommitAllowed(path))
                 {
+                    pendingConfirmation = null;
                     return;
                 }
                 Attempt attempt = AttemptLocked(path, now);
@@ -291,18 +319,19 @@ namespace PaviseApp
                 {
                     attempt.Pid = pid;
                     attempt.Creation = identity.Creation;
-                    attempt.Confirmations = (attempt.Misses = 0);
+                    pendingConfirmation = null;
                 }
                 attempt.LastSeen = now;
                 attempt.Misses = 0;
-                if ((!fullscreen || !window.FullscreenLike || !(value >= 20.0)) && (attempt.Confirmations == 0 || now < attempt.EvidenceAt || now - attempt.EvidenceAt > 1200000000))
+                if (value < 20.0 && (pendingConfirmation != attempt || now < attempt.EvidenceAt || now - attempt.EvidenceAt > 1200000000))
                 {
-                    attempt.Confirmations = 1;
+                    pendingConfirmation = attempt;
                     attempt.EvidenceAt = now;
                     rejectUntil[path] = now + 300000000;
                     Note(path, "ConfirmingActivity", null, now);
                     return;
                 }
+                pendingConfirmation = null;
             }
             string error;
             bool persistenceFailed;
@@ -383,7 +412,7 @@ namespace PaviseApp
                 }
                 Attempt attempt = AttemptLocked(path, now);
                 attempt.LastSeen = now;
-                attempt.Confirmations = 0;
+                if (pendingConfirmation == attempt) pendingConfirmation = null;
                 if (attempt.Misses < 4)
                 {
                     attempt.Misses++;

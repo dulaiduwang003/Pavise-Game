@@ -138,12 +138,15 @@ namespace PaviseApp
 
         public bool ContainsPath(string path)
         {
-            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(Root))
+            string root = Root;
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(root))
             {
                 return false;
             }
-            string value = Root.TrimEnd('\\') + "\\";
-            return path.StartsWith(value, StringComparison.OrdinalIgnoreCase);
+            int length = root.Length;
+            while (length > 0 && root[length - 1] == '\\') length--;
+            return path.Length > length && path[length] == '\\'
+                && string.Compare(path, 0, root, 0, length, StringComparison.OrdinalIgnoreCase) == 0;
         }
     }
 }

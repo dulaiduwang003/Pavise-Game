@@ -24,20 +24,34 @@ namespace PaviseApp
         private static int target;
         private static long birth;
         private static string configuration = "default";
+        private static string currentCycle;
         private static Func<int, long, int> exitProbe;
         internal static bool Sync(long gameSerial, int pid, long created, string materialConfig)
         {
             lock (gate)
             {
                 if (gameSerial < serial) return false;
+                string nextConfiguration = materialConfig ?? "default";
+                if (gameSerial == serial && pid == target && created == birth && configuration == nextConfiguration) return true;
                 if (gameSerial > serial)
                     foreach (Owner owner in owners.Values) owner.Serial = gameSerial;
-                serial = gameSerial; target = pid; birth = created; configuration = materialConfig ?? "default";
+                serial = gameSerial; target = pid; birth = created; configuration = nextConfiguration;
+                currentCycle = null;
                 return true;
             }
         }
         internal static string Cycle(int pid, long created)
-        { lock (gate) return serial + "\n" + pid + "|" + created + "|" + configuration; }
+        {
+            lock (gate)
+            {
+                // SyncAutomaticPhase 和 Ensure 同一轮都要取活动目标的阶段 其他目标仍用调用方传入的身份
+                bool current = pid > 0 && created > 0 && pid == target && created == birth;
+                if (current && currentCycle != null) return currentCycle;
+                string phase = serial + "\n" + pid + "|" + created + "|" + configuration;
+                if (current) currentCycle = phase;
+                return phase;
+            }
+        }
         internal static void Own(string scope, int pid = 0, long created = 0, string receipt = null)
         {
             lock (gate)

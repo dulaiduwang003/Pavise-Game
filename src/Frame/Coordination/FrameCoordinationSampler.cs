@@ -295,7 +295,14 @@ namespace PaviseApp
                 Sample.NoPresentEvidence = issue == FrameCaptureIssue.None && !streamUnknown && Presents[0].Count == 0 && Presents[1].Count == 0;
                 if (issue != FrameCaptureIssue.None) Sample.PresentSelectionReason = Logger.Text("采集未通过核验：", "capture failed verification: ") + issue;
                 else if (first == 0 || second == 0)
-                    Sample.PresentSelectionReason = SelectionFailure(Presents[0], Logger.Text("前半", "first half")) + Logger.Text("；", "; ") + SelectionFailure(Presents[1], Logger.Text("后半", "second half"));
+                {
+                    bool sparseFirst, sparseSecond;
+                    Sample.PresentSelectionReason = SelectionFailure(Presents[0], Logger.Text("前半", "first half"), out sparseFirst)
+                        + Logger.Text("；", "; ") + SelectionFailure(Presents[1], Logger.Text("后半", "second half"), out sparseSecond);
+                    // 来源单一且可核验 只差在半窗提交太少时才适合开局快速复查
+                    Sample.SparsePresentWindow = Sample.PresentStreamsKnown && Sample.PresentStreamCount == 1
+                        && (first != 0 || sparseFirst) && (second != 0 || sparseSecond);
+                }
                 else if (first != second) Sample.PresentSelectionReason = Logger.Text("两半主导线程不同：", "dominant threads differ between halves: ") + first + "/" + second;
                 else Sample.PresentSelectionReason = Logger.Text("两半主导线程一致：", "dominant thread consistent across halves: ") + first + Logger.Text("；每半至少16次且占比至少70%", "; each half has at least 16 presents and at least 70% share");
             }
@@ -326,10 +333,11 @@ namespace PaviseApp
             }
 #endif
 
-            private static string SelectionFailure(Dictionary<int, int> counts, string half)
+            private static string SelectionFailure(Dictionary<int, int> counts, string half, out bool sparse)
             {
                 int total = 0, maximum = 0;
                 foreach (var entry in counts) { total += entry.Value; maximum = Math.Max(maximum, entry.Value); }
+                sparse = total < 16;
                 if (total == 0) return half + Logger.Text("没有成功提交", ": no successful presents");
                 if (maximum < 16) return half + Logger.Text("单线程最多", ": top thread had ") + maximum + Logger.Text("次，少于16次", " presents, fewer than 16");
                 if (maximum < total * 0.7) return half + Logger.Text("最大份额", ": top share ") + (100.0 * maximum / total).ToString("F1", CultureInfo.InvariantCulture) + Logger.Text("%，少于70%", "%, below 70%");
@@ -867,6 +875,12 @@ namespace PaviseApp
         [DllImport("tdh.dll")]
         private static extern uint TdhGetProperty(ref Native.EventRecord record, uint contextCount, IntPtr context, uint count, ref Property property, uint bytes, byte[] data);
 
+        internal static int CapturePollDelay(long remainingTicks)
+        {
+            if (remainingTicks <= 0) return 0;
+            return (int)Math.Min(100.0, Math.Ceiling(remainingTicks * 1000.0 / Stopwatch.Frequency));
+        }
+
         internal static int Dominant(Dictionary<int, int> counts, int minimum, double share)
         {
             int dominantValue = 0;
@@ -920,6 +934,9 @@ namespace PaviseApp
             }
             return dominantWorkerResult;
         }
+
+        private static string LossDetail(FrameCoordinationTrace trace)
+        { return trace.Lost == 0 ? "" : trace.LossDetail + " " + trace.SessionStats; }
 
         internal static FrameCaptureIssue CaptureIssue(bool admitted, int identityState, bool stopped, bool drained, int traceCode, uint lost, FrameCaptureIssue fault, double cpuMs)
         {
@@ -1079,13 +1096,16 @@ namespace PaviseApp
                     frameCoordinationSample2.Events = evidence2.RelevantCount;
                     frameCoordinationSample2.SystemEvents = evidence2.Count;
                     frameCoordinationSample2.LostEvents = frameCoordinationTrace.Lost;
+                    frameCoordinationSample2.LossDetail = LossDetail(frameCoordinationTrace);
                     return frameCoordinationSample2.Reject(frameCoordinationTrace.CleanupError != 0
                         ? FrameCaptureIssue.TraceStopFailed : FrameCaptureIssue.TraceUnavailable, frameCoordinationSample2.TraceFailureDetail);
                 }
                 frameCoordinationSample2.TraceStarted = true;
                 while (Stopwatch.GetTimestamp() < evidence2.End && foreground.StillForeground() && alive() && !evidence2.Invalid && !evidence2.NativeFaulted)
                 {
-                    Thread.Sleep(100);
+                    int delay = CapturePollDelay(evidence2.End - Stopwatch.GetTimestamp());
+                    if (delay == 0) break;
+                    Thread.Sleep(delay);
                 }
                 bool stayedForeground = foreground.StillForeground();
                 foreground.Dispose();
@@ -1094,6 +1114,7 @@ namespace PaviseApp
                 if (!stayedForeground)
                 {
                     frameCoordinationSample2.LostEvents = frameCoordinationTrace.Lost;
+                    frameCoordinationSample2.LossDetail = LossDetail(frameCoordinationTrace);
                     FrameCaptureIssue interruption = CaptureIssue(false, 0, stopped, frameCoordinationTrace.Drained,
                         frameCoordinationTrace.Error, frameCoordinationTrace.Lost, FrameCaptureIssue.None, frameCoordinationTrace.CpuMs);
                     return frameCoordinationSample2.Reject(interruption == FrameCaptureIssue.TraceStopFailed
@@ -1110,6 +1131,7 @@ namespace PaviseApp
                 frameCoordinationSample2.TraceStage = frameCoordinationTrace.Stage;
                 if (frameCoordinationTrace.Error != 0) frameCoordinationSample2.TraceFailureDetail = frameCoordinationTrace.FailureDetail;
                 frameCoordinationSample2.LostEvents = frameCoordinationTrace.Lost;
+                frameCoordinationSample2.LossDetail = LossDetail(frameCoordinationTrace);
                 frameCoordinationSample2.Events = evidence2.RelevantCount;
                 frameCoordinationSample2.SystemEvents = evidence2.Count;
                 frameCoordinationSample2.SchedulerSwitches = evidence2.SchedulerSwitches;
@@ -1120,6 +1142,22 @@ namespace PaviseApp
                 if (frameCoordinationTrace.Drained) evidence2.SelectPresentSource();
                 int presentTidValue = frameCoordinationTrace.Drained ? Dominant(evidence2.Presents[0], 16, 0.7) : 0;
                 int dominantResult = frameCoordinationTrace.Drained ? Dominant(evidence2.Presents[1], 16, 0.7) : 0;
+                // 只采提交事件时 丢失只会少算提交 不会凭空多出别的线程
+                // 两半仍各自达标且是同一线程 其余检查也都通过时照用 带调度事件的采集照旧一丢就弃
+                if (frameCaptureIssue == FrameCaptureIssue.EventsLost && !schedulerEvents
+                    && presentTidValue != 0 && presentTidValue == dominantResult)
+                {
+                    FrameCaptureIssue remaining = CaptureIssue(alive(), NativeFrameThreads.ProcessState(pid, birth), stopped, frameCoordinationTrace.Drained,
+                        frameCoordinationTrace.Error, 0, evidence2.Fault, frameCoordinationSample2.CpuMs);
+                    if (remaining == FrameCaptureIssue.None && CpuEmergencyExceeded(frameCoordinationTrace.CpuMs,
+                        CpuSince(captureThreadCpuStart, CaptureThreadCpuMs())))
+                        remaining = FrameCaptureIssue.CpuBudget;
+                    if (remaining == FrameCaptureIssue.None)
+                    {
+                        frameCaptureIssue = FrameCaptureIssue.None;
+                        frameCoordinationSample2.LossTolerated = true;
+                    }
+                }
                 if (frameCoordinationTrace.Drained)
                 {
                     evidence2.CompletePresentStreams();
@@ -1192,6 +1230,7 @@ namespace PaviseApp
                     : discoverPresenter ? "presenter confirmed; presenter-only capture"
                     : frameCoordinationSample2.WorkerTid == 0 ? "presenter confirmed; no stable worker" : "presenter and worker confirmed";
                 if (frameCoordinationSample2.UsedDxgKrnlPresent) frameCoordinationSample2.Detail += " (DxgKrnl)";
+                if (frameCoordinationSample2.LossTolerated) frameCoordinationSample2.Detail += "; lost events tolerated";
                 if (!alive()) return frameCoordinationSample2.Reject(FrameCaptureIssue.Canceled);
                 processStateResult = NativeFrameThreads.ProcessState(pid, birth);
                 if (processStateResult != 0)

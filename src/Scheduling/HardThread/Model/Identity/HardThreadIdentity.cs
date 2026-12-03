@@ -8,12 +8,11 @@ namespace PaviseApp
 
         internal readonly long Creation;
 
+        private readonly string key;
+
         internal string Key
         {
-            get
-            {
-                return Tid + ":" + Creation;
-            }
+            get { return key; }
         }
 
         internal HardThreadIdentity(int tid, long creation)
@@ -24,6 +23,7 @@ namespace PaviseApp
             }
             Tid = tid;
             Creation = creation;
+            key = tid.ToString() + ":" + creation.ToString();
         }
     }
 }

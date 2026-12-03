@@ -62,6 +62,9 @@ namespace PaviseApp
 
         public const string KeyGameLowLatency = "GameNvLowLatencyV1";
 
+        public const string KeyGameFrameGeneration = "GameIGpuFrameGenerationV1";
+        public const string KeyGameFrameMultiplier = "GameIGpuFrameMultiplierV1";
+
         public const string KeyNvDlss = "NvDlss";
 
         public const string KeyAmdAntiLag = "AmdAntiLag";
@@ -91,7 +94,7 @@ namespace PaviseApp
         public const string GroupGraphics = "cfg.group.gpu";
 
 
-        private static readonly PolicyItem[] Items = new PolicyItem[20]
+        private static readonly PolicyItem[] Items = new PolicyItem[]
         {
             new PolicyItem("PerformancePreset", PolicyValueKind.Enum, "0", "cfg.mode", "cfg.group.mode", new string[2] { "0", "1" }),
             new PolicyItem("GmSuppress", PolicyValueKind.Bool, "1", "v14.bg.master", "cfg.group.bg", null),
@@ -104,6 +107,8 @@ namespace PaviseApp
             // 0 关 1 上限 1 GB 2 上限 1.5 GB 旧版把任何非 0 值读成开
             new PolicyItem("GameNvRebarV1", PolicyValueKind.Enum, "0", "set.nvrebar", "cfg.group.gpu", new string[3] { "0", "1", "2" }),
             new PolicyItem(KeyGameLowLatency, PolicyValueKind.Bool, "0", "lib.lowlatency", "cfg.group.gpu", null),
+            new PolicyItem(KeyGameFrameGeneration, PolicyValueKind.Bool, "0", "lib.framegen", "cfg.group.gpu", null),
+            new PolicyItem(KeyGameFrameMultiplier, PolicyValueKind.Enum, "2", "lib.framegen.multiplier", "cfg.group.gpu", new[] { "2", "3", "4", "6" }),
             new PolicyItem(AntiCheatSuppressionPolicy.Key, PolicyValueKind.Bool, "0", "lib.ace", "cfg.group.bg", null),
             new PolicyItem("GmBoost", PolicyValueKind.Bool, "1", "gm.boost", "cfg.group.bg", null),
             new PolicyItem("PowerPlanOn", PolicyValueKind.Bool, "1", "plan.pick.title", "cfg.group.mempower", null),

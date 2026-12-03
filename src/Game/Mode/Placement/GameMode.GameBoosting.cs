@@ -220,7 +220,7 @@ namespace PaviseApp
             boostPass.NvRebarLarge = policySnapshot != null && policySnapshot.NvRebarLarge;
             boostPass.NvLowLatency = policySnapshot != null && policySnapshot.NvLowLatency;
             boostPass.NvDlss = ((policySnapshot != null) ? policySnapshot.NvDlssMode : nvDlssMode);
-            NvGamePlan nvGamePlan = RefreshAutomaticNvPlan(boostPass.NvMaxPerf, boostPass.NvShader, Native.OnAcPower(), boostPass.NvRebar, boostPass.NvLowLatency, boostPass.NvRebarLarge);
+            NvGamePlan nvGamePlan = RefreshAutomaticNvPlan(boostPass.NvMaxPerf, boostPass.NvShader, boostPass.NvMaxPerf && Native.OnAcPower(), boostPass.NvRebar, boostPass.NvLowLatency, boostPass.NvRebarLarge);
             boostPass.NvMaxPerf = nvGamePlan.MaxPerf;
             boostPass.RendererPid = -1;
             boostPass.RendererCreation = 0L;
@@ -507,9 +507,7 @@ namespace PaviseApp
             try
             {
                 long creation2;
-                long cpu;
-                ulong io;
-                if (!Native.QueryProcessSample(intPtr, out creation2, out cpu, out io))
+                if (!Native.TryGetProcessCreation(intPtr, out creation2))
                 {
                     return BoostTarget.Unopenable;
                 }

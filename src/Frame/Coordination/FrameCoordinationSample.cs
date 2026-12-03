@@ -28,6 +28,7 @@ namespace PaviseApp
         internal bool PresentValid;
 
         internal bool NoChangeNeeded;
+        internal int? ObservedPresentPriority, ObservedWorkerPriority;
 
         internal bool PriorityReserved;
 
@@ -74,6 +75,10 @@ namespace PaviseApp
         internal int SchedulerSwitches;
 
         internal uint LostEvents;
+        // 丢失分项和会话缓冲读数 只在有丢失时填写 供日志判断丢在写入还是送达
+        internal string LossDetail = "";
+        // 只采提交事件时 丢失后两半证据仍指向同一线程 结论照用
+        internal bool LossTolerated;
 
 #if PAVISE_SELFTEST
         internal ThreadRelationSnapshot Relation;
@@ -84,6 +89,7 @@ namespace PaviseApp
         internal int PresentStreamCount;
 
         internal bool NoPresentEvidence;
+        internal bool SparsePresentWindow;
         internal string PresentSelectionReason;
 #if PAVISE_SELFTEST
         internal string PresentFirstHalf, PresentSecondHalf, PresentSources;

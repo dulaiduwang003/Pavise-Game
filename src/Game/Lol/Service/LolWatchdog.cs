@@ -360,7 +360,7 @@ namespace PaviseApp
             int waitForGameExitValue = 0;
             int waitForGameExitValue2 = 0;
             int failures = 0;
-            long credentialGenerationStampResult = LolLcuCredentialSource.CredentialGenerationStamp(lolRoot);
+            long credentialGenerationStampResult = 0;
             DateTime dateTime2 = DateTime.MinValue;
             IntPtr handle = preparedGameHandle;
             if (initialPid <= 0 || initialCreation <= 0)
@@ -591,7 +591,7 @@ namespace PaviseApp
             int failures = 0;
             int processedCount = 0;
             bool uxRestored = false;
-            long credentialGenerationStampResult = LolLcuCredentialSource.CredentialGenerationStamp(lolRoot);
+            long credentialGenerationStampResult = 0;
             DateTime dateTime5 = DateTime.MinValue;
             while (DateTime.UtcNow < dateTime && DateTime.UtcNow < dateTime2)
             {

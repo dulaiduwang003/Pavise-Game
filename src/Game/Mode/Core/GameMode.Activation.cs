@@ -12,7 +12,7 @@ namespace PaviseApp
         private void ApplyGameTweaks(IntPtr h, int pid, BoostPass pass, bool needTweak)
         {
             if (!needTweak) return;
-            NvGamePlan plan = NvGamePlan.ForAutomatic(pass.NvMaxPerf, pass.NvShader, Native.OnAcPower(), pass.NvRebar, pass.NvLowLatency, pass.NvRebarLarge);
+            NvGamePlan plan = NvGamePlan.ForAutomatic(pass.NvMaxPerf, pass.NvShader, pass.NvMaxPerf && Native.OnAcPower(), pass.NvRebar, pass.NvLowLatency, pass.NvRebarLarge);
             string targetPath;
             lock (sync) targetPath = activeDetection == null ? pass.ActionTarget : activeDetection.RendererPath;
             NvSessionAttempt attempt = NvDriverRetry.BeginSessionAttempt(targetPath ?? pass.RendererName, pid, pass.RendererCreation, plan.AutomaticKey);
@@ -108,6 +108,7 @@ namespace PaviseApp
             {
                 ended = active;
                 active = false;
+                FrameGenerationService.Request(null, 0, 0);
                 activeGame = null;
                 firstSweep = true;
             }

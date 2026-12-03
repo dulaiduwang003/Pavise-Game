@@ -165,30 +165,25 @@ namespace PaviseApp
                     }
                 }
             }
-            ProcEntry[] enumerateResult = Enumerate();
-            if (enumerateResult == null)
+            ProcEntry[] entries = Enumerate();
+            return entries == null ? null : BuildSnapshot(entries, pathSession);
+        }
+
+        private static ProcessSnapshot BuildSnapshot(ProcEntry[] entries, int pathSession)
+        {
+            lock (cacheSync)
             {
-                return null;
-            }
-            if (pathSession >= 0)
-            {
-                ResolvePaths(enumerateResult, pathSession);
-            }
-            else
-            {
-                PruneCache(enumerateResult);
-            }
-            ProcessSnapshot result = new ProcessSnapshot(enumerateResult);
-            if (pathSession >= 0)
-            {
-                lock (cacheSync)
+                if (pathSession >= 0) ResolvePathsLocked(entries, pathSession);
+                ProcessSnapshot result = new ProcessSnapshot(entries);
+                DropDeadLocked(result.ByPid);
+                if (pathSession >= 0)
                 {
                     cachedSnapshot = result;
                     cachedSnapshotTicks = DateTime.UtcNow.Ticks;
                     cachedSnapshotSession = pathSession;
                 }
+                return result;
             }
-            return result;
         }
 
         private static ProcEntry[] Enumerate()
@@ -419,58 +414,31 @@ namespace PaviseApp
             return ptrToStringUniResult.Substring(0, ptrToStringUniResult.Length - 4);
         }
 
-        private static void ResolvePaths(ProcEntry[] entries, int pathSession)
+        private static void ResolvePathsLocked(ProcEntry[] entries, int pathSession)
         {
-            HashSet<int> hashSet = new HashSet<int>();
-            lock (cacheSync)
+            foreach (ProcEntry entry in entries)
             {
-                foreach (ProcEntry procEntry in entries)
+                if (entry.Pid <= 4 || entry.Session != pathSession) continue;
+                PathCacheEntry cached;
+                if (pathCache.TryGetValue(entry.Pid, out cached) && cached.Creation == entry.Creation)
                 {
-                    hashSet.Add(procEntry.Pid);
-                    if (procEntry.Pid <= 4 || procEntry.Session != pathSession)
-                    {
-                        continue;
-                    }
-                    PathCacheEntry value;
-                    if (pathCache.TryGetValue(procEntry.Pid, out value) && value.Creation == procEntry.Creation)
-                    {
-                        procEntry.Path = value.Path;
-                        if (value.Path != null || value.Failures >= 3 || DateTime.UtcNow.Ticks < value.NextAttempt) continue;
-                    }
-                    else value = new PathCacheEntry { Creation = procEntry.Creation };
-                    string message = (procEntry.Path = QueryPath(procEntry.Pid));
-                    if (message == null)
-                    {
-                        value.Failures++;
-                        value.NextAttempt = DateTime.UtcNow.AddSeconds(30).Ticks;
-                        pathCache[procEntry.Pid] = value;
-                        Logger.Info(Logger.Format("进程路径读取失败，进程编号={0} 创建时间={1} 尝试={2}/3", "Process path read failed pid={0} birth={1} attempt={2}/3", procEntry.Pid, procEntry.Creation, value.Failures));
-                        continue;
-                    }
-                    pathCache[procEntry.Pid] = new PathCacheEntry
-                    {
-                        Creation = procEntry.Creation,
-                        Path = message
-                    };
+                    entry.Path = cached.Path;
+                    if (cached.Path != null || cached.Failures >= 3 || DateTime.UtcNow.Ticks < cached.NextAttempt) continue;
                 }
-                DropDeadLocked(hashSet);
+                else
+                {
+                    cached = new PathCacheEntry { Creation = entry.Creation };
+                    pathCache[entry.Pid] = cached;
+                }
+                entry.Path = cached.Path = QueryPath(entry.Pid);
+                if (cached.Path != null) continue;
+                cached.Failures++;
+                cached.NextAttempt = DateTime.UtcNow.AddSeconds(30).Ticks;
+                Logger.Info(Logger.Format("进程路径读取失败，进程编号={0} 创建时间={1} 尝试={2}/3", "Process path read failed pid={0} birth={1} attempt={2}/3", entry.Pid, entry.Creation, cached.Failures));
             }
         }
 
-        private static void PruneCache(ProcEntry[] entries)
-        {
-            HashSet<int> hashSet = new HashSet<int>();
-            foreach (ProcEntry procEntry in entries)
-            {
-                hashSet.Add(procEntry.Pid);
-            }
-            lock (cacheSync)
-            {
-                DropDeadLocked(hashSet);
-            }
-        }
-
-        private static void DropDeadLocked(HashSet<int> live)
+        private static void DropDeadLocked(Dictionary<int, ProcEntry> live)
         {
             if (pathCache.Count == 0)
             {
@@ -479,7 +447,7 @@ namespace PaviseApp
             List<int> list = null;
             foreach (int key in pathCache.Keys)
             {
-                if (!live.Contains(key))
+                if (!live.ContainsKey(key))
                 {
                     if (list == null)
                     {

@@ -692,18 +692,13 @@ namespace PaviseApp
             HashSet<int> memberPids, GameProfile profile = null, GameFamilyEvidence familyEvidence = null, bool registeredOnly = false)
         {
             GameProcessSnapshot gameProcessSnapshot = identity;
-            HashSet<int> hashSet = new HashSet<int>();
-            hashSet.Add(identity.Pid);
+            HashSet<int> equalBirthPids = null;
             int processedCount = 0;
             while (gameProcessSnapshot.ParentPid > 0 && processedCount < 24)
             {
                 int parentPid = gameProcessSnapshot.ParentPid;
-                if (!hashSet.Add(parentPid))
-                {
-                    return false;
-                }
                 GameProcessSnapshot value;
-                if (!byPid.TryGetValue(parentPid, out value))
+                if (parentPid == identity.Pid || !byPid.TryGetValue(parentPid, out value))
                 {
                     return false;
                 }
@@ -711,6 +706,13 @@ namespace PaviseApp
                     || registeredOnly && (gameProcessSnapshot.Creation == value.Creation || ElectionVetoed(value.Name, value.Path)))
                 {
                     return false;
+                }
+                // 每跨到更早的创建时间都不可能回到已访问节点 只有同一时刻的父子边要记 PID 防环
+                if (gameProcessSnapshot.Creation == value.Creation)
+                {
+                    if (equalBirthPids == null) equalBirthPids = new HashSet<int>();
+                    equalBirthPids.Add(gameProcessSnapshot.Pid);
+                    if (!equalBirthPids.Add(parentPid)) return false;
                 }
                 bool member = registeredOnly ? SamePath(profile.ExecutablePath, value.Path)
                     : memberPids != null ? memberPids.Contains(parentPid) : IsDirectMember(profile, value, familyEvidence);
@@ -1261,13 +1263,12 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                NativeRect rect;
-                NativeRect rect2;
-                if (!GetWindowRect(foregroundWindow, out rect) || !RectHasArea(rect) || !TryGetScreenClientRect(foregroundWindow, out rect2))
+                NativeRect client;
+                if (!TryGetScreenClientRect(foregroundWindow, out client))
                 {
                     return false;
                 }
-                bool fullscreenLike = CaptureFullscreenEvidence(foregroundWindow, rect, rect2);
+                bool fullscreenLike = IsAutoAddFullscreenWindow(foregroundWindow, client);
                 uint pid2;
                 if (GetForegroundWindow() != foregroundWindow || GetWindowThreadProcessId(foregroundWindow, out pid2) == 0 || pid2 != pid)
                 {
@@ -1320,29 +1321,13 @@ namespace PaviseApp
             }
         }
 
-        private static bool CaptureFullscreenEvidence(IntPtr window, NativeRect rect, NativeRect client)
+        private static bool IsAutoAddFullscreenWindow(IntPtr window, NativeRect client)
         {
-            try
-            {
-                int windowLong = GetWindowLong(window, GwlStyle);
-                IntPtr intPtr = MonitorFromWindow(window, MonitorDefaultToNearest);
-                if (intPtr == IntPtr.Zero)
-                {
-                    return false;
-                }
-                MonitorInfo info = default(MonitorInfo);
-                info.Size = Marshal.SizeOf(typeof(MonitorInfo));
-                if (!GetMonitorInfo(intPtr, ref info))
-                {
-                    return false;
-                }
-                bool hasCaption = (windowLong & WsCaption) == WsCaption;
-                return IsFullscreenLikeGeometry(hasCaption, rect, client, info.Monitor, info.Work);
-            }
-            catch
-            {
-                return false;
-            }
+            IntPtr monitor = MonitorFromWindow(window, MonitorDefaultToNearest);
+            MonitorInfo info = default(MonitorInfo);
+            info.Size = Marshal.SizeOf(typeof(MonitorInfo));
+            return monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info)
+                && IsAutoAddFullscreenGeometry(client, info.Monitor);
         }
 
         private static bool TryGetScreenClientRect(IntPtr window, out NativeRect rect)
@@ -1382,29 +1367,11 @@ namespace PaviseApp
             }
         }
 
-        internal static bool IsFullscreenLikeGeometry(bool hasCaption, NativeRect windowRect, NativeRect clientRect, NativeRect monitor, NativeRect work)
+        internal static bool IsAutoAddFullscreenGeometry(NativeRect clientRect, NativeRect monitor)
         {
-            if (!RectHasArea(windowRect) || !RectHasArea(clientRect) || !RectHasArea(monitor))
-            {
-                return false;
-            }
-            if (hasCaption)
-            {
-                if (RectCoversMonitor(clientRect, monitor))
-                {
-                    return RectEdgesMatch(clientRect, monitor);
-                }
-                return false;
-            }
-            if (RectCoversMonitor(windowRect, monitor))
-            {
-                return true;
-            }
-            if (RectHasArea(work) && work.Left >= monitor.Left && work.Top >= monitor.Top && work.Right <= monitor.Right && work.Bottom <= monitor.Bottom)
-            {
-                return RectEdgesMatch(windowRect, work);
-            }
-            return false;
+            // 自动入库只认客户区铺满整块显示器 最大化窗口可能只铺到任务栏或留着标题栏
+            return RectHasArea(monitor) && clientRect.Left == monitor.Left && clientRect.Top == monitor.Top
+                && clientRect.Right == monitor.Right && clientRect.Bottom == monitor.Bottom;
         }
 
         private static bool RectHasArea(NativeRect rect)
@@ -1412,15 +1379,6 @@ namespace PaviseApp
             if (rect.Right > rect.Left)
             {
                 return rect.Bottom > rect.Top;
-            }
-            return false;
-        }
-
-        private static bool RectEdgesMatch(NativeRect rect, NativeRect bounds)
-        {
-            if (Math.Abs((long)rect.Left - (long)bounds.Left) <= 4 && Math.Abs((long)rect.Top - (long)bounds.Top) <= 4 && Math.Abs((long)rect.Right - (long)bounds.Right) <= 4)
-            {
-                return Math.Abs((long)rect.Bottom - (long)bounds.Bottom) <= 4;
             }
             return false;
         }

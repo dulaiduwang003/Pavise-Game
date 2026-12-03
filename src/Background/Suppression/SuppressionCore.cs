@@ -423,8 +423,6 @@ namespace PaviseApp
             throttleMask = CpuTopology.ThrottleMask;
             allMask = CpuTopology.AllMask;
             journalPath = statePath;
-            // 会话 0 的微软后台工作进程以 SYSTEM 运行 不开调试权限写不进也恢复不了 异常退出后的恢复同样需要
-            if (!string.IsNullOrEmpty(statePath)) Native.TryEnableDebugPrivilege();
             RemoveRetiredOrdinaryAttempts(statePath);
             LoadJournal();
         }

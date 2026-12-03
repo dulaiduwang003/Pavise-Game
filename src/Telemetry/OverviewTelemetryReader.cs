@@ -166,6 +166,8 @@ namespace PaviseApp
 
         private uint gpuBufferCapacity;
 
+        private readonly Dictionary<string, double> gpuEngineTotals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
         internal OverviewTelemetryReader() : this(OverviewGpuSamplingBudget.Shared) { }
 
         internal OverviewTelemetryReader(OverviewGpuSamplingBudget gpuBudget)
@@ -366,22 +368,23 @@ namespace PaviseApp
             uint bytes = 0u, count = 0u;
             for (int i = 0; i < 2; i++)
             {
-                // 实例数量变化后的 MORE_DATA 必须重新询问长度 不能信任不足缓冲区返回的长度
-                bytes = 0;
-                uint status = PdhGetFormattedCounterArrayW(gpuCounter, PdhDouble | PdhNoCap100, ref bytes, ref count, IntPtr.Zero);
-                if (status == PdhNoData || status == PdhNoInstance || (status == 0 && count == 0)) return null;
-                if (status != PdhMoreData) return GpuReadFailed(false, "PdhGetFormattedCounterArray.size", "0x" + status.ToString("X8"));
-                if (bytes == 0 || bytes > MaximumGpuBuffer)
-                    return GpuReadFailed(false, "PdhGetFormattedCounterArray.size", "invalid-size:" + bytes);
-                if (bytes > gpuBufferCapacity)
+                uint status;
+                // 首轮或缓冲不足时才询问长度 MORE_DATA 返回的长度不可靠 重新查询后才扩容
+                if (gpuBuffer == IntPtr.Zero || i > 0)
                 {
-                    IntPtr intPtr = Marshal.AllocHGlobal((int)bytes);
-                    if (gpuBuffer != IntPtr.Zero)
+                    bytes = count = 0;
+                    status = PdhGetFormattedCounterArrayW(gpuCounter, PdhDouble | PdhNoCap100, ref bytes, ref count, IntPtr.Zero);
+                    if (status == PdhNoData || status == PdhNoInstance || (status == 0 && count == 0)) return null;
+                    if (status != PdhMoreData) return GpuReadFailed(false, "PdhGetFormattedCounterArray.size", "0x" + status.ToString("X8"));
+                    if (bytes == 0 || bytes > MaximumGpuBuffer)
+                        return GpuReadFailed(false, "PdhGetFormattedCounterArray.size", "invalid-size:" + bytes);
+                    if (bytes > gpuBufferCapacity)
                     {
-                        Marshal.FreeHGlobal(gpuBuffer);
+                        IntPtr buffer = Marshal.AllocHGlobal((int)bytes);
+                        if (gpuBuffer != IntPtr.Zero) Marshal.FreeHGlobal(gpuBuffer);
+                        gpuBuffer = buffer;
+                        gpuBufferCapacity = bytes;
                     }
-                    gpuBuffer = intPtr;
-                    gpuBufferCapacity = bytes;
                 }
                 bytes = gpuBufferCapacity;
                 status = PdhGetFormattedCounterArrayW(gpuCounter, PdhDouble | PdhNoCap100, ref bytes, ref count, gpuBuffer);
@@ -393,19 +396,19 @@ namespace PaviseApp
                 // 成功返回的 bytes 是本轮实际使用长度 不能把复用缓冲区的旧尾区当作有效数组
                 if (bytes == 0 || bytes > gpuBufferCapacity || (ulong)(count * sizeOfResult) > bytes)
                     return GpuReadFailed(false, "PdhGetFormattedCounterArray.read", "invalid-layout:bytes=" + bytes + ",count=" + count);
-                List<KeyValuePair<string, double>> list = new List<KeyValuePair<string, double>>((int)count);
+                gpuEngineTotals.Clear();
+                double? value = null;
                 uint failedStatus = 0;
                 for (uint iterationIndex = 0u; iterationIndex < count; iterationIndex++)
                 {
                     PdhValueItem pdhValueItem = (PdhValueItem)Marshal.PtrToStructure(new IntPtr(gpuBuffer.ToInt64() + iterationIndex * sizeOfResult), typeof(PdhValueItem));
                     if (pdhValueItem.Value.Status <= 1 && pdhValueItem.Name != IntPtr.Zero)
                     {
-                        list.Add(new KeyValuePair<string, double>(Marshal.PtrToStringUni(pdhValueItem.Name), pdhValueItem.Value.Value));
+                        value = AccumulateGpuInstance(Marshal.PtrToStringUni(pdhValueItem.Name), pdhValueItem.Value.Value, value);
                     }
                     else if (pdhValueItem.Value.Status > 1 && pdhValueItem.Value.Status != PdhNoData && pdhValueItem.Value.Status != PdhNoInstance)
                         failedStatus = pdhValueItem.Value.Status;
                 }
-                double? value = AggregateGpu3D(list);
                 // 单个退出或坏实例不影响其他健康实例 整批没有可用数据时才计一次真实状态失败
                 if (!value.HasValue && failedStatus != 0)
                     return GpuReadFailed(false, "PdhGetFormattedCounterArray.CStatus", "0x" + failedStatus.ToString("X8"));
@@ -414,34 +417,15 @@ namespace PaviseApp
             return null;
         }
 
-        internal static double? AggregateGpu3D(IEnumerable<KeyValuePair<string, double>> values)
+        private double? AccumulateGpuInstance(string instance, double usage, double? peak)
         {
-            if (values == null)
-            {
-                return null;
-            }
-            Dictionary<string, double> dictionary = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            foreach (KeyValuePair<string, double> value2 in values)
-            {
-                string gpuEngineKeyResult = GpuEngineKey(value2.Key);
-                if (gpuEngineKeyResult != null && !double.IsNaN(value2.Value) && !double.IsInfinity(value2.Value) && !(value2.Value < 0.0))
-                {
-                    double value;
-                    dictionary.TryGetValue(gpuEngineKeyResult, out value);
-                    dictionary[gpuEngineKeyResult] = Math.Min(100.0, value + Math.Min(100.0, value2.Value));
-                }
-            }
-            if (dictionary.Count == 0)
-            {
-                return null;
-            }
-            double aggregateGpu3DResult = 0.0;
-            foreach (double value3 in dictionary.Values)
-            {
-                double maximumGpuPercent = value3;
-                aggregateGpu3DResult = Math.Max(aggregateGpu3DResult, maximumGpuPercent);
-            }
-            return aggregateGpu3DResult;
+            string engine = GpuEngineKey(instance);
+            if (engine == null || double.IsNaN(usage) || double.IsInfinity(usage) || usage < 0) return peak;
+            double previous;
+            gpuEngineTotals.TryGetValue(engine, out previous);
+            double total = Math.Min(100.0, previous + Math.Min(100.0, usage));
+            gpuEngineTotals[engine] = total;
+            return Math.Max(peak.GetValueOrDefault(), total);
         }
 
         internal static string GpuEngineKey(string instance)

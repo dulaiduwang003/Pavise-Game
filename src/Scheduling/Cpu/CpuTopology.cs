@@ -43,6 +43,7 @@ namespace PaviseApp
         private static readonly List<int> physicalCoreRanks = new List<int>();
 
         private static List<ulong> parsedCoreMasks;
+        private static volatile bool physicalCoreSourcesAgree;
 
         internal static bool CoreTypesConfirmed;
         internal static string CoreTypeDetail = "core-class-unavailable";
@@ -118,7 +119,12 @@ namespace PaviseApp
 
         public static bool TopologySourcesAgree
         {
-            get { return CpuCoreClassification.SamePhysicalCores(parsedCoreMasks.ToArray(), physicalCoreMasks.ToArray()); }
+            get { return physicalCoreSourcesAgree; }
+        }
+
+        internal static void RefreshPhysicalCoreAgreement()
+        {
+            physicalCoreSourcesAgree = CpuCoreClassification.SamePhysicalCores(parsedCoreMasks.ToArray(), physicalCoreMasks.ToArray());
         }
 
         public static string TopologySourceCounts
@@ -218,6 +224,9 @@ namespace PaviseApp
 
         public static ulong[] PhysicalCoreMasks()
         {
+#if PAVISE_SELFTEST
+            lock (physicalCoreMasks)
+#endif
             return physicalCoreMasks.ToArray();
         }
 
@@ -403,6 +412,7 @@ namespace PaviseApp
                         physicalCoreRanks.Add(coreRanks[core.Key]);
                     }
                 }
+                RefreshPhysicalCoreAgreement();
                 ResolveCoreTypes(evidence.Classes);
                 // 类别校正后重新计算默认值 再推导 CPU Set 池
                 DeriveMasks();
@@ -896,6 +906,7 @@ namespace PaviseApp
             }
             catch
             {
+                RefreshPhysicalCoreAgreement();
             }
             ValidateMasks();
         }
@@ -1158,11 +1169,15 @@ namespace PaviseApp
             ulong perf, ulong eff, ulong bigL3, ulong smallL3, bool hybrid, bool asym)
         {
             AllMask = all;
-            physicalCoreMasks.Clear();
-            if (cores != null) physicalCoreMasks.AddRange(cores);
+            lock (physicalCoreMasks)
+            {
+                physicalCoreMasks.Clear();
+                if (cores != null) physicalCoreMasks.AddRange(cores);
+                parsedCoreMasks = new List<ulong>(physicalCoreMasks);
+                RefreshPhysicalCoreAgreement();
+            }
             // 注入的拓扑没有调度评级 清空本机评级 选核按没有评级处理
             physicalCoreRanks.Clear();
-            parsedCoreMasks = new List<ulong>(cores ?? new ulong[0]);
             AllMaskReconciled = false;
             processorDieDomains = new List<ulong>(dies ?? new ulong[0]);
             PerfMask = perf; EffMask = eff;

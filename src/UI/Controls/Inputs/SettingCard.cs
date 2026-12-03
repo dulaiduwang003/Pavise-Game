@@ -22,6 +22,7 @@ namespace PaviseApp
         private bool pressed;
 
         private Motion cardHover;
+        private UiClock.VisibleFrame frames;
 
         public Color ValueColor = Theme.Dim;
 
@@ -247,12 +248,12 @@ namespace PaviseApp
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            UiClock.Frame += OnFrame;
+            frames = new UiClock.VisibleFrame(this, OnFrame);
         }
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
-            UiClock.Frame -= OnFrame;
+            if (frames != null) { frames.Dispose(); frames = null; }
             base.OnHandleDestroyed(e);
         }
 
@@ -268,6 +269,7 @@ namespace PaviseApp
 
         public void Flash()
         {
+            if (frames == null || !frames.Active) return;
             cardHover.Set(1f);
             cardHover.To(0f);
             UiClock.Wake();

@@ -27,7 +27,7 @@ namespace PaviseApp
             {
                 Speed = 0.25f;
             }
-            if (UiClock.Frozen)
+            if (UiClock.SnapToTargets)
             {
                 if (Value == Target)
                 {

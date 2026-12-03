@@ -63,9 +63,7 @@ namespace PaviseApp
 
         private static readonly Dictionary<string, string> normalizedPaths = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        private static readonly Dictionary<string, string> libraryRootByPath = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        private static string[] libraryRootMemoRoots = new string[0];
+        private static LibraryRootLookup libraryRootLookup;
 
         // 系统文件夹位置几乎不变 每次判断游戏目录是否安全都重新查 12 个文件夹太贵 隔一阵刷新一次
         private const long UnsafeRootRefreshMs = 30000;
@@ -394,6 +392,7 @@ namespace PaviseApp
             HashSet<int> hashSet3 = new HashSet<int>();
             if (!exactExecutablesOnly && familyEvidence != null)
                 hashSet3.UnionWith(familyEvidence.MatchingProcesses(configured, snapshot, selfPid, ownerSession, forceFamilyProtection, index == null ? null : index.Entries));
+            LibraryRootLookup rootLookup = list.Count == 0 ? null : LookupForRoots(list);
             ProcEntry[] entries = index == null ? snapshot.Entries : index.Entries;
             foreach (ProcEntry procEntry in entries)
             {
@@ -401,7 +400,7 @@ namespace PaviseApp
                 {
                     continue;
                 }
-                if ((!string.IsNullOrEmpty(procEntry.Path) && (hashSet2.Contains(index == null ? NormalizedPath(procEntry.Path) : index.ImagePath(procEntry.Path)) || (list.Count > 0 && LibraryRootMemo(procEntry.Path, list) != null)))
+                if ((!string.IsNullOrEmpty(procEntry.Path) && (hashSet2.Contains(index == null ? NormalizedPath(procEntry.Path) : index.ImagePath(procEntry.Path)) || (rootLookup != null && rootLookup.Contains(procEntry.Path))))
                     || (legacyGameNames.Count > 0 && legacyGameNames.Contains(WhitelistRule.NormalizeName(procEntry.Name))))
                 {
                     hashSet3.Add(procEntry.Pid);
@@ -446,22 +445,35 @@ namespace PaviseApp
             return result;
         }
 
-        // 和 LibraryRootOf 结果相同 游戏目录列表和上次不同时先清空记录
-        private static string LibraryRootMemo(string path, List<string> roots)
+        // 一轮扫描只比对一次目录列表 并行扫描中途切换游戏目录 也各用自己的缓存完成本轮
+        private static LibraryRootLookup LookupForRoots(List<string> roots)
         {
             lock (pathMemoSync)
             {
-                if (!SameRoots(libraryRootMemoRoots, roots))
+                if (libraryRootLookup == null || !SameRoots(libraryRootLookup.Roots, roots))
+                    libraryRootLookup = new LibraryRootLookup(roots);
+                return libraryRootLookup;
+            }
+        }
+
+        private sealed class LibraryRootLookup
+        {
+            internal readonly string[] Roots;
+            private readonly Dictionary<string, bool> matches = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+            internal LibraryRootLookup(List<string> roots) { Roots = roots.ToArray(); }
+
+            internal bool Contains(string path)
+            {
+                lock (matches)
                 {
-                    libraryRootByPath.Clear();
-                    libraryRootMemoRoots = roots.ToArray();
+                    bool match;
+                    if (matches.TryGetValue(path, out match)) return match;
+                    match = LibraryRootOf(path, Roots) != null;
+                    if (matches.Count >= PathMemoCap) matches.Clear();
+                    matches.Add(path, match);
+                    return match;
                 }
-                string root;
-                if (libraryRootByPath.TryGetValue(path, out root)) return root.Length == 0 ? null : root;
-                root = LibraryRootOf(path, roots);
-                if (libraryRootByPath.Count >= PathMemoCap) libraryRootByPath.Clear();
-                libraryRootByPath[path] = root ?? "";
-                return root;
             }
         }
 

@@ -13,7 +13,7 @@ namespace PaviseApp
         [ThreadStatic] private static SuccessLogBatch current;
         private readonly SuccessLogBatch parent;
         private readonly string context;
-        private readonly List<Group> groups = new List<Group>();
+        private List<Group> groups;
         private bool disposed;
 
         private SuccessLogBatch(string phase)
@@ -46,14 +46,20 @@ namespace PaviseApp
             private readonly string context;
             private readonly List<string> targets = new List<string>();
             private readonly HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            private readonly int headerBytesWithoutCount;
+            private int targetBytes;
             private DateTime first, last;
             internal Group(string context, string action, string detail)
-            { this.context = context; Action = action; Detail = detail; }
+            {
+                this.context = context; Action = action; Detail = detail;
+                // 时间戳是定宽 ASCII 字节长度只随数量和目标变化
+                headerBytesWithoutCount = Encoding.UTF8.GetByteCount(Header(""));
+            }
 
-            private string Header(int count)
+            private string Header(string count)
             {
                 return "SUPPRESSION success phase=" + context + " action=" + Action
-                    + " count=" + count.ToString(CultureInfo.InvariantCulture)
+                    + " count=" + count
                     + " time=" + first.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
                     + ".." + last.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)
                     + (string.IsNullOrEmpty(Detail) ? "" : " detail=" + Detail) + " targets=";
@@ -61,13 +67,18 @@ namespace PaviseApp
 
             internal void Add(string target)
             {
-                if (targets.Count == 0) first = DateTime.Now;
                 last = DateTime.Now;
                 if (seen.Contains(target)) return;
-                string prospective = Header(targets.Count + 1) + string.Join(";", targets.ToArray())
-                    + (targets.Count == 0 ? "" : ";") + target;
-                if (targets.Count >= MaximumTargets || Encoding.UTF8.GetByteCount(prospective) > MaximumMessageBytes)
-                { Flush(); first = last = DateTime.Now; }
+                int bytes = Encoding.UTF8.GetByteCount(target);
+                if (targets.Count != 0)
+                {
+                    int countWidth = (targets.Count + 1).ToString(CultureInfo.InvariantCulture).Length;
+                    if ((long)headerBytesWithoutCount + countWidth + targetBytes + 1 + bytes > MaximumMessageBytes)
+                        Flush();
+                }
+                if (targets.Count == 0) first = last;
+                else targetBytes++; // Semicolon between targets.
+                targetBytes += bytes;
                 targets.Add(target); seen.Add(target);
                 if (targets.Count >= MaximumTargets) Flush();
             }
@@ -75,24 +86,30 @@ namespace PaviseApp
             internal void Flush()
             {
                 if (targets.Count == 0) return;
-                string message = Header(targets.Count) + string.Join(";", targets.ToArray());
-                targets.Clear(); seen.Clear();
+                string message = Header(targets.Count.ToString(CultureInfo.InvariantCulture)) + string.Join(";", targets);
+                targets.Clear(); seen.Clear(); targetBytes = 0;
                 Write(message);
             }
         }
 
         private void Add(string action, string target, string detail)
         {
-            Group group = groups.Find(item => item.Action == action && item.Detail == detail);
-            if (group == null)
+            if (groups == null) groups = new List<Group>();
+            foreach (Group existing in groups)
             {
-                if (groups.Count == MaximumGroups) { groups[0].Flush(); groups.RemoveAt(0); }
-                group = new Group(context, action, detail); groups.Add(group);
+                if (existing.Action == action && existing.Detail == detail)
+                {
+                    existing.Add(target);
+                    return;
+                }
             }
+            if (groups.Count == MaximumGroups) { groups[0].Flush(); groups.RemoveAt(0); }
+            Group group = new Group(context, action, detail);
+            groups.Add(group);
             group.Add(target);
         }
 
-        private void Flush() { foreach (Group group in groups) group.Flush(); }
+        private void Flush() { if (groups != null) foreach (Group group in groups) group.Flush(); }
 
         private static void Write(string message)
         {

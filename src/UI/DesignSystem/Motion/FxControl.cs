@@ -42,6 +42,8 @@ namespace PaviseApp
         private bool busy;
 
         private float busyPhase;
+        private UiClock.VisibleFrame frames;
+        protected bool FrameActive { get { return frames != null && frames.Active; } }
 
         protected Color ParentBg
         {
@@ -81,7 +83,7 @@ namespace PaviseApp
                     busyPhase = 0f;
                     pressed = false;
                     press.To(0f);
-                    if (value)
+                    if (value && FrameActive)
                     {
                         UiClock.Wake();
                     }
@@ -150,12 +152,12 @@ namespace PaviseApp
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            UiClock.Frame += OnFrame;
+            frames = new UiClock.VisibleFrame(this, OnFrame);
         }
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
-            UiClock.Frame -= OnFrame;
+            if (frames != null) { frames.Dispose(); frames = null; }
             base.OnHandleDestroyed(e);
         }
 

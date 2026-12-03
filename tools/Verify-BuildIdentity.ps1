@@ -176,6 +176,21 @@ foreach ($identityResource in $identityAssembly.GetManifestResourceNames()) {
     if ($identityResource -like 'Pavise.Native.*') { throw ('Retired native monitoring payload is embedded: ' + $identityResource) }
     if ($identityResource -match 'PresentMon|PawnIO') { throw ('Retired collector or driver payload is embedded: ' + $identityResource) }
 }
+$identityFrameStream = $identityAssembly.GetManifestResourceStream('Pavise.FrameGeneration.Helper.exe')
+if ($null -eq $identityFrameStream) { throw 'The embedded frame-generation executable is missing.' }
+$identityFrameReader = New-Object IO.BinaryReader($identityFrameStream)
+try {
+    if ($identityFrameStream.Length -lt 64 -or $identityFrameReader.ReadUInt16() -ne 0x5A4D) { throw 'Invalid embedded frame-generation executable.' }
+    $identityFrameStream.Position = 0x3c
+    $identityFrameHeader = $identityFrameReader.ReadUInt32()
+    if ($identityFrameHeader -gt $identityFrameStream.Length - 26) { throw 'Invalid embedded frame-generation PE header.' }
+    $identityFrameStream.Position = $identityFrameHeader
+    if ($identityFrameReader.ReadUInt32() -ne 0x4550 -or $identityFrameReader.ReadUInt16() -ne 0x8664) {
+        throw 'The embedded frame-generation executable must be a native x64 PE.'
+    }
+    $identityFrameStream.Position = $identityFrameHeader + 24
+    if ($identityFrameReader.ReadUInt16() -ne 0x20b) { throw 'The embedded frame-generation executable must use PE32+.' }
+} finally { $identityFrameReader.Dispose() }
 foreach ($identityType in $identityAssembly.GetTypes()) {
     if ($identityType.Namespace -eq 'PaviseApp' -and $identityType.Name -match '^(Monitoring|PerformanceMonitoring|Rtss|GameRunReport|GameReport)') {
         throw ('Retired monitoring/report type is compiled: ' + $identityType.FullName)

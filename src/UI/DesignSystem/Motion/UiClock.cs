@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows.Forms;
 
@@ -29,6 +30,8 @@ namespace PaviseApp
         private static bool frozen;
 
         private static bool settling;
+        private static bool restoringControl;
+        internal static bool SnapToTargets { get { return frozen || restoringControl; } }
 
         private static readonly Stopwatch frameWatch = new Stopwatch();
 
@@ -125,6 +128,91 @@ namespace PaviseApp
         }
 
         public static event EventHandler Frame;
+
+        internal sealed class VisibleFrame : IDisposable
+        {
+            private readonly Control control;
+            private readonly EventHandler listener;
+            private readonly List<Control> ancestors = new List<Control>();
+            private Form window;
+            private bool subscribed;
+            private bool disposed;
+
+            internal bool Active { get { return subscribed; } }
+
+            internal VisibleFrame(Control control, EventHandler listener)
+            {
+                this.control = control;
+                this.listener = listener;
+                control.ParentChanged += Rebind;
+                control.VisibleChanged += Sync;
+                Rebind(null, EventArgs.Empty);
+            }
+
+            private void Rebind(object sender, EventArgs e)
+            {
+                if (disposed) return;
+                UnwatchAncestors();
+                // WinForms 隐藏容器时不会给所有子孙控件发 VisibleChanged
+                for (Control parent = control.Parent; parent != null; parent = parent.Parent)
+                {
+                    ancestors.Add(parent);
+                    parent.ParentChanged += Rebind;
+                    parent.VisibleChanged += Sync;
+                }
+                window = control.FindForm();
+                if (window != null) window.Resize += Sync;
+                Sync(null, EventArgs.Empty);
+            }
+
+            private void Sync(object sender, EventArgs e)
+            {
+                if (disposed) return;
+                bool visible = window != null && !control.Disposing && control.IsHandleCreated
+                    && control.Visible && window.WindowState != FormWindowState.Minimized;
+                if (subscribed == visible) return;
+                subscribed = visible;
+                if (!visible) { RemoveListener(); return; }
+                Frame += listener;
+                // 显示时直接同步隐藏期间收到的新目标 不补跑动画帧
+                bool previous = restoringControl;
+                restoringControl = true;
+                try { listener(null, EventArgs.Empty); }
+                finally { restoringControl = previous; }
+            }
+
+            private void UnwatchAncestors()
+            {
+                foreach (Control ancestor in ancestors)
+                {
+                    ancestor.ParentChanged -= Rebind;
+                    ancestor.VisibleChanged -= Sync;
+                }
+                ancestors.Clear();
+                if (window != null) window.Resize -= Sync;
+                window = null;
+            }
+
+            public void Dispose()
+            {
+                disposed = true;
+                control.ParentChanged -= Rebind;
+                control.VisibleChanged -= Sync;
+                UnwatchAncestors();
+                if (subscribed) RemoveListener();
+                subscribed = false;
+            }
+
+            private void RemoveListener()
+            {
+                Frame -= listener;
+                if (Frame == null && timer != null)
+                {
+                    framesLeft = 0;
+                    StopFrames();
+                }
+            }
+        }
 
         public static event EventHandler SlowFrame;
 

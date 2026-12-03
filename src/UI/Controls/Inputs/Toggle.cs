@@ -77,7 +77,7 @@ namespace PaviseApp
                 {
                     isOn = value;
                     colorBlend.To(value ? 1f : 0f);
-                    UiClock.Wake();
+                    if (FrameActive) UiClock.Wake();
                     Invalidate();
                     NotifyStateChange();
                     if (this.CheckedChanged != null)

@@ -50,7 +50,7 @@ Na Biblioteca, o **Ajuste avançado** oferece a supressão do anti-cheat ACE por
 
 Os dois modos identificam a thread de renderização com amostragem leve dos eventos de apresentação de quadros. O modo Núcleo duplo automático dá prioridade aos núcleos de desempenho e depois aos preferidos pelo Windows (nos processadores X3D, ao grupo com mais cache L3). Em caso de empate, evita a CPU 0 e escolhe os núcleos de menor número, dois no total.
 
-Cada etapa de uma sessão de jogo gerenciada permite até duas coletas de cerca de 1,6 segundo. Se a sessão de coleta falhar ao iniciar antes de registrar qualquer evento, o Pavise tenta novamente até três vezes, aguardando 30, 60 e 120 segundos entre as tentativas, sem usar o limite de coletas. Alternar para fora da janela do jogo, sair da partida ou desativar a afinidade cancela as novas tentativas pendentes.
+Cada coleta dura cerca de 1,6 segundo. Se a primeira coleta no início da partida registrar quadros de uma única fonte em quantidade insuficiente para identificar a thread de renderização, o Pavise tenta novamente após 5 segundos. Se essa tentativa ou outra tentativa de identificação falhar, as próximas ocorrem a cada 30 segundos. A coleta só acontece com o jogo em primeiro plano. Sair da janela interrompe a coleta sem contar como falha. Se as sessões de coleta do sistema estiverem ocupadas, o Pavise aguarda uma vaga. Sair da partida ou desativar a afinidade cancela as tentativas pendentes.
 
 As configurações valem na próxima partida. Desativar a opção ou sair do jogo restaura os ajustes. As configurações salvas como Automático ou Coordenação multicore são tratadas como desativadas.
 

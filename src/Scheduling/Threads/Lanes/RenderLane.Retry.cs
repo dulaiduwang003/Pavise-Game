@@ -15,6 +15,9 @@ namespace PaviseApp
             internal string Key { get { return Session + "|" + Pid + "|" + Birth + "|" + Configuration + "|" + Exited; } }
         }
         private static long automaticSession;
+        private static int lastConfiguredPid;
+        private static long lastConfiguredBirth;
+        private static string lastConfiguration;
         private static readonly Dictionary<string, string> configurations = new Dictionary<string, string>(StringComparer.Ordinal);
         private static readonly Dictionary<int, string> workerPhases = new Dictionary<int, string>();
         private static readonly HashSet<string> stoppedPhases = new HashSet<string>(StringComparer.Ordinal);
@@ -25,15 +28,23 @@ namespace PaviseApp
         { string value; return configurations.TryGetValue(TargetKey(pid, created), out value) ? value : "render-lane"; }
         private static string LanePhase(int pid, long created)
         { return automaticSession + "|" + TargetKey(pid, created) + "|" + ConfigurationFor(pid, created); }
+        private static bool PhaseStopped(int pid, long created)
+        { return stoppedPhases.Count != 0 && stoppedPhases.Contains(LanePhase(pid, created)); }
         internal static void SyncAutomaticPhase(long gameSerial, int pid, long created, string materialConfig)
         {
             lock (sync)
             {
                 if (gameSerial < automaticSession) return;
+                string configuration = materialConfig ?? "render-lane";
+                if (gameSerial == automaticSession && pid == lastConfiguredPid && created == lastConfiguredBirth
+                    && configuration == lastConfiguration) return;
                 if (gameSerial > automaticSession && recoveryOwner != null) recoveryOwner.Session = gameSerial;
                 if (gameSerial > automaticSession) PruneHistoryLocked(TargetKey(pid, created));
                 automaticSession = gameSerial;
-                if (pid > 0 && created > 0) configurations[TargetKey(pid, created)] = materialConfig ?? "render-lane";
+                if (pid > 0 && created > 0) configurations[TargetKey(pid, created)] = configuration;
+                lastConfiguredPid = pid;
+                lastConfiguredBirth = created;
+                lastConfiguration = configuration;
             }
         }
         // 阶段键都带局号和进程 换局后旧条目不会再命中 只留新目标和仍待恢复的那一项

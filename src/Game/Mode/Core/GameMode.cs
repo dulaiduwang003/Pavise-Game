@@ -677,6 +677,7 @@ namespace PaviseApp
                         RevokeCriticalThreadIntent("Enabled");
                         if (!value)
                         {
+                            FrameGenerationService.Request(null, 0, 0);
                             ModeLockGame.RememberLocked(activeDetection);
                         }
                         Interlocked.Increment(ref optionalServiceGeneration);

@@ -89,6 +89,7 @@ namespace PaviseApp
             }
             profiles.Clear();
             profiles.AddRange(next);
+            detectionProfiles = null;
             PublishGameProcessNames();
             autoAddIgnore.Clear();
             autoAddIgnore.UnionWith(nextIgnore);
@@ -419,6 +420,7 @@ namespace PaviseApp
             }
             if (clearProfileOverridesResult > 0)
             {
+                SyncFrameGeneration();
                 NotifyOverridePolicyChanged("GameDisableFullscreenOptimizationsV1", false);
                 NotifyOverridePolicyChanged(PolicyCatalog.KeyGameControlFlowGuard, false);
                 NotifyOverridePolicyChanged("GameNvRebarV1", false);
@@ -516,6 +518,7 @@ namespace PaviseApp
             ExeLaunchSettings.Sync(true, -1L);
             RequestFullGameDetection();
             RequestPolicyApply("RemoveProfile");
+            SyncFrameGeneration();
             RaiseLibraryChanged();
         }
         private bool SaveWhite(IList<WhitelistRule> rules)
@@ -554,13 +557,21 @@ namespace PaviseApp
         {
             lock (sync)
             {
-                List<GameProfile> list = new List<GameProfile>();
-                foreach (GameProfile profile in profiles)
-                {
-                    list.Add(profile.Clone());
-                }
-                return list;
+                return CloneProfilesLocked();
             }
+        }
+        private List<GameProfile> CloneProfilesLocked()
+        {
+            var copy = new List<GameProfile>(profiles.Count);
+            foreach (GameProfile profile in profiles) copy.Add(profile.Clone());
+            return copy;
+        }
+
+        // 只供识别循环读取 档案写入都在 sync 下提交 读者可以继续用手上的旧副本
+        private List<GameProfile> detectionProfiles;
+        private List<GameProfile> DetectionProfilesLocked()
+        {
+            return detectionProfiles ?? (detectionProfiles = CloneProfilesLocked());
         }
         private bool SaveProfilesLocked()
         {
@@ -580,6 +591,7 @@ namespace PaviseApp
             }
             if (profileStore.Save(next, () => !stopping && (canCommit == null || canCommit())))
             {
+                detectionProfiles = null;
                 return true;
             }
             persistenceFailed = !profileStore.SaveCanceled && (profileStore.RetryableSaveFailure || profileStore.SaveFailed);
@@ -588,6 +600,7 @@ namespace PaviseApp
         }
         private void SignalProfileStoreSaveFailure(bool retryableProfileSave = false)
         {
+            if (ProfileStoreSaveFailed) FrameGenerationService.Request(null, 0, 0);
             if (((retryableProfileSave || profileStore.SaveCanceled) && !profileStore.SaveFailed) || Interlocked.Exchange(ref profileSaveFailureSignaled, 1) != 0)
             {
                 return;

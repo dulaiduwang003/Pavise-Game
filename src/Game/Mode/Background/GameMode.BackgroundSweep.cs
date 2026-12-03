@@ -132,8 +132,6 @@ namespace PaviseApp
             HashSet<int> rendererDescendants = FamilyBoundary.CollectRendererDescendants(all, rendererPid, rendererCreation, selfPid, selfSession, rendererDescendantBirths);
             bool governanceEnabled = effectivePolicy.SuppressBackground;
             Dictionary<int, string> focusMembers = governanceEnabled ? FocusProgramMembers(whitelist) : null;
-            Dictionary<int, string> microsoftWorkers = CollectMicrosoftWorkers(all, whitelist);
-            if (focusMembers != null) AddMicrosoftFocusMembers(focusMembers, microsoftWorkers, all);
             if (!RunBackgroundPolicy(epoch, () => core.SetFocusedResourceJobs(governanceEnabled, focusMembers))) return;
             HashSet<int> userFacingFamily = (wideScope ? EmptyPidSet : CollectUserFacingFamily(foregroundPid, whitelist, (!protectGameFamily) ? rendererPid : 0));
             if (!protectGameFamily)
@@ -171,7 +169,7 @@ namespace PaviseApp
                     SuppressionLevel suppressionLevel;
 
                     nm = ((processInfo != null) ? processInfo.Name : procEntry.Name);
-                    if (whitelist.RuntimeProtected.Contains(pid))
+                    if (whitelist.RuntimeProtected.Contains(pid) || FrameGenerationService.OwnsProcess(pid))
                     {
                         restoreProtectedInheritance = true;
                         BackgroundReleaseState backgroundReleaseState = core.ReleaseBackgroundForRenderer(pid, procEntry.Creation, nm);
@@ -208,10 +206,7 @@ namespace PaviseApp
                     {
                         sameSession = selfSession >= 0 && procEntry.Session == selfSession;
                     }
-                    // 名单里的微软后台工作进程不论会话和目录都按普通后台治理 其余会话的进程照旧不碰
-                    string microsoftWorkerPath;
-                    bool microsoftWorker = microsoftWorkers.TryGetValue(pid, out microsoftWorkerPath);
-                    if (!sameSession && !microsoftWorker)
+                    if (!sameSession)
                     {
                         ReleaseBackgroundExemption(pid, nm, null);
                         continue;
@@ -269,7 +264,7 @@ namespace PaviseApp
                         }
                         continue;
                     }
-                    string imagePath = ((processInfo != null) ? processInfo.Path : null) ?? (microsoftWorker ? microsoftWorkerPath : null);
+                    string imagePath = ((processInfo != null) ? processInfo.Path : null);
                     creation = ((processInfo != null) ? processInfo.Creation : 0);
                     cpu = ((processInfo != null) ? processInfo.Cpu : 0);
                     if (processInfo == null)
@@ -321,7 +316,7 @@ namespace PaviseApp
                     }
                     bool gameAncestor = !focused && protectRendererAncestors && rendererAncestors.Contains(pid) && !governedLauncher;
                     if (!FamilyBoundary.BasicBackgroundEligible(pid, selfPid, nm, imagePath, selfSession, selfSession, foregroundPid,
-                        userFacingFamily.Contains(pid) && !governedLauncher, microsoftWorker ? null : windowsPrefix, gameAncestor, libraryRoot,
+                        userFacingFamily.Contains(pid) && !governedLauncher, windowsPrefix, gameAncestor, libraryRoot,
                         wideScope || focused, protectGameFamily, creation, platformRemoved, preserveOnForeground || focused))
                     {
                         restoreProtectedInheritance = true;
@@ -556,35 +551,6 @@ namespace PaviseApp
             string image = WhitelistRule.NormalizeImagePath(imagePath);
             return image.Length > 0 && image.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) < 0
                 && image.IndexOf("\\XboxGames\\", StringComparison.OrdinalIgnoreCase) < 0;
-        }
-
-        // 名单里的微软后台工作进程 键为进程编号 值为核对过的映像路径
-        private Dictionary<int, string> CollectMicrosoftWorkers(ProcessSnapshot all, WhitelistEvaluation whitelist)
-        {
-            var workers = new Dictionary<int, string>();
-            foreach (ProcEntry entry in all.Entries)
-            {
-                if (entry.Pid <= 4 || entry.Pid == selfPid || !MicrosoftBackgroundCatalog.Known(entry.Name)) continue;
-                WhitelistProcessInfo info;
-                whitelist.Processes.TryGetValue(entry.Pid, out info);
-                string path;
-                if (MicrosoftBackgroundCatalog.Matches(entry.Pid, entry.Name, ((info != null) ? info.Path : null) ?? entry.Path, windowsPrefix, out path))
-                    workers[entry.Pid] = path;
-            }
-            return workers;
-        }
-
-        // 名单成员直接按重点压制处理 用户自己加的重点压制规则优先
-        private static void AddMicrosoftFocusMembers(Dictionary<int, string> focusMembers, Dictionary<int, string> workers, ProcessSnapshot all)
-        {
-            if (workers.Count == 0) return;
-            foreach (ProcEntry entry in all.Entries)
-            {
-                string path;
-                if (!workers.TryGetValue(entry.Pid, out path) || focusMembers.ContainsKey(entry.Pid) || !MicrosoftBackgroundCatalog.Focused(entry.Name)) continue;
-                string key = BackgroundFocusItem.Identity(entry.Name, path);
-                if (key != null) focusMembers[entry.Pid] = key;
-            }
         }
 
         private HashSet<int> CollectUserFacingFamily(int foregroundPid, WhitelistEvaluation whitelist, int excludeRootPid)

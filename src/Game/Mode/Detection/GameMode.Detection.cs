@@ -154,9 +154,7 @@ namespace PaviseApp
         private bool VerifyRendererIdentity(IntPtr h, int pid, BoostPass pass, out long currentCreation)
         {
             string actualName = Native.ImageName(h);
-            long cpu;
-            ulong io;
-            if (!Native.QueryProcessSample(h, out currentCreation, out cpu, out io))
+            if (!Native.TryGetProcessCreation(h, out currentCreation))
             {
                 Logger.RepeatedInfo("boost-identity", Logger.Format("{0}{1} 进程编号 {2}{3}", "{0}{1} pid {2}{3}", Lang.T("log.gamemodeboost.5"), pass.RendererName, pid, Lang.T("log.gamemodeboost.6")));
                 return false;
@@ -953,11 +951,7 @@ namespace PaviseApp
             List<GameProfile> list;
             lock (sync)
             {
-                list = new List<GameProfile>();
-                foreach (GameProfile profile in profiles)
-                {
-                    list.Add(profile.Clone());
-                }
+                list = DetectionProfilesLocked();
                 CaptureGameFamily(all, list);
             }
             ObserveRendererForegroundChange();

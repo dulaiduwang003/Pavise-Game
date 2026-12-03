@@ -46,6 +46,8 @@ namespace PaviseApp
         private static volatile int state;
 
         private static IFrameThreads platform = new NativeFrameThreads();
+        private static string verifiedLeaseJournal;
+        private static List<FrameThreadReceipt> verifiedLeaseRows;
 
         [ThreadStatic]
         private static string applyExecutionFailure;
@@ -61,6 +63,7 @@ namespace PaviseApp
         private static readonly Dictionary<int, FrameCaptureSession> captureSessions = new Dictionary<int, FrameCaptureSession>();
         private static readonly Dictionary<string, Dictionary<int, FrameCaptureSession>> capturePhases = new Dictionary<string, Dictionary<int, FrameCaptureSession>>(StringComparer.Ordinal);
         private static string capturePhase;
+        private static long capturePhaseSerial;
 
         private static bool captureSessionsLoaded;
 
@@ -238,12 +241,25 @@ namespace PaviseApp
                 }
                 if (sample.Valid && sample.NoChangeNeeded) severity = LogEventSeverity.Info;
             }
-            string textResult = ((sample == null) ? PerformancePolicy.Text("采样暂不可用", "Capture is unavailable") : ((!sample.Valid) ? sample.Detail : (sample.NoChangeNeeded ? PerformancePolicy.Text("目标线程优先级由游戏控制，无需重复调整", "Target thread priorities are game-managed; no change needed") : PerformancePolicy.Text("目标线程读取或优先级写入受限，保持原调度", "Thread access or priority writes are blocked; original scheduling retained"))));
+            string textResult = ((sample == null) ? PerformancePolicy.Text("采样暂不可用", "Capture is unavailable") : ((!sample.Valid) ? sample.Detail : (sample.NoChangeNeeded ? UnchangedPriorityLine(sample) : PerformancePolicy.Text("目标线程读取或优先级写入受限，保持原调度", "Thread access or priority writes are blocked; original scheduling retained"))));
             string eventCount = sample == null ? "" : sample.SkippedReplayRecords > 0
                 ? " replaySkippedRecords=" + sample.SkippedReplayRecords.ToString(CultureInfo.InvariantCulture)
                 : " eventCount=" + sample.Events.ToString(CultureInfo.InvariantCulture);
             string concatResult = ((sample == null) ? "" : string.Concat(" [reason=", sample.Issue, " traceCode=", sample.TraceCode, sample.TraceStage.Length == 0 ? "" : " traceStage=" + sample.TraceStage, " lostEvents=", sample.LostEvents, eventCount, " sampleCpuMs=", sample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), " systemEvents=", sample.SystemEvents, "]"));
             return new CaptureNotice("FRAME " + PerformancePolicy.Text("线程协同待命：", "Coordination waiting: ") + name + " | " + textResult + concatResult, severity);
+        }
+
+        private static string UnchangedPriorityLine(FrameCoordinationSample sample)
+        {
+            bool reached = sample.ObservedPresentPriority >= PresentThreadPriority &&
+                (!sample.ObservedWorkerPriority.HasValue || sample.ObservedWorkerPriority >= 1);
+            string detail = reached ? PerformancePolicy.Text("目标线程优先级已达到设定值", "Target threads already meet their priority targets")
+                : PerformancePolicy.Text("按提优规则保留线程原优先级", "Existing thread priorities retained by the boost policy");
+            if (sample.ObservedPresentPriority.HasValue)
+                detail += " presentTid=" + sample.PresentTid + " presentPriority=" + sample.ObservedPresentPriority.Value + " target=" + PresentThreadPriority;
+            if (sample.ObservedWorkerPriority.HasValue)
+                detail += " workerTid=" + sample.WorkerTid + " workerPriority=" + sample.ObservedWorkerPriority.Value + " target=1";
+            return detail;
         }
 
         private static void Run(int target, long created, string name, int epoch, Func<bool> admitted,
@@ -353,6 +369,8 @@ namespace PaviseApp
                     state = 2;
                     Logger.SuccessFormat("线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7}", "FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents);
                     int verifyIn = VerifyLeaseMs, changedTid = 0;
+                    long presenterBirth = frameCoordinationSample.Threads[frameCoordinationSample.PresentTid];
+                    long changedBirth = 0;
                     while (Wait(LeaseCheckMs, func))
                     {
                         bool healthy;
@@ -384,11 +402,14 @@ namespace PaviseApp
                         // 只看谁在提交画面 不撤提优 连续两次都是同一条新线程才结束租约重新识别
                         FrameCoordinationSample check = TakeCapture(target, created, func, foregroundOwner);
                         if (!func()) break;
-                        if (check == null || !check.Valid || check.PresentTid == frameCoordinationSample.PresentTid)
+                        long observedBirth = PresenterBirth(check, target, created);
+                        bool samePresenter = observedBirth == presenterBirth && observedBirth > 0
+                            && check.PresentTid == frameCoordinationSample.PresentTid;
+                        if (observedBirth == 0 || samePresenter)
                         {
                             changedTid = 0;
                             verifyIn = VerifyRepeatMs;
-                            if (check != null && check.Valid && frameCoordinationSample.WorkerTid <= 0 && !session.WorkerProbeDone)
+                            if (samePresenter && frameCoordinationSample.WorkerTid <= 0 && !session.WorkerProbeDone)
                             {
                                 FrameCoordinationSample upgraded;
                                 int probe = TryAddWorker(target, created, name, func, canApply, foregroundOwner, session,
@@ -398,12 +419,13 @@ namespace PaviseApp
                             }
                             continue;
                         }
-                        if (check.PresentTid == changedTid)
+                        if (check.PresentTid == changedTid && observedBirth == changedBirth)
                         {
                             Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("提交线程已更换；放开原线程并重新识别", "Presenting thread changed; releasing the old thread and identifying again")));
                             break;
                         }
                         changedTid = check.PresentTid;
+                        changedBirth = observedBirth;
                         verifyIn = LeaseCheckMs;
                     }
                     break;
@@ -481,47 +503,32 @@ namespace PaviseApp
                 {
                     sample.NoChangeNeeded = false;
                     sample.PriorityReserved = false;
+                    sample.ObservedPresentPriority = sample.ObservedWorkerPriority = null;
                 }
-                if (sample == null || !sample.Valid || sample.Pid <= 0 || sample.Birth <= 0 || sample.PresentTid <= 0 || !sample.Threads.ContainsKey(sample.PresentTid) || sample.Threads[sample.PresentTid] <= 0 || !alive())
+                long presentBirth;
+                if (sample == null || !sample.Valid || sample.Pid <= 0 || sample.Birth <= 0 || sample.PresentTid <= 0 || !sample.Threads.TryGetValue(sample.PresentTid, out presentBirth) || presentBirth <= 0 || !alive())
                 {
                     return false;
                 }
-                bool available = false;
-                foreach (int tid in new int[] { sample.PresentTid, sample.WorkerTid })
-                {
-                    long threadBirth;
-                    if (tid > 0 && sample.Threads.TryGetValue(tid, out threadBirth) && threadBirth > 0
-                        && !ThreadPriorityReservation.Contains(sample.Pid, sample.Birth, tid, threadBirth)) available = true;
-                }
-                if (!available)
-                {
-                    sample.PriorityReserved = true;
-                    return false;
-                }
+                long workerBirth = 0;
+                bool hasWorker = sample.WorkerTid > 0 && sample.WorkerTid != sample.PresentTid &&
+                    sample.Threads.TryGetValue(sample.WorkerTid, out workerBirth);
+                bool presentReserved = ThreadPriorityReservation.Contains(sample.Pid, sample.Birth, sample.PresentTid, presentBirth);
+                bool workerReserved = hasWorker && ThreadPriorityReservation.Contains(sample.Pid, sample.Birth, sample.WorkerTid, workerBirth);
+                sample.PriorityReserved = presentReserved || workerReserved;
+                if (presentReserved && (!hasWorker || workerBirth <= 0 || workerReserved)) return false;
                 if (!RestoreLocked()) return false;
-                List<FrameThreadReceipt> list = new List<FrameThreadReceipt>();
-                int[] integerValues = new int[2] { sample.PresentTid, sample.WorkerTid };
-                foreach (int numericValueEntry in integerValues)
+                List<FrameThreadReceipt> list = new List<FrameThreadReceipt>(2);
+                for (int role = 0; role < 2; role++)
                 {
-                    long value;
-                    if ((numericValueEntry == sample.WorkerTid && numericValueEntry == sample.PresentTid && list.Count > 0) || numericValueEntry <= 0 || !sample.Threads.TryGetValue(numericValueEntry, out value))
-                    {
-                        continue;
-                    }
-                    if (ThreadPriorityReservation.Contains(sample.Pid, sample.Birth, numericValueEntry, value))
-                    {
-                        sample.PriorityReserved = true;
-                        continue;
-                    }
-                    FrameThreadReceipt frameThreadReceipt = new FrameThreadReceipt();
-                    frameThreadReceipt.Pid = sample.Pid;
-                    frameThreadReceipt.ProcessBirth = sample.Birth;
-                    frameThreadReceipt.Tid = numericValueEntry;
-                    frameThreadReceipt.ThreadBirth = value;
-                    frameThreadReceipt.Applied = numericValueEntry == sample.PresentTid ? PresentThreadPriority : 1;
-                    FrameThreadReceipt frameThreadReceipt2 = frameThreadReceipt;
+                    bool present = role == 0;
+                    if (present ? presentReserved : !hasWorker || workerReserved) continue;
+                    var receipt = new FrameThreadReceipt {
+                        Pid = sample.Pid, ProcessBirth = sample.Birth, Tid = present ? sample.PresentTid : sample.WorkerTid,
+                        ThreadBirth = present ? presentBirth : workerBirth, Applied = present ? PresentThreadPriority : 1
+                    };
                     int priority;
-                    int readResult = platform.Read(frameThreadReceipt2, out priority);
+                    int readResult = platform.Read(receipt, out priority);
                     if (readResult != 0)
                     {
                         if (readResult < 0)
@@ -530,10 +537,12 @@ namespace PaviseApp
                         }
                         return false;
                     }
+                    if (present) sample.ObservedPresentPriority = priority;
+                    else sample.ObservedWorkerPriority = priority;
                     if (priority >= -2 && priority < 1)
                     {
-                        frameThreadReceipt2.Original = priority;
-                        list.Add(frameThreadReceipt2);
+                        receipt.Original = priority;
+                        list.Add(receipt);
                     }
                 }
                 if (list.Count == 0)
@@ -702,13 +711,16 @@ namespace PaviseApp
             lock (mutation)
             {
                 string value;
-                List<FrameThreadReceipt> result;
-                if (!Settings.TryLoadStr("FrameCoordinationJournalV1", out value) || value.Length == 0 || !Parse(value, out result))
+                if (!Settings.TryLoadStr(JournalKey, out value) || value.Length == 0) return LeaseChanged;
+                if (value != verifiedLeaseJournal)
                 {
-                    return LeaseChanged;
+                    List<FrameThreadReceipt> rows;
+                    if (!Parse(value, out rows)) return LeaseChanged;
+                    verifiedLeaseJournal = value;
+                    verifiedLeaseRows = rows;
                 }
                 bool gone = false;
-                foreach (FrameThreadReceipt item in result)
+                foreach (FrameThreadReceipt item in verifiedLeaseRows)
                 {
                     int priority;
                     int read = platform.Read(item, out priority);
@@ -723,6 +735,14 @@ namespace PaviseApp
             }
         }
 
+        private static long PresenterBirth(FrameCoordinationSample sample, int target, long created)
+        {
+            long birth;
+            if (sample == null || !sample.Valid || sample.Pid != target || sample.Birth != created || sample.PresentTid <= 0
+                || sample.Threads == null || !sample.Threads.TryGetValue(sample.PresentTid, out birth) || birth <= 0) return 0;
+            return birth;
+        }
+
         // 提交线程确认稳定后 每局补做一次带调度事件的完整采样 找出最常唤醒提交线程的主逻辑线程一并提优
         // 超出事件或 CPU 预算 丢事件 没有稳定工作线程都不再重试 本局保持只提优提交线程
         // 返回 1 已补充 0 保持原状 -1 补充失败且原提优也没能恢复 调用方结束本轮 由下一轮重新识别
@@ -734,7 +754,8 @@ namespace PaviseApp
             lock (captureSessionGate) session.WorkerProbeDone = true;
             FrameCoordinationSample full = TakeWorkerCapture(target, created, alive, foregroundOwner);
             if (!alive()) return 0;
-            if (full == null || !full.Valid || full.WorkerTid <= 0 || full.PresentTid != current.PresentTid)
+            if (full == null || !full.Valid || full.WorkerTid <= 0 || full.PresentTid != current.PresentTid
+                || PresenterBirth(full, target, created) != current.Threads[current.PresentTid])
             {
                 string outcome = full == null ? Logger.Text("采样不可用", "capture unavailable")
                     : !full.Valid ? full.Issue + " " + full.Detail
@@ -786,22 +807,29 @@ namespace PaviseApp
 
         internal static void SyncAutomaticPhase(long gameSerial, int target, long created, string materialConfig)
         {
-            if (!FrameRecoveryBudget.Sync(gameSerial, target, created, materialConfig)) return;
-            string phase = FrameRecoveryBudget.Cycle(target, created);
             lock (captureSessionGate)
             {
+                if (!FrameRecoveryBudget.Sync(gameSerial, target, created, materialConfig)) return;
+                string phase = FrameRecoveryBudget.Cycle(target, created);
                 if (phase == capturePhase) return;
                 if (capturePhase != null)
                 {
                     foreach (FrameCaptureSession session in captureSessions.Values) FinishCaptureFailure(session);
-                    capturePhases[capturePhase] = new Dictionary<int, FrameCaptureSession>(captureSessions);
+                    // 已结束的游戏会话不能再进入 只保留本局切回旧配置时需要的采集额度
+                    if (gameSerial != capturePhaseSerial) capturePhases.Clear();
+                    else if (captureSessions.Count != 0)
+                        capturePhases[capturePhase] = new Dictionary<int, FrameCaptureSession>(captureSessions);
                     captureSessions.Clear();
                     Dictionary<int, FrameCaptureSession> previous;
                     if (capturePhases.TryGetValue(phase, out previous))
+                    {
                         foreach (var row in previous) captureSessions[row.Key] = row.Value;
+                        capturePhases.Remove(phase);
+                    }
                     captureSessionsLoaded = true;
                 }
                 capturePhase = phase;
+                capturePhaseSerial = gameSerial;
             }
         }
 
@@ -879,6 +907,8 @@ namespace PaviseApp
 
         private static bool RestoreLocked()
         {
+            verifiedLeaseJournal = null;
+            verifiedLeaseRows = null;
             FrameRecoveryBudget.ObserveExit(CaptureProcessState);
             bool restoreSucceeded = FrameMemoryProtection.Restore();
             string raw;

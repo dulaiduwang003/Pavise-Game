@@ -5,9 +5,7 @@ namespace PaviseApp
 {
     internal sealed class PolicySnapshot
     {
-        private readonly Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        private readonly HashSet<string> overridden = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> values;
         private readonly bool gameSchedulingRuleOff;
         // 逐游戏快照 全局快照不套用逐游戏的默认值
         private readonly bool gameScoped;
@@ -22,7 +20,7 @@ namespace PaviseApp
         {
             get
             {
-                return overridden.Count;
+                return (values == null ? 0 : values.Count) + (ManualCores == null ? 0 : 1);
             }
         }
 
@@ -30,7 +28,7 @@ namespace PaviseApp
         {
             get
             {
-                return overridden.Count == 0;
+                return OverrideCount == 0;
             }
         }
 
@@ -72,7 +70,7 @@ namespace PaviseApp
         private bool GameSwitchOn(string key)
         {
             string value;
-            if (!gameScoped || !values.TryGetValue(key, out value)) return true;
+            if (!gameScoped || values == null || !values.TryGetValue(key, out value)) return true;
             return key == ThreadBoostSelection.Key ? ThreadBoostSelection.IsOn(value) : value == "1";
         }
 
@@ -316,24 +314,19 @@ namespace PaviseApp
             CriticalThreadRule savedSchedulingRule = PolicyResolver.StoredSchedulingRule(profile);
             gameSchedulingRuleOff = savedSchedulingRule == null || !savedSchedulingRule.PinsRenderThread;
             ManualCores = ManualCorePlan.Parse(ManualCorePlan.Raw(profile));
-            if (ManualCores != null)
+            Dictionary<string, string> overrides = profile.Overrides;
+            if (overrides.ContainsKey("GmRenderLane") || overrides.ContainsKey("FrameCoordination"))
             {
-                overridden.Add("GmManualCorePlanV2");
+                // 旧开关迁移会改字典 只在这个分支复制档案
+                overrides = new Dictionary<string, string>(overrides, StringComparer.Ordinal);
+                if (!ThreadBoostSelection.MigrateOverrides(overrides)) overrides[ThreadBoostSelection.Key] = ThreadBoostSelection.Off;
             }
-            Dictionary<string, string> dictionary = new Dictionary<string, string>(profile.Overrides, StringComparer.Ordinal);
-            if (!ThreadBoostSelection.MigrateOverrides(dictionary))
+            foreach (KeyValuePair<string, string> saved in overrides)
             {
-                dictionary["GmThreadBoostStrategyV1"] = "off";
-            }
-            foreach (PolicyItem item in PolicyCatalog.All)
-            {
-                string value;
-                if (item.Key != "PerformancePreset" && item.Key != "PowerPlanOn" && dictionary.TryGetValue(item.Key, out value))
-                {
-                    string canonicalResult = PolicyCatalog.Canonical(item.Key, value);
-                    values[item.Key] = canonicalResult ?? item.Fallback;
-                    overridden.Add(item.Key);
-                }
+                PolicyItem item = PolicyCatalog.ItemOf(saved.Key);
+                if (item == null || item.Key == "PerformancePreset" || item.Key == "PowerPlanOn") continue;
+                if (values == null) values = new Dictionary<string, string>(StringComparer.Ordinal);
+                values.Add(item.Key, PolicyCatalog.Canonical(item.Key, saved.Value) ?? item.Fallback);
             }
             ProfileId = profile.Id;
             ProfileName = profile.Name;
@@ -341,11 +334,8 @@ namespace PaviseApp
 
         public bool HasOverride(string key)
         {
-            if (key != null)
-            {
-                return overridden.Contains(key);
-            }
-            return false;
+            if (key == ManualCorePlan.Key) return ManualCores != null;
+            return key != null && values != null && values.ContainsKey(key);
         }
 
         public string ValueOf(string key)
@@ -382,7 +372,7 @@ namespace PaviseApp
                 return PolicyResolver.RawGlobalValue(key);
             }
             string value;
-            if (!values.TryGetValue(key, out value))
+            if (values == null || !values.TryGetValue(key, out value))
             {
                 // 渲染线程亲和性逐游戏默认关闭 没有显式开启值的游戏不继承全局值 全局值只是总开关 由 GameSchedulingOn 另行核对
                 if (gameScoped && key == PolicyCatalog.KeyGameScheduling) return "0";

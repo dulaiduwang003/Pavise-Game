@@ -28,8 +28,8 @@ namespace PaviseApp
             try
             {
                 if (Native.WaitForSingleObject(handle, 0) == 0) return true;
-                long creation, cpu; ulong io;
-                return Native.QueryProcessSample(handle, out creation, out cpu, out io) && creation != birth;
+                long creation;
+                return Native.TryGetProcessCreation(handle, out creation) && creation != birth;
             }
             finally { Native.CloseHandle(handle); }
         }
@@ -157,16 +157,16 @@ namespace PaviseApp
                         try
                         {
                             string name = Native.ImageName(query);
-                            long birth, cpu; ulong io;
-                            bool known = Native.QueryProcessSample(query, out birth, out cpu, out io) && name != null;
+                            long birth;
+                            bool known = Native.TryGetProcessCreation(query, out birth) && name != null;
                             gone = known && (birth != snapshot.Creation || !string.Equals(name, snapshot.Name, StringComparison.OrdinalIgnoreCase));
                             return gone;
                         }
                         finally { Native.CloseHandle(query); }
                     }
                     string actual = Native.ImageName(handle);
-                    long creation, usedCpu; ulong usedIo;
-                    bool identified = Native.QueryProcessSample(handle, out creation, out usedCpu, out usedIo) && actual != null;
+                    long creation;
+                    bool identified = Native.TryGetProcessCreation(handle, out creation) && actual != null;
                     if (!identified) { gone = !Native.StillActive(handle); return gone; }
                     gone = creation != snapshot.Creation || !string.Equals(actual, snapshot.Name, StringComparison.OrdinalIgnoreCase);
                     return true;

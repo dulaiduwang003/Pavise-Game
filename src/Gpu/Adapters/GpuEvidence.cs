@@ -203,8 +203,15 @@ namespace PaviseApp
                     return null;
                 }
                 IntPtr counter;
-                // 读取全部引擎再按类型筛选 部分驱动把 DX12 渲染队列记在 Graphics_1／Compute_* 上 只看 3D 引擎会把正在渲染的游戏读成 0%
-                pdhOpenQueryWResult = PdhAddEnglishCounterW(query, "\\GPU Engine(*)\\Utilization Percentage", IntPtr.Zero, out counter);
+                // 指定进程时让 PDH 按 PID 筛选 保留所有适配器和引擎 由 ReadByPid 判断 3D Graphics 和 Compute
+                bool targetOnly = diagnostics != null && diagnostics.TargetPid > 0;
+                string instances = targetOnly ? "pid_" + diagnostics.TargetPid.ToString(CultureInfo.InvariantCulture) + "_*" : "*";
+                pdhOpenQueryWResult = PdhAddEnglishCounterW(query, "\\GPU Engine(" + instances + ")\\Utilization Percentage", IntPtr.Zero, out counter);
+                if (targetOnly && IsUnavailableObservation(pdhOpenQueryWResult))
+                {
+                    diagnostics.Unavailable("PdhAddEnglishCounter", pdhOpenQueryWResult);
+                    return new Dictionary<int, double>();
+                }
                 if (pdhOpenQueryWResult != 0)
                 {
                     if (diagnostics != null)

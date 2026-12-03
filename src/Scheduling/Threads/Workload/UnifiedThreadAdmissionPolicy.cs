@@ -19,7 +19,7 @@ namespace PaviseApp
             if (sample == null) return;
             Pid = sample.Pid; Birth = sample.Birth;
             Streams = sample.PresentStreamCount; StreamsKnown = sample.PresentStreamsKnown;
-            Valid = sample.PresentValid && sample.Issue == FrameCaptureIssue.None && sample.LostEvents == 0;
+            Valid = sample.PresentValid && sample.Issue == FrameCaptureIssue.None && (sample.LostEvents == 0 || sample.LossTolerated);
             if (Valid) SampledAt = DateTime.Now;
             long created;
             if (sample.PresentTid > 0 && sample.Threads.TryGetValue(sample.PresentTid, out created) && created > 0)
@@ -40,7 +40,8 @@ namespace PaviseApp
             if (sample == null) return Logger.Text("采样未返回", "sample not returned");
             string reason = sample.Issue == FrameCaptureIssue.None ? "" : FrameCoordinationSample.IssueText(sample.Issue)
                 + Logger.Text("；采集错误=", "; captureIssue=") + sample.Issue + Logger.Text("；返回码=", "; rc=") + sample.TraceCode + TraceOrigin(sample);
-            if (sample.LostEvents != 0) reason += (reason.Length == 0 ? "" : Logger.Text("；", "; ")) + Logger.Text("丢失事件=", "lostEvents=") + sample.LostEvents;
+            if (sample.LostEvents != 0) reason += (reason.Length == 0 ? "" : Logger.Text("；", "; ")) + Logger.Text("丢失事件=", "lostEvents=") + sample.LostEvents
+                + (string.IsNullOrEmpty(sample.LossDetail) ? "" : Logger.Text("（", " (") + sample.LossDetail + Logger.Text("）", ")"));
             if (!string.IsNullOrEmpty(sample.Detail)) reason += (reason.Length == 0 ? "" : Logger.Text("；", "; ")) + sample.Detail;
             if (!string.IsNullOrEmpty(sample.PresentSelectionReason)
                 && reason.IndexOf(sample.PresentSelectionReason, StringComparison.Ordinal) < 0)

@@ -271,6 +271,7 @@ namespace PaviseApp
             shutdownWritersStopped = false;
             Stopwatch elapsed = Stopwatch.StartNew();
             stopping = true;
+            FrameGenerationService.Request(null, 0, 0);
             FrameCaptureReservation.RequestStopRuntime();
             InvalidatePowerPlanSession();
             Laboratory.Sync();
@@ -361,7 +362,8 @@ namespace PaviseApp
             bool recovered = FinishShutdownRecovery(core.RestoreAutomaticLayouts,
                 () => { bool isolationClean = StopCoreIsolation(); bool backgroundClean = core.StopBackgroundAffinityJobs(); return coreAffinityJobs.Stop() && backgroundClean && isolationClean; }, RestoreAllHardPins, RestoreGuardScheduling);
             SelfYield.Release();
-            return recovered && manualRestored && frameClosed && !SelfYield.HasResidue && !Volatile.Read(ref shutdownDeactivateFailed);
+            bool frameGenerationClosed = FrameGenerationService.WaitForStop(RemainingShutdownMs(elapsed, 8000));
+            return recovered && manualRestored && frameClosed && frameGenerationClosed && !SelfYield.HasResidue && !Volatile.Read(ref shutdownDeactivateFailed);
         }
         // 检测循环每轮最多等二十来秒 两分钟没转一圈就是卡住了 记一次当时的调用栈 免得下次只能抓转储
         private const int LoopWatchdogPeriodMs = 30000;
@@ -656,6 +658,7 @@ namespace PaviseApp
                     rendererPid = ((activeDetection != null) ? activeDetection.RendererPid : 0);
                     birth = ((activeDetection != null) ? activeDetection.RendererCreation : 0);
                 }
+                SyncFrameGeneration();
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
@@ -683,6 +686,7 @@ namespace PaviseApp
                 if (gameGoneSinceTicks == 0)
                 {
                     gameGoneSinceTicks = ticks;
+                    SyncFrameGeneration();
                     Volatile.Write(ref threadCaptureForeground, null);
                     FrameCaptureReservation.OnGameEnded();
                     NotifyAntiCheatSession();
@@ -724,21 +728,11 @@ namespace PaviseApp
 
         public bool NeedsGameProcessIdentity(string name, int session)
         {
-            if (session != selfSession || string.IsNullOrEmpty(name))
-            {
-                return false;
-            }
+            if (session != selfSession || string.IsNullOrEmpty(name)) return false;
             lock (sync)
             {
-                foreach (GameProfile profile in profiles)
-                {
-                    if (GameSessionDetector.IsProfileEntryName(profile, name))
-                    {
-                        return true;
-                    }
-                }
+                return MatchesFastGameStart(name, session);
             }
-            return false;
         }
         private void CountProcessScan()
         {

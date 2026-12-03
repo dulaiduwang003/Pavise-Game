@@ -42,9 +42,9 @@ namespace PaviseApp
 
         private static string knownPath;
 
-        private static bool writesSuspendedForReset;
+        private static volatile bool writesSuspendedForReset;
 
-        private static bool writesEnabled = true;
+        private static volatile bool writesEnabled = true;
 
         private static readonly Dictionary<string, RepeatedMessage> repeated = new Dictionary<string, RepeatedMessage>();
 
@@ -60,10 +60,7 @@ namespace PaviseApp
         {
             get
             {
-                lock (lk)
-                {
-                    return writesEnabled;
-                }
+                return writesEnabled;
             }
             set
             {
@@ -162,13 +159,19 @@ namespace PaviseApp
         { WriteLocalized(chinese, Text(chinese, english), Lang.DiagnosticLanguage); }
 
         internal static void LogFormat(string chinese, string english, params object[] args)
-        { WriteLocalized(string.Format(chinese ?? "", args), Format(chinese, english, args), Lang.DiagnosticLanguage); }
+        {
+            if (!writesEnabled || writesSuspendedForReset) return;
+            int language = Lang.DiagnosticLanguage;
+            string original = string.Format(chinese ?? "", args);
+            if (language == Lang.Chinese) Log(original);
+            else WriteLocalized(original, Format(chinese, english, args), language);
+        }
 
         // 一行由好几段文案拼成时 调用点交一个拼整行的函数 中文模式只拼一次
         // 其他语言先按当前语言拼出要写的文字 再在本线程临时切成中文拼一次用来定级别 所以拼的过程不能有副作用
         internal static void Log(Func<string> build)
         {
-            if (build == null) return;
+            if (build == null || !writesEnabled || writesSuspendedForReset) return;
             int language = Lang.DiagnosticLanguage;
             string localized = BuildLocalized(build, language);
             if (language == Lang.Chinese) { Log(localized); return; }
@@ -202,11 +205,14 @@ namespace PaviseApp
         { WriteLocalizedLevel(LogEventSeverity.Error, build); }
 
         private static void WriteLevel(LogEventSeverity severity, string msg)
-        { Log(LogText.LevelTag(severity, Lang.DiagnosticLanguage) + msg); }
+        {
+            if (writesEnabled && !writesSuspendedForReset)
+                Log(LogText.LevelTag(severity, Lang.DiagnosticLanguage) + msg);
+        }
 
         private static void WriteLocalizedLevel(LogEventSeverity severity, Func<string> build)
         {
-            if (build == null) return;
+            if (build == null || !writesEnabled || writesSuspendedForReset) return;
             WriteLevel(severity, BuildLocalized(build, Lang.DiagnosticLanguage));
         }
 

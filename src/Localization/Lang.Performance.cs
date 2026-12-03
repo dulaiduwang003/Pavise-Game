@@ -54,7 +54,7 @@ namespace PaviseApp
             messages.Add("v15.library.force.noexe", new string[2] { "缺少明确的 EXE，无法强制接管。请删除条目并重新选择 EXE。", "Forced takeover needs a specific EXE. Delete the entry and add the EXE again." });
             messages.Add("v15.library.autoadd", new string[2] { "自动入库", "Auto add" });
             messages.Add("v15.library.autoadd.settings", new string[3] { "自动入库设置", "Auto-add settings", "自動登録の設定" });
-            messages.Add("v15.library.autoadd.desc", new string[3] { "自动识别并添加游戏。", "Detects and adds games automatically.", "ゲームを自動検出・登録。" });
+            messages.Add("v15.library.autoadd.desc", new string[3] { "自动入库要求前台窗口覆盖整个显示器，且 GPU 图形活动达标。窗口化游戏或使用共享运行时的游戏可手动添加。", "Auto add requires the foreground window to cover the entire display and GPU graphics activity to reach the threshold. You can manually add windowed games and games that use a shared runtime.", "自動登録には、最前面のウィンドウが画面全体を覆い、GPU の描画負荷が基準に達している必要があります。ウィンドウモードのゲームや共有ランタイムを使うゲームは手動で追加できます。" });
             messages.Add("log.appgpuabandon.1", new string[2] { "重置 应用显卡偏好 ", "Reset: app GPU preference for " });
             messages.Add("log.appgpuabandon.2", new string[2] { " 的记录无法确认归属 按仅移除记录处理 保留当前系统值", " cannot be claimed; treated as forget-record-only, current system value kept" });
             messages.Add("v14.master", new string[2] { "Pavise 智能守护", "Pavise Smart Guardian" });

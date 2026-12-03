@@ -565,6 +565,18 @@ namespace PaviseApp
             return name;
         }
 
+        private static string ProtectValue(string data, ref List<string> values, ref string marker)
+        {
+            if (values == null)
+            {
+                values = new List<string>();
+                marker = "" + Guid.NewGuid().ToString("N") + "_";
+            }
+            string token = marker + values.Count + "";
+            values.Add(data);
+            return token;
+        }
+
         // 名称 路径及进程名单是原始数据 翻译标签时不能改写这些内容
         // target 为空表示翻回规范形式
         private static string Translate(string value, Vocabulary target)
@@ -572,16 +584,17 @@ namespace PaviseApp
             if (string.IsNullOrEmpty(value)) return value ?? "";
             if (target != null && target.IsCanonical) return value;
             Tables current = tables;
-            var protectedValues = new List<string>();
-            string marker = "" + Guid.NewGuid().ToString("N") + "_";
-            MatchEvaluator protect = match => { string token = marker + protectedValues.Count + ""; protectedValues.Add(match.Value); return token; };
-            value = ProtectedPath.Replace(value, protect);
+            List<string> protectedValues = null;
+            string marker = null;
+            if (value.IndexOf(':') >= 0)
+                value = ProtectedPath.Replace(value, match => ProtectValue(match.Value, ref protectedValues, ref marker));
             value = current.ProtectedList.Replace(value, match =>
-            { string data = match.Groups["data"].Value; string token = marker + protectedValues.Count + ""; protectedValues.Add(data); return match.Groups["prefix"].Value + token; });
-            value = current.ProtectedSessionName.Replace(value, match =>
-            { string token = marker + protectedValues.Count + ""; protectedValues.Add(match.Groups["name"].Value); return match.Groups["prefix"].Value + token; });
+                match.Groups["prefix"].Value + ProtectValue(match.Groups["data"].Value, ref protectedValues, ref marker));
+            if (value.IndexOf('[') >= 0)
+                value = current.ProtectedSessionName.Replace(value, match =>
+                    match.Groups["prefix"].Value + ProtectValue(match.Groups["name"].Value, ref protectedValues, ref marker));
             value = current.ProtectedExclusiveName.Replace(value, match =>
-            { string token = marker + protectedValues.Count + ""; protectedValues.Add(match.Groups["name"].Value); return match.Groups["prefix"].Value + token; });
+                match.Groups["prefix"].Value + ProtectValue(match.Groups["name"].Value, ref protectedValues, ref marker));
             Dictionary<char, List<KeyValuePair<string, string>>> index;
             if (target == null) index = current.ToCanonical;
             else if (!current.ToLocalized.TryGetValue(target.Language, out index)) index = new Dictionary<char, List<KeyValuePair<string, string>>>();
@@ -602,7 +615,8 @@ namespace PaviseApp
                 output.Append(selected); position += length;
             }
             value = output.ToString();
-            for (int position = protectedValues.Count - 1; position >= 0; position--) value = value.Replace(marker + position + "", protectedValues[position]);
+            if (protectedValues != null)
+                for (int position = protectedValues.Count - 1; position >= 0; position--) value = value.Replace(marker + position + "", protectedValues[position]);
             return value;
         }
 
@@ -613,8 +627,11 @@ namespace PaviseApp
         {
             Tables current = tables;
             value = value ?? "";
-            value = current.CanonicalSessionState.Replace(value, match => match.Groups["prefix"].Value + StateCode(match.Groups["state"].Value));
-            value = current.CanonicalAutomaticState.Replace(value, match => match.Groups["prefix"].Value + StateCode(match.Groups["state"].Value));
+            if (value.IndexOf('[') >= 0)
+            {
+                value = current.CanonicalSessionState.Replace(value, match => match.Groups["prefix"].Value + StateCode(match.Groups["state"].Value));
+                value = current.CanonicalAutomaticState.Replace(value, match => match.Groups["prefix"].Value + StateCode(match.Groups["state"].Value));
+            }
             value = FieldStates(value, null);
             value = Translate(value, null);
             return value;
@@ -649,8 +666,11 @@ namespace PaviseApp
                 || body.StartsWith("RUNTIME ", StringComparison.Ordinal) || body.StartsWith("STARTUP ", StringComparison.Ordinal)
                 || body.StartsWith("POWER ", StringComparison.Ordinal) || body.StartsWith("GAME placement ", StringComparison.Ordinal);
             if (legacyRecord || !target.Script.IsMatch(body)) value = Translate(value, target);
-            value = current.RecordSessionState[target.Language].Replace(value, match => match.Groups["prefix"].Value + State(match.Groups["state"].Value, target));
-            value = current.RecordAutomaticState[target.Language].Replace(value, match => match.Groups["prefix"].Value + State(match.Groups["state"].Value, target));
+            if (value.IndexOf('[') >= 0)
+            {
+                value = current.RecordSessionState[target.Language].Replace(value, match => match.Groups["prefix"].Value + State(match.Groups["state"].Value, target));
+                value = current.RecordAutomaticState[target.Language].Replace(value, match => match.Groups["prefix"].Value + State(match.Groups["state"].Value, target));
+            }
             value = FieldStates(value, target);
             return value;
         }
@@ -659,6 +679,7 @@ namespace PaviseApp
         // target 为空表示翻回规范形式
         private static string FieldStates(string value, Vocabulary target)
         {
+            if (value.IndexOf('=') < 0) return value;
             Tables current = tables;
             if (current.SessionPrefix.IsMatch(value)) return value;
             int end = value.Length;

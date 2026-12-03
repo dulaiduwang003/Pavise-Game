@@ -75,6 +75,9 @@ namespace PaviseApp
         private int laidOutFor;
 
         private readonly Motion[] cellOn = new Motion[64];
+        private readonly int[] animatingCells = new int[64];
+        private int animatingCount;
+        private UiClock.VisibleFrame frames;
 
         public string PrimaryTag;
 
@@ -267,7 +270,7 @@ namespace PaviseApp
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            UiClock.Frame += OnFrame;
+            frames = new UiClock.VisibleFrame(this, OnFrame);
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -282,7 +285,7 @@ namespace PaviseApp
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
-            UiClock.Frame -= OnFrame;
+            if (frames != null) { frames.Dispose(); frames = null; }
             base.OnHandleDestroyed(e);
         }
 
@@ -298,23 +301,20 @@ namespace PaviseApp
 
         private void OnFrame(object s, EventArgs e)
         {
-            if (!Visible) return;
-            bool animationChanged = false;
-            for (int i = 0; i < 64; i++)
+            if (animatingCount == 0) return;
+            for (int i = animatingCount - 1; i >= 0; i--)
             {
-                if (cellOn[i].Step())
-                {
-                    animationChanged = true;
-                }
+                int cpu = animatingCells[i];
+                cellOn[cpu].Step();
+                if (cellOn[cpu].Value == cellOn[cpu].Target)
+                    animatingCells[i] = animatingCells[--animatingCount];
             }
-            if (animationChanged)
-            {
-                Invalidate();
-            }
+            Invalidate();
         }
 
         private void SnapCells()
         {
+            animatingCount = 0;
             for (int i = 0; i < 64; i++)
             {
                 cellOn[i].Set(((selected & (ulong)(1L << i)) != 0) ? 1f : 0f);
@@ -323,17 +323,18 @@ namespace PaviseApp
 
         private void SyncCells()
         {
-            if (!base.IsHandleCreated)
+            if (frames == null || !frames.Active || UiClock.Suspended || UiClock.Frozen)
             {
                 SnapCells();
                 return;
             }
-            if (!Visible) return;
+            animatingCount = 0;
             for (int i = 0; i < 64; i++)
             {
                 cellOn[i].To(((selected & (ulong)(1L << i)) != 0) ? 1f : 0f);
+                if (cellOn[i].Value != cellOn[i].Target) animatingCells[animatingCount++] = i;
             }
-            UiClock.Wake();
+            if (animatingCount != 0) UiClock.Wake();
         }
 
         internal void ShowSelectionImmediately(ulong mask)

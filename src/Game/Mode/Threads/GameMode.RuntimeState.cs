@@ -452,15 +452,23 @@ namespace PaviseApp
 
             public readonly Dictionary<string, HashSet<int>> ByRule = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
 
-            public readonly Dictionary<int, WhitelistProcessInfo> Processes = new Dictionary<int, WhitelistProcessInfo>();
+            public readonly Dictionary<int, WhitelistProcessInfo> Processes;
 
             public readonly Dictionary<int, int> Parents = new Dictionary<int, int>();
 
-            public readonly Dictionary<int, string> Names = new Dictionary<int, string>();
+            public readonly Dictionary<int, string> Names;
 
             public readonly Dictionary<int, long> Creations = new Dictionary<int, long>();
 
             private FamilyBoundary.DescendantIndex familyDescendants;
+
+            public WhitelistEvaluation() : this(0) { }
+
+            public WhitelistEvaluation(int processCount)
+            {
+                Processes = new Dictionary<int, WhitelistProcessInfo>(processCount);
+                Names = new Dictionary<int, string>(processCount);
+            }
 
             public FamilyBoundary.DescendantIndex FamilyDescendants
             {

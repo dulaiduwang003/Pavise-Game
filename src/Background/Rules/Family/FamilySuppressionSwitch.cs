@@ -37,6 +37,7 @@ namespace PaviseApp
         private Motion switchMotion;
 
         private Motion hoverMotion;
+        private UiClock.VisibleFrame frames;
 
         private bool Locked
         {
@@ -54,19 +55,19 @@ namespace PaviseApp
         {
             base.OnHandleCreated(e);
             switchMotion.Set(base.Checked ? 1f : 0f);
-            UiClock.Frame += Animate;
+            frames = new UiClock.VisibleFrame(this, Animate);
         }
 
         protected override void OnHandleDestroyed(EventArgs e)
         {
-            UiClock.Frame -= Animate;
+            if (frames != null) { frames.Dispose(); frames = null; }
             base.OnHandleDestroyed(e);
         }
 
         protected override void OnCheckedChanged(EventArgs e)
         {
             base.OnCheckedChanged(e);
-            if (base.IsHandleCreated && base.Visible && !UiClock.Suspended && !UiClock.Frozen)
+            if (frames != null && frames.Active && !UiClock.Suspended && !UiClock.Frozen)
             {
                 switchMotion.To(base.Checked ? 1f : 0f);
                 UiClock.Wake();
@@ -80,7 +81,7 @@ namespace PaviseApp
 
         private void Animate(object sender, EventArgs e)
         {
-            if (base.Visible)
+            if (switchMotion.Value != switchMotion.Target || hoverMotion.Value != hoverMotion.Target)
             {
                 bool stepSucceeded = switchMotion.Step();
                 bool stepSucceeded2 = hoverMotion.Step();

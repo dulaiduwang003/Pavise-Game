@@ -156,8 +156,10 @@ namespace PaviseApp
             lock (gate)
             {
                 string value;
+                if (!Settings.TryLoadStr(JournalKey, out value)) return false;
+                if (value.Length == 0) return true;
                 List<FrameThreadReceipt> rows;
-                if (!Settings.TryLoadStr("FrameMemoryProtectionJournalV1", out value) || !Parse(value, out rows))
+                if (!Parse(value, out rows))
                 {
                     return false;
                 }

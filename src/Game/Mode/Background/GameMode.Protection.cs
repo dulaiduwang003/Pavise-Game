@@ -513,13 +513,6 @@ namespace PaviseApp
                 }
             }
             Dictionary<int, long> creations = whitelistEvaluation.Creations;
-            foreach (KeyValuePair<int, WhitelistProcessInfo> process in whitelistEvaluation.Processes)
-            {
-                if (process.Value.Creation > 0)
-                {
-                    creations[process.Key] = process.Value.Creation;
-                }
-            }
             Dictionary<string, Dictionary<int, long>> dictionary3 = new Dictionary<string, Dictionary<int, long>>(StringComparer.OrdinalIgnoreCase);
             WhitelistMatchIndex matchIndex = (list.Count >= 32 && whitelistEvaluation.Processes.Count >= 32)
                 || (list.Count >= 16 && whitelistEvaluation.Processes.Count >= 256)
@@ -566,7 +559,6 @@ namespace PaviseApp
                         value3 = new Dictionary<int, long>();
                     }
                     hashSet2 = ExpandApplicationFamilyCore(whitelistEvaluation.Parents, hashSet3, value3, creations, whitelistEvaluation);
-                    hashSet2.UnionWith(hashSet);
                     Dictionary<int, long> dictionary4 = new Dictionary<int, long>();
                     foreach (int item4 in hashSet2)
                     {
@@ -577,6 +569,8 @@ namespace PaviseApp
                         }
                     }
                     dictionary3[item2.Key] = dictionary4;
+                    // 共享宿主本身可以命中白名单 只有核验过的家族成员下一轮才能保护后代
+                    hashSet2.UnionWith(hashSet);
                 }
                 whitelistEvaluation.ByRule[item2.Key] = hashSet2;
                 whitelistEvaluation.Protected.UnionWith(hashSet2);
@@ -603,7 +597,7 @@ namespace PaviseApp
         }
         private WhitelistEvaluation BuildWhitelistProcessSnapshot(ProcessSnapshot all)
         {
-            WhitelistEvaluation whitelistEvaluation = new WhitelistEvaluation();
+            WhitelistEvaluation whitelistEvaluation = new WhitelistEvaluation(all == null ? 0 : all.Count);
             if (all == null)
             {
                 return whitelistEvaluation;
@@ -614,25 +608,25 @@ namespace PaviseApp
                 try
                 {
                     int pid = procEntry.Pid;
-                    WhitelistProcessInfo whitelistProcessInfo = new WhitelistProcessInfo();
-                    whitelistProcessInfo.Pid = pid;
-                    WhitelistProcessInfo whitelistProcessInfo2 = whitelistProcessInfo;
-                    whitelistProcessInfo2.Name = WhitelistRule.NormalizeName(procEntry.Name);
-                    whitelistProcessInfo2.Session = procEntry.Session;
-                    whitelistEvaluation.Processes[pid] = whitelistProcessInfo2;
-                    whitelistEvaluation.Names[pid] = whitelistProcessInfo2.Name;
-                    if (pid > 4 && selfSession >= 0 && whitelistProcessInfo2.Session == selfSession && procEntry.Path != null)
+                    var info = new WhitelistProcessInfo { Pid = pid, Name = WhitelistRule.NormalizeName(procEntry.Name), Session = procEntry.Session };
+                    whitelistEvaluation.Processes[pid] = info;
+                    whitelistEvaluation.Names[pid] = info.Name;
+                    if (pid <= 4 || selfSession < 0 || info.Session != selfSession) continue;
+                    if (procEntry.Path == null && procEntry.Creation <= 0) continue;
+
+                    // 内核快照的创建时间不依赖映像路径 读不到路径不能作家族锚点 但仍可核对已有成员
+                    if (procEntry.Path != null) info.Path = FamilyBoundary.NormalizedPath(procEntry.Path);
+                    info.Cpu = procEntry.Cpu;
+                    info.Creation = procEntry.Creation;
+                    whitelistEvaluation.Creations[pid] = info.Creation;
+
+                    ProcEntry parent = all.Find(procEntry.ParentPid);
+                    if (procEntry.Path == null || (parent != null && parent.Path == null && parent.Session == selfSession && parent.Creation > 0))
                     {
-                        whitelistProcessInfo2.Path = WhitelistRule.NormalizeImagePath(procEntry.Path);
-                        whitelistProcessInfo2.Parent = procEntry.ParentPid;
-                        whitelistProcessInfo2.Creation = procEntry.Creation;
-                        whitelistEvaluation.Creations[pid] = whitelistProcessInfo2.Creation;
-                        whitelistProcessInfo2.Cpu = procEntry.Cpu;
-                        if (whitelistProcessInfo2.Session == selfSession)
-                        {
-                            whitelistEvaluation.Parents[pid] = whitelistProcessInfo2.Parent;
-                        }
+                        if (parent == null || parent.Session != selfSession || parent.Creation <= 0 || info.Creation <= parent.Creation) continue;
                     }
+                    info.Parent = procEntry.ParentPid;
+                    whitelistEvaluation.Parents[pid] = info.Parent;
                 }
                 catch
                 {

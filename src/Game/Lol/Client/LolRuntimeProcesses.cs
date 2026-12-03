@@ -390,6 +390,7 @@ namespace PaviseApp
             }
             lolProcessSnapshot.ScanSucceeded = true;
             if (!namesOnly) lolProcessSnapshot.CrossProcessCount = 0;
+            string crossPrefix = namesOnly ? null : DirectoryPrefix(CombineSafe(lolRoot, "Cross"));
             Process[] processesSnapshot = processes;
             foreach (Process process in processesSnapshot)
             {
@@ -440,12 +441,10 @@ namespace PaviseApp
                     if (IsWeGameProcess(path, fileName, weGameRoot))
                     {
                         lolProcessSnapshot.WeGameProcessCount++;
+                        if (string.Equals(fileName, "wegame.exe", StringComparison.OrdinalIgnoreCase))
+                            lolProcessSnapshot.WeGameMainRunning = true;
                     }
-                    if (IsWeGameMainProcess(path, fileName, weGameRoot))
-                    {
-                        lolProcessSnapshot.WeGameMainRunning = true;
-                    }
-                    if (!namesOnly && IsUnder(path, CombineSafe(lolRoot, "Cross")))
+                    if (IsUnderPrefix(path, crossPrefix))
                     {
                         lolProcessSnapshot.CrossProcessCount++;
                     }
@@ -832,19 +831,29 @@ namespace PaviseApp
 
         public static bool IsUnder(string path, string root)
         {
-            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(root))
-            {
-                return false;
-            }
+            return !string.IsNullOrEmpty(path) && IsUnderPrefix(path, DirectoryPrefix(root));
+        }
+
+        private static string DirectoryPrefix(string root)
+        {
+            if (string.IsNullOrEmpty(root)) return null;
             try
             {
-                string fullPath = Path.GetFullPath(path);
-                string trimEndOffset = Path.GetFullPath(root).TrimEnd('\\') + "\\";
-                if (trimEndOffset.Length <= 3)
-                {
-                    return false;
-                }
-                return fullPath.StartsWith(trimEndOffset, StringComparison.OrdinalIgnoreCase);
+                string prefix = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+                return prefix.Length > 3 ? prefix : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool IsUnderPrefix(string path, string prefix)
+        {
+            if (prefix == null || string.IsNullOrEmpty(path)) return false;
+            try
+            {
+                return Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
             }
             catch
             {
@@ -922,11 +931,7 @@ namespace PaviseApp
 
         internal static bool IsLeagueClientProcess(string path, string file, string lolRoot)
         {
-            if (string.IsNullOrEmpty(lolRoot) || !IsUnder(path, lolRoot))
-            {
-                return false;
-            }
-            return string.Equals(file, "LeagueClient.exe", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(file, "LeagueClient.exe", StringComparison.OrdinalIgnoreCase) && IsUnder(path, lolRoot);
         }
 
         internal static bool IsGameProcess(string path, string file, string lolRoot)
@@ -956,18 +961,9 @@ namespace PaviseApp
             return false;
         }
 
-        private static bool IsWeGameMainProcess(string path, string file, string weGameRoot)
-        {
-            if (!string.IsNullOrEmpty(weGameRoot) && IsUnder(path, weGameRoot))
-            {
-                return string.Equals(file, "wegame.exe", StringComparison.OrdinalIgnoreCase);
-            }
-            return false;
-        }
-
         private static bool IsWeGameProcess(string path, string file, string weGameRoot)
         {
-            if (string.IsNullOrEmpty(weGameRoot) || !IsUnder(path, weGameRoot))
+            if (string.IsNullOrEmpty(weGameRoot))
             {
                 return false;
             }
@@ -975,7 +971,7 @@ namespace PaviseApp
             {
                 if (string.Equals(file, WeGameNames[i], StringComparison.OrdinalIgnoreCase))
                 {
-                    return true;
+                    return IsUnder(path, weGameRoot);
                 }
             }
             return false;

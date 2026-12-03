@@ -260,6 +260,10 @@ try {
         foreach ($plan in @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'src\Assets\PowerPlans') -Filter '*.pow' | Sort-Object Name)) {
             $linkLines.Add('/ASSEMBLYRESOURCE:"' + $plan.FullName + '",Pavise.PowerPlans.' + $plan.Name)
         }
+        $frameGenBuild = Join-Path $work 'frame-generation'
+        & (Join-Path $sourceRoot 'tools\IGpuFrameGen\build.ps1') -OutputDirectory $frameGenBuild | Out-Host
+        $frameGenExecutable = Get-Item -LiteralPath (Join-Path $frameGenBuild 'PaviseFrameGen.exe') -ErrorAction Stop
+        $linkLines.Add('/ASSEMBLYRESOURCE:"' + $frameGenExecutable.FullName + '",Pavise.FrameGeneration.Helper.exe')
     }
     $linkResponse = Join-Path $work 'link.rsp'
     [IO.File]::WriteAllLines($linkResponse, [string[]]$linkLines, $utf8)

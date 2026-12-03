@@ -120,7 +120,7 @@ namespace PaviseApp
                 {
                     return LaneState.Engaged;
                 }
-                if (stoppedPhases.Contains(LanePhase(pid, creation)))
+                if (PhaseStopped(pid, creation))
                 {
                     return LaneState.Unavailable;
                 }
@@ -146,12 +146,11 @@ namespace PaviseApp
             int scheduledGeneration;
             lock (sync)
             {
-                if (shutdownClosed || pid <= 0 || (laneApplied && lanePid == pid && laneCreation == creation) || stoppedPhases.Contains(LanePhase(pid, creation)) || (trackPid == pid && trackCreation == creation))
+                if (shutdownClosed || pid <= 0 || (laneApplied && lanePid == pid && laneCreation == creation) || PhaseStopped(pid, creation) || (trackPid == pid && trackCreation == creation))
                 {
                     return;
                 }
-                laneGen++;
-                int gen = laneGen;
+                int gen = AdvanceGenerationLocked();
                 scheduledGeneration = gen;
                 recoveryAdmissions[gen] = admitted;
                 workerPhases[gen] = LanePhase(pid, creation);
@@ -188,23 +187,25 @@ namespace PaviseApp
             }
         }
 
+        private static int AdvanceGenerationLocked()
+        {
+            laneGen++;
+            Monitor.PulseAll(sync);
+            return laneGen;
+        }
+
         private static bool WaitAlive(int ms, int gen)
         {
 #if PAVISE_SELFTEST
             if (WaitForTest != null) return GenAlive(gen) && WaitForTest(ms, gen) && GenAlive(gen);
 #endif
-            int waitAliveValue = 0;
-            while (waitAliveValue < ms)
+            lock (sync)
             {
-                int upperBound = Math.Min(2000, ms - waitAliveValue);
-                Thread.Sleep(upperBound);
-                waitAliveValue += upperBound;
-                if (!GenAlive(gen))
-                {
-                    return false;
-                }
+                if (shutdownClosed || gen != laneGen) return false;
+                // 只在代次改变时通知 到期仍要重新核验再继续采样
+                Monitor.Wait(sync, ms);
+                return !shutdownClosed && gen == laneGen;
             }
-            return true;
         }
 
         private static void Work(int pid, long creation, string gameName, int gen)
@@ -502,14 +503,11 @@ namespace PaviseApp
                 ReportPinFault(recordPinFault, logThis, () => Logger.Format("渲染线程优先级回读不符 读值={0}", "Render-thread priority read-back mismatch value={0}", readPriorityResult2));
                 return PinOutcome.Retryable;
             }
-            bool generationChanged = false;
+            bool canceled = !RecoveryAdmissionAllowed(gen);
             lock (sync)
             {
-                if (gen != laneGen)
-                {
-                    generationChanged = true;
-                }
-                else
+                canceled = canceled || shutdownClosed || gen != laneGen;
+                if (!canceled)
                 {
                     lanePid = pid;
                     laneCreation = creation;
@@ -519,7 +517,7 @@ namespace PaviseApp
                     laneApplied = true;
                 }
             }
-            if (generationChanged)
+            if (canceled)
             {
                 if (RestorePriorityVerified(readPriority, setPriority, readPriorityResult))
                 {
@@ -527,7 +525,7 @@ namespace PaviseApp
                 }
                 if (logThis)
                 {
-                    Logger.Info(() => Lang.T("log.renderlane.14"));
+                    Logger.Info(() => Logger.Text("渲染线程接管在写入期间被撤销", "Render-thread takeover was revoked during the priority write"));
                 }
                 return PinOutcome.Canceled;
             }
@@ -538,8 +536,12 @@ namespace PaviseApp
         private static bool RecoveryAdmissionAllowed(int gen)
         {
             Func<bool> admitted;
-            lock (sync) recoveryAdmissions.TryGetValue(gen, out admitted);
-            try { return admitted == null || admitted(); }
+            lock (sync)
+            {
+                if (shutdownClosed || gen != laneGen) return false;
+                recoveryAdmissions.TryGetValue(gen, out admitted);
+            }
+            try { return admitted == null || admitted() && GenAlive(gen); }
             catch { return false; }
         }
 
@@ -667,6 +669,14 @@ namespace PaviseApp
             }
         }
 
+        internal static bool ReleaseForFrameCoordination()
+        {
+            lock (operationGate)
+            {
+                return ReleaseLocked(true);
+            }
+        }
+
         internal static bool ReleaseReservedPriority()
         {
             lock (ThreadPriorityReservation.Gate)
@@ -702,7 +712,7 @@ namespace PaviseApp
             lock (sync)
             {
                 shutdownClosed = true;
-                laneGen++;
+                AdvanceGenerationLocked();
             }
             if (Monitor.IsEntered(operationGate) || !Monitor.TryEnter(operationGate, timeoutMs))
             {
@@ -722,24 +732,26 @@ namespace PaviseApp
             }
         }
 
-        private static bool ReleaseLocked()
+        private static bool ReleaseLocked(bool handOffToFrame = false)
         {
+            int releasedGeneration;
             lock (sync)
             {
-                laneGen++;
+                releasedGeneration = AdvanceGenerationLocked();
                 trackPid = (trackGen = (trackBatch = 0));
                 trackCreation = 0L;
                 gaveUpPid = 0;
                 gaveUpCreation = 0L;
             }
-            return RestoreLaneLocked();
+            return RestoreLaneLocked(handOffToFrame) && (!handOffToFrame || GenAlive(releasedGeneration));
         }
 
-        private static bool RestoreLaneLocked()
+        private static bool RestoreLaneLocked(bool verifyRecovery = false)
         {
             if (!laneApplied && !HasResidue()) { SettleLaneRecovery(); return true; }
             BindLaneRecoveryOwner();
-            return RunLaneRecovery(RestoreLaneCore);
+            // 空闲路径刚读过主收据 实际恢复后再读一次 确认写入结果才交给呈现线程
+            return RunLaneRecovery(RestoreLaneCore) && (!verifyRecovery || !HasResidue());
         }
 
         private static bool RestoreLaneCore()
@@ -986,15 +998,11 @@ namespace PaviseApp
 
         private static bool RestorePriorityVerified(Func<int> readPriority, Func<int, bool> setPriority, int original)
         {
-            if (readPriority() != original)
-            {
-                if (setPriority(original))
-                {
-                    return readPriority() == original;
-                }
-                return false;
-            }
-            return true;
+            int current = readPriority();
+            if (current == Native.THREAD_PRIORITY_ERROR_RETURN) return false;
+            // 游戏自己改过的优先级要保留 只回退本通道写入的值
+            if (current != Native.THREAD_PRIORITY_HIGHEST) return true;
+            return setPriority(original) && readPriority() == original;
         }
 
         private static bool ClearJournal(string expected)
@@ -1246,7 +1254,7 @@ namespace PaviseApp
         internal static void RunWorkerForTest(int pid, long creation)
         {
             int gen;
-            lock (sync) { gen = ++laneGen; trackPid = pid; trackCreation = creation; trackGen = gen; }
+            lock (sync) { gen = AdvanceGenerationLocked(); trackPid = pid; trackCreation = creation; trackGen = gen; }
             Work(pid, creation, "retry-test", gen);
         }
 
@@ -1279,7 +1287,7 @@ namespace PaviseApp
             lock (sync)
             {
                 shutdownClosed = false;
-                laneGen++;
+                AdvanceGenerationLocked();
                 laneApplied = false;
                 lanePid = laneTid = laneOriginalPriority = 0;
                 laneCreation = laneThreadCreation = 0;

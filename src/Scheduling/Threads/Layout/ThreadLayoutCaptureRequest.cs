@@ -3,10 +3,10 @@ using System.Globalization;
 
 namespace PaviseApp
 {
-    // 识别不设次数上限 失败后每 30 秒重试 只在游戏前台采集
+    // 只在游戏前台采集 开局提交稀少时提早复查一次 其余失败每 30 秒重试
     internal sealed class ThreadLayoutCaptureRequest
     {
-        private enum BaselineState { Pending, CoolingDown, WaitingForReservation, Frozen, Intervened }
+        private enum BaselineState { Pending, StartupRetry, CoolingDown, WaitingForReservation, Frozen, Intervened }
         private readonly object gate = new object();
         private readonly Action<string, string, bool> report;
         internal readonly int Pid;
@@ -53,6 +53,7 @@ namespace PaviseApp
                 identityConfirmations = 0;
                 lastIdentitySnapshot = 0;
                 if (!value && capturing) captureForegroundLost = true;
+                if (!value && baselineState == BaselineState.StartupRetry) baselineState = BaselineState.CoolingDown;
             }
         }
 
@@ -119,6 +120,7 @@ namespace PaviseApp
             if (appliedAt > 0) return VerifyDueLocked();
             if (baselineState == BaselineState.Pending)
                 return Math.Max(createdAt + TimeSpan.FromSeconds(StartupSettleSeconds).Ticks, foregroundSince + TimeSpan.FromSeconds(FirstForegroundSeconds).Ticks);
+            if (baselineState == BaselineState.StartupRetry) return nextBaselineAt;
             if (baselineState == BaselineState.CoolingDown
                 || baselineState == BaselineState.WaitingForReservation && ReservationRecoveredLocked())
                 return Math.Max(nextBaselineAt, foregroundSince + TimeSpan.FromSeconds(30).Ticks);
@@ -263,8 +265,12 @@ namespace PaviseApp
                         // 采集被取消不算识别失败 照常等下一轮
                         if (sample == null || sample.Issue != FrameCaptureIssue.Canceled) failures++;
                         firstFailure = failures == 1 && (sample == null || sample.Issue != FrameCaptureIssue.Canceled);
-                        retrySeconds = 30;
-                        baselineState = BaselineState.CoolingDown;
+                        bool startupRetry = attempts == 1 && !roleReview && now >= createdAt && now - createdAt < TimeSpan.FromSeconds(30).Ticks
+                            && sample != null && sample.Pid == Pid && sample.Birth == Birth
+                            && sample.TraceStarted && sample.TraceCode == 0 && sample.LostEvents == 0
+                            && sample.Issue == FrameCaptureIssue.InsufficientEvidence && sample.SparsePresentWindow;
+                        retrySeconds = startupRetry ? 5 : 30;
+                        baselineState = startupRetry ? BaselineState.StartupRetry : BaselineState.CoolingDown;
                         nextBaselineAt = now + TimeSpan.FromSeconds(retrySeconds).Ticks;
                     }
                 }
@@ -294,7 +300,7 @@ namespace PaviseApp
                 detail += Logger.Format("；识别未通过，{0} 秒后重试，之后持续重试直到识别成功", "; identification failed, retrying in {0} s and continuing until it succeeds", retrySeconds);
             if (sample != null)
             {
-                detail += Logger.Text("；丢失事件=", "; lostEvents=") + sample.LostEvents + Logger.Text("；返回码=", "; traceCode=") + sample.TraceCode
+                detail += Logger.Text("；丢失事件=", "; lostEvents=") + sample.LostEvents + LossText(sample) + Logger.Text("；返回码=", "; traceCode=") + sample.TraceCode
                     + Logger.Text("；采集会话阶段=", "; traceStage=") + sample.TraceStage
                     + Logger.Text("；来源字段已核验=", "; sourceFieldsVerified=") + sample.PresentStreamsKnown + Logger.Text("；成功提交流数量=", "; presentStreamCount=") + sample.PresentStreamCount
                     + Logger.Text("；呈现候选=", "; presenterCandidate=") + sample.PresentTid
@@ -326,6 +332,14 @@ namespace PaviseApp
             Write(Logger.Text("角色基线", "role baseline"), detail, frozen);
         }
 
+        // 有丢失时写明丢在哪 只采提交事件且两半仍指向同一线程时注明已采用
+        private static string LossText(FrameCoordinationSample sample)
+        {
+            if (sample.LostEvents == 0) return "";
+            return Logger.Text("（", " (") + (sample.LossTolerated ? Logger.Text("两半提交证据仍指向同一线程，已采用；", "both halves still point to the same presenter, accepted; ") : "")
+                + sample.LossDetail + Logger.Text("）", ")");
+        }
+
         private static string ShortReason(string reason)
         {
             string value = (reason ?? Logger.Text("未知", "unknown")).Replace('\r', ' ').Replace('\n', ' ');
@@ -341,7 +355,7 @@ namespace PaviseApp
             {
                 string state = canceled ? Logger.Text("已取消", "canceled") : capturing ? Logger.Text("正在采集角色基线，尚未完成", "capturing role baseline; not yet complete")
                     : baselineState == BaselineState.Pending ? Logger.Text("等待首次基线", "waiting for the first baseline")
-                    : baselineState == BaselineState.CoolingDown ? (roleReview ? Logger.Text("原角色已退出，等待稳定前台后复核新角色", "original role exited; the new role will be reviewed after a stable foreground")
+                    : baselineState == BaselineState.CoolingDown || baselineState == BaselineState.StartupRetry ? (roleReview ? Logger.Text("原角色已退出，等待稳定前台后复核新角色", "original role exited; the new role will be reviewed after a stable foreground")
                         : Logger.Text("基线未通过，等待稳定前台后重试", "baseline failed; retrying after a stable foreground"))
                     : baselineState == BaselineState.WaitingForReservation ? Logger.Text("等待系统采样名额", "waiting for a system capture slot")
                     : baselineState == BaselineState.Frozen ? Logger.Text("有效基线已冻结", "valid baseline frozen")

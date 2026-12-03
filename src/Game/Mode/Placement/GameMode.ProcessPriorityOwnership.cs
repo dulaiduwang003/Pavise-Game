@@ -13,7 +13,7 @@ namespace PaviseApp
             if (!observed.HasValue) return Retry;
             uint previous = (uint)observed.Value;
             uint applied = pass.PriorityTarget;
-            if (previous == applied) return 0;
+            if (BoostPrioritySatisfied(applied, previous)) return 0;
 
             bool attempted = false;
             try
@@ -27,7 +27,7 @@ namespace PaviseApp
                 long? fresh = ReadBoostAction("GamePriority", handle);
                 if (!fresh.HasValue) return FinishUnwrittenGamePriority(pid, pass, previous, applied, Retry);
                 if (fresh.Value != previous)
-                    return FinishUnwrittenGamePriority(pid, pass, previous, applied, fresh.Value == applied ? 0 : Retry);
+                    return FinishUnwrittenGamePriority(pid, pass, previous, applied, BoostPrioritySatisfied(applied, fresh.Value) ? 0 : Retry);
 
                 attempted = true;
                 int status = write();

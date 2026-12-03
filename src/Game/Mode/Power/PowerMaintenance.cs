@@ -74,10 +74,11 @@ namespace PaviseApp
 
         internal void Step()
         {
-            if (!Admitted(host.GuardEnabled, host.GameActive, host.PowerPlanActive,
-                host.PowerSessionEnding, host.ShuttingDown, !host.ProfileStoreReady, host.GameGone, PowerPlan.NoSwitchSelected)) return;
+            if (!host.PowerPlanActive) return;
             long now = DateTime.UtcNow.Ticks;
             if (now < Interlocked.Read(ref nextMaintenanceTicks)) return;
+            if (!Admitted(host.GuardEnabled, host.GameActive, host.PowerPlanActive,
+                host.PowerSessionEnding, host.ShuttingDown, !host.ProfileStoreReady, host.GameGone, PowerPlan.NoSwitchSelected)) return;
             Interlocked.Exchange(ref nextMaintenanceTicks, now + 15 * TimeSpan.TicksPerSecond);
             // 指定计划核对活动 GUID 托管计划还核对自有参数
             Interlocked.Exchange(ref notificationPending, 1);
@@ -87,6 +88,7 @@ namespace PaviseApp
         internal void NotifySchemeChanged()
         {
             LaboratoryPower.NoteQualificationChange();
+            if (!host.PowerPlanActive) return;
             bool sessionCurrent;
             lock (host.Sync)
             {

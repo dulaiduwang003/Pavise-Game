@@ -303,20 +303,41 @@ namespace PaviseApp
 
         private sealed class ThreadCaptureGameForeground
         {
-            internal readonly int RendererPid, Epoch;
-            internal readonly long RendererBirth, Session;
-            internal readonly string ProfileId;
+            private readonly int rendererPid, epoch;
+            private readonly long rendererBirth, session;
+            private readonly string profileId;
             private readonly Dictionary<int, long> familyBirths;
+            internal int FamilyCount { get { return familyBirths.Count; } }
 
             internal ThreadCaptureGameForeground(int rendererPid, long rendererBirth, long session, int epoch, string profileId,
                 Dictionary<int, long> familyBirths)
             {
-                RendererPid = rendererPid;
-                RendererBirth = rendererBirth;
-                Session = session;
-                Epoch = epoch;
-                ProfileId = profileId;
+                this.rendererPid = rendererPid;
+                this.rendererBirth = rendererBirth;
+                this.session = session;
+                this.epoch = epoch;
+                this.profileId = profileId;
                 this.familyBirths = familyBirths;
+            }
+
+            internal bool MatchesRenderer(int pid, long birth, long currentSession, int currentEpoch, string currentProfile)
+            {
+                return rendererPid == pid && rendererBirth == birth && session == currentSession && epoch == currentEpoch
+                    && string.Equals(profileId, currentProfile, StringComparison.OrdinalIgnoreCase);
+            }
+
+            internal bool MatchesFamily(ProcessSnapshot all, HashSet<int> gamePids)
+            {
+                int count = 0;
+                foreach (int pid in gamePids)
+                {
+                    long birth = CaptureFamilyCreation(all, pid, rendererPid);
+                    if (birth <= 0) continue;
+                    long publishedBirth;
+                    if (!familyBirths.TryGetValue(pid, out publishedBirth) || publishedBirth != birth) return false;
+                    count++;
+                }
+                return count == familyBirths.Count;
             }
 
             internal bool AcceptsFamilyOwner(int owner)
@@ -327,6 +348,13 @@ namespace PaviseApp
         }
 
         private ThreadCaptureGameForeground threadCaptureForeground;
+
+        private static long CaptureFamilyCreation(ProcessSnapshot all, int pid, int rendererPid)
+        {
+            if (pid <= 4 || pid == rendererPid) return 0;
+            ProcEntry process = all.Find(pid);
+            return process == null ? 0 : process.Creation;
+        }
 
         private void PublishThreadCaptureForeground(ProcessSnapshot all, int rendererPid, HashSet<int> gamePids)
         {
@@ -340,14 +368,17 @@ namespace PaviseApp
                     return;
                 }
                 // 后台治理会调整本轮的 gamePids 采集线程只读这里发布的身份副本
+                ThreadCaptureGameForeground previous = Volatile.Read(ref threadCaptureForeground);
+                if (previous != null && previous.MatchesRenderer(rendererPid, detection.RendererCreation, gameSessionStarts,
+                    rendererHandoffEpoch, detection.Profile.Id) && previous.MatchesFamily(all, gamePids)) return;
                 Dictionary<int, long> familyBirths = null;
                 foreach (int familyPid in gamePids)
                 {
-                    if (familyPid <= 4 || familyPid == rendererPid) continue;
-                    ProcEntry process = all.Find(familyPid);
-                    if (process == null || process.Creation <= 0) continue;
-                    if (familyBirths == null) familyBirths = new Dictionary<int, long>();
-                    familyBirths.Add(familyPid, process.Creation);
+                    long birth = CaptureFamilyCreation(all, familyPid, rendererPid);
+                    if (birth <= 0) continue;
+                    if (familyBirths == null)
+                        familyBirths = new Dictionary<int, long>(previous == null ? 0 : Math.Min(previous.FamilyCount, gamePids.Count));
+                    familyBirths.Add(familyPid, birth);
                 }
                 Volatile.Write(ref threadCaptureForeground, familyBirths == null ? null : new ThreadCaptureGameForeground(rendererPid, detection.RendererCreation,
                     gameSessionStarts, rendererHandoffEpoch, detection.Profile.Id, familyBirths));
@@ -365,9 +396,8 @@ namespace PaviseApp
                 return false;
             if (owner == rendererPid) return true;
             ThreadCaptureGameForeground foreground = Volatile.Read(ref threadCaptureForeground);
-            return foreground != null && foreground.RendererPid == rendererPid && foreground.RendererBirth == rendererBirth
-                && foreground.Session == session && foreground.Epoch == epoch
-                && string.Equals(foreground.ProfileId, profileId, StringComparison.OrdinalIgnoreCase) && foreground.AcceptsFamilyOwner(owner);
+            return foreground != null && foreground.MatchesRenderer(rendererPid, rendererBirth, session, epoch, profileId)
+                && foreground.AcceptsFamilyOwner(owner);
         }
 
         // 与资源准备同一判定 本局有游戏 且这款游戏没有在深度调优里关掉游戏线程提优
@@ -434,7 +464,7 @@ namespace PaviseApp
             bool criticalRolesWanted = CriticalRolesWanted(pass.RendererPid, pass.RendererCreation);
             UpdateLaneFallback(pass.RendererPid, pass.RendererCreation, pass.RendererName);
             bool frameOn = !LaneFallbackFor(pass.RendererPid, pass.RendererCreation);
-            if (frameOn && (!RenderLane.Release() || RenderLane.HasResidue()))
+            if (frameOn && !RenderLane.ReleaseForFrameCoordination())
             {
                 // 备用提优的旧写入尚未归还前不启动呈现线程提优 避免两条写入器同时持有线程
                 pass.LaneRestorationReady = false;
@@ -491,6 +521,12 @@ namespace PaviseApp
         }
         private void NotifyOverridePolicyChanged(string key, bool effectiveOn)
         {
+            if (key == FrameGenerationService.PreferenceKey || key == FrameGenerationService.MultiplierKey)
+            {
+                SyncFrameGeneration();
+                RaiseLibraryChanged();
+                return;
+            }
             if (key == PolicyCatalog.KeyGameScheduling && !effectiveOn && criticalOriginalTarget != null && criticalOriginalTarget.Revoked)
                 StopCriticalThreads(1000);
             if (key == "GmAutoCoresV2" || key == "GmManualCorePlanV2")
@@ -755,8 +791,7 @@ namespace PaviseApp
                     // 高性能 QoS 跟随性能优先级 游戏没焦点或被遮挡时不被系统降到能效核 Win11 上它的计时器请求照常生效
                     pass.QosBoost = performance;
                     pass.ClassicThreadBoost = game.ThreadBoostOn;
-                    CriticalThreadRule sessionRule = PolicyResolver.GameSchedulingRule(sessionProfile);
-                    pass.PlacementConfigured = sessionRule != null && sessionRule.PinsRenderThread;
+                    pass.PlacementConfigured = sessionProfile != null && game.GameSchedulingOn;
                 }
             }
             // 线程协同的工作线程每 200 毫秒复核一次准入 这里只发布本轮结论 不让它去拿会话锁

@@ -18,6 +18,7 @@ namespace PaviseApp
         private static readonly Dictionary<string, Client> storageFailures = new Dictionary<string, Client>(StringComparer.Ordinal);
         private static readonly object observationGate = new object();
         private static readonly Dictionary<string, Client> observedClients = new Dictionary<string, Client>(StringComparer.Ordinal);
+        private static volatile string lastExhaustedIdentity;
 #if PAVISE_SELFTEST
         private const string MutexName = "Local\\Pavise_LolCredentialLookupBudgetFixtureV1";
 #else
@@ -39,17 +40,20 @@ namespace PaviseApp
 
 #if PAVISE_SELFTEST
         internal static void ResetStorageFailuresForTest()
-        { lock (failureGate) storageFailures.Clear(); lock (observationGate) observedClients.Clear(); }
+        { lock (failureGate) storageFailures.Clear(); lock (observationGate) observedClients.Clear(); lastExhaustedIdentity = null; }
 #endif
 
         internal static bool TryReserve(string root)
         {
             Client current = CaptureClient(root);
             if (current == null) return false;
+            // 此标记只拒绝已核验且额度耗尽的同一身份 其他身份仍从持久记录预留额度
+            string identity = current.Identity;
+            if (identity == lastExhaustedIdentity) return false;
             lock (failureGate)
             {
                 Client failure;
-                if (storageFailures.TryGetValue(current.Identity, out failure) && failure.Used >= 3) return false;
+                if (storageFailures.TryGetValue(identity, out failure) && failure.Used >= 3) return false;
                 if (failure == null && storageFailures.Count >= MaximumClients)
                 {
                     PruneExited(storageFailures);
@@ -70,11 +74,11 @@ namespace PaviseApp
                         if (!Settings.TryLoadStr(Key, out raw)) throw new IOException("lookup budget is unreadable");
                         Dictionary<string, Client> entries = Parse(raw);
                         Client entry;
-                        if (!entries.TryGetValue(current.Identity, out entry))
+                        if (!entries.TryGetValue(identity, out entry))
                         {
                             if (entries.Count >= MaximumClients) PruneExited(entries);
                             if (entries.Count >= MaximumClients) return false;
-                            entries.Add(current.Identity, entry = current);
+                            entries.Add(identity, entry = current);
                         }
                         if (entry.Used >= MaximumAttempts)
                         {
@@ -84,6 +88,7 @@ namespace PaviseApp
                                 Persist(entries);
                                 Logger.Warn(Logger.Format("LOL 凭据查找已用完本客户端阶段的32次额度；进程编号={0}；创建时间={1}；停止新增查找，保留已有会话及恢复记录", "LOL credential lookup used up this client phase's 32-lookup budget; pid={0}; birth={1}; new lookups stopped, existing sessions and restore records kept", entry.Pid, entry.Birth));
                             }
+                            lastExhaustedIdentity = identity;
                             return false;
                         }
                         // 先耐久记录再进入 WMI 文件及网络回退 中途异常不能退还这次查找
@@ -99,8 +104,8 @@ namespace PaviseApp
                 lock (failureGate)
                 {
                     Client failure;
-                    if (storageFailures.TryGetValue(current.Identity, out failure) || storageFailures.Count < MaximumClients)
-                        storageFailures[current.Identity] = new Client { Root = current.Root, Path = current.Path, Session = current.Session,
+                    if (storageFailures.TryGetValue(identity, out failure) || storageFailures.Count < MaximumClients)
+                        storageFailures[identity] = new Client { Root = current.Root, Path = current.Path, Session = current.Session,
                             Pid = current.Pid, Birth = current.Birth, Used = Math.Min(3, (failure == null ? 0 : failure.Used) + 1) };
                 }
                 Logger.RepeatedError("LolCredentialLookupBudget", Logger.Format("LOL 凭据查找额度无法核验，暂停新增查找并保留已有会话：{0}", "LOL credential lookup budget cannot be verified; new lookups paused and existing sessions kept: {0}", error.GetType().Name));

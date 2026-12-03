@@ -50,6 +50,7 @@ namespace PaviseApp
             internal readonly Identity Key;
 
             internal readonly string Path;
+            internal readonly string Name;
 
             internal int ParentPid;
 
@@ -63,9 +64,10 @@ namespace PaviseApp
 
             internal long KeepUntilMs;
 
-            internal Node(Identity key, string path, int parentPid)
+            internal Node(Identity key, string name, string path, int parentPid)
             {
                 Key = key;
+                Name = name;
                 Path = path;
                 ParentPid = parentPid;
             }
@@ -218,7 +220,7 @@ namespace PaviseApp
                 lastLive.Clear();
                 foreach (ProcEntry value3 in dictionary.Values)
                 {
-                    if (!hashSet.Contains(value3.Pid) && Usable(value3, ownerSession))
+                    if (!hashSet.Contains(value3.Pid) && Usable(value3.Session, value3.Pid, value3.Creation, value3.Name, value3.Path, ownerSession))
                     {
                         lastLive[value3.Pid] = new Identity(value3.Session, value3.Pid, value3.Creation);
                     }
@@ -230,7 +232,7 @@ namespace PaviseApp
                     if (lastLive.ContainsKey(value4.Pid))
                     {
                         Node node;
-                        if (!Observe(new Identity(value4.Session, value4.Pid, value4.Creation), value4.Path, value4.ParentPid, nowMs, out node))
+                        if (!Observe(new Identity(value4.Session, value4.Pid, value4.Creation), value4.Name, value4.Path, value4.ParentPid, nowMs, out node))
                         {
                             ClearLocked();
                             return GameFamilyEvidence.Empty;
@@ -304,10 +306,10 @@ namespace PaviseApp
                 Dictionary<int, Node> dictionary2 = new Dictionary<int, Node>();
                 foreach (ProcessChange value4 in dictionary.Values)
                 {
-                    if (!hashSet.Contains(value4.Pid) && Usable(value4, ownerSession))
+                    if (!hashSet.Contains(value4.Pid) && Usable(value4.Session, value4.Pid, value4.Creation, value4.Name, value4.Path, ownerSession))
                     {
                         Node node;
-                        if (!Observe(new Identity(value4.Session, value4.Pid, value4.Creation), value4.Path, value4.ParentPid, nowMs, out node))
+                        if (!Observe(new Identity(value4.Session, value4.Pid, value4.Creation), value4.Name, value4.Path, value4.ParentPid, nowMs, out node))
                         {
                             ClearLocked();
                             return;
@@ -379,7 +381,7 @@ namespace PaviseApp
             lastLive.Clear();
         }
 
-        private bool Observe(Identity key, string path, int parentPid, long nowMs, out Node node)
+        private bool Observe(Identity key, string name, string path, int parentPid, long nowMs, out Node node)
         {
             if (nodes.TryGetValue(key, out node))
             {
@@ -399,7 +401,7 @@ namespace PaviseApp
                     node = null;
                     return false;
                 }
-                node = new Node(key, path, parentPid);
+                node = new Node(key, name, path, parentPid);
                 nodes.Add(key, node);
             }
             node.KeepUntilMs = ((nowMs > 9223372036854770807L) ? long.MaxValue : (nowMs + 5000));
@@ -566,22 +568,15 @@ namespace PaviseApp
             return false;
         }
 
-        private static bool Usable(ProcEntry entry, int ownerSession)
+        private bool Usable(int sessionId, int pid, long creation, string name, string path, int ownerSession)
         {
-            if (entry.Session == ownerSession && entry.Creation > 0)
-            {
-                return ImageIdentityUsable(entry.Name, entry.Path);
-            }
-            return false;
-        }
-
-        private static bool Usable(ProcessChange change, int ownerSession)
-        {
-            if (change.Session == ownerSession && change.Creation > 0)
-            {
-                return ImageIdentityUsable(change.Name, change.Path);
-            }
-            return false;
+            if (sessionId != ownerSession || creation <= 0) return false;
+            // 已验证节点只复用相同映像字符串的判断 父子关系和身份冲突仍在每轮 Observe 核对
+            Node known;
+            if (nodes.TryGetValue(new Identity(sessionId, pid, creation), out known)
+                && string.Equals(known.Name, name, StringComparison.Ordinal)
+                && string.Equals(known.Path, path, StringComparison.Ordinal)) return true;
+            return ImageIdentityUsable(name, path);
         }
 
         private static bool ImageIdentityUsable(string name, string path)
