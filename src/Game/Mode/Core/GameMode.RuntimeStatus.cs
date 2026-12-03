@@ -394,13 +394,14 @@ namespace PaviseApp
             }
         }
 
+        // 历史账本只有上一个进程会留下 本进程自己的残留由 criticalThreadResidue 记着 所以没有债时不必频繁扫盘
         private bool CriticalThreadHistoricalRecoveryDebt(bool force)
         {
             long nowTicks = AutoCores.NowTicks;
             if (force || nowTicks >= Interlocked.Read(ref criticalDebtNextRead))
             {
                 criticalHistoricalDebt = HardThreadFileStore.CanonicalRootHasRecoveryDebt(CriticalThreadStoreRoot);
-                Interlocked.Exchange(ref criticalDebtNextRead, nowTicks + (long)(criticalHistoricalDebt ? 1 : 15) * 10000000L);
+                Interlocked.Exchange(ref criticalDebtNextRead, nowTicks + (long)(criticalHistoricalDebt ? 1 : 60) * 10000000L);
             }
             return criticalHistoricalDebt;
         }

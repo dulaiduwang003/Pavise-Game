@@ -719,6 +719,8 @@ namespace PaviseApp
         {
             lock (writeSync)
             {
+                // 值没变就不写 也不让各处读缓存失效（持久写和恢复记录照旧写入并落盘）
+                bool unchanged = false;
                 try
                 {
                     if (writesSuspendedForReset)
@@ -749,6 +751,11 @@ namespace PaviseApp
                             {
                                 throw new InvalidOperationException(Lang.T("t.settings.1"));
                             }
+                            if (!durable && !RecoveryRecordKeys.Contains(name) && StoredStringEquals(registryKey, name, value))
+                            {
+                                unchanged = true;
+                                return true;
+                            }
                             registryKey.SetValue(name, value, RegistryValueKind.String);
                             if (durable || RecoveryRecordKeys.Contains(name))
                             {
@@ -768,7 +775,7 @@ namespace PaviseApp
                 }
                 finally
                 {
-                    if (name != FrameCaptureReservation.ReceiptKey) BumpMutationGeneration();
+                    if (!unchanged && name != FrameCaptureReservation.ReceiptKey) BumpMutationGeneration();
                 }
             }
         }
@@ -782,6 +789,7 @@ namespace PaviseApp
         {
             lock (writeSync)
             {
+                bool unchanged = false;
                 try
                 {
                     if (writesSuspendedForReset)
@@ -806,6 +814,11 @@ namespace PaviseApp
                             {
                                 throw new InvalidOperationException(Lang.T("t.settings.1"));
                             }
+                            if (!durable && StoredDwordEquals(registryKey, name, val ? 1 : 0))
+                            {
+                                unchanged = true;
+                                return true;
+                            }
                             registryKey.SetValue(name, val ? 1 : 0, RegistryValueKind.DWord);
 #if PAVISE_SELFTEST
                             if (durable && BeforeFlushForTest != null) BeforeFlushForTest(name);
@@ -822,9 +835,29 @@ namespace PaviseApp
                 }
                 finally
                 {
-                    BumpMutationGeneration();
+                    if (!unchanged) BumpMutationGeneration();
                 }
             }
+        }
+
+        private static bool StoredStringEquals(RegistryKey key, string name, string value)
+        {
+            try
+            {
+                string current = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                return current != null && string.Equals(current, value, StringComparison.Ordinal) && key.GetValueKind(name) == RegistryValueKind.String;
+            }
+            catch { return false; }
+        }
+
+        private static bool StoredDwordEquals(RegistryKey key, string name, int value)
+        {
+            try
+            {
+                object current = key.GetValue(name, null);
+                return current is int && (int)current == value && key.GetValueKind(name) == RegistryValueKind.DWord;
+            }
+            catch { return false; }
         }
     }
 }

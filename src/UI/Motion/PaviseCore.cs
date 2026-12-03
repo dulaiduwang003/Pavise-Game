@@ -489,7 +489,8 @@ namespace PaviseApp
             BackColor = Theme.Bg;
             Cursor = Cursors.Default;
             timer = new Timer();
-            timer.Interval = 15;
+            // 动画按 clock 的真实时间推进 帧率只影响平滑度；装饰动画 30 帧足够 重绘和 GDI+ 开销比 64 帧减半
+            timer.Interval = 33;
             Timer timerSnapshot = timer;
             EventHandler value = delegate
             {

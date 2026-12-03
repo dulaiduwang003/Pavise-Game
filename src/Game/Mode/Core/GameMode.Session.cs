@@ -465,10 +465,23 @@ namespace PaviseApp
         }
         private void Loop()
         {
+            // 整个循环共用一份策略读取缓存 它按设置写入代次自动失效 没写过设置就不必每轮重读注册表
+            IDisposable disposable = PolicyResolver.BeginReadScope();
+            try
+            {
+                LoopCore();
+            }
+            finally
+            {
+                disposable.Dispose();
+            }
+        }
+
+        private void LoopCore()
+        {
             while (!stopping)
             {
                 Volatile.Write(ref loopHeartbeat, Stopwatch.GetTimestamp());
-                IDisposable disposable = PolicyResolver.BeginReadScope();
                 try
                 {
                     RetryPendingHardPinRestores();
@@ -514,10 +527,6 @@ namespace PaviseApp
                     RevokeCriticalThreadIntent("loop-exception");
                     StopCriticalThreads(0, "loop-exception");
                     Logger.RepeatedWarn("GameMode", Lang.T("log.gamemode.52") + ex.GetType().Name + ": " + ex.Message, -1L);
-                }
-                finally
-                {
-                    disposable.Dispose();
                 }
                 kick.WaitOne(LoopWaitMs(enabled ? ProcessScanWaitMs() : 4000));
             }

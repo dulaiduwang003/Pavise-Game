@@ -55,6 +55,9 @@ namespace PaviseApp
 
         private bool collectingBatch;
 
+        // 最近一轮确认没有回执时的设置写入代次 -1 表示不确定
+        private int cleanGeneration = -1;
+
         private Request latest;
 
         private bool running;
@@ -167,7 +170,9 @@ namespace PaviseApp
             lock (gate)
             {
                 long nowResult = Now();
-                if (closing || (latest != null && latest.Signature == actionSelectionSignatureOffset && nowResult < nextCheck))
+                // 上一轮读到没有任何回执、也没有待重试的恢复 之后设置也没写过：回执只经设置写入 不会凭空出现 不必每分钟再枚举一次
+                if (closing || (latest != null && latest.Signature == actionSelectionSignatureOffset
+                    && (nowResult < nextCheck || Volatile.Read(ref cleanGeneration) == Settings.MutationGeneration)))
                 {
                     return;
                 }
@@ -381,6 +386,8 @@ namespace PaviseApp
             bool guardStopped = guardWasOn && !request.Guard;
             guardWasOn = request.Guard;
             // 拒绝开启已退役的桌面效果 保留依据回执恢复的能力
+            int generation = Settings.MutationGeneration;
+            Volatile.Write(ref cleanGeneration, -1);
             ReceiptBatch receipts = ReadReceiptBatch();
             bool restoreSelectedSucceeded = RestoreSelected("MatchVisualEffectsV1", null, false, receipts);
             if (!restoreSelectedSucceeded || State("MatchVisualEffectsV1").Length > 0)
@@ -395,6 +402,9 @@ namespace PaviseApp
             {
                 sessionRestoreOk = restoreRetiredSucceeded && restoreSelectedSucceeded;
             }
+            if (receipts.ReadError == null && receipts.Groups != null && receipts.Groups.Count == 0 && restoreAttempts.Count == 0
+                && restoreSelectedSucceeded && restoreRetiredSucceeded)
+                Volatile.Write(ref cleanGeneration, generation);
         }
 
         private void Run()
