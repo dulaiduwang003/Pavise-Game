@@ -215,10 +215,11 @@ namespace PaviseApp
 
         private bool ApplyIsolatedBoostAction(IntPtr handle, int pid, BoostPass pass, string action, Func<long, bool> desired, Func<int> write)
         {
+            GamePriorityWrite acceptedPriorityWrite = new GamePriorityWrite();
             if (action == "GamePriority")
             {
                 Func<int> requestedWrite = write;
-                write = () => WriteOwnedGamePriority(handle, pid, pass, requestedWrite);
+                write = () => WriteOwnedGamePriority(handle, pid, pass, requestedWrite, out acceptedPriorityWrite);
             }
             else if (action == "GameGpuPriority")
             {
@@ -269,9 +270,15 @@ namespace PaviseApp
             }
             bool stateSatisfied = desired(boostAction.Value)
                 && (action != "GameGpuPriority" || !CrashGuard.BoostGpuCheckpointPending(pid, pass.RendererCreation));
+            bool wantsRealtime = action == GamePriorityAction && pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS;
+            if (wantsRealtime && RealtimePriorityIsReadOnly(pass))
+            {
+                pass.VerifiedCpuPriority = (uint)boostAction.Value;
+                return stateSatisfied;
+            }
             if (ActionFailureStore.IsBlocked(action, actionTarget))
             {
-                if (action == GamePriorityAction && pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS)
+                if (wantsRealtime)
                 {
                     if (stateSatisfied) pass.VerifiedCpuPriority = (uint)boostAction.Value;
                     else lock (sync)
@@ -363,17 +370,39 @@ namespace PaviseApp
                         }
                         return false;
                     }
-                    bool restoreBoostActionSucceeded = RestoreBoostAction(handle, pid, pass.RendererCreation, action);
                     bool priorityReadbackUnconfirmed = action == "GamePriority"
                         && (applyIsolatedBoostActionValue == 0 || applyIsolatedBoostActionValue == 1237);
+                    bool realtimeReadBackAsHigh = priorityReadbackUnconfirmed && wantsRealtime && (acceptedPriorityWrite.RealtimeReadBackAsHigh
+                        || (acceptedPriorityWrite.PreviousClass != 0 && boostAction2 == Native.HIGH_PRIORITY_CLASS));
+                    bool restoreBoostActionSucceeded;
+                    if (realtimeReadBackAsHigh)
+                    {
+                        // 已观察到目标值被替换，之后又出现的实时可能属于游戏。仅结清这次写入的记录。
+                        restoreBoostActionSucceeded = acceptedPriorityWrite.PreviousClass == 0 || CrashGuard.ReleaseBoostPriorityWithoutRestore(pid, pass.RendererCreation,
+                            acceptedPriorityWrite.PreviousClass, pass.PriorityTarget, includeOwned: true);
+                        SetBoostActionRecovery(pid, action, !restoreBoostActionSucceeded);
+                    }
+                    else restoreBoostActionSucceeded = RestoreBoostAction(handle, pid, pass.RendererCreation, action);
                     if (priorityReadbackUnconfirmed && restoreBoostActionSucceeded)
                     {
+                        if (realtimeReadBackAsHigh)
+                        {
+                            lock (sync)
+                            {
+                                if (pass.SessionSerial == gameSessionStarts)
+                                    realtimeReadOnlyProcesses[pid] = pass.RendererCreation;
+                            }
+                            pass.VerifiedCpuPriority = (uint)ReadBoostAction(action, handle).GetValueOrDefault();
+                            Logger.Info(() => Logger.Format("游戏进程 CPU 优先级：请求实时，读回高，本局停止重复申请 PID={0}",
+                                "Game CPU priority: requested Realtime, read back High; no further requests this session PID={0}", pid));
+                        }
+                        else
+                            Logger.RepeatedInfo("game-priority-readback-" + pid, Logger.Format(
+                                "游戏进程 CPU 优先级暂未核验 PID={0} 目标类别={1} 读回类别={2}",
+                                "Game process CPU priority unverified PID={0} targetClass={1} observedClass={2}",
+                                pid, pass.PriorityTarget, boostAction2.HasValue ? boostAction2.Value.ToString() : Logger.Text("未读到", "unavailable")));
                         ActionFailureStore.CancelApply(action, actionTarget, retryOnNextAudit: true);
                         NotePriorityFailure(pass, action);
-                        Logger.RepeatedInfo("game-priority-readback-" + pid, Logger.Format(
-                            "游戏进程 CPU 优先级暂未核验 PID={0} 目标类别={1} 读回类别={2}",
-                            "Game process CPU priority unverified PID={0} targetClass={1} observedClass={2}",
-                            pid, pass.PriorityTarget, boostAction2.HasValue ? boostAction2.Value.ToString() : Logger.Text("未读到", "unavailable")));
                         return false;
                     }
                     if (BoostActionSkipStatus(applyIsolatedBoostActionValue) || (action == "GamePriority" && applyIsolatedBoostActionValue == 1237))

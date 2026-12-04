@@ -71,9 +71,12 @@ namespace PaviseApp
                     wasAdded = boostHandleStripped.Add(pid);
                 }
                 pass.WriteDenied = true;
-                if (pass.CpuBoost && pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS
-                    && ReadBoostAction(GamePriorityAction, h) == Native.REALTIME_PRIORITY_CLASS)
-                    pass.VerifiedCpuPriority = Native.REALTIME_PRIORITY_CLASS;
+                if (pass.CpuBoost && pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS)
+                {
+                    long? actual = ReadBoostAction(GamePriorityAction, h);
+                    if (actual == Native.REALTIME_PRIORITY_CLASS || RealtimePriorityIsReadOnly(pass))
+                        pass.VerifiedCpuPriority = (uint)actual.GetValueOrDefault();
+                }
                 if (wasAdded)
                 {
                     OnGameHandleStripped(pid, pass.RendererName, granted);

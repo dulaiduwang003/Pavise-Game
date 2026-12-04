@@ -73,6 +73,8 @@ namespace PaviseApp
             messages.Add("lib.runtime.priority.cpu", new string[2] { "CPU 优先级设置失败", "Could not set CPU priority" });
             messages.Add("lib.runtime.realtime.pending", new string[2] { "实时待核验", "Realtime pending verification" });
             messages.Add("lib.runtime.realtime.verified", new string[2] { "本局实时已生效", "Realtime verified this session" });
+            messages.Add("lib.runtime.realtime.high", new string[2] { "本局实际为高，实时未生效", "High this session (Realtime not applied)" });
+            messages.Add("lib.runtime.realtime.notApplied", new string[2] { "实时未生效，本局不再申请", "Realtime not applied. No more attempts this session" });
             messages.Add("lib.runtime.realtime.privilege", new string[2] { "缺少实时调度权限", "Realtime scheduling privilege missing" });
             messages.Add("lib.runtime.realtime.denied", new string[2] { "实时调度请求被拒绝", "Realtime priority request denied" });
             messages.Add("lib.runtime.priority.io", new string[2] { "磁盘 I/O 优先级设置失败", "Could not set disk I/O priority" });

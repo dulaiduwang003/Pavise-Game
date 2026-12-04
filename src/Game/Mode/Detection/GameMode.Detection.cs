@@ -941,6 +941,7 @@ namespace PaviseApp
             }
             if (detection != null && (activeDetection == null || !samePowerProfile))
             {
+                realtimeReadOnlyProcesses.Clear();
                 Interlocked.Increment(ref gameSessionStarts);
             }
             activeDetection = detection;

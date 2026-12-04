@@ -10,6 +10,7 @@ namespace PaviseApp
     {
         private BoostPass priorityFailureOwner, threadBoostFailureOwner;
         private BoostPass realtimePriorityOwner;
+        private readonly Dictionary<int, long> realtimeReadOnlyProcesses = new Dictionary<int, long>();
         private string priorityFailureKey;
         private int focusRendererPid;
         private long focusRendererCreation;
@@ -95,6 +96,16 @@ namespace PaviseApp
             }
         }
 
+        private bool RealtimePriorityIsReadOnly(BoostPass pass)
+        {
+            lock (sync)
+            {
+                long birth;
+                return pass.SessionSerial == gameSessionStarts
+                    && realtimeReadOnlyProcesses.TryGetValue(pass.RendererPid, out birth) && birth == pass.RendererCreation;
+            }
+        }
+
         internal string GetRealtimePriorityStatusKey(string profileId)
         {
             lock (sync)
@@ -109,8 +120,10 @@ namespace PaviseApp
                 if (!PriorityFailureMatchesLocked(realtimePriorityOwner, profileId)) return "lib.runtime.realtime.pending";
                 if (!realtimePriorityOwner.CpuBoost) return null;
                 if (realtimePriorityOwner.VerifiedCpuPriority == Native.REALTIME_PRIORITY_CLASS) return "lib.runtime.realtime.verified";
+                if (realtimePriorityOwner.VerifiedCpuPriority == Native.HIGH_PRIORITY_CLASS) return "lib.runtime.realtime.high";
                 if (realtimePriorityOwner.WriteDenied || realtimePriorityOwner.CpuPriorityError == 5) return "lib.runtime.realtime.denied";
                 if (realtimePriorityOwner.CpuPriorityError == 1314) return "lib.runtime.realtime.privilege";
+                if (realtimePriorityOwner.VerifiedCpuPriority != 0) return "lib.runtime.realtime.notApplied";
                 return "lib.runtime.realtime.pending";
             }
         }

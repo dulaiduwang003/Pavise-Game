@@ -487,12 +487,13 @@ namespace PaviseApp
                     ? owner.gameMode.GetRealtimePriorityStatusKey(item.Profile.Id) : null;
                 string realtimeStatus = Lang.T(realtimeStatusKey) ?? "";
                 bool denied = realtimeStatusKey == "lib.runtime.realtime.privilege" || realtimeStatusKey == "lib.runtime.realtime.denied";
-                if (denied && (performanceKey == "lib.runtime.priority.cpu" || performanceKey == "lib.runtime.priority.access"))
+                bool realtimeWarning = denied || realtimeStatusKey == "lib.runtime.realtime.high" || realtimeStatusKey == "lib.runtime.realtime.notApplied";
+                if ((realtimeWarning && performanceKey == "lib.runtime.priority.cpu") || (denied && performanceKey == "lib.runtime.priority.access"))
                     performanceKey = null;
                 if (performance.Summary != realtimeStatus)
                 {
                     performance.Summary = realtimeStatus;
-                    performance.SummaryColor = denied ? Theme.Warning : Color.Empty;
+                    performance.SummaryColor = realtimeWarning ? Theme.Warning : Color.Empty;
                     performance.Invalidate();
                 }
                 string priorityHelp = Lang.T("gm.scheduling.resources.detail");

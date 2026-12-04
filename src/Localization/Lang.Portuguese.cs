@@ -2018,6 +2018,8 @@ namespace PaviseApp
             { "lib.runtime.priority.cpu", "Falha ao definir a prioridade da CPU" },
             { "lib.runtime.realtime.pending", "Tempo real: aguardando verificação" },
             { "lib.runtime.realtime.verified", "Tempo real confirmado nesta partida" },
+            { "lib.runtime.realtime.high", "Prioridade alta nesta partida (tempo real não aplicado)" },
+            { "lib.runtime.realtime.notApplied", "Tempo real não aplicado. Nenhuma nova tentativa nesta partida" },
             { "lib.runtime.realtime.privilege", "Sem privilégio para tempo real" },
             { "lib.runtime.realtime.denied", "Solicitação de tempo real negada" },
             { "lib.runtime.priority.io", "Falha ao definir a prioridade de E/S do disco" },
