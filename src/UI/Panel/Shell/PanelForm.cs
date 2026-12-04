@@ -550,9 +550,11 @@ namespace PaviseApp
             }
         }
 
-        private sealed class WhitelistItem
+        internal sealed class WhitelistItem
         {
             public readonly WhitelistRuleView View;
+
+            public string Key;
 
             public string Title;
 
@@ -566,7 +568,13 @@ namespace PaviseApp
 
             public string Details;
 
+            // 自动行对应的内置保护组 id；没有对应组的行留空
+            public string GroupId;
+
             public bool Automatic;
+
+            // 平台规则等非自动行也可能有可展示的匹配说明
+            public bool DetailsAvailable;
 
             // 进程访问受限历史 点开可查看与清空
             public bool AccessHistory;
@@ -1134,7 +1142,7 @@ namespace PaviseApp
 
         private PerformanceFeatureCard cardPolicyStandbyCleaner;
 
-        private ListBox lstWhite;
+        private WhitelistList lstWhite;
 
         private EmptyStatePanel whitePanel;
 
