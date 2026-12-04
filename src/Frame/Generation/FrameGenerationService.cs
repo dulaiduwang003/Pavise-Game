@@ -214,7 +214,11 @@ namespace PaviseApp
                 // 已退役的 helper 在替换者就位时仍可能有未读完的 stdout
                 if (line == "active") target.AwaitingSummary = true;
                 if (target != desired) return;
-                if (line == "active") target.Status = 1;
+                if (line == "active")
+                {
+                    target.Status = 1;
+                    target.HasRates = false;
+                }
                 else if (line == "waiting") target.Status = 0;
                 else if (line == "paused")
                     target.Status = target.Status == Passthrough || target.Status == PausedAfterPassthrough ? PausedAfterPassthrough : 3;
@@ -223,7 +227,7 @@ namespace PaviseApp
                     target.Status = Passthrough;
                     target.HasRates = false;
                 }
-                else if (target.Status != Passthrough && target.Status != PausedAfterPassthrough && line.StartsWith("fps ", StringComparison.Ordinal))
+                else if (target.Status == 1 && line.StartsWith("fps ", StringComparison.Ordinal))
                 {
                     string[] fields = line.Split(' ');
                     int captured, original, generated;
