@@ -1027,8 +1027,8 @@ namespace PaviseApp
             }
             if (lblWhiteHint != null && !lblWhiteHint.IsDisposed)
             {
-                WhitelistItem whitelistItem = ((lstWhite == null) ? null : (lstWhite.SelectedItem as WhitelistItem));
-                lblWhiteHint.Text = ((whitelistItem == null) ? AutoText("拖入 EXE 或快捷方式即可添加", "Drop an EXE or shortcut to add it") : (whitelistItem.Keyword != null) ? AutoText("名称或文件信息包含此词的程序按外设保护", "Apps whose name or file details contain this word are protected as peripherals") : (whitelistItem.Automatic ? AutoText("点击查看匹配范围", "Select to view matching rules") : ((whitelistItem.View != null && whitelistItem.View.Required) ? AutoText("系统依赖，保持保护", "System dependency · protected") : ((whitelistItem.View != null && whitelistItem.View.PlatformId != null) ? AutoText("移除后按普通后台规则处理", "Removal applies normal background rules") : AutoText("保护此应用与已验证的子进程", "Protects this app and verified descendants")))));
+                WhitelistItem whitelistItem = ((lstWhite == null) ? null : lstWhite.SelectedItem);
+                lblWhiteHint.Text = ((whitelistItem == null) ? AutoText("拖入 EXE 或快捷方式即可添加", "Drop an EXE or shortcut to add it") : (whitelistItem.Keyword != null) ? AutoText("名称或文件信息包含此词的程序按外设保护", "Apps whose name or file details contain this word are protected as peripherals") : (whitelistItem.Automatic ? AutoText("双击或点详情查看匹配范围", "Double-click or open details to view matching rules") : ((whitelistItem.View != null && whitelistItem.View.Required) ? AutoText("系统依赖，保持保护", "System dependency · protected") : ((whitelistItem.View != null && whitelistItem.View.PlatformId != null) ? AutoText("移除后按普通后台规则处理", "Removal applies normal background rules") : AutoText("保护此应用与已验证的子进程", "Protects this app and verified descendants")))));
             }
         }
         internal void RefreshWhitelist(bool deep)
@@ -1051,7 +1051,7 @@ namespace PaviseApp
                 return;
             }
             Interlocked.Exchange(ref whitePending, 0);
-            ListBox list = lstWhite;
+            WhitelistList list = lstWhite;
             EmptyStatePanel panel = whitePanel;
             try
             {

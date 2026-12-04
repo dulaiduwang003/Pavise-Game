@@ -587,7 +587,7 @@ namespace PaviseApp
             parent.Controls.Add(label);
             return label;
         }
-        private Toggle MakeSwitch(bool on, EventHandler handler)
+        internal static Toggle MakeSwitch(bool on, EventHandler handler)
         {
             Toggle toggle = new Toggle();
             toggle.Size = new Size(Theme.S(46), Theme.S(24));

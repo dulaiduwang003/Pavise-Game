@@ -1214,6 +1214,7 @@ namespace PaviseApp
                 delegate { RunWhitelistOp(() => (!gameMode.RestorePlatformProtection()) ? gameMode.WhitelistLastError : null); });
             btnRestorePlatformProtection.AccessibleDescription = Lang.T("white.platform.hint");
             AddWhitelistMenuItem(whiteActionsMenu, "whitelistRestorePreset", Lang.T("white.action.reset"), RestoreWhitelistPreset);
+            AddWhitelistMenuItem(whiteActionsMenu, "whitelistResetExemptions", Lang.T("white.exempt.reset"), ResetBuiltinExemptions);
             whitePanel = new EmptyStatePanel
             {
                 Name = "WhitelistSurface",
@@ -1226,51 +1227,28 @@ namespace PaviseApp
             };
             whitePanel.EmptyTitle = AutoText("没有匹配的应用", "No matching apps");
             whitePanel.EmptyDetail = AutoText("调整筛选，或添加需要保护的程序。", "Change the filter or add an app to protect.");
-            lstWhite = new TechListBox
+            lstWhite = new WhitelistList
             {
                 Name = "WhitelistRules",
                 Dock = DockStyle.Fill
             };
-            Theme.StyleList(lstWhite, false);
             lstWhite.AccessibleName = Lang.T("nav.white");
-            lstWhite.ItemHeight = Math.Min(255, Theme.S(56));
-            lstWhite.DrawItem += DrawWhitelistItem;
-            lstWhite.SelectedIndexChanged += delegate
+            Native.Dark(lstWhite);
+            lstWhite.SelectionChanged += delegate
             {
                 SyncWhitelistRemoveAction();
             };
-            lstWhite.KeyDown += delegate(object sender, KeyEventArgs e)
+            lstWhite.DetailsRequested += delegate
             {
-                if (e.KeyCode == Keys.Delete && e.Modifiers == Keys.None)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    RemoveSelectedWhitelist();
-                }
-                else if (e.KeyCode == Keys.Return && ShowSelectedAutomaticExemption())
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                }
+                ShowSelectedAutomaticExemption();
             };
-            lstWhite.MouseClick += delegate(object sender, MouseEventArgs e)
+            lstWhite.DeleteRequested += delegate
             {
-                if (e.Button == MouseButtons.Left)
-                {
-                    int selectedIndexValue = lstWhite.IndexFromPoint(e.Location);
-                    if (selectedIndexValue >= 0)
-                    {
-                        lstWhite.SelectedIndex = selectedIndexValue;
-                        ShowSelectedAutomaticExemption();
-                    }
-                }
+                BeginInvoke(new MethodInvoker(RemoveSelectedWhitelist));
             };
-            lstWhite.MouseDown += delegate(object sender, MouseEventArgs e)
+            lstWhite.ToggleRequested += delegate(object sender, EventArgs e)
             {
-                if (e.Button == MouseButtons.Right)
-                {
-                    lstWhite.SelectedIndex = lstWhite.IndexFromPoint(e.Location);
-                }
+                ToggleBuiltinExemption((WhitelistRow)sender);
             };
             whiteMenu = new ContextMenuStrip
             {
