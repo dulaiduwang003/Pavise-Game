@@ -152,6 +152,17 @@ namespace PaviseApp
         {
             Interlocked.Increment(ref familyPolicyEpoch);
         }
+        // 用户的停用/恢复只改登记表内部 已算过的判定与原因要清掉才会立即生效
+        internal void ApplyBuiltinExemptionChange(string reason)
+        {
+            FamilyBoundary.ClearCatalogVerdicts();
+            lock (sync)
+            {
+                focusBlockedThisGame.Clear();
+            }
+            InvalidateFamilyPolicy();
+            RequestPolicyApply(reason);
+        }
         public List<WhitelistRuleView> GetWhitelistRules()
         {
             List<WhitelistRuleView> list = SnapshotWhitelistRuleViews();

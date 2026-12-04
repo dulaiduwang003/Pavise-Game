@@ -14,6 +14,9 @@ namespace PaviseApp
         // 是否进入 FamilyBoundary.CatalogProtected 的运行期聚合
         internal bool RuntimeProtected;
 
+        // true = 用户可停用该组；false = 锁定组
+        internal bool Editable;
+
         // 焦点阻塞原因后缀；null 表示不参与焦点分类
         internal string FocusReason;
 
@@ -59,6 +62,7 @@ namespace PaviseApp
                 Id = "voice",
                 Match = delegate(string name, string path) { return VoiceChatCatalog.IsVoiceChatProcess(name, path); },
                 RuntimeProtected = true,
+                Editable = true,
                 FocusReason = "voice",
                 Sources = new Type[] { typeof(VoiceChatCatalog) }
             },
@@ -67,6 +71,7 @@ namespace PaviseApp
                 Id = "streaming",
                 Match = delegate(string name, string path) { return StreamingToolCatalog.IsStreamingToolProcess(name, path); },
                 RuntimeProtected = true,
+                Editable = true,
                 FocusReason = "streaming",
                 Sources = new Type[] { typeof(StreamingToolCatalog) }
             },
@@ -75,6 +80,7 @@ namespace PaviseApp
                 Id = "overlay",
                 Match = delegate(string name, string path) { return OverlayHostCatalog.ShouldProtectProcess(name, path); },
                 RuntimeProtected = false,
+                Editable = true,
                 FocusReason = "overlay",
                 Sources = new Type[] { typeof(OverlayHostCatalog) }
             },
@@ -108,6 +114,7 @@ namespace PaviseApp
                 Id = "accelerator",
                 Match = delegate(string name, string path) { return NetAcceleratorCatalog.IsAcceleratorLikeName(name) || NetAcceleratorCatalog.IsAcceleratorLikePath(path); },
                 RuntimeProtected = true,
+                Editable = true,
                 FocusReason = "accelerator",
                 Sources = new Type[] { typeof(NetAcceleratorCatalog) }
             },
@@ -134,11 +141,39 @@ namespace PaviseApp
             return PlatformRuntimePolicy.RuntimePlatform(name) != null || PlatformFocusClients.Contains(name);
         }
 
+        private static BuiltinProtectionGroup FindGroup(string id)
+        {
+            foreach (BuiltinProtectionGroup group in Groups)
+            {
+                if (string.Equals(group.Id, id, StringComparison.Ordinal)) return group;
+            }
+            return null;
+        }
+
+        // 锁定组永远启用；可编辑组由持久化的停用位决定
+        private static bool Active(BuiltinProtectionGroup group)
+        {
+            return !group.Editable || !WhitelistOverrides.IsDisabled(group.Id);
+        }
+
+        internal static bool IsGroupEditable(string id)
+        {
+            BuiltinProtectionGroup group = FindGroup(id);
+            return group != null && group.Editable;
+        }
+
+        internal static bool IsGroupEnabled(string id)
+        {
+            BuiltinProtectionGroup group = FindGroup(id);
+            return group == null || !group.Editable || !WhitelistOverrides.IsDisabled(group.Id);
+        }
+
         internal static bool IsRuntimeProtected(string name, string path)
         {
             foreach (BuiltinProtectionGroup group in Groups)
             {
                 if (!group.RuntimeProtected || group.Match == null) continue;
+                if (!Active(group)) continue;
                 if (group.Match(name, path)) return true;
             }
             return false;
@@ -149,20 +184,18 @@ namespace PaviseApp
             foreach (BuiltinProtectionGroup group in Groups)
             {
                 if (group.FocusReason == null || group.Match == null) continue;
+                if (!Active(group)) continue;
                 if (group.Match(name, path)) return group.FocusReason;
             }
             return null;
         }
 
-        // 单组判定 供释放策略与后续的开关层使用
+        // 单组判定 供释放策略与开关层使用
         internal static bool IsProtecting(string id, string name, string path)
         {
-            foreach (BuiltinProtectionGroup group in Groups)
-            {
-                if (!string.Equals(group.Id, id, StringComparison.Ordinal)) continue;
-                return group.Match != null && group.Match(name, path);
-            }
-            return false;
+            BuiltinProtectionGroup group = FindGroup(id);
+            if (group == null || group.Match == null || !Active(group)) return false;
+            return group.Match(name, path);
         }
     }
 }

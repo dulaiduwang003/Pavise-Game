@@ -175,6 +175,14 @@ namespace PaviseApp
             return protectedRuntime;
         }
 
+        internal static void ClearCatalogVerdicts()
+        {
+            lock (catalogSync)
+            {
+                catalogVerdicts.Clear();
+            }
+        }
+
         internal static void PruneCatalogVerdicts(HashSet<int> live)
         {
             if (live == null)

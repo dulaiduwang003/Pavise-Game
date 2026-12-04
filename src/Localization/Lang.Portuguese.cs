@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace PaviseApp
 {
@@ -7,6 +7,7 @@ namespace PaviseApp
         private static readonly Dictionary<string, string> PortugueseDirectMessages = new Dictionary<string, string>
         {
             { "", "" },
+            { "Details", "Detalhes" },
             { " (foreground:background).", " (primeiro plano:fundo)." },
             { " CPUs · ", " CPU · " },
             { " Set by the Foreground quantum profile", " Definido pelo perfil quântico de primeiro plano" },
@@ -2991,6 +2992,7 @@ namespace PaviseApp
             { "white.auto.details.groups", "Grupos anti-cheat e nomes de processos (sem .exe)" },
             { "white.auto.details.hardware.note", "Os contêineres de driver de GPU e as ferramentas de potência, reforço e ventilador são protegidos usando correspondência de substring de nome de processo." },
             { "white.auto.details.namekeywords", "Palavras-chave de nome de processo" },
+            { "white.auto.details.overlay.note", "Os hosts de sobreposição não são tratados como segundo plano comum durante as partidas. Desativar pode fazer a sobreposição oscilar sob o controle de segundo plano." },
             { "white.auto.details.peripheral.note", "Compara palavras-chave de entrada, áudio e periféricos com o nome do processo, a descrição do arquivo, o nome do produto ou o nome da empresa. Algumas palavras-chave predefinidas só correspondem a palavras inteiras no nome do processo." },
             { "white.auto.details.processes", "Nomes de processos explícitos (sem .exe)" },
             { "white.auto.details.products", "Catálogo de ferramentas de transmissão" },
@@ -3001,6 +3003,8 @@ namespace PaviseApp
             { "white.auto.details.voiceproducts", "Catálogo de aplicativos de voz" },
             { "white.auto.hardware", "Drivers gráficos e controle de energia/térmico de hardware" },
             { "white.auto.hardware.list", "Processos explícitos: {0}" },
+            { "white.auto.overlay", "Hosts de sobreposição" },
+            { "white.auto.overlay.list", "{0} processos host de sobreposição" },
             { "white.auto.peripheral", "Cadeias de entrada, áudio e periféricos" },
             { "white.auto.peripheral.list", "Palavras-chave de nome de processo: {0}" },
             { "white.auto.state", "Ver tudo" },
@@ -3014,6 +3018,11 @@ namespace PaviseApp
             { "white.badge.name.sub", "Corresponde âncoras por nome de processo e protege descendentes verificados" },
             { "white.browse.filter", "Programas ou atalhos|*.exe;*.lnk|Programas|*.exe|Atalhos|*.lnk" },
             { "white.duplicate", "Esta regra já existe ou a entrada não é um EXE, nome de processo ou nome de serviço válido." },
+            { "white.exempt.locked", "Proteção integrada; não pode ser desativada." },
+            { "white.exempt.off", "Desativado" },
+            { "white.exempt.reset", "Restaurar isenções integradas" },
+            { "white.exempt.reset.confirm", "Reativar todas as isenções integradas." },
+            { "white.exempt.savefailed", "Falha ao salvar; a configuração não foi alterada." },
             { "white.kind.family", "Família de aplicativos" },
             { "white.kind.name", "Nome do processo" },
             { "white.kind.path", "Família de caminhos EXE" },
