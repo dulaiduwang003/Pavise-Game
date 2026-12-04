@@ -951,7 +951,7 @@ namespace PaviseApp
         private bool ShowSelectedAutomaticExemption()
         {
             WhitelistItem whitelistItem = lstWhite.SelectedItem as WhitelistItem;
-            if (whitelistItem == null || !whitelistItem.Automatic || string.IsNullOrEmpty(whitelistItem.Details))
+            if (whitelistItem == null || (!whitelistItem.Automatic && !whitelistItem.DetailsAvailable) || string.IsNullOrEmpty(whitelistItem.Details))
             {
                 return false;
             }
@@ -979,7 +979,8 @@ namespace PaviseApp
             textBox.SelectionStart = 0;
             textBox.SelectionLength = 0;
             Native.Dark(textBox);
-            PaviseDialog.Show(this, whitelistItem.Title, Lang.T("white.auto.details.body"), textBox, 720);
+            bool locked = whitelistItem.GroupId != null && !BuiltinProtectionCatalog.IsGroupEditable(whitelistItem.GroupId);
+            PaviseDialog.Show(this, whitelistItem.Title, locked ? Lang.T("white.exempt.locked") : Lang.T("white.auto.details.body"), textBox, 720);
             return true;
         }
         private void OnWhiteMenuOpening(object sender, CancelEventArgs e)
