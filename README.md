@@ -142,7 +142,7 @@ The following lists the features and sub-capabilities in the current 3.3.2.0 sou
 
 **Performance priority** and **Game thread boost** are two per-game switches in Library → Advanced tuning, on by default for every game; there is no global switch. Turn either off for a game that does not need it; the change applies next session.
 
-- Performance priority: during matches the game process runs at High (an existing Realtime category is kept), disk I/O and GPU scheduling priority are raised, and high-performance QoS is locked so the game is not moved to efficiency cores when unfocused or covered. Original values are recorded and restored when it is turned off or the game ends; later changes by other programs are preserved.
+- **Performance priority** requests the game’s selected CPU priority class, High by default or Realtime. Realtime can delay mouse and keyboard input. Both settings raise disk I/O and GPU scheduling priority and enable high-performance QoS. Pavise checks each result and restores its changes when the feature is turned off or the game ends, preserving later changes by other programs.
 - **Game thread boost** samples frame presentations for about 1.6 seconds once the renderer has run for about 3 seconds and the game is in the foreground. It sets the identified frame-submitting thread to TIME_CRITICAL. Pavise reserves one Windows trace session at startup for this feature. Switching away discards a capture in progress. A retry starts after the game has been back in the foreground for 5 seconds. After at most 5 unsuccessful captures per phase, a fallback raises the busiest thread two levels. Pavise rechecks the presenting thread 30 seconds after the boost and then every 60 seconds. When the first recheck confirms the same presenter, it runs one fuller capture of about 1.6 seconds per session, including thread scheduling events, and raises the main thread that most often wakes the presenter by one level; if the capture exceeds its budget or finds no stable main thread, it is not retried in that session. Boosted threads are checked every 5 seconds: if the game changes their priority, Pavise releases its settings and stops repeat boosting for that process; if a boosted thread exits, for example when the engine recreates its render thread on a map change, Pavise releases and identifies again. Other apps such as voice, streaming, or recording may slow down when the CPU is saturated.
 
 **Render thread affinity** in Library → Advanced tuning is a per-game switch, off by default, with a warning that results vary by game and hardware. It only decides which cores threads run on and never changes thread or process priority. The dialog offers two modes. Enabling affinity uses the saved mode. If there is no supported saved mode, it defaults to Auto dual core.
@@ -189,19 +189,35 @@ While a game session owns a power plan, the guard keeps verifying the active pla
 
 ## 3.3.2.0 release notes
 
-- Settings adds a Credits tab listing the author, code contributors and supporters. The list updates from the website.
-- Settings adds Turn off update checks. When on, Pavise stops checking for new versions and shows no update prompts. You can still check and update manually on the About page.
-- The Maintenance tab is merged into General.
-- Render thread and thread boost identification waits less and samples only frame-presentation events by default. After binding, Pavise periodically checks whether the presenting thread has changed.
-- Render thread pinning and ordinary thread core clearing are now handled separately, fixing pinning that stopped working in long matches.
-- Core clearing now records and restores threads in batches with fewer disk writes, and new threads are picked up every 3 seconds.
-- Focused suppression now uses a hard CPU cap of 0.01% of total system CPU time on every PC.
-- The ReBAR size limit is written as the driver's 64-bit value, older 32-bit values are still read, and 1 GB or 1.5 GB can be selected.
-- Virtualization items in System enhancements show the actual system state and say when a policy or UEFI blocks them. When applying fails, you can switch the item off or click the status text to retry.
-- If the Library fails to save, Pavise restores it and exits instead of clearing data. If the file cannot be read, Pavise asks first and, once you agree, backs up the old library before creating a new one.
-- League of Legends background threads now start only when needed.
-- Overview GPU usage read failures and unsuccessful thread identification are now logged as normal entries instead of warnings.
-- Fixed timer resolution not being raised on Windows versions that cannot query the power throttling exemption.
+In Library, open Advanced tuning to choose High or Realtime CPU priority for each game. High is the default. Pavise checks the actual priority next session and shows whether it took effect, is awaiting verification, or was denied.
+
+Integrated GPU frame generation now offers 2x and 3x. Choose the multiplier for each game in Advanced tuning.
+
+Pavise now identifies threads sooner for render affinity and thread priority, using frame presentation events by default. If the first sample contains too few frames at startup, Pavise can retry after 5 seconds. Manual mode then uses the selected cores. Automatic dual-core mode with whole-core avoidance off measures the thread's CPU use for 10 seconds before deciding whether to pin it. Pavise periodically checks for a change of presenting thread.
+
+Settings adds a Credits tab listing the author, code contributors and supporters. The list updates from the website.
+
+Settings adds Turn off update checks. When on, Pavise stops checking for new versions and shows no update prompts. You can still check and update manually on the About page.
+
+The Maintenance tab is merged into General.
+
+Render thread pinning and ordinary thread core clearing are now handled separately, fixing pinning that stopped working in long matches.
+
+Core clearing now records and restores threads in batches with fewer disk writes, and new threads are picked up every 3 seconds.
+
+Focused suppression now uses a hard CPU cap of 0.01% of total system CPU time on every PC.
+
+The ReBAR size limit is written as the driver's 64-bit value, older 32-bit values are still read, and 1 GB or 1.5 GB can be selected.
+
+Virtualization items in System enhancements show the actual system state and say when a policy or UEFI blocks them. When applying fails, you can switch the item off or click the status text to retry.
+
+If the Library fails to save, Pavise restores it and exits instead of clearing data. If the file cannot be read, Pavise asks first and, once you agree, backs up the old library before creating a new one.
+
+League of Legends background threads now start only when needed.
+
+Overview GPU usage read failures and unsuccessful thread identification are now logged as normal entries instead of warnings.
+
+Fixed timer resolution not being raised on Windows versions that cannot query the power throttling exemption.
 
 ## 3.3.1.7 release notes
 

@@ -86,6 +86,7 @@ namespace PaviseApp
         public const uint BELOW_NORMAL_PRIORITY_CLASS = 16384u;
 
         public const uint HIGH_PRIORITY_CLASS = 128u;
+        public const uint REALTIME_PRIORITY_CLASS = 256u;
 
         public const uint ABOVE_NORMAL_PRIORITY_CLASS = 32768u;
 

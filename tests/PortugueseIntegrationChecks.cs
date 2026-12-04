@@ -62,11 +62,19 @@ namespace PaviseApp {
                 "Portuguese thread boost catalog must describe reserved lightweight foreground sampling");
             string[] currentNotes = { "「维护」页并入「常规」页。", "The Maintenance tab is merged into General.", "A guia Manutenção foi incorporada à guia Geral." };
             int[] noteLanguages = { Lang.Chinese, Lang.English, Lang.Portuguese };
+            string[] newEnglishNotes;
+            using (Lang.Override(Lang.English))
+                newEnglishNotes = Enumerable.Range(0, 3).Select(ReleaseNotes.Current.Item).ToArray();
             for (int i = 0; i < noteLanguages.Length; i++)
                 using (Lang.Override(noteLanguages[i]))
                 {
                     ReleaseNote current = ReleaseNotes.Current;
-                    Check(current.Count == 13 && Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The current release note is missing a translation");
+                    Check(current.Count == 15, "The current release must show all fifteen notes");
+                    Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The Maintenance note is missing a translation");
+                    if (noteLanguages[i] == Lang.Portuguese)
+                        for (int item = 0; item < newEnglishNotes.Length; item++)
+                            Check(!string.IsNullOrWhiteSpace(current.Item(item)) && current.Item(item) != newEnglishNotes[item],
+                                "The new priority, frame generation and renderer notes must have PT-BR translations: " + item);
                     for (int item = 0; noteLanguages[i] != Lang.Chinese && item < current.Count; item++)
                         Check(!current.Item(item).Any(c => c >= '一' && c <= '鿿'), "The current release note is missing a translation: " + item);
                 }

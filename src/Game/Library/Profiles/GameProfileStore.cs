@@ -619,6 +619,11 @@ namespace PaviseApp
                             continue;
                         }
                         string canonicalResult = ((!ThreadBoostSelection.IsLegacy(decodeResult4)) ? PolicyCatalog.Canonical(decodeResult4, decodeResult5) : ((decodeResult5 == "0" || decodeResult5 == "1") ? decodeResult5 : null));
+                        if (decodeResult4 == PolicyCatalog.KeyGameFrameMultiplier && decodeResult5 != canonicalResult)
+                        {
+                            decodeResult5 = canonicalResult;
+                            migratedOverrides = true;
+                        }
                         if (canonicalResult == null || !string.Equals(canonicalResult, decodeResult5, StringComparison.Ordinal))
                         {
                             throw new FormatException("invalid O value");

@@ -143,21 +143,53 @@ namespace PaviseApp
             GameProfile profile = FindLibraryProfile(item.Profile.Id);
             if (profile == null) return;
             bool enabled = !FrameGenerationService.IsEnabled(profile);
-            // 实验性功能 开启前说明适用场景和风险 关闭不用确认
-            if (enabled && !PaviseDialog.Confirm(LibraryDialogOwner, FrameGenerationTitle(), Lang.T("lib.framegen.confirm"), DlgKind.Warn,
-                Lang.T("lib.framegen.confirm.ok"), Lang.T("dlg.cancel")))
+            if (enabled)
             {
-                RefreshGames();
-                SelectProfile(profile.Id);
-                return;
+                int multiplier = FrameGenerationService.MultiplierFor(profile);
+                string example = Lang.T(multiplier == 3 ? "lib.framegen.confirm.3x" : "lib.framegen.confirm.2x");
+                string body = example + "\n\n" + Lang.T("lib.framegen.confirm");
+                if (!PaviseDialog.Confirm(LibraryDialogOwner, Lang.F("lib.framegen.confirm.title", multiplier), body,
+                    DlgKind.Warn, Lang.F("lib.framegen.confirm.ok", multiplier), Lang.T("lib.framegen.confirm.off")))
+                {
+                    RefreshGames();
+                    SelectProfile(profile.Id);
+                    return;
+                }
             }
-            if (!gameMode.SetProfileOverride(profile.Id, FrameGenerationService.PreferenceKey, enabled ? "1" : "0"))
+            SaveGameSetting(profile.Id, FrameGenerationService.PreferenceKey, enabled ? "1" : "0", "lib.framegen", "lib.framegen.save.failed");
+        }
+
+        private void SetGameFrameGenerationMultiplier(string profileId, int multiplier)
+        {
+            SaveGameSetting(profileId, FrameGenerationService.MultiplierKey, multiplier.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "lib.framegen", "lib.framegen.save.failed");
+        }
+
+        private static string[] GameCpuPriorityLabels()
+        {
+            return new[] { Lang.T("lib.priority.cpu.high"), Lang.T("lib.priority.cpu.realtime") };
+        }
+
+        private static int GameCpuPriorityIndex(PolicySnapshot policy)
+        {
+            return policy.GameCpuPriorityClass == Native.REALTIME_PRIORITY_CLASS ? 1 : 0;
+        }
+
+        private void SetGameCpuPriority(string profileId, int index)
+        {
+            SaveGameSetting(profileId, PolicyCatalog.KeyGameCpuPriorityClass, index == 1 ? "realtime" : "high",
+                "lib.priority.cpu.class", "lib.family.save.failed");
+        }
+
+        private void SaveGameSetting(string profileId, string key, string value, string titleKey, string failureKey)
+        {
+            if (!gameMode.SetProfileOverride(profileId, key, value))
             {
                 if (!gameMode.ProfileStoreSaveFailed)
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.framegen"), Lang.T("lib.framegen.save.failed"));
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T(titleKey), Lang.T(failureKey));
             }
             RefreshGames();
-            SelectProfile(profile.Id);
+            SelectProfile(profileId);
         }
 
         internal static string FrameGenerationTitle() { return Lang.T("lib.framegen") + " · " + Lang.T("lib.framegen.experimental"); }
@@ -463,6 +495,29 @@ namespace PaviseApp
             }
             return null;
         }
+        private static ToolStripMenuItem GameSettingMenu(ContextMenuStrip menu, string name, string title, string[] labels,
+            string[] itemNames, int selectedIndex, Action<int> save)
+        {
+            var parent = new ToolStripMenuItem(title + " · " + labels[selectedIndex]) { Name = name };
+            var choices = (ToolStripDropDownMenu)parent.DropDown;
+            choices.Renderer = menu.Renderer;
+            choices.BackColor = Theme.Card;
+            choices.ShowImageMargin = choices.ShowCheckMargin = false;
+            int width = Theme.S(120);
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int index = i;
+                var entry = new ToolStripMenuItem(labels[i]) { Name = itemNames[i], ForeColor = Theme.Fg, Checked = i == selectedIndex };
+                if (entry.Checked) entry.Tag = new MenuBadge(Lang.T("schedule.manual.selected"), true);
+                entry.Click += delegate { save(index); };
+                choices.Items.Add(entry);
+                width = Math.Max(width, Theme.S(54) + TextRenderer.MeasureText(labels[i] + " " + Lang.T("schedule.manual.selected"), menu.Font).Width);
+            }
+            choices.MinimumSize = new Size(width, 0);
+            menu.Items.Add(parent);
+            return parent;
+        }
+
         private ContextMenuStrip BuildLibraryMoreMenu(GameLibraryItem selected)
         {
             string id = selected.Profile.Id;
@@ -533,7 +588,16 @@ namespace PaviseApp
             if (frameGenerationEnabled) frameGeneration.Tag = new MenuBadge(frameBadge, true);
             frameGeneration.Click += delegate { ToggleGameFrameGeneration(selected); };
             contextMenuStrip2.Items.Add(frameGeneration);
-            int scaledDimension = Theme.S(230);
+            var multiplierMenu = GameSettingMenu(contextMenuStrip2, "libraryFrameGenerationMultiplierMenu", Lang.T("lib.framegen.multiplier"),
+                new[] { "2×", "3×" }, new[] { "libraryFrameGeneration2x", "libraryFrameGeneration3x" }, FrameGenerationService.MultiplierFor(selected.Profile) - 2,
+                index => invoke(() => SetGameFrameGenerationMultiplier(id, index + 2)));
+            var priorityMenu = GameSettingMenu(contextMenuStrip2, "libraryPerformancePriorityMenu", Lang.T("lib.priority.cpu.class"),
+                GameCpuPriorityLabels(), new[] { "libraryPerformanceHigh", "libraryPerformanceRealtime" }, GameCpuPriorityIndex(PolicyResolver.For(selected.Profile)),
+                index => invoke(() => SetGameCpuPriority(id, index)));
+            priorityMenu.ToolTipText = Lang.T("gm.scheduling.resources.detail");
+            int labelWidth = Math.Max(TextRenderer.MeasureText(multiplierMenu.Text, contextMenuStrip2.Font).Width,
+                TextRenderer.MeasureText(priorityMenu.Text, contextMenuStrip2.Font).Width);
+            int scaledDimension = Math.Max(Theme.S(230), Theme.S(54) + labelWidth);
             if (frameGenerationEnabled)
                 scaledDimension = Math.Max(scaledDimension, Theme.S(54) + TextRenderer.MeasureText(
                     frameGeneration.Text + " " + frameBadge, contextMenuStrip2.Font).Width);

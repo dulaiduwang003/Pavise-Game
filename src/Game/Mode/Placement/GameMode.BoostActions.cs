@@ -100,6 +100,11 @@ namespace PaviseApp
             switch (action)
             {
             case "GamePriority":
+                if (value == Native.REALTIME_PRIORITY_CLASS && !Native.EnsureBoostPrivilege())
+                {
+                    Logger.RepeatedInfo("game-realtime-privilege", Logger.Text("当前进程令牌无法启用提高调度优先级权限，已跳过游戏进程实时优先级设置（1314）", "The process token could not enable the scheduling priority privilege; skipped setting the game process to Realtime (1314)"));
+                    return 1314;
+                }
                 if (!Native.SetPriorityClass(handle, (uint)value))
                 {
                     return Marshal.GetLastWin32Error();
@@ -266,11 +271,21 @@ namespace PaviseApp
                 && (action != "GameGpuPriority" || !CrashGuard.BoostGpuCheckpointPending(pid, pass.RendererCreation));
             if (ActionFailureStore.IsBlocked(action, actionTarget))
             {
+                if (action == GamePriorityAction && pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS)
+                {
+                    if (stateSatisfied) pass.VerifiedCpuPriority = (uint)boostAction.Value;
+                    else lock (sync)
+                    {
+                        if (activeDetection != null && PriorityFailureMatchesLocked(realtimePriorityOwner, pass.ProfileId))
+                            pass.CpuPriorityError = realtimePriorityOwner.CpuPriorityError;
+                    }
+                }
                 if (!stateSatisfied) NotePriorityFailure(pass, action);
                 return false;
             }
             if (stateSatisfied)
             {
+                if (action == GamePriorityAction) pass.VerifiedCpuPriority = (uint)boostAction.Value;
                 return true;
             }
             string reason;
@@ -299,6 +314,7 @@ namespace PaviseApp
                     writeAttempted = true;
                     SetBoostActionRecovery(pid, action, true);
                     applyIsolatedBoostActionValue = write();
+                    if (action == GamePriorityAction) pass.CpuPriorityError = applyIsolatedBoostActionValue;
                 }
                 switch (BoostActionIdentity(handle, pass.RendererCreation))
                 {
@@ -337,6 +353,7 @@ namespace PaviseApp
                     {
                         if (ActionFailureStore.CompleteApply(action, actionTarget))
                         {
+                            if (action == GamePriorityAction) pass.VerifiedCpuPriority = (uint)boostAction2.Value;
                             SetBoostActionRecovery(pid, action, false);
                             return true;
                         }
@@ -347,6 +364,18 @@ namespace PaviseApp
                         return false;
                     }
                     bool restoreBoostActionSucceeded = RestoreBoostAction(handle, pid, pass.RendererCreation, action);
+                    bool priorityReadbackUnconfirmed = action == "GamePriority"
+                        && (applyIsolatedBoostActionValue == 0 || applyIsolatedBoostActionValue == 1237);
+                    if (priorityReadbackUnconfirmed && restoreBoostActionSucceeded)
+                    {
+                        ActionFailureStore.CancelApply(action, actionTarget, retryOnNextAudit: true);
+                        NotePriorityFailure(pass, action);
+                        Logger.RepeatedInfo("game-priority-readback-" + pid, Logger.Format(
+                            "游戏进程 CPU 优先级暂未核验 PID={0} 目标类别={1} 读回类别={2}",
+                            "Game process CPU priority unverified PID={0} targetClass={1} observedClass={2}",
+                            pid, pass.PriorityTarget, boostAction2.HasValue ? boostAction2.Value.ToString() : Logger.Text("未读到", "unavailable")));
+                        return false;
+                    }
                     if (BoostActionSkipStatus(applyIsolatedBoostActionValue) || (action == "GamePriority" && applyIsolatedBoostActionValue == 1237))
                     {
                         if (restoreBoostActionSucceeded)

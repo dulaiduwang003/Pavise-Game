@@ -297,13 +297,20 @@ namespace PaviseApp
                     Close();
                 };
                 base.Controls.Add(pillButton);
+                int spareWidth = Math.Max(0, widthValue - Theme.S(BtnGap) - ok.Width - pillButton.Width);
+                Font acceptFont = ok.Kind == BtnKind.Primary ? DsType.Font(DsText.Body, true) : ok.Font;
+                int acceptWidth = TextRenderer.MeasureText(ok.Text, acceptFont).Width + Theme.S(12);
+                int cancelWidth = TextRenderer.MeasureText(pillButton.Text, pillButton.Font).Width + Theme.S(12);
+                int growAccept = Math.Min(spareWidth, Math.Max(0, acceptWidth - ok.Width));
+                ok.Width += growAccept;
+                pillButton.Width += Math.Min(spareWidth - growAccept, Math.Max(0, cancelWidth - pillButton.Width));
             }
             int remainingS = buttonTop - Theme.S(22) - Theme.S(BtnH);
             int remainingWidth = maxLimit - Theme.S(26) - ok.Width;
             ok.Location = new Point(remainingWidth, remainingS);
             if (pillButton != null)
             {
-                pillButton.Location = new Point(remainingWidth - Theme.S(10) - pillButton.Width, remainingS);
+                pillButton.Location = new Point(remainingWidth - Theme.S(BtnGap) - pillButton.Width, remainingS);
             }
             base.AcceptButton = null;
             base.KeyDown += delegate(object s, KeyEventArgs e)

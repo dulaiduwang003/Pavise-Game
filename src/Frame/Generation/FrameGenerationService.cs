@@ -10,8 +10,7 @@ namespace PaviseApp
     internal static class FrameGenerationService
     {
         internal const string PreferenceKey = PolicyCatalog.KeyGameFrameGeneration;
-        // 只用 2× 每两张原帧之间补 1 帧 原生工具的其他倍率只供单独测试
-        internal const int Multiplier = 2;
+        internal const string MultiplierKey = PolicyCatalog.KeyGameFrameMultiplier;
         internal const int Passthrough = 4, PausedAfterPassthrough = 5;
         private static readonly object Gate = new object();
         private static Target desired;
@@ -39,6 +38,12 @@ namespace PaviseApp
         {
             string value;
             return profile != null && profile.Overrides.TryGetValue(PreferenceKey, out value) && value == "1";
+        }
+
+        internal static int MultiplierFor(GameProfile profile)
+        {
+            string value;
+            return profile != null && profile.Overrides.TryGetValue(MultiplierKey, out value) && value == "3" ? 3 : 2;
         }
 
         internal static int StatusFor(string profileId)
@@ -70,7 +75,7 @@ namespace PaviseApp
             return pid > 0 && pid == Volatile.Read(ref helperPid);
         }
 
-        internal static void Request(string profile, int pid, long birth)
+        internal static void Request(string profile, int pid, long birth, int multiplier = 2)
         {
             lock (Gate)
             {
@@ -81,8 +86,9 @@ namespace PaviseApp
                 }
                 else
                 {
-                    if (MatchesProfile(profile) && desired.Pid == pid && desired.Birth == birth) return;
-                    desired = new Target { Profile = profile, Pid = pid, Birth = birth, Multiplier = Multiplier };
+                    if (multiplier != 3) multiplier = 2;
+                    if (MatchesProfile(profile) && desired.Pid == pid && desired.Birth == birth && desired.Multiplier == multiplier) return;
+                    desired = new Target { Profile = profile, Pid = pid, Birth = birth, Multiplier = multiplier };
                 }
                 if (stop != null) stop.Set();
                 if (worker == null && desired != null)

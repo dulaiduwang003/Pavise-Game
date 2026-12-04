@@ -21,6 +21,7 @@ namespace PaviseApp
         public const string KeyGameControlFlowGuard = "GameDisableCfgV1";
 
         public const string KeyBoost = "GmBoost";
+        public const string KeyGameCpuPriorityClass = "GameCpuPriorityClassV1";
 
         public const string KeyBoostCpu = "GmBoostCpuV1";
 
@@ -63,6 +64,7 @@ namespace PaviseApp
         public const string KeyGameLowLatency = "GameNvLowLatencyV1";
 
         public const string KeyGameFrameGeneration = "GameIGpuFrameGenerationV1";
+        public const string KeyGameFrameMultiplier = "GameIGpuFrameMultiplierV1";
 
         public const string KeyNvDlss = "NvDlss";
 
@@ -107,8 +109,10 @@ namespace PaviseApp
             new PolicyItem("GameNvRebarV1", PolicyValueKind.Enum, "0", "set.nvrebar", "cfg.group.gpu", new string[3] { "0", "1", "2" }),
             new PolicyItem(KeyGameLowLatency, PolicyValueKind.Bool, "0", "lib.lowlatency", "cfg.group.gpu", null),
             new PolicyItem(KeyGameFrameGeneration, PolicyValueKind.Bool, "0", "lib.framegen", "cfg.group.gpu", null),
+            new PolicyItem(KeyGameFrameMultiplier, PolicyValueKind.Enum, "2", "lib.framegen.multiplier", "cfg.group.gpu", new[] { "2", "3" }),
             new PolicyItem(AntiCheatSuppressionPolicy.Key, PolicyValueKind.Bool, "0", "lib.ace", "cfg.group.bg", null),
             new PolicyItem("GmBoost", PolicyValueKind.Bool, "1", "gm.boost", "cfg.group.bg", null),
+            new PolicyItem(KeyGameCpuPriorityClass, PolicyValueKind.Choice, "high", "lib.priority.cpu.class", "cfg.group.bg", new[] { "high", "realtime" }),
             new PolicyItem("PowerPlanOn", PolicyValueKind.Bool, "1", "plan.pick.title", "cfg.group.mempower", null),
             new PolicyItem("GmStandbyCleanerV2", PolicyValueKind.Bool, "0", "gm.standbycleaner", "cfg.group.env", null),
             new PolicyItem("AutoTimerTick", PolicyValueKind.Bool, "0", "set.timertick", "cfg.group.env", null),

@@ -66,6 +66,11 @@ namespace PaviseApp
             }
         }
 
+        public uint GameCpuPriorityClass
+        {
+            get { return ValueOf(PolicyCatalog.KeyGameCpuPriorityClass) == "realtime" ? Native.REALTIME_PRIORITY_CLASS : Native.HIGH_PRIORITY_CLASS; }
+        }
+
         // 只看这款游戏单独保存的值 没有保存过 或不是某款游戏的快照时 按开处理
         private bool GameSwitchOn(string key)
         {

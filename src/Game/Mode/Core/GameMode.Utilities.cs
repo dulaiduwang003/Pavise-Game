@@ -62,6 +62,23 @@ namespace PaviseApp
             newlyTracked = false;
             gpuOk = false;
             pass.ActionTarget = BoostActionTarget(h);
+            uint granted;
+            if (Native.HandleWriteAccessStripped(h, out granted))
+            {
+                bool wasAdded;
+                lock (sync)
+                {
+                    wasAdded = boostHandleStripped.Add(pid);
+                }
+                pass.WriteDenied = true;
+                if (pass.CpuBoost && pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS
+                    && ReadBoostAction(GamePriorityAction, h) == Native.REALTIME_PRIORITY_CLASS)
+                    pass.VerifiedCpuPriority = Native.REALTIME_PRIORITY_CLASS;
+                if (wasAdded)
+                {
+                    OnGameHandleStripped(pid, pass.RendererName, granted);
+                }
+            }
             if (known)
             {
                 lock (sync)
@@ -122,6 +139,8 @@ namespace PaviseApp
                 }
                 if (recovered != null)
                 {
+                    if (recovered.PriorityPhase != BoostPriorityPhase.None && (!pass.CpuBoost || recovered.LastAppliedPriority != pass.PriorityTarget))
+                        SetBoostActionRecovery(pid, GamePriorityAction, true);
                     priValue = recovered.Priority;
                     affValue = recovered.Affinity;
                     ioValue = recovered.Io;
@@ -155,20 +174,6 @@ namespace PaviseApp
                     }
                 }
                 newlyTracked = true;
-            }
-            uint granted;
-            if (Native.HandleWriteAccessStripped(h, out granted))
-            {
-                bool wasAdded;
-                lock (sync)
-                {
-                    wasAdded = boostHandleStripped.Add(pid);
-                }
-                pass.WriteDenied = true;
-                if (wasAdded)
-                {
-                    OnGameHandleStripped(pid, pass.RendererName, granted);
-                }
             }
             if (applyGpu)
             {
@@ -521,7 +526,7 @@ namespace PaviseApp
         }
         private void NotifyOverridePolicyChanged(string key, bool effectiveOn)
         {
-            if (key == FrameGenerationService.PreferenceKey)
+            if (key == FrameGenerationService.PreferenceKey || key == FrameGenerationService.MultiplierKey)
             {
                 SyncFrameGeneration();
                 RaiseLibraryChanged();
@@ -778,6 +783,7 @@ namespace PaviseApp
             // 渲染线程亲和性不参与这里的写入
             // 这款游戏关掉时不写 已有的本方收据在本轮按原归属恢复
             pass.CpuBoost = pass.IoBoost = pass.GpuBoost = pass.QosBoost = false;
+            pass.PriorityTarget = Native.HIGH_PRIORITY_CLASS;
             pass.ClassicThreadBoost = false;
             pass.PlacementConfigured = false;
             lock (sync)
@@ -786,6 +792,7 @@ namespace PaviseApp
                 {
                     GameProfile sessionProfile = CriticalPreferenceProfileLocked(activeDetection.Profile.Id);
                     PolicySnapshot game = PolicyResolver.For(sessionProfile);
+                    pass.PriorityTarget = BoostPriorityTarget(game);
                     bool performance = game.BoostGame;
                     pass.CpuBoost = pass.IoBoost = pass.GpuBoost = performance;
                     // 高性能 QoS 跟随性能优先级 游戏没焦点或被遮挡时不被系统降到能效核 Win11 上它的计时器请求照常生效

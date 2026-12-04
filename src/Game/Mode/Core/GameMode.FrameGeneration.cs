@@ -14,7 +14,8 @@ namespace PaviseApp
                     GameProfile profile = FindProfileLocked(detection.Profile.Id);
                     if (FrameGenerationService.IsEnabled(profile))
                     {
-                        FrameGenerationService.Request(profile.Id, detection.RendererPid, detection.RendererCreation);
+                        FrameGenerationService.Request(profile.Id, detection.RendererPid, detection.RendererCreation,
+                            FrameGenerationService.MultiplierFor(profile));
                         return;
                     }
                 }

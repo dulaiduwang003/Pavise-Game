@@ -438,7 +438,7 @@ namespace PaviseApp
             }
         }
 
-        internal static void CancelApply(string action, string target)
+        internal static void CancelApply(string action, string target, bool retryOnNextAudit = false)
         {
             lock (gate)
             {
@@ -471,7 +471,11 @@ namespace PaviseApp
                     Trip(action, target, "Cancelled execution intent could not be cleared");
                     return;
                 }
-                admissions.Remove(recordKeyResult);
+                if (admissions.Remove(recordKeyResult) && retryOnNextAudit)
+                {
+                    AutomaticPhase phase = Phase(action, target);
+                    phase.Attempts = Math.Max(0, phase.Attempts - 1);
+                }
                 recoveredIntents.Remove(recordKeyResult);
             }
         }

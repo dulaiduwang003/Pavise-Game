@@ -245,7 +245,7 @@ namespace PaviseApp
             case "GmBoost":
                 return Lang.T("gm.scheduling.resources.detail");
             case "GmBoostCpuV1":
-                return AutoText("对局期间保持游戏 CPU 高优先级，持续满载或无线程提优也不降档。由资源优先级总开关控制，退局恢复原值。", "Keeps game CPU priority High during the session, including sustained full load or inactive thread boosting. Requires game resource priorities; restores the original priority on exit.");
+                return Lang.T("lib.priority.cpu.detail");
             case "GmBoostIoV1":
                 return AutoText("请求游戏磁盘 I/O 高优先级，需权限及读回确认。失败不影响其他优先级。", "Requests High game disk I/O priority after privilege and readback checks. Failure leaves other priorities unchanged.");
             case "GmBoostGpuV1":

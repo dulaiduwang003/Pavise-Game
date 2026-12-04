@@ -19,7 +19,11 @@ namespace PaviseApp
             messages.Add("lib.threads.enable.warn", new string[2] { "为本游戏开启渲染线程亲和性？\n\n它会把渲染线程固定到指定的 CPU 上，效果因游戏和硬件而异。请在相同游戏场景下对照开启前后的 1% low 和流畅度，变差时关闭。", "Enable render thread affinity for this game?\n\nIt pins the render thread to selected CPUs, and results vary by game and hardware. Compare 1% lows and smoothness in the same scene with it on and off, and turn it off if it gets worse." });
             messages.Add("lib.cores.range", new string[2] { "游戏核心范围", "Game core range" });
             messages.Add("gm.scheduling.resources.title", new string[2] { "性能优先级", "Performance priority" });
-            messages.Add("gm.scheduling.resources.detail", new string[2] { "对局中把游戏进程设为高优先级，磁盘读写和显卡调度调高，并锁定高性能 QoS（游戏没焦点或被遮挡时不被降到能效核）。默认开，可单独关掉这款游戏；下局生效，退局恢复。", "During matches the game process runs at High, with raised disk I/O and GPU scheduling priority and high-performance QoS locked (it is not moved to efficiency cores when unfocused or covered). On by default; turn it off for this game only. Applies next session and restores at game end." });
+            messages.Add("gm.scheduling.resources.detail", new string[2] { "对局中请求所选的 CPU 优先级，并提高磁盘读写和显卡调度优先级，锁定高性能 QoS。默认使用高优先级。选择实时可能让鼠标和键盘响应变慢。此开关默认开启，按游戏保存，下局生效，退局恢复。", "Requests the selected CPU priority for the game, raises disk I/O and GPU scheduling priority, and enables high-performance QoS during matches. High is the default. Realtime can delay mouse and keyboard input. Enabled by default for each game. Changes apply next session and are restored when it ends." });
+            messages.Add("lib.priority.cpu.class", new string[2] { "游戏进程 CPU 优先级", "Game process CPU priority" });
+            messages.Add("lib.priority.cpu.high", new string[2] { "高（默认）", "High (default)" });
+            messages.Add("lib.priority.cpu.realtime", new string[2] { "实时", "Realtime" });
+            messages.Add("lib.priority.cpu.detail", new string[2] { "开启性能优先级时，对局中为游戏进程请求所选 CPU 优先级，以系统读回的结果确认是否生效。", "When Performance priority is enabled, Pavise requests the selected CPU priority for the game and checks the value reported by Windows." });
             messages.Add("plan.pick.title", new string[2] { "对局电源计划", "Match Power Plan" });
             messages.Add("plan.pick.auto", new string[2] { "由软件调度", "Automatic" });
             messages.Add("plan.pick.pgcontrolled", new string[3] { "由 PG 控制", "PG controlled", "PG が制御" });

@@ -370,7 +370,7 @@ namespace PaviseApp
         private void EngageLaneAndReport(IntPtr h, int pid, long currentCreation, BoostPass pass, bool stateOk, bool firstVerified, bool gpuOk, bool ecoCleared, string placementText, bool placementVerified)
         {
             LaneFallbackTarget fallback = laneFallback;
-            if (pass.LaneAllowed && pass.LaneRestorationReady && pass.ClassicThreadBoost && LaneEligible && pass.PriorityTarget == 128
+            if (pass.LaneAllowed && pass.LaneRestorationReady && pass.ClassicThreadBoost && LaneEligible
                 && !pass.WriteDenied && fallback != null && fallback.Pid == pid && fallback.Birth == currentCreation
                 && !RenderLane.IsActiveFor(pid, currentCreation))
             {
@@ -393,7 +393,9 @@ namespace PaviseApp
                     Logger.Info(BoostIdleLine(pass.RendererName, pid, Native.PowerThrottlingSupported ? EcoStateText(h) : ""));
                     return;
                 }
-                Logger.Success(() => BoostSuccessLine(pass.RendererName, pid, (!pass.CpuBoost) ? "" : ((pass.PriorityTarget == 128) ? Lang.T("log.gamemodeboost.28") : Lang.T("log.gamemodeboost.29")), placementText, placementVerified, (pass.IoBoost ? Lang.T("log.gamemodeboost.30") : "") + ((gpuOk && pass.GpuBoost) ? Lang.T("log.gamemodeboost.31") : "") + ((!Native.PowerThrottlingSupported) ? "" : (ecoCleared ? Lang.T("t.gamemodeboost.32") : EcoStateText(h)))));
+                string cpuPriority = pass.CpuBoost ? Lang.T(pass.VerifiedCpuPriority == Native.REALTIME_PRIORITY_CLASS
+                    ? "log.gamemodeboost.realtime" : "log.gamemodeboost.28") : "";
+                Logger.Success(() => BoostSuccessLine(pass.RendererName, pid, cpuPriority, placementText, placementVerified, (pass.IoBoost ? Lang.T("log.gamemodeboost.30") : "") + ((gpuOk && pass.GpuBoost) ? Lang.T("log.gamemodeboost.31") : "") + ((!Native.PowerThrottlingSupported) ? "" : (ecoCleared ? Lang.T("t.gamemodeboost.32") : EcoStateText(h)))));
             }
         }
         internal static string BoostIdleLine(string renderer, int pid, string otherStates)

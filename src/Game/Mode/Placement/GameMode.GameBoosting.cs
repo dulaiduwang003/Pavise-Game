@@ -9,6 +9,7 @@ namespace PaviseApp
     internal partial class GameMode
     {
         private BoostPass priorityFailureOwner, threadBoostFailureOwner;
+        private BoostPass realtimePriorityOwner;
         private string priorityFailureKey;
         private int focusRendererPid;
         private long focusRendererCreation;
@@ -94,6 +95,26 @@ namespace PaviseApp
             }
         }
 
+        internal string GetRealtimePriorityStatusKey(string profileId)
+        {
+            lock (sync)
+            {
+                if (!active || !enabled || stopping || panicReq || gameGoneSinceTicks != 0 || activeDetection == null
+                    || !activeDetection.RendererCandidateSelected || activeDetection.RendererSafetyOnly || activeDetection.RequiresGpuConfirm
+                    || activeDetection.Profile == null || !string.Equals(activeDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase)
+                    || coreSessionPolicy == null || criticalPreferenceSerial != gameSessionStarts
+                    || !string.Equals(coreSessionPolicy.ProfileId, profileId, StringComparison.OrdinalIgnoreCase)
+                    || !coreSessionPolicy.BoostGame || coreSessionPolicy.GameCpuPriorityClass != Native.REALTIME_PRIORITY_CLASS) return null;
+
+                if (!PriorityFailureMatchesLocked(realtimePriorityOwner, profileId)) return "lib.runtime.realtime.pending";
+                if (!realtimePriorityOwner.CpuBoost) return null;
+                if (realtimePriorityOwner.VerifiedCpuPriority == Native.REALTIME_PRIORITY_CLASS) return "lib.runtime.realtime.verified";
+                if (realtimePriorityOwner.WriteDenied || realtimePriorityOwner.CpuPriorityError == 5) return "lib.runtime.realtime.denied";
+                if (realtimePriorityOwner.CpuPriorityError == 1314) return "lib.runtime.realtime.privilege";
+                return "lib.runtime.realtime.pending";
+            }
+        }
+
         internal void GetPriorityFailureKeys(string profileId, out string performanceKey, out string threadKey)
         {
             lock (sync)
@@ -134,6 +155,8 @@ namespace PaviseApp
             {
                 threadBoostFailureOwner = boostPass.ThreadBoostStopped ? boostPass : null;
                 if (!boostPass.CpuBoost) priorityFailureOwner = null;
+                if (boostPass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS && (!boostPass.CpuBoost || !all.ByPid.ContainsKey(boostPass.RendererPid)))
+                    realtimePriorityOwner = boostPass;
             }
             if (boostPass.Exclusive)
             {
@@ -158,6 +181,7 @@ namespace PaviseApp
         }
         private void BoostEntry(ProcEntry procEntry, BoostPass boostPass, HashSet<int> live)
         {
+            bool realtimeAudit = false;
             try
             {
                 int pid = procEntry.Pid;
@@ -170,6 +194,9 @@ namespace PaviseApp
                     return;
                 }
                 boostPass.PriorityFailureKey = null;
+                realtimeAudit = boostPass.CpuBoost && boostPass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS;
+                boostPass.VerifiedCpuPriority = 0;
+                boostPass.CpuPriorityError = 0;
                 IntPtr intPtr = OpenBoostHandle(procEntry, boostPass);
                 if (intPtr == IntPtr.Zero)
                 {
@@ -207,6 +234,10 @@ namespace PaviseApp
             {
                 // 单个动作失败不打断本轮 重复异常由日志限频
                 Logger.RepeatedInfo("game-boost-pass", Logger.Format("游戏提优本轮未完成： {0} {1}", "Game boost pass did not complete: {0} {1}", error.GetType().Name, error.Message));
+            }
+            finally
+            {
+                if (realtimeAudit) lock (sync) realtimePriorityOwner = boostPass;
             }
         }
         private BoostPass PrepareBoostPass()
@@ -248,14 +279,14 @@ namespace PaviseApp
             ResolvePriorityTarget(boostPass);
             return boostPass;
         }
-        internal static uint BoostPriorityTarget()
+        internal static uint BoostPriorityTarget(PolicySnapshot policy = null)
         {
-            return Native.HIGH_PRIORITY_CLASS;
+            return policy == null ? Native.HIGH_PRIORITY_CLASS : policy.GameCpuPriorityClass;
         }
         // 只往上调 游戏自己已是 Realtime 时保留原类别 不往下改
         internal static bool BoostPrioritySatisfied(uint target, long current)
         {
-            return current == target || current == 0x100;
+            return current == target || current == Native.REALTIME_PRIORITY_CLASS;
         }
         private void ResolvePriorityTarget(BoostPass pass)
         {
@@ -305,7 +336,6 @@ namespace PaviseApp
             {
                 boostLaneReleased = false;
             }
-            pass.PriorityTarget = BoostPriorityTarget();
             return true;
         }
         private void DropStaleBoosts(BoostPass pass)
@@ -334,6 +364,7 @@ namespace PaviseApp
             if (intPtr == IntPtr.Zero)
             {
                 int openError = Marshal.GetLastWin32Error();
+                pass.CpuPriorityError = openError;
                 bool wasAdded;
                 lock (sync)
                 {

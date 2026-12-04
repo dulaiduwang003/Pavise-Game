@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace PaviseApp
 {
     internal sealed class ReleaseNote
@@ -55,6 +57,18 @@ namespace PaviseApp
                 return "";
             }
             return Localized(items[index]);
+        }
+
+        internal string FormatBody()
+        {
+            var body = new StringBuilder();
+            body.Append(Lang.F("notes.sub", Tag)).Append("  ").AppendLine(Date).AppendLine();
+            string opening = Introduction;
+            if (!string.IsNullOrEmpty(opening))
+                body.AppendLine(opening).AppendLine();
+            for (int i = 0; i < Count; i++)
+                body.AppendLine(Item(i)).AppendLine();
+            return body.ToString().TrimEnd();
         }
 
         private static string Localized(string[] entries)

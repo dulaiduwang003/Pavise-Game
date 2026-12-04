@@ -36,6 +36,7 @@ Na Biblioteca, o **Ajuste avançado** oferece a supressão do anti-cheat ACE por
 
 | Recurso | Descrição |
 | --- | --- |
+| **Prioridade de desempenho** | No Ajuste avançado, cada jogo pode usar prioridade de CPU Alta (padrão) ou Tempo real a partir da próxima partida. Tempo real pode atrasar a resposta do mouse e do teclado. Com o recurso ativado, o Pavise também eleva as prioridades de E/S de disco e de agendamento da GPU e mantém a QoS de alto desempenho. O Pavise verifica os valores e restaura suas alterações ao final da partida. |
 | **Aumento de prioridade das threads do jogo** | Controle por jogo no Ajuste avançado da Biblioteca, ativado por padrão. O Pavise reserva uma sessão de rastreamento do Windows ao iniciar quando algum jogo pode usar o recurso. A coleta leve identifica a thread de apresentação de quadros enquanto o jogo está em primeiro plano. Após uma interrupção, a coleta é retomada quando o jogo volta ao primeiro plano e permanece nele por 5 segundos. |
 | **Afinidade da thread de renderização** | Controle por jogo no Ajuste avançado da Biblioteca, desativado por padrão. Ao ativar, o Pavise pede confirmação e usa o modo salvo. Se não houver um modo salvo compatível, seleciona Núcleo duplo automático. Os dois modos permitem preservar o núcleo físico inteiro. |
 | **Suprimir processos da família (LoL)** | Adicione League of Legends.exe à Biblioteca e entre em uma partida para o Pavise observar a renderização. Após a ativação, os aplicativos relacionados e inicializadores elegíveis seguem as regras comuns de segundo plano durante as partidas e são restaurados ao final. A proteção do jogo, da lista de permissões e da plataforma continua valendo. |
@@ -56,19 +57,35 @@ As configurações valem na próxima partida. Desativar a opção ou sair do jog
 
 ## Alterações na versão 3.3.2.0
 
-- As Configurações ganham a guia Créditos, com o autor, os colaboradores de código e os apoiadores. A lista é atualizada pelo site.
-- As Configurações ganham Desativar verificação de atualizações. Quando ativado, o Pavise não procura novas versões nem mostra avisos de atualização. Ainda é possível verificar e atualizar manualmente na página Sobre.
-- A guia Manutenção foi incorporada à guia Geral.
-- A identificação do thread de renderização e do reforço de threads espera menos e, por padrão, coleta apenas eventos de apresentação de quadros. Depois da fixação, o Pavise verifica periodicamente se o thread de apresentação mudou.
-- A fixação do thread de renderização e a liberação de núcleos dos threads comuns agora são tratadas separadamente, corrigindo a fixação que deixava de funcionar em partidas longas.
-- A liberação de núcleos agora registra e restaura threads em lote, com menos gravações em disco, e novos threads são detectados a cada 3 segundos.
-- A supressão focada agora usa um limite rígido de CPU de 0,01% do tempo total de CPU do sistema em todos os PCs.
-- O limite de tamanho do ReBAR é gravado como o valor de 64 bits do driver, valores antigos de 32 bits continuam sendo lidos e é possível escolher 1 GB ou 1,5 GB.
-- Os itens de virtualização em Aprimoramentos do sistema mostram o estado real do sistema e informam quando uma política ou o UEFI os bloqueia. Se a aplicação falhar, você pode desligar o item ou clicar no texto de status para tentar novamente.
-- Se a Biblioteca não puder ser salva, o Pavise a restaura e fecha, sem apagar dados. Se o arquivo não puder ser lido, o Pavise pergunta antes e, com sua permissão, faz backup da biblioteca antiga antes de criar uma nova.
-- Os threads em segundo plano do League of Legends agora só iniciam quando necessários.
-- Falhas na leitura do uso da GPU na Visão geral e identificações de threads sem sucesso agora são registradas como entradas normais, não como avisos.
-- Corrigida a resolução do temporizador que não era aumentada em versões do Windows que não conseguem consultar a isenção de limitação de energia.
+Na Biblioteca, abra Ajuste avançado para escolher a prioridade de CPU de cada jogo. As opções são Alta (padrão) e Tempo real. Na próxima partida, o Pavise verifica a prioridade efetiva e mostra se ela foi aplicada, se ainda aguarda verificação ou se o Windows negou a solicitação.
+
+A geração de quadros na GPU integrada agora oferece os multiplicadores 2× e 3×. Escolha o multiplicador de cada jogo em Ajuste avançado.
+
+O Pavise identifica mais cedo as threads usadas na afinidade de renderização e no ajuste de prioridade. Por padrão, usa os eventos de apresentação de quadros. Se a primeira amostra registrar poucos quadros no início da partida, o Pavise pode repetir a coleta após 5 segundos. No modo Manual, a thread identificada usa os núcleos selecionados. No modo Núcleo duplo automático, com a opção Preservar núcleo físico inteiro desativada, o Pavise mede o uso de CPU da thread por 10 segundos antes de decidir se deve fixá-la. O Pavise verifica periodicamente se a thread que apresenta os quadros mudou.
+
+As Configurações ganham a guia Créditos, com o autor, os colaboradores de código e os apoiadores. A lista é atualizada pelo site.
+
+As Configurações ganham Desativar verificação de atualizações. Quando ativado, o Pavise não procura novas versões nem mostra avisos de atualização. Ainda é possível verificar e atualizar manualmente na página Sobre.
+
+A guia Manutenção foi incorporada à guia Geral.
+
+A fixação do thread de renderização e a liberação de núcleos dos threads comuns agora são tratadas separadamente, corrigindo a fixação que deixava de funcionar em partidas longas.
+
+A liberação de núcleos agora registra e restaura threads em lote, com menos gravações em disco, e novos threads são detectados a cada 3 segundos.
+
+A supressão focada agora usa um limite rígido de CPU de 0,01% do tempo total de CPU do sistema em todos os PCs.
+
+O limite de tamanho do ReBAR é gravado como o valor de 64 bits do driver, valores antigos de 32 bits continuam sendo lidos e é possível escolher 1 GB ou 1,5 GB.
+
+Os itens de virtualização em Aprimoramentos do sistema mostram o estado real do sistema e informam quando uma política ou o UEFI os bloqueia. Se a aplicação falhar, você pode desligar o item ou clicar no texto de status para tentar novamente.
+
+Se a Biblioteca não puder ser salva, o Pavise a restaura e fecha, sem apagar dados. Se o arquivo não puder ser lido, o Pavise pergunta antes e, com sua permissão, faz backup da biblioteca antiga antes de criar uma nova.
+
+Os threads em segundo plano do League of Legends agora só iniciam quando necessários.
+
+Falhas na leitura do uso da GPU na Visão geral e identificações de threads sem sucesso agora são registradas como entradas normais, não como avisos.
+
+Corrigida a resolução do temporizador que não era aumentada em versões do Windows que não conseguem consultar a isenção de limitação de energia.
 
 ## Alterações na versão 3.3.1.7
 

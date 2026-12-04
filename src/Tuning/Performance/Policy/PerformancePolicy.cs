@@ -100,6 +100,8 @@ namespace PaviseApp
             case "GameNvRebarV1":
             case PolicyCatalog.KeyGameLowLatency:
             case PolicyCatalog.KeyGameFrameGeneration:
+            case PolicyCatalog.KeyGameFrameMultiplier:
+            case PolicyCatalog.KeyGameCpuPriorityClass:
             case AntiCheatSuppressionPolicy.Key:
                 return true;
             }

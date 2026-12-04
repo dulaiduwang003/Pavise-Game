@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -22,21 +21,7 @@ namespace PaviseApp
                 releaseNotesShowing = true;
                 try
                 {
-                    StringBuilder stringBuilder = new StringBuilder();
-                    stringBuilder.Append(Lang.F("notes.sub", current.Tag)).Append("  |  ").Append(current.Date)
-                        .AppendLine()
-                        .AppendLine();
-                    if (!string.IsNullOrEmpty(current.Introduction))
-                    {
-                        stringBuilder.AppendLine(current.Introduction).AppendLine();
-                    }
-                    for (int i = 0; i < current.Count; i++)
-                    {
-                        stringBuilder.Append(i + 1).Append(". ").Append(current.Item(i))
-                            .AppendLine()
-                            .AppendLine();
-                    }
-                    PaviseDialog.Show(this, Lang.T("notes.title") + "  " + current.Tag, stringBuilder.ToString().TrimEnd(), null, 640);
+                    PaviseDialog.Show(this, Lang.T("notes.title") + "  " + current.Tag, current.FormatBody(), null, 640);
                     // 确认失败留到下次启动处理 不能每次托盘激活都重试
                     releaseNotesAutoHandled = true;
                     if (!ReleaseNotes.MarkSeen()) Logger.Info(Logger.Text("更新说明已展示，但版本确认状态未能保存", "Release notes shown; version acknowledgement could not be saved"));
