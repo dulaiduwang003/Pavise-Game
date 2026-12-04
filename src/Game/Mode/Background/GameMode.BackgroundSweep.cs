@@ -21,19 +21,19 @@ namespace PaviseApp
         {
             return owner != null && owner.Platform == "steam" && PlatformRuntimePolicy.Enabled(owner.Platform);
         }
-        private void SweepWithStableWhitelist(ProcessSnapshot all, HashSet<int> gamePids)
+        private void SweepWithStableWhitelist(ProcessSnapshot all, HashSet<int> gamePids, SweepInputs inputs)
         {
             using (SuccessLogBatch.Begin("background-sweep session=" + AutomationSession))
             {
                 core.BeginBackgroundJournalRound();
-                try { SweepWithStableWhitelistCore(all, gamePids); }
+                try { SweepWithStableWhitelistCore(all, gamePids, inputs); }
                 finally
                 {
                     lock (familyPolicyGate) core.EndBackgroundJournalRound(false);
                 }
             }
         }
-        private void SweepWithStableWhitelistCore(ProcessSnapshot all, HashSet<int> gamePids)
+        private void SweepWithStableWhitelistCore(ProcessSnapshot all, HashSet<int> gamePids, SweepInputs inputs)
         {
             int epoch = FamilyPolicyEpoch;
             PolicySnapshot policy = sessionPolicy;
@@ -43,6 +43,9 @@ namespace PaviseApp
             int foregroundPid = GameSessionDetector.ForegroundPid();
             bool wideScope = WideBackgroundScope(policy ?? PolicyResolver.Global());
             WhitelistEvaluation whitelist = EvaluateWhitelist(all);
+            // 重建名单会发布新成员版本。记录本轮实际评估的版本，之后发生的变化仍会触发重扫。
+            inputs.WhiteRevision = whiteEvalRevision;
+            inputs.WhiteMembers = whiteEvalMembersVersion;
             bool protectGameFamily = true;
             int rendererPid = 0;
             long rendererCreation = 0;

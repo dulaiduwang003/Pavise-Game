@@ -12,6 +12,21 @@ $frozen = foreach($source in $sources) {
     Copy-Item -LiteralPath $source -Destination $dest
     $dest
 }
+# Count actual native priority queries in the isolated test build.
+$native = Join-Path $OutputDirectory 'source/src/Interop/Win32/Native.cs'
+$text = [IO.File]::ReadAllText($native)
+$binding = '(?m)\[DllImport\("kernel32\.dll", SetLastError = true\)\]\s+public static extern uint GetPriorityClass\(IntPtr h\);'
+if ([regex]::Matches($text, $binding).Count -ne 1) { throw 'Cannot instrument the native GetPriorityClass binding.' }
+$countedBinding = @'
+[DllImport("kernel32.dll", EntryPoint = "GetPriorityClass", SetLastError = true)]
+        private static extern uint ReadNativePriorityClass(IntPtr h);
+        public static uint GetPriorityClass(IntPtr h)
+        {
+            System.Threading.Interlocked.Increment(ref BackgroundGovernanceRuntimeChecks.PriorityQueries);
+            return ReadNativePriorityClass(h);
+        }
+'@
+[IO.File]::WriteAllText($native, [regex]::Replace($text, $binding, $countedBinding))
 $rsp = Join-Path $OutputDirectory 'sources.rsp'
 [IO.File]::WriteAllLines($rsp,[string[]]@($frozen | ForEach-Object { '"' + $_ + '"' }))
 $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory 'source-manifest.json') -Encoding UTF8

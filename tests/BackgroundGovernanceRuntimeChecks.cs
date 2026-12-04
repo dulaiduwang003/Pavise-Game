@@ -13,6 +13,7 @@ namespace PaviseApp
     internal static class BackgroundGovernanceRuntimeChecks
     {
         private static int checks;
+        internal static int PriorityQueries;
         private static void Check(bool pass, string message) { checks++; if (!pass) throw new InvalidOperationException(message); }
         private static int RunPriorityWorker()
         {
@@ -43,15 +44,16 @@ namespace PaviseApp
         private static void OrdinaryIdleReapply()
         {
             const long Second = TimeSpan.TicksPerSecond;
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, 0, Second, Second), "The first audit must only record a CPU baseline");
-            Check(SuppressionCore.OrdinaryReapplyWanted(0x20, 0, Second, Second * 6 / 100, 2 * Second), "A normal-priority process using 6% of a core was left unsuppressed");
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, Second, Second * 4 / 100, 2 * Second), "A nearly idle process was suppressed again");
-            Check(SuppressionCore.OrdinaryReapplyWanted(0x4000, 0, Second, Second, 2 * Second)
-                && SuppressionCore.OrdinaryReapplyWanted(0x8000, 0, Second, Second, 2 * Second), "Below/above-normal busy processes were not suppressed again");
+            Check(!SuppressionCore.OrdinaryReapplyBusy(0, 0, Second, Second), "The first audit must only record a CPU baseline");
+            Check(SuppressionCore.OrdinaryReapplyBusy(0, Second, Second * 6 / 100, 2 * Second), "A process using 6% of a core was considered inactive");
+            Check(SuppressionCore.OrdinaryReapplyBusy(0, Second, Second / 20, 2 * Second), "A process at the 5% threshold was considered inactive");
+            Check(!SuppressionCore.OrdinaryReapplyBusy(0, Second, Second * 4 / 100, 2 * Second), "A nearly idle process was considered busy");
+            foreach (uint changed in new[] { 0x4000u, 0x20u, 0x8000u })
+                Check(SuppressionCore.OrdinaryReapplyAllowed(changed), "Eligible priority excluded from busy reapply: 0x" + changed.ToString("X"));
             foreach (uint kept in new[] { 0x40u, 0x80u, 0x100u, 0u })
-                Check(!SuppressionCore.OrdinaryReapplyWanted(kept, 0, Second, Second, 2 * Second), "Idle, high, realtime or unreadable priority was rewritten: 0x" + kept.ToString("X"));
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 5 * Second, Second, Second, 2 * Second), "A CPU counter that went backwards was trusted");
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, 2 * Second, Second, 2 * Second), "A zero-length interval was trusted");
+                Check(!SuppressionCore.OrdinaryReapplyAllowed(kept), "Idle, high, realtime or unreadable priority was eligible for reapply: 0x" + kept.ToString("X"));
+            Check(!SuppressionCore.OrdinaryReapplyBusy(5 * Second, Second, Second, 2 * Second), "A CPU counter that went backwards was trusted");
+            Check(!SuppressionCore.OrdinaryReapplyBusy(0, 2 * Second, Second, 2 * Second), "A zero-length interval was trusted");
 
             int occurrence = 0;
             foreach (uint changed in new[] { 32u, 128u })
@@ -63,10 +65,18 @@ namespace PaviseApp
                     Acquire(core, worker);
                     Check(Native.GetPriorityClass(worker.Handle) == 64, "Reapply fixture did not start at Idle");
                     worker.Change("priority " + changed);
+                    int before = PriorityQueries;
                     Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Baseline audit lost the process");
+                    Check(PriorityQueries == before, "Baseline audit queried native priority " + (PriorityQueries - before) + " times");
                     Check(Native.GetPriorityClass(worker.Handle) == changed, "The baseline audit rewrote priority before measuring CPU use");
+                    Thread.Sleep(100);
+                    before = PriorityQueries;
+                    Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Idle audit lost the process");
+                    Check(PriorityQueries == before, "Inactive worker triggered a native priority query");
                     worker.Change("spin 400");
+                    before = PriorityQueries;
                     Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Busy audit lost the process");
+                    Check(PriorityQueries == before + 1, "Busy worker did not get exactly one native priority query");
                     uint expected = changed == 32u ? 64u : changed;
                     Check(Native.GetPriorityClass(worker.Handle) == expected,
                         "Busy process changed to 0x" + changed.ToString("X") + " ended at 0x" + Native.GetPriorityClass(worker.Handle).ToString("X"));

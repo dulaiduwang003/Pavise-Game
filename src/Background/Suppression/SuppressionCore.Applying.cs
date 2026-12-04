@@ -866,11 +866,15 @@ namespace PaviseApp
 
         private const uint ReapplyBelowNormal = 0x4000, ReapplyNormal = 0x20, ReapplyAboveNormal = 0x8000;
 
-        internal static bool OrdinaryReapplyWanted(uint currentPriority, long previousCpu, long previousTicks, long cpu, long ticks)
+        internal static bool OrdinaryReapplyBusy(long previousCpu, long previousTicks, long cpu, long ticks)
         {
-            if (currentPriority != ReapplyBelowNormal && currentPriority != ReapplyNormal && currentPriority != ReapplyAboveNormal) return false;
             if (previousTicks <= 0 || ticks <= previousTicks || previousCpu < 0 || cpu < previousCpu) return false;
             return (double)(cpu - previousCpu) / (ticks - previousTicks) >= OrdinaryReapplyCpuShare;
+        }
+
+        internal static bool OrdinaryReapplyAllowed(uint currentPriority)
+        {
+            return currentPriority == ReapplyBelowNormal || currentPriority == ReapplyNormal || currentPriority == ReapplyAboveNormal;
         }
 
         private void ReapplyOrdinaryIdle(IntPtr handle, Entry entry, int pid, long cpu, long ticks)
@@ -880,8 +884,9 @@ namespace PaviseApp
             entry.ReapplyTicks = ticks;
             if (!entry.OrdinaryValues || !entry.OrdinaryPriorityOwned || entry.FocusJob != null || entry.ResourceJobName != null
                 || (entry.Reasons & SuppressReason.AntiCheat) != 0) return;
+            if (!OrdinaryReapplyBusy(previousCpu, previousTicks, cpu, ticks)) return;
             uint current = Native.GetPriorityClass(handle);
-            if (!OrdinaryReapplyWanted(current, previousCpu, previousTicks, cpu, ticks)) return;
+            if (!OrdinaryReapplyAllowed(current)) return;
             if (AccountBackgroundWrite(entry, Native.SetPriorityClass(handle, IdlePriorityClass)))
                 SuccessLogBatch.Record("ordinary-idle-reapplied", entry.Name, pid, entry.Creation, "from=0x" + current.ToString("X"));
             else

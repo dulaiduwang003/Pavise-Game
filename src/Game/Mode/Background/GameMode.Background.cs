@@ -128,7 +128,7 @@ namespace PaviseApp
                 SweepInputs inputs = CaptureSweepInputs(all, gamePids, out first);
                 if (!first && inputs.Same(lastSweepInputs)) return;
                 lastSweepInputs = null;
-                SweepWithStableWhitelist(all, gamePids);
+                SweepWithStableWhitelist(all, gamePids, inputs);
                 lastSweepInputs = inputs;
             }
         }
