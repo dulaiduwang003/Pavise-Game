@@ -28,4 +28,4 @@ try {
 } finally { $child.Dispose() }
 $drift = @($before | Where-Object { (Get-FileHash -LiteralPath $_.Path).Hash -ne $_.SHA256 })
 if ($drift.Count) { throw 'Sources changed during the checks.' }
-[pscustomobject]@{Passed=$true;SourceDrift=0;ProductStarted=$false;RegistryWrites=0;VisibleWindows=0} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'verification.json') -Encoding UTF8
+[pscustomobject]@{Passed=$true;SourceDrift=0} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'verification.json') -Encoding UTF8

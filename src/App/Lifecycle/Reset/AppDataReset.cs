@@ -168,7 +168,7 @@ namespace PaviseApp
             {
                 return true;
             }
-            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix };
+            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix, "WlGroupOff_" };
             foreach (string entryText in textEntries)
             {
                 if (name.Length > entryText.Length && name.StartsWith(entryText, StringComparison.OrdinalIgnoreCase))

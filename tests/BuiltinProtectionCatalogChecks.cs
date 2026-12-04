@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
 
@@ -237,6 +237,105 @@ namespace PaviseApp
                 "未知组 id 不应命中");
         }
 
+        private static void CheckOverrides()
+        {
+            Lang.Cur = Lang.Chinese;
+            Check(BuiltinProtectionCatalog.IsGroupEditable("voice"), "voice 应为可编辑组");
+            Check(BuiltinProtectionCatalog.IsGroupEditable("streaming"), "streaming 应为可编辑组");
+            Check(BuiltinProtectionCatalog.IsGroupEditable("accelerator"), "accelerator 应为可编辑组");
+            Check(BuiltinProtectionCatalog.IsGroupEditable("overlay"), "overlay 应为可编辑组");
+            Check(!BuiltinProtectionCatalog.IsGroupEditable("anticheat"), "anticheat 不应可编辑");
+            Check(!BuiltinProtectionCatalog.IsGroupEditable("peripheral"), "peripheral 不应可编辑");
+            Check(!BuiltinProtectionCatalog.IsGroupEditable("missing"), "未知组不应可编辑");
+
+            Check(WhitelistOverrides.SetEnabled("voice", false), "停用 voice 写入失败");
+            Check(WhitelistOverrides.IsDisabled("voice"), "停用 voice 后未生效");
+            Check(Settings.LoadStr("WlGroupOff_voice", "") == "1", "停用值没有落盘");
+            Check(!BuiltinProtectionCatalog.IsGroupEnabled("voice"), "IsGroupEnabled 仍为真");
+            Check(!BuiltinProtectionCatalog.IsRuntimeProtected("mumble.exe", FixturePath("mumble.exe")), "停用语音后运行期仍受保护");
+            Check(BuiltinProtectionCatalog.TryFocusReason("mumble.exe", FixturePath("mumble.exe")) == null, "停用语音后焦点原因仍存在");
+
+            Check(WhitelistOverrides.SetEnabled("voice", true), "恢复 voice 失败");
+            Check(!WhitelistOverrides.IsDisabled("voice"), "恢复 voice 后仍停用");
+            Check(Settings.LoadStr("WlGroupOff_voice", "") == "", "恢复后值未删除");
+            Check(BuiltinProtectionCatalog.IsRuntimeProtected("mumble.exe", FixturePath("mumble.exe")), "恢复后运行期未受保护");
+            Check(BuiltinProtectionCatalog.TryFocusReason("mumble.exe", FixturePath("mumble.exe")) == "voice", "恢复后焦点原因不是 voice");
+
+            Check(WhitelistOverrides.SetEnabled("overlay", false), "停用 overlay 失败");
+            Check(!BuiltinProtectionCatalog.IsProtecting("overlay", "fraps.exe", FixturePath("fraps.exe")), "停用后覆盖层仍在保护");
+            Check(BuiltinProtectionCatalog.TryFocusReason("fraps.exe", FixturePath("fraps.exe")) == null, "停用后覆盖层焦点原因仍在");
+            Check(WhitelistOverrides.SetEnabled("overlay", true), "恢复 overlay 失败");
+            Check(BuiltinProtectionCatalog.IsProtecting("overlay", "fraps.exe", FixturePath("fraps.exe")), "恢复后覆盖层未受保护");
+
+            Check(!WhitelistOverrides.SetEnabled("anticheat", false), "锁定组不应允许写入");
+            Check(Settings.LoadStr("WlGroupOff_anticheat", "") == "", "锁定组写入留下了值");
+            Check(BuiltinProtectionCatalog.IsGroupEnabled("anticheat"), "锁定组状态不应为停用");
+
+            Check(WhitelistOverrides.SetEnabled("voice", false), "重复停用失败");
+            Check(WhitelistOverrides.SetEnabled("streaming", false), "停用 streaming 失败");
+            Check(WhitelistOverrides.DisabledIds().Length == 2, "DisabledIds 数量不对");
+            WhitelistOverrides.ResetAll();
+            Check(WhitelistOverrides.DisabledIds().Length == 0, "ResetAll 后仍有停用组");
+            Check(Settings.LoadStr("WlGroupOff_voice", "") == "", "ResetAll 未删除 voice 值");
+
+            Check(WhitelistOverrides.SetEnabled("voice", false), "为缓存测试停用失败");
+            Check(WhitelistOverrides.IsDisabled("voice"), "缓存测试前未生效");
+            Settings.Remove("WlGroupOff_voice");
+            Check(!WhitelistOverrides.IsDisabled("voice"), "外部删除后缓存没有失效");
+
+            Check(AppDataReset.IsUserPreference("WlGroupOff_voice"), "应用重置没有认领 WlGroupOff_ 前缀");
+            Check(!AppDataReset.IsUserPreference("PresentProbeTraceV1"), "应用重置误认领了非偏好值");
+
+            bool injected = false;
+            Settings.BeforeStringWriteForTest = delegate(string name)
+            {
+                if (name == "WlGroupOff_voice" && !injected)
+                {
+                    injected = true;
+                    throw new InvalidOperationException("test");
+                }
+            };
+            bool saved;
+            try
+            {
+                saved = WhitelistOverrides.SetEnabled("voice", false);
+            }
+            finally
+            {
+                Settings.BeforeStringWriteForTest = null;
+            }
+            Check(!saved, "写入失败时 SetEnabled 应返回 false");
+            Check(!WhitelistOverrides.IsDisabled("voice"), "写入失败后不应留下停用状态");
+            WhitelistOverrides.ResetAll();
+            Lang.Cur = Lang.Chinese;
+        }
+
+        private static void CheckExemptLangKeys()
+        {
+            string[] keys = new string[]
+            {
+                "white.auto.overlay", "white.auto.overlay.list", "white.auto.details.overlay.note",
+                "white.exempt.off", "white.exempt.locked",
+                "white.exempt.savefailed", "white.exempt.reset", "white.exempt.reset.confirm"
+            };
+            Lang.Cur = Lang.Chinese;
+            foreach (string key in keys)
+            {
+                Check(Lang.T(key) != key, "缺少中文词条：" + key);
+            }
+            Lang.Cur = Lang.English;
+            string[] english = new string[keys.Length];
+            for (int i = 0; i < keys.Length; i++) english[i] = Lang.T(keys[i]);
+            Lang.Cur = Lang.Portuguese;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string portuguese = Lang.T(keys[i]);
+                Check(portuguese != keys[i], "缺少葡语词条：" + keys[i]);
+                Check(portuguese != english[i], "葡语词条回退成英文：" + keys[i]);
+            }
+            Lang.Cur = Lang.Chinese;
+        }
+
         private static string[] SeedSecurityRoots()
         {
             // 安全产品根目录由启动扫描封存 自检用夹具替换 避免在本机运行真实扫描
@@ -270,6 +369,8 @@ namespace PaviseApp
                     CheckRoster();
                     CheckLangKeys();
                     CheckProtecting();
+                    CheckOverrides();
+                    CheckExemptLangKeys();
                 }
                 finally
                 {
