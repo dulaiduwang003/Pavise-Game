@@ -5,15 +5,7 @@ namespace PaviseApp
 {
     internal partial class GameMode
     {
-        private static readonly HashSet<string> focusPlatformClients = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "EpicGamesLauncher", "EpicWebHelper", "EADesktop", "EABackgroundService", "EALauncher", "Origin",
-            "UbisoftConnect", "UbisoftGameLauncher", "upc", "Battle.net", "Battle.net Helper", "BlizzardBrowser",
-            "GalaxyClient", "GalaxyClient Helper", "RockstarGamesLauncher", "SocialClubHelper", "RiotClientServices",
-            "RiotClientUx", "RiotClientUxRender", "XboxPcApp", "GamingApp", "HoYoPlay", "Playnite.DesktopApp", "Playnite.FullscreenApp",
-            "Amazon Games", "AmazonGames", "itch", "Garena", "GarenaPlatform", "NexonLauncher", "NGM",
-            "PURPLE", "DMMGamePlayer", "DMMGamePlayerFastLauncher", "NetEaseGameLauncher"
-        };
+        // 平台启动器名单已移入 BuiltinProtectionCatalog
 
         private readonly Dictionary<string, string> focusBlockedThisGame = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -130,17 +122,8 @@ namespace PaviseApp
             if (string.Equals(item.Name, selfName, StringComparison.OrdinalIgnoreCase)
                 || SelfBuildGuard.IsOwnBuild(item.Name, item.Path)) return FocusReason("self");
             if (FamilyBoundary.UnderRoot(item.Path, windowsPrefix)) return FocusReason("windows");
-            if (AntiCheatCatalog.IsAntiCheatProcess(item.Name, item.Path)) return FocusReason("anticheat");
-            if (PlatformRuntimePolicy.RuntimePlatform(item.Name) != null || focusPlatformClients.Contains(item.Name)) return FocusReason("platform");
-            if (VoiceChatCatalog.IsVoiceChatProcess(item.Name, item.Path)) return FocusReason("voice");
-            if (StreamingToolCatalog.IsStreamingToolProcess(item.Name, item.Path)) return FocusReason("streaming");
-            if (OverlayHostCatalog.ShouldProtectProcess(item.Name, item.Path)) return FocusReason("overlay");
-            if (PeripheralCatalog.IsInputChainProcess(item.Name, item.Path)
-                || HardwareControlCatalog.IsHardwareControlProcess(item.Name)) return FocusReason("peripheral");
-            if (SecurityProductCatalog.IsSecurityProduct(item.Path)) return FocusReason("security");
-            if (NetAcceleratorCatalog.IsAcceleratorLikeName(item.Name)
-                || NetAcceleratorCatalog.IsAcceleratorLikePath(item.Path)) return FocusReason("accelerator");
-            if (SelfProtectedRoster.Contains(item.Name)) return FocusReason("whitelist");
+            string catalogReason = BuiltinProtectionCatalog.TryFocusReason(item.Name, item.Path);
+            if (catalogReason != null) return FocusReason(catalogReason);
             lock (sync)
             {
                 foreach (WhitelistRule rule in whiteRules)
