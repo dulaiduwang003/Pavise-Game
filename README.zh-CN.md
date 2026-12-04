@@ -22,6 +22,8 @@
 
 **[官网](https://pavise.club/) · [下载与更新](https://github.com/dulaiduwang003/Pavise-Game/releases/latest) · [使用教程](https://pavise.club/docs/) · [问题反馈](https://github.com/dulaiduwang003/Pavise-Game/issues)**
 
+**QQ 6 群** · `1103525768` · [其他交流群](https://pavise.club/about/)
+
 </div>
 
 > 本仓库提供 **Pavise 源码、构建方法与可运行的回归测试**。当前源码版本为 **3.3.2.0**，正式下载版本和已发布更新记录以[发布页](https://github.com/dulaiduwang003/Pavise-Game/releases/latest)为准。

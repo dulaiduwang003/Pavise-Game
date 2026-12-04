@@ -22,6 +22,8 @@ Intelligent background suppression during play helps your existing hardware devo
 
 **[Website](https://pavise.club/en/) · [Download and updates](https://github.com/dulaiduwang003/Pavise-Game/releases/latest) · [User guide](https://pavise.club/en/docs/v3/) · [Report an issue](https://github.com/dulaiduwang003/Pavise-Game/issues)**
 
+**QQ group 6** · `1103525768` · [All QQ groups](https://pavise.club/en/about/)
+
 </div>
 
 > This repository provides **Pavise source code, build instructions, and runnable regression tests**. The current source version is 3.3.2.0. Available downloads and published release notes are listed on the [releases page](https://github.com/dulaiduwang003/Pavise-Game/releases/latest).
