@@ -52,6 +52,9 @@ namespace PaviseApp
 
         internal bool OverviewGuard;
 
+        /// <summary>控制台样式的 ON/OFF 文字是否隐藏。行内小开关尺寸不够时使用。</summary>
+        internal bool HideConsoleText;
+
         private bool compact;
 
         internal bool Compact

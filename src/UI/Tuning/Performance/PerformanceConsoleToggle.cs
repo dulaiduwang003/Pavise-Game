@@ -9,7 +9,7 @@ namespace PaviseApp
     {
         internal static void Paint(Graphics g, Toggle toggle, float blend, float hover)
         {
-            DsPaint.FillBackground(g, toggle, Theme.Card);
+            DsPaint.FillBackground(g, toggle, (toggle.Bg == Color.Empty) ? Theme.Card : toggle.Bg);
             if (toggle.Width < 2 || toggle.Height < 2)
             {
                 return;
@@ -44,9 +44,12 @@ namespace PaviseApp
                     }
                 }
             }
-            Rectangle bounds = (toggle.Checked ? new Rectangle(Theme.S(8), 0, toggle.Width - Theme.S(40), toggle.Height) : new Rectangle(Theme.S(32), 0, toggle.Width - Theme.S(38), toggle.Height));
-            Color foreColor = ((!toggle.Enabled) ? Theme.Dim : (toggle.Checked ? Color.White : Theme.Dim));
-            TextRenderer.DrawText(g, toggle.Checked ? Lang.Text("ON", "ON") : Lang.Text("OFF", "OFF"), Theme.UI(9.5f, true), bounds, foreColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (!toggle.HideConsoleText)
+            {
+                Rectangle bounds = (toggle.Checked ? new Rectangle(Theme.S(8), 0, toggle.Width - Theme.S(40), toggle.Height) : new Rectangle(Theme.S(32), 0, toggle.Width - Theme.S(38), toggle.Height));
+                Color foreColor = ((!toggle.Enabled) ? Theme.Dim : (toggle.Checked ? Color.White : Theme.Dim));
+                TextRenderer.DrawText(g, toggle.Checked ? Lang.Text("ON", "ON") : Lang.Text("OFF", "OFF"), Theme.UI(9.5f, true), bounds, foreColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
         }
     }
 }
