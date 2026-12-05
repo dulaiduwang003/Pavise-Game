@@ -153,6 +153,13 @@ namespace PaviseApp
             messages.Add("lib.framegen", new[] { "核显补帧", "iGPU frame generation" });
             messages.Add("lib.framegen.experimental", new[] { "实验性", "Experimental" });
             messages.Add("lib.framegen.multiplier", new[] { "核显补帧倍率", "iGPU frame generation multiplier" });
+            messages.Add("lib.framegen.rebar.warn", new[] { "为本游戏开启核显补帧？请选择补帧倍率，默认 2×。\n\n游戏在前台且使用窗口或无边框模式时，核显会优先显示原帧并在屏幕有余量时补帧。可能略微增加输入延迟，竞技或带反作弊游戏建议关闭，异常时随时关闭。", "Enable iGPU frame generation for this game? Choose a multiplier; the default is 2x.\n\nRuns when the game is foreground in windowed or borderless mode, prioritizing original frames. May add slight input latency; keep off for competitive or anti-cheat games, and turn off if issues occur." });
+            messages.Add("lib.framegen.unavailable.cpu", new[] { "CPU 不支持核显", "CPU has no iGPU" });
+            messages.Add("lib.framegen.unavailable.cpu.tip", new[] { "当前 CPU 不含核显且系统未检测到可用核显，无法开启核显补帧。", "This CPU has no integrated GPU and no active iGPU was detected; iGPU frame generation is unavailable." });
+            messages.Add("lib.framegen.unavailable.disabled", new[] { "未检测到已开启的核显", "No active iGPU detected" });
+            messages.Add("lib.framegen.unavailable.disabled.tip", new[] { "未检测到已启用的核显。可能原因：BIOS 关闭了核显、设备管理器禁用了核显、处于独显直连模式或核显驱动未安装。开启核显并重启后可用。", "No active integrated GPU was detected. The iGPU may be disabled in BIOS/Device Manager, in dGPU-only mode, or missing its driver. Enable the iGPU and restart to use this feature." });
+            messages.Add("lib.framegen.unavailable.os", new[] { "系统版本不支持", "OS version unsupported" });
+            messages.Add("lib.framegen.unavailable.os.tip", new[] { "核显补帧需要 Windows 10 1903（内部版本 18362）或更高版本。", "iGPU frame generation requires Windows 10 1903 (build 18362) or later." });
             messages.Add("lib.framegen.confirm.title", new[] { "为这款游戏开启 {0} 倍补帧吗？", "Enable {0}x frame generation for this game?" });
             messages.Add("lib.framegen.confirm.2x", new[] { "如果游戏原本每秒显示 60 帧，核显会尝试在每两帧之间补 1 帧。在 120 Hz 屏幕上，每秒最多能显示 120 帧，看起来更流畅。按键和鼠标的反应可能会稍慢。", "If the game runs at 60 frames per second, the integrated GPU can add one frame between each pair. A 120 Hz screen can then show up to 120 frames per second for smoother motion. Keyboard and mouse input may feel slightly delayed." });
             messages.Add("lib.framegen.confirm.3x", new[] { "如果游戏原本每秒显示 40 帧，核显会尝试在每两帧之间最多补 2 帧。在 120 Hz 屏幕上，每秒最多能显示 120 帧，看起来更流畅。按键和鼠标的反应可能会稍慢。", "If the game runs at 40 frames per second, the integrated GPU can add up to two frames between each pair. A 120 Hz screen can then show up to 120 frames per second for smoother motion. Keyboard and mouse input may feel slightly delayed." });

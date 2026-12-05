@@ -281,6 +281,8 @@ namespace PaviseApp
             kick.Set();
             if (Monitor.IsEntered(sync) || !Monitor.TryEnter(sync, 8000))
             {
+                try { LaboratoryManualActions.CloseAndRestoreRuntime(4000); } catch { }
+                try { FrameGenerationService.WaitForStop(2000); } catch { }
                 return false;
             }
             try
@@ -370,6 +372,10 @@ namespace PaviseApp
 
         private const int LoopStallSeconds = 120;
 
+        private volatile string loopStage = "idle";
+
+        private int consecutiveLoopExceptions;
+
         private void CheckLoopStall(object state)
         {
             try
@@ -384,22 +390,9 @@ namespace PaviseApp
                     return;
                 }
                 if (Interlocked.Exchange(ref loopStallReported, 1) != 0) return;
-                string stack;
-#pragma warning disable 618
-                try
-                {
-                    // 只在挂起期间取栈 取完立刻恢复 写日志放在恢复之后 免得等它手里的锁
-                    thread.Suspend();
-                    try { stack = new StackTrace(thread, false).ToString(); }
-                    finally { thread.Resume(); }
-                }
-                catch (Exception error)
-                {
-                    stack = "stack unavailable " + error.GetType().Name;
-                }
-#pragma warning restore 618
-                Logger.ErrorFormat("游戏检测循环已停摆 {0} 秒 调用栈：{1}", "Game detection loop stalled for {0} s; stack: {1}",
-                    ((int)stalled).ToString(CultureInfo.InvariantCulture), stack.Replace("\r\n", " <- ").Replace("\n", " <- "));
+                string stage = loopStage ?? "unknown";
+                Logger.ErrorFormat("游戏检测循环已停摆 {0} 秒，最后阶段：{1}", "Game detection loop stalled for {0} s; last stage: {1}",
+                    ((int)stalled).ToString(CultureInfo.InvariantCulture), stage);
             }
             catch
             {
@@ -484,19 +477,23 @@ namespace PaviseApp
                 Volatile.Write(ref loopHeartbeat, Stopwatch.GetTimestamp());
                 try
                 {
+                    loopStage = "retry-restores";
                     RetryPendingHardPinRestores();
                     RetryPendingSuppressionRestores();
                     ApplyEnvironmentTimerOptions();
                     if (panicReq)
                     {
+                        loopStage = "panic-deactivate";
                         int value = Volatile.Read(ref panicSeq);
                         panicReq = false;
                         panicResult = Deactivate(Lang.T("t.gamemode.42"));
                         Volatile.Write(ref panicServed, value);
                         panicDone.Set();
+                        loopStage = "wait";
                         kick.WaitOne(4000);
                         continue;
                     }
+                    loopStage = "sync-background-services";
                     PrivacyControl.TryRestoreRetired(() => !active && !stopping && !panicReq);
                     var laboratoryReads = new LaboratorySelection.ReadScope();
                     SyncPerformanceAutomation(laboratoryReads);
@@ -505,6 +502,7 @@ namespace PaviseApp
                     MaybeRecoverHistoricalCriticalThreads();
                     if (!enabled || ProfileStoreSaveFailed)
                     {
+                        loopStage = "disabled-cleanup";
                         InvalidateRendererHandoff();
                         bool cleanupNeeded;
                         lock (sync)
@@ -516,10 +514,16 @@ namespace PaviseApp
                             RetryDeactivate(Lang.T("t.gamemode.43"));
                         }
                     }
-                    else if (!ScanGameSession(laboratoryReads))
+                    else
                     {
-                        continue;
+                        loopStage = "scan-session";
+                        if (!ScanGameSession(laboratoryReads))
+                        {
+                            consecutiveLoopExceptions = 0;
+                            continue;
+                        }
                     }
+                    consecutiveLoopExceptions = 0;
                     Logger.RepeatedRecovered("GameMode");
                 }
                 catch (Exception ex)
@@ -527,7 +531,21 @@ namespace PaviseApp
                     RevokeCriticalThreadIntent("loop-exception");
                     StopCriticalThreads(0, "loop-exception");
                     Logger.RepeatedWarn("GameMode", Lang.T("log.gamemode.52") + ex.GetType().Name + ": " + ex.Message, -1L);
+                    consecutiveLoopExceptions++;
+                    if (consecutiveLoopExceptions >= 5)
+                    {
+                        bool cleanupNeeded;
+                        lock (sync)
+                        {
+                            cleanupNeeded = active || gameBoost.Count > 0;
+                        }
+                        if (cleanupNeeded || EnvActive() || core.AnyWith(SuppressReason.Background))
+                        {
+                            try { RetryDeactivate("loop-exception"); } catch { }
+                        }
+                    }
                 }
+                loopStage = "wait";
                 kick.WaitOne(LoopWaitMs(enabled ? ProcessScanWaitMs() : 4000));
             }
             bool shutdownCleanupNeeded;

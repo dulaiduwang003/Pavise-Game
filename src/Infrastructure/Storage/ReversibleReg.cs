@@ -46,7 +46,13 @@ namespace PaviseApp
                     {
                         return false;
                     }
-                    string originalPartResult = OriginalPart(Settings.LoadStr(slot, ""));
+                    string storedSlot;
+                    if (!Settings.TryLoadStr(slot, out storedSlot))
+                    {
+                        Logger.Error(() => Lang.T("log.reversiblereg.3") + valName + Lang.T("log.reversiblereg.4"));
+                        return false;
+                    }
+                    string originalPartResult = OriginalPart(storedSlot ?? "");
                     if (originalPartResult.Length == 0)
                     {
                         object value = registryKey.GetValue(valName);
@@ -245,8 +251,13 @@ namespace PaviseApp
 
         internal bool Restore(Func<bool> prepare, object appliedWhenUncommitted)
         {
-            string value4 = Settings.LoadStr(slot, "");
-            if (value4.Length == 0)
+            string value4;
+            if (!Settings.TryLoadStr(slot, out value4))
+            {
+                Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.6"));
+                return false;
+            }
+            if (string.IsNullOrEmpty(value4))
             {
                 return true;
             }
@@ -256,11 +267,15 @@ namespace PaviseApp
             object fromBase64StringResult = null;
             if (!originalAbsent)
             {
+                if (originalPartResult.Length == 0)
+                {
+                    Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.6"));
+                    return false;
+                }
                 if (kind == RegistryValueKind.Binary)
                 {
-                    if (originalPartResult.Length < 1 || originalPartResult[0] != 'b')
+                    if (originalPartResult[0] != 'b')
                     {
-                        Settings.SaveStr(slot, "");
                         Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.6"));
                         return false;
                     }
@@ -270,7 +285,6 @@ namespace PaviseApp
                     }
                     catch
                     {
-                        Settings.SaveStr(slot, "");
                         Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.7"));
                         return false;
                     }
@@ -283,7 +297,6 @@ namespace PaviseApp
                         long result;
                         if (!long.TryParse(substringResult, out result))
                         {
-                            Settings.SaveStr(slot, "");
                             Logger.Error(() => Lang.T("log.reversiblereg.5") + valName + Lang.T("log.reversiblereg.8") + substringResult + "\" ");
                             return false;
                         }

@@ -146,8 +146,14 @@ function Write-Resources([string]$path, [string]$manifestPath) {
         'ProductName' = Get-AssemblyText $info 'AssemblyProduct'; 'ProductVersion' = $version; 'Assembly Version' = $version }
     $numbers = $version.Replace('.', ',')
     $lines = New-Object System.Collections.Generic.List[string]
-    if ($Icon) { $lines.Add('32512 ICON "' + ([IO.Path]::GetFullPath((Join-Path $sourceRoot $Icon))).Replace('\', '/') + '"') }
-    $lines.Add('1 24 "' + $manifestPath.Replace('\', '/') + '"')
+    if ($Icon) {
+        $workIcon = Join-Path $work 'Pavise.ico'
+        Copy-Item -LiteralPath ([IO.Path]::GetFullPath((Join-Path $sourceRoot $Icon))) -Destination $workIcon -Force
+        $lines.Add('32512 ICON "Pavise.ico"')
+    }
+    $workManifest = Join-Path $work 'Pavise.manifest'
+    Copy-Item -LiteralPath $manifestPath -Destination $workManifest -Force
+    $lines.Add('1 24 "Pavise.manifest"')
     $lines.Add('1 VERSIONINFO')
     $lines.Add(' FILEVERSION ' + $numbers)
     $lines.Add(' PRODUCTVERSION ' + $numbers)
@@ -246,7 +252,7 @@ try {
     $rcFile = Join-Path $work 'Pavise.rc'
     Write-Resources $rcFile ([IO.Path]::GetFullPath($Manifest))
     $res = Join-Path $work 'Pavise.res'
-    $null = Invoke-Tool $tools.Rc @('/nologo', ('/fo' + $res), $rcFile) 'rc'
+    $null = Invoke-Tool $tools.Rc @('/nologo', ('/i' + $work), ('/fo' + $res), $rcFile) 'rc'
 
     $subsystem = if ($Kind -eq 'winexe') { 'WINDOWS' } else { 'CONSOLE' }
     $linkLines = New-Object System.Collections.Generic.List[string]
@@ -266,7 +272,7 @@ try {
         $linkLines.Add('/ASSEMBLYRESOURCE:"' + $frameGenExecutable.FullName + '",Pavise.FrameGeneration.Helper.exe')
     }
     $linkResponse = Join-Path $work 'link.rsp'
-    [IO.File]::WriteAllLines($linkResponse, [string[]]$linkLines, $utf8)
+    [IO.File]::WriteAllLines($linkResponse, [string[]]$linkLines, [Text.Encoding]::Unicode)
     $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Output)
     if (Test-Path -LiteralPath $Output) { Remove-Item -LiteralPath $Output -Force }
     $null = Invoke-Tool $tools.Link @(('@' + $linkResponse)) 'link'

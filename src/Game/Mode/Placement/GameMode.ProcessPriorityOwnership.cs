@@ -42,6 +42,14 @@ namespace PaviseApp
                 {
                     if (!CrashGuard.CancelUnwrittenBoostPriority(pid, pass.RendererCreation, previous, applied)) return WriteFault;
                 }
+                else if (actual.HasValue && applied == Native.REALTIME_PRIORITY_CLASS && actual.Value == Native.HIGH_PRIORITY_CLASS)
+                {
+                    // Windows 或权限/Job 将 REALTIME 静默钳位为 HIGH：按实际生效的 HIGH 建账，确保退局时恢复到原优先级
+                    uint effectivePriority = (uint)actual.Value;
+                    if (!CrashGuard.CancelUnwrittenBoostPriority(pid, pass.RendererCreation, previous, applied)) return WriteFault;
+                    if (!CrashGuard.PrepareBoostPriorityWrite(pid, pass.RendererCreation, previous, effectivePriority)) return WriteFault;
+                    return CrashGuard.CompleteBoostPriorityWrite(pid, pass.RendererCreation, previous, effectivePriority) ? 0 : WriteFault;
+                }
                 // 写入成功但读回未知时 保留意图 直到条件恢复完成核验
                 return Retry;
             }

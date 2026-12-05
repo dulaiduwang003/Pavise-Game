@@ -12,7 +12,7 @@ namespace PaviseApp
                     && !detection.RendererSafetyOnly && !detection.RequiresGpuConfirm)
                 {
                     GameProfile profile = FindProfileLocked(detection.Profile.Id);
-                    if (FrameGenerationService.IsEnabled(profile))
+                    if (FrameGenerationService.IsEnabled(profile) && FrameGenerationProbe.Current().Available)
                     {
                         FrameGenerationService.Request(profile.Id, detection.RendererPid, detection.RendererCreation,
                             FrameGenerationService.MultiplierFor(profile));

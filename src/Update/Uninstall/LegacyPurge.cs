@@ -295,10 +295,11 @@ namespace PaviseApp
             StepIf("FTH", () => FthTweak.RepairedByPavise, FthTweak.Restore, list);
             list.AddRange(PerformanceTuning.RestoreAllFailures(ReportRestoreProgress));
             StepIf(Lang.T("irqcheck.purge"), () => GpuIrqCheck.HasResidue, GpuIrqCheck.RestoreAll, list);
-            string[] textEntries = new string[10]
+            string[] textEntries = new string[13]
             {
                 "pstate", "smooth", "shadercache", "ansel", "rebarfeat", "rebaropt", "rebarsize",
-                "dlssovr", "dlsspreset", NvDrsTweaks.KeyMaxFrames
+                "dlssovr", "dlsspreset", NvDrsTweaks.KeyMaxFrames, NvDrsTweaks.KeyForceP2,
+                NvDrsTweaks.KeyShaderOn, NvDrsTweaks.KeyFrl
             };
             foreach (string entryText in textEntries)
             {

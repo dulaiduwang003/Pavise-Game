@@ -157,19 +157,6 @@ namespace PaviseApp
                 uninstallReport.Warnings++;
                 return uninstallReport;
             }
-            try
-            {
-                if (removeStartupTask == null || !removeStartupTask())
-                {
-                    uninstallReport.Failure = Lang.F("uninstall.taskfail", TaskHelper.LastSchtasksError ?? "PaviseAuto");
-                    return uninstallReport;
-                }
-            }
-            catch (Exception ex2)
-            {
-                uninstallReport.Failure = Lang.F("uninstall.taskfail", "PaviseAuto (" + ex2.GetType().Name + ")");
-                return uninstallReport;
-            }
             int files;
             try
             {
@@ -183,6 +170,19 @@ namespace PaviseApp
             catch (Exception ex3)
             {
                 uninstallReport.Failure = Lang.T("wipe.cleanupfail") + " (" + ex3.GetType().Name + ")";
+                return uninstallReport;
+            }
+            try
+            {
+                if (removeStartupTask == null || !removeStartupTask())
+                {
+                    uninstallReport.Failure = Lang.F("uninstall.taskfail", TaskHelper.LastSchtasksError ?? "PaviseAuto");
+                    return uninstallReport;
+                }
+            }
+            catch (Exception ex2)
+            {
+                uninstallReport.Failure = Lang.F("uninstall.taskfail", "PaviseAuto (" + ex2.GetType().Name + ")");
                 return uninstallReport;
             }
             uninstallReport.Files = files;
