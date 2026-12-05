@@ -193,7 +193,7 @@ namespace PaviseApp
             if (TryReadCapability(out raw))
                 return Text("已识别 ASUS 控制接口（DSTS=0x" + raw.ToString("X8") + "）；该值不能核验当前档位。请保持 G-Helper 运行并使用可恢复的前五个配置档，未进行盲切。",
                     "ASUS interface detected (DSTS=0x" + raw.ToString("X8") + "); this value cannot verify the current profile. Keep G-Helper running with one of its first five restorable profiles; no blind switch was made.");
-            return Text("未核验到可恢复的联想 SmartFan / ASUS G-Helper 控制路径；请检查厂商驱动与控制器。", "No restorable Lenovo SmartFan / ASUS G-Helper control path was verified; check the vendor driver and controller.");
+            return Text("未核验到可恢复的联想 SmartFan / ASUS G-Helper / 蓝天 InsydeDCHU 控制路径；请检查厂商驱动与控制器。", "No restorable Lenovo SmartFan / ASUS G-Helper / Clevo InsydeDCHU control path was verified; check the vendor driver and controller.");
         }
 
         internal static bool TryReadCapability(out uint raw)
