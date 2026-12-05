@@ -478,10 +478,12 @@ namespace PaviseApp
             {
                 int scaledDimension = Theme.S(150);
                 Rectangle rect2 = new Rectangle((int)(sweep * (float)(base.Width + scaledDimension)) - scaledDimension, 0, scaledDimension, height);
-                Region clip = graphics.Clip;
-                graphics.SetClip(new Rectangle(0, 0, base.Width, height), CombineMode.Replace);
-                graphics.FillRectangle(brush3, rect2);
-                graphics.Clip = clip;
+                using (Region clip = graphics.Clip)
+                {
+                    graphics.SetClip(new Rectangle(0, 0, base.Width, height), CombineMode.Replace);
+                    graphics.FillRectangle(brush3, rect2);
+                    graphics.Clip = clip;
+                }
             }
             int scaledDimension2 = Theme.S(9);
             int scaledDimension3 = Theme.S(74);

@@ -181,6 +181,7 @@ namespace PaviseApp
                                 {
                                     try { child.Kill(); }
                                     catch (InvalidOperationException) { if (!child.HasExited) throw; }
+                                    catch (System.ComponentModel.Win32Exception) { if (!child.HasExited) throw; }
                                     child.WaitForExit();
                                 }
                             }

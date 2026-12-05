@@ -188,7 +188,6 @@ namespace PaviseApp
             // NVIDIA 预渲染 1 帧 默认关 启动游戏前写入 退局恢复
             private readonly FamilySuppressionSwitch lowLatency;
             private readonly FamilySuppressionSwitch frameGeneration;
-            private readonly TechSelect frameGenerationMultiplier;
 
             private readonly FamilySuppressionSwitch fullscreen;
 
@@ -233,9 +232,7 @@ namespace PaviseApp
                 family = MakeOption("libraryFamilyToggle", Lang.T("lib.family.suppress"), false, form.ToggleGameFamilySuppression);
                 rebar = MakeOption("libraryRebarToggle", Lang.T("lib.rebar"), false, form.ToggleGameRebar);
                 lowLatency = MakeOption("libraryLowLatencyToggle", Lang.T("lib.lowlatency"), false, form.ToggleGameLowLatency);
-                frameGeneration = MakeOption("libraryFrameGenerationToggle", FrameGenerationTitle(), true, form.ToggleGameFrameGeneration);
-                frameGenerationMultiplier = MakeRowSelect(frameGeneration, "libraryFrameGenerationSettings", 80,
-                    new[] { "2×", "3×" }, (id, index) => form.SetGameFrameGenerationMultiplier(id, index + 2));
+                frameGeneration = MakeOption("libraryFrameGenerationToggle", FrameGenerationTitle(), false, form.ToggleGameFrameGeneration);
                 fullscreen = MakeOption("libraryFullscreenToggle", Lang.T("lib.fso"), false, form.ToggleGameFullscreenOptimizations);
                 controlFlowGuard = MakeOption("libraryCfgToggle", Lang.T("lib.cfg"), false, form.ToggleGameControlFlowGuard);
                 core.IconKey = "core";
@@ -290,9 +287,8 @@ namespace PaviseApp
                 rebar.TabIndex = 8;
                 lowLatency.TabIndex = 9;
                 frameGeneration.TabIndex = 10;
-                frameGenerationMultiplier.TabIndex = 11;
-                fullscreen.TabIndex = 12;
-                controlFlowGuard.TabIndex = 13;
+                fullscreen.TabIndex = 11;
+                controlFlowGuard.TabIndex = 12;
                 RefreshItem(initial);
                 failureTimer.Tick += delegate { RefreshSchedulingFailures(); };
                 HandleCreated += delegate { failureTimer.Enabled = Visible; };
@@ -393,13 +389,23 @@ namespace PaviseApp
                 rebar.Checked = corePolicy.NvRebar;
                 rebar.Summary = rebar.Checked ? (corePolicy.NvRebarLarge ? "1.5 GB" : "1 GB") : "";
                 lowLatency.Checked = corePolicy.NvLowLatency;
-                frameGeneration.Checked = FrameGenerationService.IsEnabled(profile);
+                FrameGenerationAvailability fgAvailability = FrameGenerationProbe.Current();
                 frameGeneration.AccessibleName = profile.Name + " · " + frameGeneration.Text;
-                frameGeneration.AccessibleDescription = Lang.T("lib.framegen.tip");
+                if (!fgAvailability.Available)
+                {
+                    frameGeneration.Checked = false;
+                    frameGeneration.Enabled = false;
+                    frameGeneration.Summary = Lang.T(fgAvailability.ReasonKey);
+                    frameGeneration.AccessibleDescription = Lang.T(fgAvailability.DetailKey);
+                }
+                else
+                {
+                    frameGeneration.Enabled = true;
+                    frameGeneration.Checked = FrameGenerationService.IsEnabled(profile);
+                    frameGeneration.Summary = frameGeneration.Checked ? (FrameGenerationService.MultiplierFor(profile).ToString(CultureInfo.InvariantCulture) + "×") : "";
+                    frameGeneration.AccessibleDescription = Lang.T("lib.framegen.tip");
+                }
                 tips.SetToolTip(frameGeneration, frameGeneration.AccessibleName + Environment.NewLine + frameGeneration.AccessibleDescription);
-                frameGenerationMultiplier.SetSilently(FrameGenerationService.MultiplierFor(profile) - 2);
-                frameGenerationMultiplier.AccessibleName = profile.Name + " · " + Lang.T("lib.framegen.multiplier");
-                tips.SetToolTip(frameGenerationMultiplier, frameGenerationMultiplier.AccessibleName);
                 fullscreen.Checked = profile.DisableFullscreenOptimizations;
                 antiCheat.Checked = AntiCheatSuppressionPolicy.Enabled(profile);
                 antiCheat.Summary = Lang.T(antiCheat.Checked ? "lib.ace.on" : "lib.ace.off");
@@ -580,7 +586,6 @@ namespace PaviseApp
                         rowTop = row.Bottom + Theme.S(8);
                     }
                     ArrangeRowSelect(performance, performancePriority);
-                    ArrangeRowSelect(frameGeneration, frameGenerationMultiplier);
                     int uOffset = Dpi.U(Math.Max(antiCheat.Bottom, controlFlowGuard.Bottom)) + 8;
                     extensionTitle.Visible = extension != null;
                     if (extension != null)

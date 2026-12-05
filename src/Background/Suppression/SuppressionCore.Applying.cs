@@ -833,9 +833,15 @@ namespace PaviseApp
                     if ((resnapshot & OrdinaryFields.Priority) != 0)
                         entry.SetOriginalPriority(Native.GetPriorityClass(handle));
                     if (entry.OrigPri == 0)
+                    {
+                        entry.OrdinaryPriorityOwned = false;
                         LogSkippedOrdinaryField(entry, "priority-snapshot", 0);
+                    }
                     else if (!AccountBackgroundWrite(entry, Native.SetPriorityClass(handle, IdlePriorityClass)))
+                    {
+                        entry.OrdinaryPriorityOwned = false;
                         LogSkippedOrdinaryField(entry, "priority-write", System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+                    }
                     else
                         entry.OrdinaryPriorityOwned = entry.OrigPri != IdlePriorityClass;
                 }
@@ -852,7 +858,10 @@ namespace PaviseApp
                     if (AccountBackgroundWrite(entry, Native.ApplyEcoQoS(handle, true)))
                         entry.OrdinaryTimerOwned = Native.EcoQoSWantMask(true) == 5;
                     else
+                    {
+                        entry.OrdinaryTimerOwned = false;
                         LogSkippedOrdinaryField(entry, "timer-write", System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+                    }
                 }
                 entry.OrdinaryOwnershipJournalPending |= entry.OrdinaryPriorityOwned || entry.OrdinaryTimerOwned;
                 SavePendingOrdinaryOwnershipJournal(entry);

@@ -72,27 +72,29 @@ namespace PaviseApp
         internal static Dictionary<string, bool> CollectIntegrated()
         {
             Dictionary<string, bool> result = null;
-            ManualResetEvent done = new ManualResetEvent(false);
-            Thread thread = new Thread((ThreadStart)delegate
+            using (ManualResetEvent done = new ManualResetEvent(false))
             {
-                try
+                Thread thread = new Thread((ThreadStart)delegate
                 {
-                    result = CollectIntegratedCore();
-                }
-                catch
+                    try
+                    {
+                        result = CollectIntegratedCore();
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        try { done.Set(); } catch (ObjectDisposedException) { }
+                    }
+                });
+                thread.IsBackground = true;
+                thread.Start();
+                if (!done.WaitOne(ProbeTimeoutMs))
                 {
+                    Logger.Info(() => Lang.T("log.dxcoregpuprobe.1"));
+                    return new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 }
-                finally
-                {
-                    done.Set();
-                }
-            });
-            thread.IsBackground = true;
-            thread.Start();
-            if (!done.WaitOne(ProbeTimeoutMs))
-            {
-                Logger.Info(() => Lang.T("log.dxcoregpuprobe.1"));
-                return new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             }
             return result ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         }

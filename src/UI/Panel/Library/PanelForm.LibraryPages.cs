@@ -142,15 +142,39 @@ namespace PaviseApp
             if (item == null || item.Profile == null) return;
             GameProfile profile = FindLibraryProfile(item.Profile.Id);
             if (profile == null) return;
+            FrameGenerationAvailability availability = FrameGenerationProbe.Current();
             bool enabled = !FrameGenerationService.IsEnabled(profile);
             if (enabled)
             {
-                int multiplier = FrameGenerationService.MultiplierFor(profile);
-                string example = Lang.T(multiplier == 3 ? "lib.framegen.confirm.3x" : "lib.framegen.confirm.2x");
-                string body = example + "\n\n" + Lang.T("lib.framegen.confirm");
-                if (!PaviseDialog.Confirm(LibraryDialogOwner, Lang.F("lib.framegen.confirm.title", multiplier), body,
-                    DlgKind.Warn, Lang.F("lib.framegen.confirm.ok", multiplier), Lang.T("lib.framegen.confirm.off")))
+                if (!availability.Available)
                 {
+                    RefreshGames();
+                    SelectProfile(profile.Id);
+                    return;
+                }
+                int currentMultiplier = FrameGenerationService.MultiplierFor(profile);
+                int chosenMultiplier;
+                using (TierPicker picker = new TierPicker
+                {
+                    Labels = new[] { "2×", "3×" },
+                    Index = currentMultiplier == 3 ? 1 : 0,
+                    AccessibleName = Lang.T("lib.framegen.multiplier"),
+                    Size = new Size(Theme.S(180), Theme.S(30))
+                })
+                {
+                    if (!PaviseDialog.Confirm(LibraryDialogOwner, FrameGenerationTitle(), Lang.T("lib.framegen.rebar.warn"), DlgKind.Warn, picker, 468) || base.IsDisposed || base.Disposing)
+                    {
+                        RefreshGames();
+                        SelectProfile(profile.Id);
+                        return;
+                    }
+                    chosenMultiplier = picker.Index == 1 ? 3 : 2;
+                }
+                if (!gameMode.SetProfileOverride(profile.Id, FrameGenerationService.MultiplierKey,
+                        chosenMultiplier.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                {
+                    if (!gameMode.ProfileStoreSaveFailed)
+                        PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.framegen"), Lang.T("lib.framegen.save.failed"));
                     RefreshGames();
                     SelectProfile(profile.Id);
                     return;
@@ -578,27 +602,27 @@ namespace PaviseApp
                 });
             };
             contextMenuStrip2.Items.Add(toolStripMenuItem3);
-            bool frameGenerationEnabled = FrameGenerationService.IsEnabled(selected.Profile);
+            FrameGenerationAvailability fgAvailability = FrameGenerationProbe.Current();
+            bool frameGenerationEnabled = fgAvailability.Available && FrameGenerationService.IsEnabled(selected.Profile);
             ToolStripMenuItem frameGeneration = new ToolStripMenuItem(FrameGenerationTitle());
             frameGeneration.Name = "libraryFrameGenerationMenu";
+            frameGeneration.Enabled = fgAvailability.Available;
             frameGeneration.Checked = frameGenerationEnabled;
-            frameGeneration.ToolTipText = Lang.T("lib.framegen.tip");
+            frameGeneration.ToolTipText = Lang.T(fgAvailability.Available ? "lib.framegen.tip" : fgAvailability.DetailKey);
             frameGeneration.AccessibleDescription = frameGeneration.ToolTipText;
-            string frameBadge = frameGenerationEnabled ? AutoText("已启用", "Enabled") : null;
-            if (frameGenerationEnabled) frameGeneration.Tag = new MenuBadge(frameBadge, true);
+            string frameBadge = !fgAvailability.Available
+                ? Lang.T(fgAvailability.ReasonKey)
+                : (frameGenerationEnabled ? (FrameGenerationService.MultiplierFor(selected.Profile).ToString(System.Globalization.CultureInfo.InvariantCulture) + "×") : null);
+            if (!string.IsNullOrEmpty(frameBadge)) frameGeneration.Tag = new MenuBadge(frameBadge, frameGenerationEnabled);
             frameGeneration.Click += delegate { ToggleGameFrameGeneration(selected); };
             contextMenuStrip2.Items.Add(frameGeneration);
-            var multiplierMenu = GameSettingMenu(contextMenuStrip2, "libraryFrameGenerationMultiplierMenu", Lang.T("lib.framegen.multiplier"),
-                new[] { "2×", "3×" }, new[] { "libraryFrameGeneration2x", "libraryFrameGeneration3x" }, FrameGenerationService.MultiplierFor(selected.Profile) - 2,
-                index => invoke(() => SetGameFrameGenerationMultiplier(id, index + 2)));
             var priorityMenu = GameSettingMenu(contextMenuStrip2, "libraryPerformancePriorityMenu", Lang.T("lib.priority.cpu.class"),
                 GameCpuPriorityLabels(), new[] { "libraryPerformanceHigh", "libraryPerformanceRealtime" }, GameCpuPriorityIndex(PolicyResolver.For(selected.Profile)),
                 index => invoke(() => SetGameCpuPriority(id, index)));
             priorityMenu.ToolTipText = Lang.T("gm.scheduling.resources.detail");
-            int labelWidth = Math.Max(TextRenderer.MeasureText(multiplierMenu.Text, contextMenuStrip2.Font).Width,
-                TextRenderer.MeasureText(priorityMenu.Text, contextMenuStrip2.Font).Width);
+            int labelWidth = TextRenderer.MeasureText(priorityMenu.Text, contextMenuStrip2.Font).Width;
             int scaledDimension = Math.Max(Theme.S(230), Theme.S(54) + labelWidth);
-            if (frameGenerationEnabled)
+            if (!string.IsNullOrEmpty(frameBadge))
                 scaledDimension = Math.Max(scaledDimension, Theme.S(54) + TextRenderer.MeasureText(
                     frameGeneration.Text + " " + frameBadge, contextMenuStrip2.Font).Width);
             contextMenuStrip2.Items.Add(new ToolStripSeparator());

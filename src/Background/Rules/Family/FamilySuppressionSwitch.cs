@@ -29,7 +29,14 @@ namespace PaviseApp
 
         internal Color RowSurfaceColor
         {
-            get { return Col.Lerp(Theme.Inset, Theme.Accent, (base.Checked ? 0.065f : 0.015f) + hoverMotion.Value * 0.05f); }
+            get
+            {
+                if (!base.Enabled)
+                {
+                    return Theme.Inset;
+                }
+                return Col.Lerp(Theme.Inset, Theme.Accent, (base.Checked ? 0.065f : 0.015f) + hoverMotion.Value * 0.05f);
+            }
         }
 
         private readonly bool corePolicy;
@@ -155,9 +162,21 @@ namespace PaviseApp
             Invalidate();
         }
 
+        protected override void OnEnabledChanged(EventArgs e)
+        {
+            base.OnEnabledChanged(e);
+            Cursor = base.Enabled ? Cursors.Hand : Cursors.Default;
+            if (!base.Enabled)
+            {
+                hoverMotion.Set(0f);
+            }
+            Invalidate();
+        }
+
         protected override void OnMouseEnter(EventArgs e)
         {
             base.OnMouseEnter(e);
+            if (!base.Enabled) return;
             hoverMotion.To(1f);
             UiClock.Wake();
             Invalidate();
@@ -224,7 +243,7 @@ namespace PaviseApp
                 {
                     graphics.FillPath(brush, path);
                 }
-                using (Pen pen = new Pen(base.Checked ? Col.Alpha(Theme.Accent, 118) : Col.Lerp(Theme.Stroke, Theme.StrokeHi, hoverMotion.Value)))
+                using (Pen pen = new Pen(!base.Enabled ? Theme.Stroke : (base.Checked ? Col.Alpha(Theme.Accent, 118) : Col.Lerp(Theme.Stroke, Theme.StrokeHi, hoverMotion.Value))))
                 {
                     graphics.DrawPath(pen, path);
                 }
@@ -232,13 +251,14 @@ namespace PaviseApp
             int scaledDimension = (corePolicy ? Theme.S(DetailsWidth) : 0);
             Rectangle r = new Rectangle(base.Width - scaledDimension - Theme.S(44), (base.Height - Theme.S(16)) / 2, Theme.S(32), Theme.S(16));
             Rectangle rectangle2 = new Rectangle(Theme.S(10), (base.Height - Theme.S(14)) / 2, Theme.S(14), Theme.S(14));
+            Color iconColor = !base.Enabled ? Theme.Faint : (base.Checked ? Theme.Accent : Theme.Dim);
             if (!string.IsNullOrEmpty(IconKey))
             {
-                GameTuningIcons.Draw(graphics, rectangle2, IconKey, base.Checked ? Theme.Accent : Theme.Dim);
+                GameTuningIcons.Draw(graphics, rectangle2, IconKey, iconColor);
             }
             else
             {
-                Glyphs.Draw(graphics, corePolicy ? "chip" : "tiles", rectangle2, base.Checked ? Theme.Accent : Theme.Dim);
+                Glyphs.Draw(graphics, corePolicy ? "chip" : "tiles", rectangle2, iconColor);
             }
             int scaledDimension2 = Theme.S(32);
             int lowerBound = Math.Max(1, r.Left - scaledDimension2 - Theme.S(8));
@@ -252,11 +272,13 @@ namespace PaviseApp
             }
             using (GraphicsPath path2 = Theme.TechPath(r, Theme.S(4)))
             {
-                using (SolidBrush brush2 = new SolidBrush(Col.Lerp(Theme.TrackOff, Col.Lerp(Surface, Theme.Accent, 0.24f), value)))
+                Color trackFill = !base.Enabled ? Theme.TrackOff : Col.Lerp(Theme.TrackOff, Col.Lerp(Surface, Theme.Accent, 0.24f), value);
+                using (SolidBrush brush2 = new SolidBrush(trackFill))
                 {
                     graphics.FillPath(brush2, path2);
                 }
-                using (Pen pen2 = new Pen(base.Checked ? Theme.Accent : (locked ? Theme.Stroke : Theme.StrokeHi)))
+                Color trackBorder = !base.Enabled ? Theme.Stroke : (base.Checked ? Theme.Accent : (locked ? Theme.Stroke : Theme.StrokeHi));
+                using (Pen pen2 = new Pen(trackBorder))
                 {
                     graphics.DrawPath(pen2, path2);
                 }
@@ -266,7 +288,8 @@ namespace PaviseApp
             Rectangle r2 = new Rectangle(r.Left + scaledDimension4 + (int)((float)(r.Width - scaledDimension4 * 2 - scaledDimension3) * value), r.Top + scaledDimension4, scaledDimension3, scaledDimension3);
             using (GraphicsPath path3 = Theme.TechPath(r2, Theme.S(3)))
             {
-                using (SolidBrush brush3 = new SolidBrush(Col.Lerp(Theme.Dim, Theme.Accent, value)))
+                Color knobColor = !base.Enabled ? Theme.Faint : Col.Lerp(Theme.Dim, Theme.Accent, value);
+                using (SolidBrush brush3 = new SolidBrush(knobColor))
                 {
                     graphics.FillPath(brush3, path3);
                 }

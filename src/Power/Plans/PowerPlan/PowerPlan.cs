@@ -545,7 +545,11 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                if (HandheldBypass) return false;
+                if (HandheldBypass)
+                {
+                    string pg;
+                    return Settings.TryLoadStr("PgPlanGuid", out pg) && string.IsNullOrEmpty(pg);
+                }
                 if (!RestoreLaboratoryBeforeCoreChange()) return false;
                 return RemoveManagedPlanCore();
             }
@@ -579,10 +583,17 @@ namespace PaviseApp
             {
                 return false;
             }
+            ManagedPolicyRecord policyRecord;
+            if (ReadManagedPolicy(out policyRecord) && policyRecord != null && policyRecord.Previous != Guid.Empty && policyRecord.Previous != g)
+            {
+                DeleteInactiveManaged(ManagedPlans, policyRecord.Previous, true);
+            }
             if (!Settings.SaveStrDurable("PgPlanGuid", ""))
             {
                 return false;
             }
+            Settings.SaveStrDurable(ManagedPolicyKey, "");
+            Settings.SaveStrDurable(PresetCreationKey, "");
             lock (lk)
             {
                 resolved = false;
@@ -629,7 +640,11 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                if (HandheldBypass) return false;
+                if (HandheldBypass)
+                {
+                    string defPlan;
+                    return Settings.TryLoadStr("DefaultPlanGuid", out defPlan) && string.IsNullOrEmpty(defPlan);
+                }
                 if (!RestoreLaboratoryBeforeCoreChange()) return false;
                 return RemoveCreatedPlanCore();
             }
