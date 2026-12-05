@@ -13,7 +13,8 @@ namespace PaviseApp
             None,
             Lenovo,
             Asus,
-            AsusGHelper
+            AsusGHelper,
+            ClevoDchu
         }
 
         internal interface IBackend
@@ -32,19 +33,22 @@ namespace PaviseApp
         {
             public bool IsPerformance(int vendor, int mode)
             {
-                return vendor == (int)Vendor.AsusGHelper ? AsusPerformanceController.IsPerformance(mode)
-                    : mode == PerformanceModeOf((Vendor)vendor);
+                if (vendor == (int)Vendor.AsusGHelper) return AsusPerformanceController.IsPerformance(mode);
+                if (vendor == (int)Vendor.ClevoDchu) return ClevoPerformanceController.IsPerformance(mode);
+                return mode == PerformanceModeOf((Vendor)vendor);
             }
 
             public bool Read(int vendor, out int mode)
             {
                 if (vendor == (int)Vendor.AsusGHelper) return AsusPerformanceController.Read(out mode);
+                if (vendor == (int)Vendor.ClevoDchu) return ClevoPerformanceController.Read(out mode);
                 return ReadMode((Vendor)vendor, out mode);
             }
 
             public bool Write(int vendor, int mode)
             {
                 if (vendor == (int)Vendor.AsusGHelper) return AsusPerformanceController.Write(mode);
+                if (vendor == (int)Vendor.ClevoDchu) return ClevoPerformanceController.Write(mode);
                 return WriteMode((Vendor)vendor, mode);
             }
         }
@@ -168,7 +172,7 @@ namespace PaviseApp
 #endif
                 if (!laptop) return false;
                 IBackend device = Backend;
-                foreach (int vendor in new[] { (int)Vendor.Lenovo, (int)Vendor.AsusGHelper, (int)Vendor.Asus })
+                foreach (int vendor in new[] { (int)Vendor.Lenovo, (int)Vendor.AsusGHelper, (int)Vendor.ClevoDchu, (int)Vendor.Asus })
                 {
                     int mode;
                     try { if (device.Read(vendor, out mode) && KnownMode(vendor, mode)) { supportedVendor = vendor; break; } }
@@ -176,6 +180,7 @@ namespace PaviseApp
                 }
 #if !PAVISE_SELFTEST
                 if (supportedVendor == (int)Vendor.AsusGHelper) supportDetail = AsusPerformanceController.Detail;
+                else if (supportedVendor == (int)Vendor.ClevoDchu) supportDetail = ClevoPerformanceController.Detail;
                 else if (supportedVendor == (int)Vendor.Lenovo) supportDetail = Text("联想 SmartFan：原档读取与切档核验可用", "Lenovo SmartFan: original-mode reads and switch verification available");
                 else supportDetail = AsusPerformanceController.UnavailableDetail();
 #endif
@@ -203,7 +208,7 @@ namespace PaviseApp
                     int vendor = sessionObserved ? sessionVendor : (SupportedCached() ? supportedVendor : 0);
                     int original;
                     if (vendor == 0 || !device.Read(vendor, out original) || original < 0)
-                        return Result("unsupported", supportDetail.Length > 0 ? supportDetail : "未核验到受支持的联想/华硕标准性能档", supportDetail.Length > 0 ? supportDetail : "No supported Lenovo/ASUS standard performance mode was verified", false);
+                        return Result("unsupported", supportDetail.Length > 0 ? supportDetail : "未核验到受支持的联想/华硕/蓝天标准性能档", supportDetail.Length > 0 ? supportDetail : "No supported Lenovo/ASUS/Clevo standard performance mode was verified", false);
                     int target = PerformanceModeOf((Vendor)vendor);
                     IPerformanceBackend performance = device as IPerformanceBackend;
                     if (sessionObserved)
@@ -277,6 +282,7 @@ namespace PaviseApp
         private static bool KnownMode(int vendor, int mode)
         {
             if (vendor == (int)Vendor.AsusGHelper) return mode >= 0 && mode <= 4;
+            if (vendor == (int)Vendor.ClevoDchu) return ClevoPerformanceController.IsKnownMode(mode);
             if (vendor != 1)
             {
                 if (vendor == 2 && mode >= 0)
@@ -382,11 +388,9 @@ namespace PaviseApp
 
         private static int PerformanceModeOf(Vendor vendor)
         {
-            if (vendor != Vendor.Lenovo)
-            {
-                return 1;
-            }
-            return 3;
+            if (vendor == Vendor.Lenovo) return 3;
+            if (vendor == Vendor.ClevoDchu) return ClevoPerformanceController.ModePerformance;
+            return 1;
         }
 
         internal static bool VerifyReadback(Func<int> read, int expected, Action pause)
