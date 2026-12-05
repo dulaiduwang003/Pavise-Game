@@ -143,13 +143,14 @@ namespace PaviseApp
                 }
                 FrameCaptureSession session = CaptureSession(target, created);
                 bool waitingToOfferFallback = session != null && session.Stopped && session.NeedsForegroundStability;
-                if ((session == null || session.Stopped && !waitingToOfferFallback) && !HasResidue)
+                bool hasResidue = HasResidue;
+                if ((session == null || session.Stopped && !waitingToOfferFallback) && !hasResidue)
                 {
                     state = ((session == null) ? 3 : ((!session.NoChangeNeeded) ? 4 : 0));
                     stopped = state == 4 || session == null && captureSessionStoreFailed;
                     return;
                 }
-                if (!FrameCaptureForeground.IsForeground(target, foregroundOwner) && !HasResidue) return;
+                if (!hasResidue && (!StartupSettled(created) || !FrameCaptureForeground.IsForeground(target, foregroundOwner))) return;
                 pid = target;
                 birth = created;
                 observing = false;
@@ -188,12 +189,19 @@ namespace PaviseApp
             return false;
         }
 
-        // 游戏进程运行多久之后才开始线程协同 测试可以改成 0
-        internal static int StartupSettleMs = 3000;
-        // 提优生效后复查提交线程换没换 先 30 秒一次 之后每 60 秒一次 为 0 时不复查
-        internal static int VerifyLeaseMs = 30000;
-        private const int VerifyRepeatMs = 60000;
+        // 避免加载阶段的采样和提交线程提优影响开局帧时间。测试可以改成 0。
+        internal static int StartupSettleMs = 120000;
+        // 提优生效后复查提交线程换没换（ETW 采集）为 0 时不复查。默认关：3.3.1.7 识别完就停止采集，
+        // 整局定期采集是对局后段帧率低于 3.3.1.7 的主要嫌疑；提优线程退出仍由租约检查即时发现并重新识别
+        internal static int VerifyLeaseMs = 0;
+        private const int VerifyRepeatMs = 120000;
         private const int ForegroundSettleMs = 5000;
+
+        private static bool StartupSettled(long created)
+        {
+            long ageMs = (DateTime.UtcNow.ToFileTimeUtc() - created) / TimeSpan.TicksPerMillisecond;
+            return ageMs < 0 || ageMs >= StartupSettleMs;
+        }
 
         private static bool Wait(int ms, Func<bool> alive)
         {
@@ -268,9 +276,6 @@ namespace PaviseApp
             Func<bool> func = () => Current(epoch, admitted);
             try
             {
-                // 等画面起来就采集 只收提交事件 不必避开加载高峰
-                long ageMs = (DateTime.UtcNow.ToFileTimeUtc() - created) / 10000;
-                if (ageMs >= 0 && ageMs < StartupSettleMs && !Wait((int)(StartupSettleMs - ageMs), func)) return;
                 while (func())
                 {
                     bool restoreSucceeded = Restore();
@@ -284,7 +289,7 @@ namespace PaviseApp
                         }
                         continue;
                     }
-                    if (session == null || CaptureProcessState(target, created) > 0
+                    if (session == null || !StartupSettled(created) || CaptureProcessState(target, created) > 0
                         || !FrameCaptureForeground.IsForeground(target, foregroundOwner))
                     {
                         break;
@@ -1430,7 +1435,7 @@ namespace PaviseApp
 
         internal static bool IdentificationExhausted(int target, long created, string name)
         {
-            if (target <= 0 || created <= 0 || string.IsNullOrEmpty(name))
+            if (target <= 0 || created <= 0 || string.IsNullOrEmpty(name) || !StartupSettled(created))
             {
                 return false;
             }

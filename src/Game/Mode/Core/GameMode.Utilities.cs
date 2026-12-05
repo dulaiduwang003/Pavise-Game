@@ -454,7 +454,8 @@ namespace PaviseApp
         // 关闭时这两条写入器只归还自己的旧记录 亲和性的角色观察走独立的只读入口
         private void SyncFrameCoordination(BoostPass pass)
         {
-            if (!pass.ClassicThreadBoost)
+            // 实时优先级的进程里再把呈现线程提到最高（31）只会压住音频、输入和系统线程 不会更快 所以实时档不叠加线程提优和备用通道
+            if (!pass.ClassicThreadBoost || pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS)
             {
                 bool laneClean = RenderLane.Release();
                 bool frameClean = FrameCoordination.ReleaseBoost(pass.RendererPid, pass.RendererCreation);

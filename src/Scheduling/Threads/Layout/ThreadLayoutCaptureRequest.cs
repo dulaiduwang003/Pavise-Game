@@ -76,8 +76,9 @@ namespace PaviseApp
         internal static int StartupSettleSeconds = 1;
         internal static int FirstForegroundSeconds = 1;
 
-        // 接管后只复查提交线程换没换 先 30 秒一次 之后每 120 秒一次 为 0 时不复查
-        internal static int VerifySeconds = 30;
+        // 接管后只复查提交线程换没换 为 0 时不复查。默认关，理由同 FrameCoordination.VerifyLeaseMs：
+        // 对局中不再定期开 ETW 采集；渲染线程退出仍由运行期身份核验发现并重新识别
+        internal static int VerifySeconds = 0;
         private const int VerifyRepeatSeconds = 120, VerifyConfirmSeconds = 5;
         private long verifyAt;
         private bool verifying, presenterChanged;

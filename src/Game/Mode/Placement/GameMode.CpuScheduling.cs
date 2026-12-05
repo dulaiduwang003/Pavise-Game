@@ -370,7 +370,7 @@ namespace PaviseApp
         private void EngageLaneAndReport(IntPtr h, int pid, long currentCreation, BoostPass pass, bool stateOk, bool firstVerified, bool gpuOk, bool ecoCleared, string placementText, bool placementVerified)
         {
             LaneFallbackTarget fallback = laneFallback;
-            if (pass.LaneAllowed && pass.LaneRestorationReady && pass.ClassicThreadBoost && LaneEligible
+            if (pass.LaneAllowed && pass.LaneRestorationReady && pass.ClassicThreadBoost && LaneEligible && pass.PriorityTarget != Native.REALTIME_PRIORITY_CLASS
                 && !pass.WriteDenied && fallback != null && fallback.Pid == pid && fallback.Birth == currentCreation
                 && !RenderLane.IsActiveFor(pid, currentCreation))
             {
