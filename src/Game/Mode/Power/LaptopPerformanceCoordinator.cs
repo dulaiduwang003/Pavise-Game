@@ -62,7 +62,7 @@ namespace PaviseApp
             {
                 string current = status;
                 if (current.Length > 0) return current;
-                return PerformancePolicy.Text("已关闭；仅支持部分联想、华硕插电笔记本", "Off; selected AC-powered Lenovo and ASUS laptops only");
+                return PerformancePolicy.Text("已关闭；仅支持部分联想、华硕、蓝天插电笔记本", "Off; selected AC-powered Lenovo, ASUS and Clevo laptops only");
             }
         }
 
@@ -90,7 +90,7 @@ namespace PaviseApp
             supportKnown = true;
             if (!found && !active && !LaptopPerfMode.HasResidue)
                 SetState("unsupported", LaptopPerfMode.SupportDetail.Length > 0 ? LaptopPerfMode.SupportDetail
-                    : PerformancePolicy.Text("本机没有可核验的联想/华硕笔记本性能档接口", "No verified Lenovo/ASUS laptop performance interface is available"));
+                    : PerformancePolicy.Text("本机没有可核验的联想/华硕/蓝天笔记本性能档接口", "No verified Lenovo/ASUS/Clevo laptop performance interface is available"));
             else if (found && !Enabled && !active && !LaptopPerfMode.HasResidue)
                 SetState("off", PerformancePolicy.Text("已关闭；", "Off; ") + LaptopPerfMode.SupportDetail);
         }
