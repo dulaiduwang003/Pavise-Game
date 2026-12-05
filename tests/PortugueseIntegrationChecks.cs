@@ -69,7 +69,7 @@ namespace PaviseApp {
                 using (Lang.Override(noteLanguages[i]))
                 {
                     ReleaseNote current = ReleaseNotes.Current;
-                    Check(current.Count == 16, "The current release must show all sixteen notes");
+                    Check(current.Count == 17, "The current release must show all seventeen notes");
                     Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The Maintenance note is missing a translation");
                     if (noteLanguages[i] == Lang.Portuguese)
                         for (int item = 0; item < newEnglishNotes.Length; item++)

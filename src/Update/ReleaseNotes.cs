@@ -42,8 +42,10 @@ namespace PaviseApp
                         "Overview GPU usage read failures and unsuccessful thread identification are now logged as normal entries instead of warnings." },
                     new[] { "修复部分 Windows 版本无法查询电源节流豁免时没有提升计时器精度。",
                         "Fixed timer resolution not being raised on Windows versions that cannot query the power throttling exemption." },
-                    new[] { "降低 Pavise 自身开销：对局中后台扫描不再重复处理同一份进程快照，设置读取改为缓存，空闲时减少注册表和磁盘检查，概览动画降到 30 帧。",
-                        "Pavise uses less CPU itself: background sweeps in a match no longer reprocess the same process snapshot, settings reads are cached, idle registry and disk checks are reduced, and the overview animation runs at 30 fps." },
+                    new[] { "降低 Pavise 自身开销：对局中后台扫描不再重复处理同一份进程快照，设置读取改为缓存，空闲时减少注册表和磁盘检查，概览动画降到 30 帧，更新说明等弹窗切到游戏后停止重绘。",
+                        "Pavise uses less CPU itself: background sweeps in a match no longer reprocess the same process snapshot, settings reads are cached, idle registry and disk checks are reduced, the overview animation runs at 30 fps, and dialogs such as the release notes stop repainting once you switch to the game." },
+                    new[] { "修复未启用 Pavise 电源计划时，实验室处理器节能策略与电源恢复在对局中反复切换电源方案，造成系统额外开销。",
+                        "Fixed the laboratory processor idle strategy and power plan recovery repeatedly switching the power scheme during a match when the Pavise power plan is off, which added system overhead." },
                 }),
 
         };

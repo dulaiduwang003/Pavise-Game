@@ -571,6 +571,11 @@ namespace PaviseApp
 #endif
             return PowerPlan.Restore();
         }
+        // 没接管电源计划时 实验室会话每秒写回自己的处理器设置 这里若把它当残留恢复 两边会每轮来回切换电源方案
+        internal static bool PowerResidueNeedsRestore(bool planResidue, bool laboratoryResidue, bool laboratorySessionLive)
+        {
+            return planResidue || (laboratoryResidue && !laboratorySessionLive);
+        }
         private bool RestoreFailedPowerPlan(long now)
         {
             bool isInEnvRestorePending;
@@ -583,7 +588,7 @@ namespace PaviseApp
                     return false;
                 }
             }
-            if (isInEnvRestorePending || (!planActive && PowerPlan.HasResidue))
+            if (isInEnvRestorePending || (!planActive && PowerResidueNeedsRestore(PowerPlan.HasPlanResidue, PowerPlan.LaboratoryResidue, Laboratory.SessionUnrestored)))
             {
                 lock (powerApplyGate)
                 {
