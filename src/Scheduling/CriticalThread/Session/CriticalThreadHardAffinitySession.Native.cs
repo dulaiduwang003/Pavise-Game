@@ -499,6 +499,13 @@ namespace PaviseApp
 
             private IntPtr OriginalThread(HardThreadIdentity thread)
             {
+                bool ignored;
+                return OriginalThread(thread, out ignored);
+            }
+
+            private IntPtr OriginalThread(HardThreadIdentity thread, out bool gone)
+            {
+                gone = false;
                 IntPtr value;
                 if (threads.TryGetValue(thread.Key, out value))
                 {
@@ -507,15 +514,31 @@ namespace PaviseApp
                 value = OpenThread(1050656u, false, thread.Tid);
                 if (value == IntPtr.Zero)
                 {
+                    if (Marshal.GetLastWin32Error() == 87)
+                    {
+                        gone = true;
+                    }
                     return IntPtr.Zero;
                 }
                 long born;
                 long exited;
                 long kernel;
                 long user;
-                if (GetProcessIdOfThread(value) != target.ProcessId || !GetThreadTimes(value, out born, out exited, out kernel, out user) || born != thread.Creation)
+                if (GetProcessIdOfThread(value) != target.ProcessId)
                 {
                     CloseHandle(value);
+                    gone = true;
+                    return IntPtr.Zero;
+                }
+                if (!GetThreadTimes(value, out born, out exited, out kernel, out user))
+                {
+                    CloseHandle(value);
+                    return IntPtr.Zero;
+                }
+                if (born != thread.Creation)
+                {
+                    CloseHandle(value);
+                    gone = true;
                     return IntPtr.Zero;
                 }
                 threads.Add(thread.Key, value);
@@ -552,9 +575,16 @@ namespace PaviseApp
                     hardThreadObserved2.Detail = Logger.Text("进程身份未确认：", "process identity unconfirmed: ") + processRead;
                     return hardThreadObserved2;
                 }
-                IntPtr intPtr = OriginalThread(thread);
+                bool threadGone;
+                IntPtr intPtr = OriginalThread(thread, out threadGone);
                 if (intPtr == IntPtr.Zero)
                 {
+                    if (threadGone)
+                    {
+                        hardThreadObserved2.Read = HardThreadRead.Gone;
+                        hardThreadObserved2.Detail = Logger.Text("原线程已退出或 TID 已复用", "original thread exited or TID reused");
+                        return hardThreadObserved2;
+                    }
                     hardThreadObserved2.Detail = Logger.Text("原线程句柄或创建时间未确认", "original thread handle or creation time unconfirmed");
                     return hardThreadObserved2;
                 }
@@ -691,6 +721,7 @@ namespace PaviseApp
                 closeFault |= releaseFailed;
                 if (closeFault)
                 {
+                    closeFault = false;
                     throw new InvalidOperationException("some retained hard-affinity handles did not close");
                 }
             }

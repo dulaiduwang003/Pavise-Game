@@ -550,7 +550,11 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                if (HandheldBypass) return false;
+                if (HandheldBypass)
+                {
+                    string pg;
+                    return Settings.TryLoadStr("PgPlanGuid", out pg) && string.IsNullOrEmpty(pg);
+                }
                 if (!RestoreLaboratoryBeforeCoreChange()) return false;
                 return RemoveManagedPlanCore();
             }
@@ -634,7 +638,11 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                if (HandheldBypass) return false;
+                if (HandheldBypass)
+                {
+                    string defPlan;
+                    return Settings.TryLoadStr("DefaultPlanGuid", out defPlan) && string.IsNullOrEmpty(defPlan);
+                }
                 if (!RestoreLaboratoryBeforeCoreChange()) return false;
                 return RemoveCreatedPlanCore();
             }

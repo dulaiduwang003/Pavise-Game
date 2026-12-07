@@ -4,7 +4,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 
@@ -81,7 +83,7 @@ namespace PaviseApp
                 string legacyRoot = StartupPayload.LegacyRoot;
                 if (!string.IsNullOrEmpty(legacyRoot)) plan.Managed.AddRange(SnapshotManaged(Path.GetFullPath(legacyRoot)));
                 workingDirectoryValue = Path.Combine(Path.GetTempPath(), "Pavise-Uninstall-" + Guid.NewGuid().ToString("N"));
-                Directory.CreateDirectory(workingDirectoryValue);
+                CreateRestrictedDirectory(workingDirectoryValue);
                 RejectRedirects(workingDirectoryValue);
                 string paviseUninstallPath = Path.Combine(workingDirectoryValue, "Pavise.Uninstall.exe");
                 using (FileStream fileStream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -94,22 +96,25 @@ namespace PaviseApp
                         fileStream2.Flush(true);
                     }
                 }
-                if (!string.Equals(HashFile(paviseUninstallPath), plan.Hash, StringComparison.OrdinalIgnoreCase))
+                using (FileStream verifiedLock = new FileStream(paviseUninstallPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    throw new IOException("Helper copy failed verification");
-                }
-                string cleanupPath = Path.Combine(workingDirectoryValue, ManifestName);
-                WritePlan(cleanupPath, plan);
-                ProcessStartInfo processStartInfo = new ProcessStartInfo(paviseUninstallPath, "--finish-uninstall " + Quote(cleanupPath));
-                processStartInfo.UseShellExecute = false;
-                processStartInfo.CreateNoWindow = true;
-                processStartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-                processStartInfo.WorkingDirectory = workingDirectoryValue;
-                using (Process process2 = Process.Start(processStartInfo))
-                {
-                    if (process2 == null)
+                    if (!string.Equals(Hash(verifiedLock), plan.Hash, StringComparison.OrdinalIgnoreCase))
                     {
-                        throw new IOException("Helper did not start");
+                        throw new IOException("Helper copy failed verification");
+                    }
+                    string cleanupPath = Path.Combine(workingDirectoryValue, ManifestName);
+                    WritePlan(cleanupPath, plan);
+                    ProcessStartInfo processStartInfo = new ProcessStartInfo(paviseUninstallPath, "--finish-uninstall " + Quote(cleanupPath));
+                    processStartInfo.UseShellExecute = false;
+                    processStartInfo.CreateNoWindow = true;
+                    processStartInfo.WindowStyle = ProcessWindowStyle.Hidden;
+                    processStartInfo.WorkingDirectory = workingDirectoryValue;
+                    using (Process process2 = Process.Start(processStartInfo))
+                    {
+                        if (process2 == null)
+                        {
+                            throw new IOException("Helper did not start");
+                        }
                     }
                 }
 #if PAVISE_SELFTEST
@@ -586,11 +591,25 @@ namespace PaviseApp
             }
         }
 
+        private static void CreateRestrictedDirectory(string directory)
+        {
+            SecurityIdentifier admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            SecurityIdentifier system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            DirectorySecurity security = new DirectorySecurity();
+            security.SetAccessRuleProtection(true, false);
+            security.SetOwner(admins);
+            security.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            security.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            Directory.CreateDirectory(directory, security);
+            Directory.SetAccessControl(directory, security);
+        }
+
         // 按 PID 加创建时间认辅助进程 PID 不在或已被别的进程复用 说明辅助进程已经退出 直接清理
         // 等待超时就以退出码 2 结束 不删任何文件 辅助目录留在 TEMP 里 Pavise 已经卸载 之后只由系统的临时文件清理或用户删除
         internal static string HelperCleanupScript(string directory, int helperId, long helperStartedTicks, int waitMilliseconds)
         {
-            string quoted = "'" + directory.Replace("'", "''") + "'";
+            // PowerShell 单引号字符串把弯引号也当单引号 一并加倍转义
+            string quoted = "'" + directory.Replace("'", "''").Replace("\u2018", "\u2018\u2018").Replace("\u2019", "\u2019\u2019").Replace("\u201A", "\u201A\u201A").Replace("\u201B", "\u201B\u201B") + "'";
             return "$p=Get-Process -Id " + helperId.ToString(CultureInfo.InvariantCulture) + " -ErrorAction SilentlyContinue;"
                 + "if($p){try{$s=$p.StartTime.ToUniversalTime().Ticks}catch{$s=0};"
                 + "if($s -eq " + helperStartedTicks.ToString(CultureInfo.InvariantCulture) + "){"

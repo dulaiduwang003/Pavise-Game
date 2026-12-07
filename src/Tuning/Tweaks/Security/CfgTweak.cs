@@ -167,10 +167,13 @@ namespace PaviseApp
                     string subKey = ours ?? FilterName(exePath);
                     store.Write(image, subKey, "FilterFullPath", exePath, RegistryValueKind.String);
                     store.Write(image, subKey, "MitigationOptions", MergeOptions(store.Read(image, null, "MitigationOptions")), RegistryValueKind.Binary);
-                    // 别的路径过滤原本是关着的 记下原值 最后一个本方过滤撤销时改回去
+                    // 完整记录原 UseFilter 状态（-1 表示原本不存在，>=0 表示原有值含 0/1），最后一个本方过滤撤销时精确还原
                     object useFilter = store.Read(image, null, "UseFilter");
-                    if (useFilter is int && (int)useFilter != 1 && store.Read(image, null, UseFilterOriginal) == null)
-                        store.Write(image, null, UseFilterOriginal, (int)useFilter, RegistryValueKind.DWord);
+                    if (store.Read(image, null, UseFilterOriginal) == null)
+                    {
+                        int originalMarker = (useFilter is int) ? (int)useFilter : -1;
+                        store.Write(image, null, UseFilterOriginal, originalMarker, RegistryValueKind.DWord);
+                    }
                     store.Write(image, null, "UseFilter", 1, RegistryValueKind.DWord);
                     if (!FilterReady(store, image, subKey) || FindFilter(store, image, exePath, false) != null)
                     {
@@ -334,16 +337,26 @@ namespace PaviseApp
                 }
             }
             object original = store.Read(image, null, UseFilterOriginal);
-            if (!otherFilters)
+            if (!otherOurs)
             {
-                store.Delete(image, null, "UseFilter");
-                store.Delete(image, null, UseFilterOriginal);
-            }
-            else if (!otherOurs && original is int)
-            {
-                // 只剩别人的过滤 UseFilter 改回本方写入前的值
-                store.Write(image, null, "UseFilter", (int)original, RegistryValueKind.DWord);
-                store.Delete(image, null, UseFilterOriginal);
+                if (original is int)
+                {
+                    int origVal = (int)original;
+                    if (origVal < 0)
+                    {
+                        store.Delete(image, null, "UseFilter");
+                    }
+                    else
+                    {
+                        store.Write(image, null, "UseFilter", origVal, RegistryValueKind.DWord);
+                    }
+                    store.Delete(image, null, UseFilterOriginal);
+                }
+                else if (!otherFilters)
+                {
+                    store.Delete(image, null, "UseFilter");
+                    store.Delete(image, null, UseFilterOriginal);
+                }
             }
             store.PruneImage(image);
             string[] after = store.SubKeyNames(image);

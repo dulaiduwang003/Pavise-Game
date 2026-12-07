@@ -219,10 +219,12 @@ namespace PaviseApp
             {
                 int scaledDimension2 = Theme.S(150);
                 Rectangle rect = new Rectangle((int)(sweep * (float)(base.Width + scaledDimension2)) - scaledDimension2, 0, scaledDimension2, height);
-                Region clip = graphics.Clip;
-                graphics.SetClip(new Rectangle(0, 0, base.Width, height), CombineMode.Replace);
-                graphics.FillRectangle(brush2, rect);
-                graphics.Clip = clip;
+                using (Region clip = graphics.Clip)
+                {
+                    graphics.SetClip(new Rectangle(0, 0, base.Width, height), CombineMode.Replace);
+                    graphics.FillRectangle(brush2, rect);
+                    graphics.Clip = clip;
+                }
             }
             int scaledDimension3 = Theme.S(9);
             string s = Lang.T("donate.entry");

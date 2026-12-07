@@ -233,15 +233,25 @@ int run(const ManagedTarget& target, HANDLE parent, HANDLE stop, unsigned factor
         LARGE_INTEGER delay{};
         delay.QuadPart = -std::max<long long>(1, duration_cast<nanoseconds>(due - now).count() / 100);
         if (!SetWaitableTimer(timer.value, &delay, 0, nullptr, nullptr, FALSE)) throw std::runtime_error("Cannot arm managed timer.");
-        HANDLE handles[] = {stop, parent, target.process, timer.value, active ? binding.session->ReadyEvent() : nullptr};
-        DWORD count = handles[4] ? 5 : 4;
+        HANDLE ready = active ? binding.session->ReadyEvent() : nullptr;
+        HANDLE handles[5];
+        DWORD count = 0;
+        handles[count++] = stop;
+        handles[count++] = parent;
+        handles[count++] = target.process;
+        DWORD readyIndex = MAXDWORD;
+        if (ready) {
+            readyIndex = count;
+            handles[count++] = ready;
+        }
+        handles[count++] = timer.value;
         DWORD event = MsgWaitForMultipleObjectsEx(count, handles, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (event == WAIT_FAILED) throw std::runtime_error("Managed wait failed.");
         if (event < WAIT_OBJECT_0 + 3) {
             report.end(event == WAIT_OBJECT_0 ? "stop" : "exit");
             return 0;
         }
-        frameReady = count == 5 && event == WAIT_OBJECT_0 + 4;
+        frameReady = readyIndex != MAXDWORD && event == WAIT_OBJECT_0 + readyIndex;
     }
 }
 }

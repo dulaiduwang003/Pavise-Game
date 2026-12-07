@@ -377,35 +377,105 @@ namespace PaviseApp
                     unreadable = true;
                     return;
                 }
-                List<string> list = new List<string>();
-                List<string> list2 = new List<string>();
-                foreach (string item in Utf16Strings(ioctlResult3, 3))
-                {
-                    list.Add(item);
-                    if (ClassifyRail(item) >= 0)
-                    {
-                        list2.Add(item);
-                    }
-                }
-                rawChannelNames = list.ToArray();
-                channelNames = list2.ToArray();
+                ushort emiVersion = BitConverter.ToUInt16(ioctlResult, 0);
+                List<string> orderedChannels = ParseMetadataChannels(emiVersion, ioctlResult3);
+                List<string> recognizedChannels = new List<string>();
                 for (int i = 0; i < railIndex.Length; i++)
                 {
                     railIndex[i] = -1;
                 }
-                for (int j = 0; j < channelNames.Length; j++)
+                for (int channelIdx = 0; channelIdx < orderedChannels.Count; channelIdx++)
                 {
-                    int classifyRailResult = ClassifyRail(channelNames[j]);
-                    if (classifyRailResult >= 0 && railIndex[classifyRailResult] < 0)
+                    string item = orderedChannels[channelIdx];
+                    int classifyRailResult = ClassifyRail(item);
+                    if (classifyRailResult >= 0)
                     {
-                        railIndex[classifyRailResult] = j;
+                        recognizedChannels.Add(item);
+                        if (railIndex[classifyRailResult] < 0)
+                        {
+                            // 使用未过滤的真实 EMI 通道序号索引测量数组
+                            railIndex[classifyRailResult] = channelIdx;
+                        }
                     }
                 }
+                rawChannelNames = orderedChannels.ToArray();
+                channelNames = recognizedChannels.ToArray();
             }
             finally
             {
                 CloseHandle(intPtr);
             }
+        }
+
+        internal static List<string> ParseMetadataChannels(ushort emiVersion, byte[] metadata)
+        {
+            List<string> channels = new List<string>();
+            if (metadata == null || metadata.Length < 4)
+            {
+                return channels;
+            }
+            if (emiVersion == 1)
+            {
+                // EMI_METADATA_V1: MeasurementUnit(4) + HardwareOEM(32) + HardwareModel(32) + HardwareRevision(2) + MeteredHardwareNameSize(2) + MeteredHardwareName[]
+                if (metadata.Length >= 72)
+                {
+                    int nameBytes = BitConverter.ToUInt16(metadata, 70);
+                    int avail = Math.Min(nameBytes, metadata.Length - 72);
+                    if (avail >= 2)
+                    {
+                        string name = System.Text.Encoding.Unicode.GetString(metadata, 72, avail - (avail % 2)).TrimEnd('\0').Trim();
+                        if (name.Length > 0)
+                        {
+                            channels.Add(name);
+                            return channels;
+                        }
+                    }
+                }
+                foreach (string fallback in Utf16Strings(metadata, 3))
+                {
+                    channels.Add(fallback);
+                    break;
+                }
+                return channels;
+            }
+            if (emiVersion == 2 && metadata.Length >= 68)
+            {
+                // EMI_METADATA_V2: HardwareOEM(32) + HardwareModel(32) + HardwareRevision(2) + ChannelCount(2) + EMI_CHANNEL_V2[]
+                int channelCount = BitConverter.ToUInt16(metadata, 66);
+                int offset = 68;
+                bool structuredValid = channelCount > 0;
+                for (int i = 0; i < channelCount && structuredValid; i++)
+                {
+                    if (offset + 6 > metadata.Length)
+                    {
+                        structuredValid = false;
+                        break;
+                    }
+                    int nameSize = BitConverter.ToUInt16(metadata, offset + 4);
+                    if (nameSize <= 0 || offset + 6 + nameSize > metadata.Length)
+                    {
+                        structuredValid = false;
+                        break;
+                    }
+                    int decodeLen = nameSize - (nameSize % 2);
+                    string name = decodeLen > 0
+                        ? System.Text.Encoding.Unicode.GetString(metadata, offset + 6, decodeLen).TrimEnd('\0').Trim()
+                        : "";
+                    channels.Add(name);
+                    offset += 6 + nameSize;
+                }
+                if (structuredValid && channels.Count == channelCount)
+                {
+                    return channels;
+                }
+                channels.Clear();
+            }
+            // 未知版本回退：保留未过滤列表顺序
+            foreach (string item in Utf16Strings(metadata, 3))
+            {
+                channels.Add(item);
+            }
+            return channels;
         }
 
         private static byte[] Ioctl(IntPtr handle, uint code, int outSize)

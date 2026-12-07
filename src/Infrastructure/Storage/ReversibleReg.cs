@@ -46,7 +46,13 @@ namespace PaviseApp
                     {
                         return false;
                     }
-                    string originalPartResult = OriginalPart(Settings.LoadStr(slot, ""));
+                    string storedSlot;
+                    if (!Settings.TryLoadStr(slot, out storedSlot))
+                    {
+                        Logger.Error(() => Lang.T("log.reversiblereg.3") + valName + Lang.T("log.reversiblereg.4"));
+                        return false;
+                    }
+                    string originalPartResult = OriginalPart(storedSlot ?? "");
                     if (originalPartResult.Length == 0)
                     {
                         object value = registryKey.GetValue(valName);

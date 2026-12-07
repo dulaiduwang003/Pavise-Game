@@ -218,8 +218,13 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                string linkMetricReceiptValue = Settings.LoadStr("LinkMetricReceipt", "");
-                if (linkMetricReceiptValue.Length == 0)
+                string linkMetricReceiptValue;
+                if (!Settings.TryLoadStr("LinkMetricReceipt", out linkMetricReceiptValue))
+                {
+                    Logger.Warn(() => Lang.T("log.linkmetric.3"));
+                    return false;
+                }
+                if (string.IsNullOrEmpty(linkMetricReceiptValue))
                 {
                     return true;
                 }
