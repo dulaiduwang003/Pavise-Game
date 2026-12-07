@@ -437,11 +437,27 @@ namespace PaviseApp
                 if (string.IsNullOrEmpty(pending)) return null;
                 SelfUpdateTransaction tx = ReadPlan(pending);
                 if (HelperAlive(tx) || ReadMarker(tx, "complete") == tx.Nonce || ReadMarker(tx, "restored") == tx.Nonce) return null;
+                // 没替换过且当前程序已不是当时那份 说明已经手动装过别的版本 旧提示不再相关
+                if (ReadMarker(tx, "applied") == null && !Same(HashFile(Application.ExecutablePath), tx.ParentHash)) return null;
                 return ReadMarker(tx, "applied") == tx.Nonce
                     ? Text("上次更新中断，新版启动或恢复尚未确认。请保留恢复目录，正常退出 Pavise 后，按下载页说明通过夸克网盘或 GitHub 手动更新。当前版本可继续使用。", "The last update was interrupted; startup or recovery is unconfirmed. Keep the recovery folder, exit Pavise normally and follow the download-page instructions to update through Quark or GitHub. The current version remains usable.")
                     : Text("上次自动更新在替换程序前中断，原程序未被替换，当前版本可以继续使用。请通过夸克网盘或 GitHub 手动更新。", "The previous automatic update stopped before replacing the executable. The original application is unchanged and remains usable. Update manually using Quark or GitHub.");
             }
             catch { return null; }
+        }
+
+        // 替换前中断的事务对现有程序没有影响 启动提示过一次后就清掉 不再每次启动都弹 已替换过的恢复记录照旧保留
+        internal static void DiscardUnappliedStartupFailure()
+        {
+            try
+            {
+                string pending = Settings.LoadStr(PendingKey, "");
+                if (string.IsNullOrEmpty(pending)) return;
+                SelfUpdateTransaction tx = ReadPlan(pending);
+                if (HelperAlive(tx) || ReadMarker(tx, "applied") != null) return;
+                ResolvePendingBeforePrepare();
+            }
+            catch { }
         }
 
         private static void ResolvePendingBeforePrepare()

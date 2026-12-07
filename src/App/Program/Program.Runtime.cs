@@ -1133,6 +1133,7 @@ namespace PaviseApp
                                 updateStartupGate = false;
                             }
                             string updateFailure = SelfUpdateInstaller.GetStartupManualFailure();
+                            SelfUpdateInstaller.DiscardUnappliedStartupFailure();
                             if (updateFailure != null) uiDispatcher.Post(delegate
                             {
                                 if (!Volatile.Read(ref exiting) && !panel.IsDisposed && !SelfUpdateGate.IsBusy)
