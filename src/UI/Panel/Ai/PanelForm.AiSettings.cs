@@ -19,8 +19,8 @@ namespace PaviseApp
             swMcp = MakeSwitch(McpSettings.Enabled, OnMcpToggle);
             swMcp.Name = "SettingsMcpToggle";
             AddSettingsTile(panel, "SettingsMcp", Lang.Text("让 AI 直接调优（MCP）", "Let AI tune directly (MCP)"),
-                Lang.Text("开启后，Claude Code、Cursor 等支持 MCP 的 AI 工具可以直接查看和修改 Pavise 的设置。只在本机监听，不联网。",
-                    "When on, MCP-capable AI tools such as Claude Code and Cursor can view and change Pavise settings directly. Listens only on this PC, no internet."),
+                Lang.Text("开启后，Claude Code、Cursor 等支持 MCP 的 AI 工具可以直接查看和修改 Pavise 的设置。只在本机监听，不联网。开着会有一点额外开销，调试完建议关闭。",
+                    "When on, MCP-capable AI tools such as Claude Code and Cursor can view and change Pavise settings directly. Listens only on this PC, no internet. It adds a little overhead while on, so turn it off when you're done."),
                 "monitoring", swMcp);
 
             var labels = new string[AiClients.Length];
