@@ -25,7 +25,9 @@ namespace PaviseApp
                     new[] { "笔记本厂商性能模式支持蓝天（Clevo）模具笔记本：开启后才加载原厂 InsydeDCHU 驱动切换性能档，退局恢复原档。",
                         "Laptop vendor performance mode now supports Clevo-based laptops: the OEM InsydeDCHU driver is loaded only after you turn the feature on, switches the performance mode during matches and restores the original mode afterwards." },
                     new[] { "修复多项恢复问题：关闭 CFG 后准确还原原有设置；卸载时一并清理残留的 NVIDIA 显卡设置；掌机模式下移除电源计划不再总是失败；能耗统计读取的通道修正。",
-                        "Fixed several recovery issues: the original setting is restored exactly after turning off CFG, uninstalling also clears leftover NVIDIA driver settings, removing power plans no longer always fails in handheld mode, and energy readings use the correct channel." }
+                        "Fixed several recovery issues: the original setting is restored exactly after turning off CFG, uninstalling also clears leftover NVIDIA driver settings, removing power plans no longer always fails in handheld mode, and energy readings use the correct channel." },
+                    new[] { "修复内存清理把后台同名但不在游戏目录里的程序误判为「游戏中」，只能清理 Pavise 自身内存；改为和主界面一样按完整路径识别游戏。修复自动更新在替换程序前失败后，即使已手动更新，每次启动仍弹出「自动更新失败」提示。",
+                        "Fixed memory cleanup treating a background program with the same name as a game, but outside the game folder, as a running game and cleaning only Pavise's own memory; games are now matched by full path, the same as on the main screen. Fixed the \"automatic update failed\" notice appearing at every startup, even after a manual update, when an automatic update had stopped before replacing the program." }
                 }),
 
         };

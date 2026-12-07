@@ -73,6 +73,8 @@ O modo de desempenho do fabricante do laptop agora oferece suporte a laptops com
 
 Corrigidos vários problemas de recuperação: a configuração original é restaurada com exatidão ao desativar o CFG, a desinstalação também remove configurações residuais do driver NVIDIA, a remoção de planos de energia não falha mais sempre no modo portátil e as leituras de energia usam o canal correto.
 
+Corrigida a limpeza de memória que tratava um programa em segundo plano com o mesmo nome de um jogo, mas fora da pasta do jogo, como jogo em execução e limpava apenas a memória do próprio Pavise; agora os jogos são identificados pelo caminho completo, como na tela principal. Corrigido o aviso de "falha na atualização automática" que aparecia a cada inicialização, mesmo após atualizar manualmente, quando uma atualização automática parava antes de substituir o programa.
+
 ## Alterações na versão 3.3.2.0
 
 Na Biblioteca, abra Ajuste avançado para escolher a prioridade de CPU de cada jogo. As opções são Alta (padrão) e Tempo real. Na próxima partida, o Pavise verifica a prioridade efetiva e mostra se ela foi aplicada, se ainda aguarda verificação ou se o Windows negou a solicitação.

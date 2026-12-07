@@ -205,6 +205,8 @@ Laptop vendor performance mode now supports Clevo-based laptops: the OEM InsydeD
 
 Fixed several recovery issues: the original setting is restored exactly after turning off CFG, uninstalling also clears leftover NVIDIA driver settings, removing power plans no longer always fails in handheld mode, and energy readings use the correct channel.
 
+Fixed memory cleanup treating a background program with the same name as a game, but outside the game folder, as a running game and cleaning only Pavise's own memory; games are now matched by full path, the same as on the main screen. Fixed the "automatic update failed" notice appearing at every startup, even after a manual update, when an automatic update had stopped before replacing the program.
+
 ## 3.3.2.0 release notes
 
 In Library, open Advanced tuning to choose High or Realtime CPU priority for each game. High is the default. Pavise checks the actual priority next session and shows whether it took effect, is awaiting verification, or was denied.
