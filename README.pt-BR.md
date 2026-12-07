@@ -67,6 +67,12 @@ Corrigida a estratégia de ociosidade do processador do laboratório e a recuper
 
 O Pavise usa menos CPU: menos varreduras repetidas de processos em segundo plano e consultas de prioridade de processos ociosos, e janelas como as notas de versão param de redesenhar quando você volta para o jogo.
 
+Na Lista de permissões, as isenções integradas de voz, transmissão, sobreposição e acelerador agora podem ser desativadas e restauradas individualmente; os grupos desativados seguem as regras normais de segundo plano. As proteções do sistema, anti-cheat e segurança continuam bloqueadas. A lista ganhou um novo layout de linhas, e as regras adicionadas manualmente mostram o ícone do programa.
+
+O modo de desempenho do fabricante do laptop agora oferece suporte a laptops com chassi Clevo: o driver OEM InsydeDCHU só é carregado depois que o recurso é ativado, alterna o modo de desempenho durante a partida e restaura o modo original ao final.
+
+Corrigidos vários problemas de recuperação: a configuração original é restaurada com exatidão ao desativar o CFG, a desinstalação também remove configurações residuais do driver NVIDIA, a remoção de planos de energia não falha mais sempre no modo portátil e as leituras de energia usam o canal correto.
+
 ## Alterações na versão 3.3.2.0
 
 Na Biblioteca, abra Ajuste avançado para escolher a prioridade de CPU de cada jogo. As opções são Alta (padrão) e Tempo real. Na próxima partida, o Pavise verifica a prioridade efetiva e mostra se ela foi aplicada, se ainda aguarda verificação ou se o Windows negou a solicitação.

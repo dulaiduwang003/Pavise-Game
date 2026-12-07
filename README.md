@@ -199,6 +199,12 @@ Fixed the laboratory processor idle strategy and power plan recovery repeatedly 
 
 Pavise uses less CPU itself: fewer repeated background process scans and idle process priority queries, and dialogs such as release notes stop repainting after you switch to the game.
 
+In the Whitelist, the voice, streaming, overlay and accelerator built-in exemptions can now be turned off and restored individually; turned-off groups follow normal background rules. System, anti-cheat and security protection stay locked. The whitelist list has a new row layout, and manually added rules show the program icon.
+
+Laptop vendor performance mode now supports Clevo-based laptops: the OEM InsydeDCHU driver is loaded only after you turn the feature on, switches the performance mode during matches and restores the original mode afterwards.
+
+Fixed several recovery issues: the original setting is restored exactly after turning off CFG, uninstalling also clears leftover NVIDIA driver settings, removing power plans no longer always fails in handheld mode, and energy readings use the correct channel.
+
 ## 3.3.2.0 release notes
 
 In Library, open Advanced tuning to choose High or Realtime CPU priority for each game. High is the default. Pavise checks the actual priority next session and shows whether it took effect, is awaiting verification, or was denied.

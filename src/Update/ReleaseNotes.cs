@@ -19,7 +19,13 @@ namespace PaviseApp
                     new[] { "修复未启用 Pavise 电源计划时，实验室处理器节能策略与电源恢复在对局中反复切换电源方案，给系统带来额外开销。",
                         "Fixed the laboratory processor idle strategy and power plan recovery repeatedly switching the power scheme during a match when the Pavise power plan is off, which added system overhead." },
                     new[] { "进一步降低 Pavise 自身开销：减少重复的后台进程扫描和空闲进程的优先级查询；更新说明等弹窗切到游戏后停止重绘。",
-                        "Pavise uses less CPU itself: fewer repeated background process scans and idle process priority queries, and dialogs such as release notes stop repainting after you switch to the game." }
+                        "Pavise uses less CPU itself: fewer repeated background process scans and idle process priority queries, and dialogs such as release notes stop repainting after you switch to the game." },
+                    new[] { "白名单里语音、直播、覆盖层、加速器四组内置豁免可以单独停用和恢复，停用后按普通后台规则处理；系统、反作弊、安全等保护仍锁定。白名单列表改为新的行样式，手动添加的规则显示程序图标。",
+                        "In the Whitelist, the voice, streaming, overlay and accelerator built-in exemptions can now be turned off and restored individually; turned-off groups follow normal background rules. System, anti-cheat and security protection stay locked. The whitelist list has a new row layout, and manually added rules show the program icon." },
+                    new[] { "笔记本厂商性能模式支持蓝天（Clevo）模具笔记本：开启后才加载原厂 InsydeDCHU 驱动切换性能档，退局恢复原档。",
+                        "Laptop vendor performance mode now supports Clevo-based laptops: the OEM InsydeDCHU driver is loaded only after you turn the feature on, switches the performance mode during matches and restores the original mode afterwards." },
+                    new[] { "修复多项恢复问题：关闭 CFG 后准确还原原有设置；卸载时一并清理残留的 NVIDIA 显卡设置；掌机模式下移除电源计划不再总是失败；能耗统计读取的通道修正。",
+                        "Fixed several recovery issues: the original setting is restored exactly after turning off CFG, uninstalling also clears leftover NVIDIA driver settings, removing power plans no longer always fails in handheld mode, and energy readings use the correct channel." }
                 }),
 
         };

@@ -64,12 +64,12 @@ namespace PaviseApp {
             int[] noteLanguages = { Lang.Chinese, Lang.English, Lang.Portuguese };
             string[] newEnglishNotes;
             using (Lang.Override(Lang.English))
-                newEnglishNotes = Enumerable.Range(0, 4).Select(ReleaseNotes.Current.Item).ToArray();
+                newEnglishNotes = Enumerable.Range(0, 7).Select(ReleaseNotes.Current.Item).ToArray();
             for (int i = 0; i < noteLanguages.Length; i++)
                 using (Lang.Override(noteLanguages[i]))
                 {
                     ReleaseNote current = ReleaseNotes.Current;
-                    Check(current.Count == 4, "The current release must show all four notes");
+                    Check(current.Count == 7, "The current release must show all seven notes");
                     Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The laboratory power note is missing a translation");
                     if (noteLanguages[i] == Lang.Portuguese)
                         for (int item = 0; item < newEnglishNotes.Length; item++)
