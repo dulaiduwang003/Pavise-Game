@@ -1,6 +1,6 @@
 # Pavise — guia inicial em português brasileiro
 
-> Este guia acompanha a versão 3.3.2.0 do código-fonte. Selecione **PT-BR** em **Configurações → Geral** para exibir a interface em português. A exportação do registro de diagnóstico preserva o formato original. Consulte o [README em inglês](README.md) para a documentação completa e possíveis atualizações.
+> Este guia acompanha a versão 3.3.2.1 do código-fonte. Selecione **PT-BR** em **Configurações → Geral** para exibir a interface em português. A exportação do registro de diagnóstico preserva o formato original. Consulte o [README em inglês](README.md) para a documentação completa e possíveis atualizações.
 
 O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia recursos durante jogos. De acordo com as configurações escolhidas, ele pode reduzir a competição de aplicativos em segundo plano por CPU, disco e GPU, e restaurar as alterações temporárias ao final da partida.
 
@@ -56,6 +56,16 @@ Os dois modos identificam a thread de renderização com amostragem leve dos eve
 Cada coleta dura cerca de 1,6 segundo. Se a primeira coleta no início da partida registrar quadros de uma única fonte em quantidade insuficiente para identificar a thread de renderização, o Pavise tenta novamente após 5 segundos. Se essa tentativa ou outra tentativa de identificação falhar, as próximas ocorrem a cada 30 segundos. A coleta só acontece com o jogo em primeiro plano. Sair da janela interrompe a coleta sem contar como falha. Se as sessões de coleta do sistema estiverem ocupadas, o Pavise aguarda uma vaga. Sair da partida ou desativar a afinidade cancela as tentativas pendentes.
 
 As configurações valem na próxima partida. Desativar a opção ou sair do jogo restaura os ajustes. As configurações salvas como Automático ou Coordenação multicore são tratadas como desativadas.
+
+## Alterações na versão 3.3.2.1
+
+Quando o Windows concede apenas a prioridade Alta em vez de Tempo real, o Pavise passa a mostrar Alta como o nível efetivo e para de tentar novamente. Jogos em Tempo real não recebem mais o ajuste de prioridade de threads por cima, para não atrasar a entrada, o áudio e as threads do sistema.
+
+O ajuste de prioridade de threads agora começa depois que o jogo roda por 120 segundos, ignorando a fase de carregamento. O Pavise não identifica mais a thread de renderização periodicamente durante a partida; se uma thread ajustada for encerrada, por exemplo ao trocar de mapa, ela ainda é identificada novamente na hora.
+
+Corrigida a estratégia de ociosidade do processador do laboratório e a recuperação do plano de energia alternando repetidamente o esquema de energia durante a partida quando o plano de energia do Pavise está desligado, o que gerava sobrecarga no sistema.
+
+O Pavise usa menos CPU: menos varreduras repetidas de processos em segundo plano e consultas de prioridade de processos ociosos, e janelas como as notas de versão param de redesenhar quando você volta para o jogo.
 
 ## Alterações na versão 3.3.2.0
 

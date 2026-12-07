@@ -13,7 +13,7 @@
 **开源、免费的 Windows 游戏运行时资源编排器。**<br>
 以游戏时智能压制后台为核心，让现有硬件的性能更充分地用于当前对局。
 
-**源码版本 3.3.2.0 · 智能后台压制 · 逐游戏配置 · 诊断日志**
+**源码版本 3.3.2.1 · 智能后台压制 · 逐游戏配置 · 诊断日志**
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0-d6b451?style=flat-square&labelColor=171a21)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/dulaiduwang003/Pavise-Game?style=flat-square&labelColor=171a21&color=d6b451)](https://github.com/dulaiduwang003/Pavise-Game/releases/latest)
@@ -26,7 +26,7 @@
 
 </div>
 
-> 本仓库提供 **Pavise 源码、构建方法与可运行的回归测试**。当前源码版本为 **3.3.2.0**，正式下载版本和已发布更新记录以[发布页](https://github.com/dulaiduwang003/Pavise-Game/releases/latest)为准。
+> 本仓库提供 **Pavise 源码、构建方法与可运行的回归测试**。当前源码版本为 **3.3.2.1**，正式下载版本和已发布更新记录以[发布页](https://github.com/dulaiduwang003/Pavise-Game/releases/latest)为准。
 
 ## 为什么是运行时资源编排器
 
@@ -100,7 +100,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Run-PublicTests.ps
 
 ## 全部功能清单
 
-以下按当前 3.3.2.0 源码列出功能名称及子项。各项按系统、硬件、驱动与游戏支持情况提供，操作说明见[使用教程](https://pavise.club/docs/v3/)。
+以下按当前 3.3.2.1 源码列出功能名称及子项。各项按系统、硬件、驱动与游戏支持情况提供，操作说明见[使用教程](https://pavise.club/docs/v3/)。
 
 | 分组 | 功能名称 |
 | --- | --- |
@@ -183,6 +183,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Run-PublicTests.ps
 智能与竞技共用电源参数。软件托管时，笔记本沿用旧策略，台式机按 CPU 匹配预置；高性能模板缺失时，可核验后复制原计划作为候选。识别到支持名单中的掌机时，由系统和厂商软件管理电源。
 
 对局持有电源计划期间，守护持续核验活动计划和托管参数，并写回外部改动；不会因外部反复修改而自动改成“不切换”。核验和写回串行执行，反复冲突时反应间隔放慢至最多 15 秒，日志限频。首次接管、计划创建、写入失败、监视登记失败和退局恢复仍有明确次数上限；退局恢复保留外部后写值。旧版曾自动改成“不切换”的设置，需重新选择电源计划。
+
+## 3.3.2.1 更新说明
+
+Windows 没有给到实时优先级、只给到「高」时，界面显示实际生效的「高」，不再反复重试。设为实时的游戏不再叠加线程提优，避免压住键鼠输入、音频和系统线程。
+
+线程提优改为游戏运行 120 秒后才开始，避开加载阶段。对局中不再定期重新识别渲染线程；已提优的线程退出时（比如换地图），仍会立即重新识别。
+
+修复未启用 Pavise 电源计划时，实验室处理器节能策略与电源恢复在对局中反复切换电源方案，给系统带来额外开销。
+
+进一步降低 Pavise 自身开销：减少重复的后台进程扫描和空闲进程的优先级查询；更新说明等弹窗切到游戏后停止重绘。
 
 ## 3.3.2.0 更新说明
 
