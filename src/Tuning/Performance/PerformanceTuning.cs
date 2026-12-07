@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Threading;
 
 namespace PaviseApp
@@ -76,7 +77,9 @@ namespace PaviseApp
         private sealed class UserRestoreScope : IDisposable
         {
             [ThreadStatic] internal static UserRestoreScope Current;
+            private static long nextSerial;
             internal readonly HashSet<string> Failed = new HashSet<string>(StringComparer.Ordinal);
+            internal readonly long Serial = Interlocked.Increment(ref nextSerial);
             internal UserRestoreScope() { Current = this; }
             public void Dispose() { Current = null; }
         }
@@ -310,7 +313,15 @@ namespace PaviseApp
 
         internal static string EnvironmentAutomaticCycle(string id)
         {
-            return RecoveryCycleSerial + "\n" + id;
+            return ActionCycle(id);
+        }
+
+        // 用户每次主动开关都是一次新尝试 后台自动核对仍按恢复周期只试一次
+        // 否则外部改过值后 放弃旧托管的那次失败会把用户之后的点击一直拦到下一局
+        private static string ActionCycle(string suffix)
+        {
+            UserRestoreScope user = UserRestoreScope.Current;
+            return RecoveryCycleSerial + "\n" + suffix + (user == null ? "" : "\nuser:" + user.Serial.ToString(CultureInfo.InvariantCulture));
         }
 
         private static string VerifiedEnvironmentState(string id, bool on)
@@ -346,7 +357,7 @@ namespace PaviseApp
                 return false;
             }
             Predicate<PerformanceActionStore.Receipt> selected = (PerformanceActionStore.Receipt receipt) => receipt.Id == "EnvCpuMitigationsV1";
-            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", RecoveryCycleSerial + "\nexpanded:" + CpuMitigationsExpanded);
+            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle("expanded:" + CpuMitigationsExpanded));
             if (ActionFailureStore.IsIsolated("EnvCpuMitigationsV1", "system") && !RestoreWhere(selected))
             {
                 ActionFailureStore.Trip("EnvCpuMitigationsV1", "system", "CPU mitigation recovery incomplete before retry");
@@ -354,7 +365,7 @@ namespace PaviseApp
                 return false;
             }
             ActionFailureStore.CancelApply("EnvCpuMitigationsV1", "system");
-            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", RecoveryCycleSerial + "\nexpanded:" + CpuMitigationsExpanded);
+            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle("expanded:" + CpuMitigationsExpanded));
             string reason;
             if (!ActionFailureStore.TryBeginApply("EnvCpuMitigationsV1", "system", out reason))
             {
