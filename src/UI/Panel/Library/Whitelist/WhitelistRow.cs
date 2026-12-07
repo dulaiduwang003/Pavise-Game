@@ -5,10 +5,8 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    /// <summary>
-    /// 右侧操作列的宽度。徽章和详情按钮是不同语言、不同字号，固定像素会在长翻译上截断，
-    /// 所以按当前语言和 DPI 实测一次，所有行共用同一组槽宽。
-    /// </summary>
+    // 右侧操作列的宽度 徽章和详情按钮是不同语言 不同字号 固定像素会在长翻译上截断
+    // 所以按当前语言和 DPI 实测一次 所有行共用同一组槽宽
     internal static class WhitelistRailMetrics
     {
         private const int BadgeMin = 92;
@@ -98,9 +96,7 @@ namespace PaviseApp
         }
     }
 
-    /// <summary>
-    /// 白名单列表的一行。行本身只负责选中；开关和详情按钮是真实子控件，各自处理点击。
-    /// </summary>
+    // 白名单列表的一行 行本身只负责选中 开关和详情按钮是真实子控件 各自处理点击
     internal sealed class WhitelistRow : UserControl
     {
         private readonly Toggle toggle;

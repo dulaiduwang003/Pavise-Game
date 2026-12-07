@@ -5,10 +5,8 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    /// <summary>
-    /// 白名单滚动容器。按 key 复用行控件，负责布局、选中、键盘和空列表状态。
-    /// 行的点击只选中；开关、详情、删除各自通过事件交给页面处理。
-    /// </summary>
+    // 白名单滚动容器 按 key 复用行控件 负责布局 选中 键盘和空列表状态
+    // 行的点击只选中 开关 详情 删除各自通过事件交给页面处理
     internal sealed class WhitelistList : ScrollableControl
     {
         private readonly List<WhitelistRow> rows = new List<WhitelistRow>();

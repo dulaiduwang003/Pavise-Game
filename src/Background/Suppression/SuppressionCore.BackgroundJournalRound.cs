@@ -116,7 +116,7 @@ namespace PaviseApp
                         if (round.Writes < BackgroundJournalWriteLimit) WriteBackgroundCheckpoint(round);
                         else
                         {
-                            // 单轮写入达到软上限时仍必须落盘挂起的所有权清理检查点，避免丢失恢复权
+                            // 单轮写入达到软上限时仍必须落盘挂起的所有权清理检查点 避免丢失恢复权
                             round.Writes++;
                             if (SaveJournalLocked(true, true)) round.CleanupPending = false;
                         }

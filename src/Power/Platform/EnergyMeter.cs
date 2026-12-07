@@ -470,7 +470,7 @@ namespace PaviseApp
                 }
                 channels.Clear();
             }
-            // 未知版本回退：保留未过滤列表顺序
+            // 未知版本回退 保留未过滤列表顺序
             foreach (string item in Utf16Strings(metadata, 3))
             {
                 channels.Add(item);

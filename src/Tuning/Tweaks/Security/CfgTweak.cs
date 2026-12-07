@@ -167,7 +167,7 @@ namespace PaviseApp
                     string subKey = ours ?? FilterName(exePath);
                     store.Write(image, subKey, "FilterFullPath", exePath, RegistryValueKind.String);
                     store.Write(image, subKey, "MitigationOptions", MergeOptions(store.Read(image, null, "MitigationOptions")), RegistryValueKind.Binary);
-                    // 完整记录原 UseFilter 状态（-1 表示原本不存在，>=0 表示原有值含 0/1），最后一个本方过滤撤销时精确还原
+                    // 完整记录原 UseFilter 状态 -1 表示原本不存在 >=0 表示原有值含 0/1 最后一个本方过滤撤销时精确还原
                     object useFilter = store.Read(image, null, "UseFilter");
                     if (store.Read(image, null, UseFilterOriginal) == null)
                     {

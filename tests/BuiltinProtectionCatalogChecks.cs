@@ -267,7 +267,7 @@ namespace PaviseApp
             Check(WhitelistOverrides.SetEnabled("overlay", true), "恢复 overlay 失败");
             Check(BuiltinProtectionCatalog.IsProtecting("overlay", "fraps.exe", FixturePath("fraps.exe")), "恢复后覆盖层未受保护");
 
-            // 覆盖层名单与直播、语音重叠 停用所属组后不能借覆盖层继续保护
+            // 覆盖层名单与直播 语音重叠 停用所属组后不能借覆盖层继续保护
             Check(WhitelistOverrides.SetEnabled("streaming", false), "停用 streaming 失败");
             Check(!BuiltinProtectionCatalog.IsProtecting("overlay", "obs64.exe", FixturePath("obs64.exe")), "停用直播后 OBS 仍借覆盖层受保护");
             Check(WhitelistOverrides.SetEnabled("streaming", true), "恢复 streaming 失败");

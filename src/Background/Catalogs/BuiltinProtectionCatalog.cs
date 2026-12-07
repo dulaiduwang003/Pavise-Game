@@ -14,7 +14,7 @@ namespace PaviseApp
         // 是否进入 FamilyBoundary.CatalogProtected 的运行期聚合
         internal bool RuntimeProtected;
 
-        // true = 用户可停用该组；false = 锁定组
+        // 为真时用户可以停用该组 为假时锁定
         internal bool Editable;
 
         // 焦点阻塞原因后缀；null 表示不参与焦点分类
@@ -150,7 +150,7 @@ namespace PaviseApp
             return null;
         }
 
-        // 覆盖层名单和直播、语音工具有重叠 重叠的进程由所属组决定 停用直播或语音后不再借覆盖层保护
+        // 覆盖层名单和直播 语音工具有重叠 重叠的进程由所属组决定 停用直播或语音后不再借覆盖层保护
         private static bool OverlayMatch(string name, string path)
         {
             if (!OverlayHostCatalog.ShouldProtectProcess(name, path)) return false;
@@ -159,7 +159,7 @@ namespace PaviseApp
             return true;
         }
 
-        // 锁定组永远启用；可编辑组由持久化的停用位决定
+        // 锁定组永远启用 可编辑组由持久化的停用位决定
         private static bool Active(BuiltinProtectionGroup group)
         {
             return !group.Editable || !WhitelistOverrides.IsDisabled(group.Id);

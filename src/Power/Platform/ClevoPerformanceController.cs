@@ -8,7 +8,7 @@ namespace PaviseApp
 {
     // 蓝天 (Clevo) InsydeDCHU 性能档控制器
     // 协议命令编号与读写流程参考 Jannik99/ClevoControl (MIT License)
-    // 运行时按需从 Windows DriverStore 加载厂商自带的 InsydeDCHU.dll，不随程序分发专有驱动
+    // 运行时按需从 Windows DriverStore 加载厂商自带的 InsydeDCHU.dll 不随程序分发专有驱动
     internal static class ClevoPerformanceController
     {
         internal const int ModeQuiet = 0;
@@ -139,7 +139,7 @@ namespace PaviseApp
                 string libraryPath;
                 if (!runtime.IsAvailable(out libraryPath)) return false;
                 if (!runtime.WriteOption(OptPerformanceProfile, (uint)mode)) return false;
-                // 同步写入 AppSettings，保持与原厂 Control Center 及 Fn 快捷键状态一致
+                // 同步写入 AppSettings 保持与原厂 Control Center 及 Fn 快捷键状态一致
                 if (!runtime.WriteAppSetting(1, 1, (byte)mode)) return false;
                 return LaptopPerfMode.VerifyReadback(delegate
                 {

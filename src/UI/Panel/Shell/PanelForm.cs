@@ -632,7 +632,7 @@ namespace PaviseApp
 
             public string Details;
 
-            // 自动行对应的内置保护组 id；没有对应组的行留空
+            // 自动行对应的内置保护组 id 没有对应组的行留空
             public string GroupId;
 
             public bool Automatic;
