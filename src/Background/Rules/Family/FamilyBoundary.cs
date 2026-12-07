@@ -49,6 +49,8 @@ namespace PaviseApp
 
             public int PlatformMask;
 
+            public int OverrideMask;
+
             public bool Protected;
         }
 
@@ -137,12 +139,13 @@ namespace PaviseApp
             int keywordGeneration = PeripheralCatalog.UserKeywordGeneration;
             int currentGenerationResult2 = SecurityProductCatalog.CurrentGeneration();
             int mask = PlatformRuntimePolicy.Mask;
+            int overrides = WhitelistOverrides.DisabledMask;
             if (creation > 0)
             {
                 lock (catalogSync)
                 {
                     CatalogVerdict value;
-                    if (catalogVerdicts.TryGetValue(pid, out value) && value.Creation == creation && value.KeywordGeneration == keywordGeneration && value.SecurityGeneration == currentGenerationResult2 && value.PlatformMask == mask && string.Equals(value.Name, name, StringComparison.Ordinal) && string.Equals(value.Path, path, StringComparison.Ordinal))
+                    if (catalogVerdicts.TryGetValue(pid, out value) && value.Creation == creation && value.KeywordGeneration == keywordGeneration && value.SecurityGeneration == currentGenerationResult2 && value.PlatformMask == mask && value.OverrideMask == overrides && string.Equals(value.Name, name, StringComparison.Ordinal) && string.Equals(value.Path, path, StringComparison.Ordinal))
                     {
                         return value.Protected;
                     }
@@ -166,6 +169,7 @@ namespace PaviseApp
                         KeywordGeneration = keywordGeneration,
                         SecurityGeneration = currentGenerationResult2,
                         PlatformMask = mask,
+                        OverrideMask = overrides,
                         Protected = protectedRuntime
                     };
                 }

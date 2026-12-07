@@ -565,5 +565,32 @@ namespace PaviseApp
             gameMode.ApplyBuiltinExemptionChange("ResetWhitelistExemptions");
             RefreshWhitelist(true);
         }
+
+        private Bitmap WhitelistIcon(WhitelistRule rule)
+        {
+            if (rule.Kind == WhitelistRuleKind.LegacyName)
+            {
+                return null;
+            }
+            string value = rule.Value;
+            Bitmap value2;
+            if (whiteIconCache.TryGetValue(value, out value2))
+            {
+                return value2;
+            }
+            try
+            {
+                using (Icon icon = Icon.ExtractAssociatedIcon(value))
+                {
+                    value2 = icon.ToBitmap();
+                }
+            }
+            catch
+            {
+                value2 = null;
+            }
+            whiteIconCache[value] = value2;
+            return value2;
+        }
     }
 }

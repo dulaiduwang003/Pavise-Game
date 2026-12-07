@@ -23,6 +23,12 @@ namespace PaviseApp
             return list.ToArray();
         }
 
+        // Steam 的主程序 网页和覆盖层只跟 Steam 平台行走 覆盖层组停用也不影响
+        internal static bool IsSteamPlatformHost(string name, string imagePath)
+        {
+            return PlatformRuntimePolicy.Enabled("steam") && GamePlatformProcessNames.Contains(WhitelistRule.NormalizeName(name)) && ShouldProtectProcess(name, imagePath);
+        }
+
         // Steam 的主程序 网页和覆盖层跟白名单里的 Steam 平台保护走 保护没被移除就一直算覆盖层宿主
         internal static bool ShouldProtectProcess(string name, string imagePath)
         {

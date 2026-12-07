@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace PaviseApp
 {
@@ -983,7 +983,10 @@ namespace PaviseApp
             { "Select cores, then click Save.", "Selecione núcleos e clique em Salvar." },
             { "Select one third-party instance; apply only outside a match", "Selecione uma instância de terceiros; aplicar apenas fora de uma partida" },
             { "Select to apply · shared animation library", "Selecione para aplicar · biblioteca de animação compartilhada" },
-            { "Select to view matching rules", "Selecione para visualizar regras de correspondência" },
+            { "Double-click or open details to view matching rules", "Clique duas vezes ou abra os detalhes para ver as regras de correspondência" },
+            { "Turn off ", "Desativar " },
+            { "Restore ", "Restaurar " },
+            { "View details", "Ver detalhes" },
             { "Selected", "Selecionado" },
             { "Selected ", "Selecionado " },
             { "Selected · waits for an eligible match", "Selecionado · aguarda uma partida elegível" },

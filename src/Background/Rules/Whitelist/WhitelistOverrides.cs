@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace PaviseApp
 {
@@ -10,32 +11,53 @@ namespace PaviseApp
 
         private static readonly object sync = new object();
 
-        private static readonly HashSet<string> disabled = new HashSet<string>(StringComparer.Ordinal);
+        private static int disabledGeneration = int.MinValue;
 
-        private static int disabledGeneration = -1;
+        private static volatile int disabledMask;
 
-        // 判定层每进程调用一次 复用 Settings.MutationGeneration 失效 不每次读注册表
-        internal static bool IsDisabled(string groupId)
+        // 停用位按登记表顺序压成位掩码 判定层每进程调用一次 只在设置写入代次变化时重读注册表
+        // 家族判定缓存把它放进键里 开关切换后旧结论不会留下
+        internal static int DisabledMask
         {
-            if (!BuiltinProtectionCatalog.IsGroupEditable(groupId)) return false;
-            lock (sync)
+            get
             {
                 int generation = Settings.MutationGeneration;
-                if (generation != disabledGeneration)
+                if (generation != Volatile.Read(ref disabledGeneration))
                 {
-                    disabled.Clear();
-                    foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups)
+                    lock (sync)
                     {
-                        if (!group.Editable) continue;
-                        if (string.Equals(Settings.LoadStr(Prefix + group.Id, ""), "1", StringComparison.Ordinal))
+                        if (generation != disabledGeneration)
                         {
-                            disabled.Add(group.Id);
+                            int mask = 0, bit = 0;
+                            foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups)
+                            {
+                                if (group.Editable && string.Equals(Settings.LoadStr(Prefix + group.Id, ""), "1", StringComparison.Ordinal))
+                                {
+                                    mask |= 1 << bit;
+                                }
+                                bit++;
+                            }
+                            disabledMask = mask;
+                            Volatile.Write(ref disabledGeneration, generation);
                         }
                     }
-                    disabledGeneration = generation;
                 }
-                return disabled.Contains(groupId);
+                return disabledMask;
             }
+        }
+
+        internal static bool IsDisabled(string groupId)
+        {
+            int bit = 0;
+            foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups)
+            {
+                if (string.Equals(group.Id, groupId, StringComparison.Ordinal))
+                {
+                    return group.Editable && (DisabledMask & (1 << bit)) != 0;
+                }
+                bit++;
+            }
+            return false;
         }
 
         internal static bool SetEnabled(string groupId, bool enabled)

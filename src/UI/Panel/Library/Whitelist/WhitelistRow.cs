@@ -480,8 +480,20 @@ namespace PaviseApp
             return item.Badge ?? "";
         }
 
+        // 手动规则显示目标 EXE 的图标 由面板按路径缓存提供 取不到时退回字形
+        internal static Func<PanelForm.WhitelistItem, Bitmap> RuleIcon;
+
         private void DrawRowIcon(Graphics graphics, Rectangle box)
         {
+            if (!item.Automatic && item.Keyword == null && item.View != null && item.View.Rule != null && RuleIcon != null)
+            {
+                Bitmap ruleIcon = RuleIcon(item);
+                if (ruleIcon != null)
+                {
+                    graphics.DrawImage(ruleIcon, box);
+                    return;
+                }
+            }
             Rectangle iconBox = box;
             iconBox.Width--;
             iconBox.Height--;

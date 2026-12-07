@@ -78,7 +78,7 @@ namespace PaviseApp
             new BuiltinProtectionGroup
             {
                 Id = "overlay",
-                Match = delegate(string name, string path) { return OverlayHostCatalog.ShouldProtectProcess(name, path); },
+                Match = delegate(string name, string path) { return OverlayMatch(name, path); },
                 RuntimeProtected = false,
                 Editable = true,
                 FocusReason = "overlay",
@@ -150,6 +150,15 @@ namespace PaviseApp
             return null;
         }
 
+        // 覆盖层名单和直播、语音工具有重叠 重叠的进程由所属组决定 停用直播或语音后不再借覆盖层保护
+        private static bool OverlayMatch(string name, string path)
+        {
+            if (!OverlayHostCatalog.ShouldProtectProcess(name, path)) return false;
+            if (StreamingToolCatalog.IsStreamingToolProcess(name, path)) return IsGroupEnabled("streaming");
+            if (VoiceChatCatalog.IsVoiceChatProcess(name, path)) return IsGroupEnabled("voice");
+            return true;
+        }
+
         // 锁定组永远启用；可编辑组由持久化的停用位决定
         private static bool Active(BuiltinProtectionGroup group)
         {
@@ -194,7 +203,12 @@ namespace PaviseApp
         internal static bool IsProtecting(string id, string name, string path)
         {
             BuiltinProtectionGroup group = FindGroup(id);
-            if (group == null || group.Match == null || !Active(group)) return false;
+            if (group == null || group.Match == null) return false;
+            if (!Active(group))
+            {
+                // 覆盖层组只管第三方覆盖层 Steam 的覆盖层宿主仍由 Steam 平台行决定
+                return id == "overlay" && OverlayHostCatalog.IsSteamPlatformHost(name, path);
+            }
             return group.Match(name, path);
         }
     }

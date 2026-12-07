@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 
@@ -266,6 +266,26 @@ namespace PaviseApp
             Check(BuiltinProtectionCatalog.TryFocusReason("fraps.exe", FixturePath("fraps.exe")) == null, "停用后覆盖层焦点原因仍在");
             Check(WhitelistOverrides.SetEnabled("overlay", true), "恢复 overlay 失败");
             Check(BuiltinProtectionCatalog.IsProtecting("overlay", "fraps.exe", FixturePath("fraps.exe")), "恢复后覆盖层未受保护");
+
+            // 覆盖层名单与直播、语音重叠 停用所属组后不能借覆盖层继续保护
+            Check(WhitelistOverrides.SetEnabled("streaming", false), "停用 streaming 失败");
+            Check(!BuiltinProtectionCatalog.IsProtecting("overlay", "obs64.exe", FixturePath("obs64.exe")), "停用直播后 OBS 仍借覆盖层受保护");
+            Check(WhitelistOverrides.SetEnabled("streaming", true), "恢复 streaming 失败");
+            Check(BuiltinProtectionCatalog.IsProtecting("overlay", "obs64.exe", FixturePath("obs64.exe")), "恢复直播后 OBS 覆盖层保护未回来");
+            Check(WhitelistOverrides.SetEnabled("voice", false), "停用 voice 失败");
+            Check(!BuiltinProtectionCatalog.IsProtecting("overlay", "Discord.exe", FixturePath("Discord.exe")), "停用语音后 Discord 仍借覆盖层受保护");
+            Check(WhitelistOverrides.SetEnabled("voice", true), "恢复 voice 失败");
+            // 覆盖层组只管第三方覆盖层 Steam 覆盖层宿主跟 Steam 平台行
+            Check(WhitelistOverrides.SetEnabled("overlay", false), "停用 overlay 失败");
+            Check(BuiltinProtectionCatalog.IsProtecting("overlay", "steamwebhelper.exe", FixturePath("steamwebhelper.exe")) == PlatformRuntimePolicy.Enabled("steam"),
+                "停用覆盖层组改变了 Steam 覆盖层宿主保护");
+            Check(WhitelistOverrides.SetEnabled("overlay", true), "恢复 overlay 失败");
+            // 家族判定缓存带停用位 切换后同一进程立即重判
+            Check(FamilyBoundary.CatalogProtected(4242, 77, "mumble.exe", FixturePath("mumble.exe")), "语音样本未受保护");
+            Check(WhitelistOverrides.SetEnabled("voice", false), "停用 voice 失败");
+            Check(!FamilyBoundary.CatalogProtected(4242, 77, "mumble.exe", FixturePath("mumble.exe")), "停用语音后家族判定沿用了旧缓存");
+            Check(WhitelistOverrides.SetEnabled("voice", true), "恢复 voice 失败");
+            Check(FamilyBoundary.CatalogProtected(4242, 77, "mumble.exe", FixturePath("mumble.exe")), "恢复语音后家族判定沿用了旧缓存");
 
             Check(!WhitelistOverrides.SetEnabled("anticheat", false), "锁定组不应允许写入");
             Check(Settings.LoadStr("WlGroupOff_anticheat", "") == "", "锁定组写入留下了值");

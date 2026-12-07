@@ -1227,6 +1227,7 @@ namespace PaviseApp
             };
             whitePanel.EmptyTitle = AutoText("没有匹配的应用", "No matching apps");
             whitePanel.EmptyDetail = AutoText("调整筛选，或添加需要保护的程序。", "Change the filter or add an app to protect.");
+            WhitelistRow.RuleIcon = delegate(WhitelistItem item) { return WhitelistIcon(item.View.Rule); };
             lstWhite = new WhitelistList
             {
                 Name = "WhitelistRules",
