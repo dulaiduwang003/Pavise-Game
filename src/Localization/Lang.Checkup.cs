@@ -127,7 +127,7 @@ namespace PaviseApp
             messages.Add("rep.top", new string[2] { " · 最高 {0} {1}", " · top {0} {1}" });
             messages.Add("rep.brief", new string[2] { "{0} · {1} · 压制 {2} 个后台", "{0} · {1} · {2} background processes" });
             messages.Add("rep.pavise.cpu", new string[2] { " · Pavise 自身平均 CPU {0}%", " · Pavise itself averaged {0}% CPU" });
-            messages.Add("os.old.body", new string[2] { "当前系统版本 {0}，需 Windows 10 2004（{1}）或更高版本才能运行，推荐 Windows 11 24H2（{2}）。\r\n\r\n此前版本的系统改动已还原，程序将退出。", "Current system build: {0}. Requires Windows 10 2004 ({1}) or later; Windows 11 24H2 ({2}) is recommended.\r\n\r\nEarlier system changes were restored. The app will exit." });
+            messages.Add("os.old.body", new string[2] { "当前系统版本 {0}，需 Windows 10（{1}）或更高版本才能运行，推荐 Windows 11 24H2（{2}）。\r\n\r\n此前版本的系统改动已还原，程序将退出。", "Current system build: {0}. Requires Windows 10 ({1}) or later; Windows 11 24H2 ({2}) is recommended.\r\n\r\nEarlier system changes were restored. The app will exit." });
             messages.Add("os.old.restorefail", new string[2] { "\r\n\r\n部分改动还原失败，详见日志。", "\r\n\r\nSome changes could not be restored; see the log." });
             messages.Add("t.peripheralcatalog.9", new string[2] { "蓝牙", "Bluetooth" });
             messages.Add("log.interruptattribution.9", new string[2] { "中断观测 已有别的会话在用 本次让开", "Interrupt observation: another session already owns the probe; standing down" });

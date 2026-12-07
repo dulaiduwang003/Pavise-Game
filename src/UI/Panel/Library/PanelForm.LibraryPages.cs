@@ -143,6 +143,13 @@ namespace PaviseApp
             GameProfile profile = FindLibraryProfile(item.Profile.Id);
             if (profile == null) return;
             bool enabled = !FrameGenerationService.IsEnabled(profile);
+            // 系统不支持时只能关 不能开
+            if (enabled && !FrameGenerationService.OsSupported)
+            {
+                RefreshGames();
+                SelectProfile(profile.Id);
+                return;
+            }
             if (enabled)
             {
                 int multiplier = FrameGenerationService.MultiplierFor(profile);
@@ -611,7 +618,8 @@ namespace PaviseApp
             ToolStripMenuItem frameGeneration = new ToolStripMenuItem(FrameGenerationTitle());
             frameGeneration.Name = "libraryFrameGenerationMenu";
             frameGeneration.Checked = frameGenerationEnabled;
-            frameGeneration.ToolTipText = Lang.T("lib.framegen.tip");
+            frameGeneration.ToolTipText = FrameGenerationService.OsSupported ? Lang.T("lib.framegen.tip") : Lang.T("lib.framegen.os");
+            frameGeneration.Enabled = FrameGenerationService.OsSupported || frameGenerationEnabled;
             frameGeneration.AccessibleDescription = frameGeneration.ToolTipText;
             string frameBadge = frameGenerationEnabled ? AutoText("已启用", "Enabled") : null;
             if (frameGenerationEnabled) frameGeneration.Tag = new MenuBadge(frameBadge, true);

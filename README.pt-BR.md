@@ -8,7 +8,7 @@ O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia
 
 ## Antes de começar
 
-- Requisitos: Windows 10 versão 2004 (compilação 19041) ou superior, .NET Framework 4.7.2 ou superior e privilégios de administrador.
+- Requisitos: Windows 10 ou superior, .NET Framework 4.7.2 ou superior e privilégios de administrador. Recursos que o sistema não suporta são ignorados.
 - A maioria das funções é aplicada durante a partida e restaurada ao sair. As opções persistentes são identificadas separadamente; algumas exigem reinicialização. Arquivos excluídos e caches apagados não são restaurados.
 - Evite usar o Pavise junto com outras ferramentas que alteram prioridade ou afinidade de processos: elas podem sobrescrever as configurações umas das outras.
 - Dependendo das funções selecionadas, o aplicativo pode alterar serviços, configurações de energia e valores do Registro. Confira as opções antes de ativá-las.

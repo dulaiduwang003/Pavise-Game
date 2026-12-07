@@ -60,7 +60,7 @@ namespace PaviseApp {
             Check(threadBoost.Contains("reserva uma sessão de rastreamento do sistema ao iniciar")
                 && threadBoost.Contains("coleta leve em primeiro plano"),
                 "Portuguese thread boost catalog must describe reserved lightweight foreground sampling");
-            string[] currentNotes = { "修复未启用 Pavise 电源计划时，实验室处理器节能策略与电源恢复在对局中反复切换电源方案，给系统带来额外开销。", "Fixed the laboratory processor idle strategy and power plan recovery repeatedly switching the power scheme during a match when the Pavise power plan is off, which added system overhead.", "Corrigida a estratégia de ociosidade do processador do laboratório e a recuperação do plano de energia alternando repetidamente o esquema de energia durante a partida quando o plano de energia do Pavise está desligado, o que gerava sobrecarga no sistema." };
+            string[] currentNotes = { "修复未接管电源计划时，对局中反复切换电源方案。", "Fixed the power scheme switching back and forth during matches when Pavise isn't managing the power plan.", "Corrigida a troca repetida do esquema de energia durante as partidas quando o Pavise não gerencia o plano de energia." };
             int[] noteLanguages = { Lang.Chinese, Lang.English, Lang.Portuguese };
             string[] newEnglishNotes;
             using (Lang.Override(Lang.English))
@@ -70,7 +70,7 @@ namespace PaviseApp {
                 {
                     ReleaseNote current = ReleaseNotes.Current;
                     Check(current.Count == 10, "The current release must show all ten notes");
-                    Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The laboratory power note is missing a translation");
+                    Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The power plan note is missing a translation");
                     if (noteLanguages[i] == Lang.Portuguese)
                         for (int item = 0; item < newEnglishNotes.Length; item++)
                             Check(!string.IsNullOrWhiteSpace(current.Item(item)) && current.Item(item) != newEnglishNotes[item],

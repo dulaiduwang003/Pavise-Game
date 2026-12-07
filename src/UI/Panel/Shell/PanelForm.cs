@@ -395,7 +395,11 @@ namespace PaviseApp
                 lowLatency.Checked = corePolicy.NvLowLatency;
                 frameGeneration.Checked = FrameGenerationService.IsEnabled(profile);
                 frameGeneration.AccessibleName = profile.Name + " · " + frameGeneration.Text;
-                frameGeneration.AccessibleDescription = Lang.T("lib.framegen.tip");
+                bool frameGenerationOs = FrameGenerationService.OsSupported;
+                frameGeneration.Enabled = frameGenerationOs || frameGeneration.Checked;
+                frameGeneration.Summary = frameGenerationOs ? "" : Lang.T("lib.framegen.os");
+                frameGenerationMultiplier.Visible = frameGenerationOs;
+                frameGeneration.AccessibleDescription = frameGenerationOs ? Lang.T("lib.framegen.tip") : Lang.T("lib.framegen.os");
                 tips.SetToolTip(frameGeneration, frameGeneration.AccessibleName + Environment.NewLine + frameGeneration.AccessibleDescription);
                 frameGenerationMultiplier.SetSilently(FrameGenerationService.MultiplierFor(profile) - 2);
                 frameGenerationMultiplier.AccessibleName = profile.Name + " · " + Lang.T("lib.framegen.multiplier");

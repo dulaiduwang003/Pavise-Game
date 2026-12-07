@@ -510,6 +510,8 @@ namespace PaviseApp
                 string blocked = RebarProbe.NvidiaEnableBlockReason();
                 if (blocked != null) throw new McpToolException(McpLibraryText(blocked));
             }
+            if (enabling && key == FrameGenerationService.PreferenceKey && !FrameGenerationService.OsSupported)
+                throw new McpToolException(McpLibraryText("lib.framegen.os"));
             if (enabling && key == PolicyCatalog.KeyGameLowLatency && !NvDrsTweaks.DriverAvailable())
                 throw new McpToolException(McpLibraryText("lib.rebar.driver"));
             return OnUi(() =>

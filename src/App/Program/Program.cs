@@ -15,7 +15,7 @@ namespace PaviseApp
 
         internal const int TrayTipInGameMs = 6000;
 
-        internal const int OsBuildBaseline = 19041;
+        internal const int OsBuildBaseline = 10240;
 
         internal const int OsBuildBest = 26100;
 

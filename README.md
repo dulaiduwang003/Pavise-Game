@@ -99,7 +99,7 @@ Results depend on the game, hardware, drivers, and background load. Compare smoo
 
 ## Download and get started
 
-Requirements: **Windows 10 version 2004 (build 19041) or later, .NET Framework 4.7.2 or later, and administrator privileges.** Features are available according to the capabilities of your PC.
+Requirements: **Windows 10 or later, .NET Framework 4.7.2 or later, and administrator privileges.** Features are available according to the capabilities of your PC; anything your system does not support is skipped.
 
 | Download option | Link |
 | --- | --- |

@@ -94,7 +94,7 @@ namespace PaviseApp
             int osBuildResult = Native.OsBuild();
             if (osBuildResult > 0)
             {
-                return osBuildResult < 19041;
+                return osBuildResult < OsBuildBaseline;
             }
             return false;
         }
@@ -117,7 +117,7 @@ namespace PaviseApp
             {
                 blockIfOsTooOldValue = 2;
             }
-            string osOldBodyText = Lang.F("os.old.body", osBuildResult, 19041, 26100);
+            string osOldBodyText = Lang.F("os.old.body", osBuildResult, OsBuildBaseline, OsBuildBest);
             if (blockIfOsTooOldValue == 2)
             {
                 osOldBodyText += Lang.T("os.old.restorefail");

@@ -17,6 +17,14 @@ namespace PaviseApp
         private static Thread worker;
         private static EventWaitHandle stop;
         private static int helperPid;
+        // 按窗口截取从 1903 起才有 更早的系统直接跳过
+        internal const int MinimumOsBuild = 18362;
+        private static bool unsupportedLogged;
+
+        internal static bool OsSupported
+        {
+            get { int build = Native.OsBuild(); return build <= 0 || build >= MinimumOsBuild; }
+        }
 
         private sealed class Target
         {
@@ -81,6 +89,16 @@ namespace PaviseApp
             {
                 if (profile == null || pid <= 4 || birth <= 0)
                 {
+                    if (desired == null) return;
+                    desired = null;
+                }
+                else if (!OsSupported)
+                {
+                    if (!unsupportedLogged)
+                    {
+                        unsupportedLogged = true;
+                        Logger.Info(Logger.Format("当前系统 {0} 不支持核显补帧 需 Windows 10 1903 或更高版本 已跳过", "Frame generation skipped: build {0} is older than Windows 10 1903", Native.OsBuild()));
+                    }
                     if (desired == null) return;
                     desired = null;
                 }

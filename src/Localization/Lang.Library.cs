@@ -154,6 +154,7 @@ namespace PaviseApp
             messages.Add("lib.lowlatency", new string[2] { "NVIDIA 低延迟", "NVIDIA low latency" });
             messages.Add("lib.framegen", new[] { "核显补帧", "iGPU frame generation" });
             messages.Add("lib.framegen.experimental", new[] { "实验性", "Experimental" });
+            messages.Add("lib.framegen.os", new[] { "需要 Windows 10 1903 或更高版本", "Requires Windows 10 1903 or later" });
             messages.Add("lib.framegen.multiplier", new[] { "核显补帧倍率", "iGPU frame generation multiplier" });
             messages.Add("lib.framegen.confirm.title", new[] { "为这款游戏开启 {0} 倍补帧吗？", "Enable {0}x frame generation for this game?" });
             messages.Add("lib.framegen.confirm.2x", new[] { "如果游戏原本每秒显示 60 帧，核显会尝试在每两帧之间补 1 帧。在 120 Hz 屏幕上，每秒最多能显示 120 帧，看起来更流畅。按键和鼠标的反应可能会稍慢。", "If the game runs at 60 frames per second, the integrated GPU can add one frame between each pair. A 120 Hz screen can then show up to 120 frames per second for smoother motion. Keyboard and mouse input may feel slightly delayed." });
