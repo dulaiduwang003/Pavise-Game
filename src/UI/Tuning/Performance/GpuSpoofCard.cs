@@ -348,8 +348,13 @@ namespace PaviseApp
 
         private bool CanSelectOption(int index)
         {
-            return index == 0 || (index > 0 && index <= (int)GpuSpoofTier.Flagship && last != null
-                && last.IsTierAvailable((GpuSpoofTier)index));
+            return TierSelectable(last, index);
+        }
+
+        internal static bool TierSelectable(GpuSpoofSnapshot snapshot, int index)
+        {
+            return index == 0 || (index > 0 && index <= (int)GpuSpoofTier.Flagship && snapshot != null
+                && snapshot.IsTierAvailable((GpuSpoofTier)index));
         }
 
         private string OptionDescription(int index)
@@ -363,10 +368,15 @@ namespace PaviseApp
 
         private bool NeedsTierChange(GpuSpoofTier tier)
         {
-            if (tier == GpuSpoofTier.None) return last.CanRestore;
-            return CanSelectOption((int)tier) && (last.SelectedTier != tier
-                || Array.Exists(last.Devices, device => GpuSpoof.CanUseTier(device, last.Mobile, tier)
-                    && !string.Equals(device.CurrentName, GpuSpoof.TargetName(device.Amd, last.Mobile, tier),
+            return TierChangeNeeded(last, tier);
+        }
+
+        internal static bool TierChangeNeeded(GpuSpoofSnapshot snapshot, GpuSpoofTier tier)
+        {
+            if (tier == GpuSpoofTier.None) return snapshot.CanRestore;
+            return TierSelectable(snapshot, (int)tier) && (snapshot.SelectedTier != tier
+                || Array.Exists(snapshot.Devices, device => GpuSpoof.CanUseTier(device, snapshot.Mobile, tier)
+                    && !string.Equals(device.CurrentName, GpuSpoof.TargetName(device.Amd, snapshot.Mobile, tier),
                         StringComparison.OrdinalIgnoreCase)));
         }
 
@@ -456,6 +466,63 @@ namespace PaviseApp
             if (focus != null && focus.CanFocus && Form.ActiveForm == focus.FindForm()) focus.Focus();
         }
 
+        internal sealed class ChangeOutcome
+        {
+            internal GpuSpoofSnapshot Written, Snapshot;
+            internal bool Restarted, RebootRequired;
+            internal string Error = "";
+        }
+
+        // 卡片和 MCP 共用 同一时间只允许一次改名或重启显卡
+        internal static bool TryBeginChange()
+        {
+            return Interlocked.CompareExchange(ref changeBusy, 1, 0) == 0;
+        }
+
+        // 在界面线程结束改动 通知各卡片刷新
+        internal static void EndChange(GpuSpoofSnapshot snapshot)
+        {
+            FinishChange(snapshot, null);
+        }
+
+        internal static bool SystemRestartRequired { get { return Volatile.Read(ref systemRestartRequired) != 0; } }
+
+        internal static bool ChangeBusy { get { return Volatile.Read(ref changeBusy) != 0; } }
+
+        // 在后台线程写入并等待读回 keepSettling 返回 false 时不再等待
+        internal static ChangeOutcome RunChange(GpuSpoofTier? tier, Func<bool> sessionBlocked, Func<bool> keepSettling)
+        {
+            var outcome = new ChangeOutcome();
+            string error = "";
+            bool rebootRequired = false, restarted = false;
+            try
+            {
+                restarted = tier.HasValue
+                    ? GpuSpoof.ChangeTier(tier.Value, out rebootRequired, out error, sessionBlocked)
+                    : GpuSpoof.RestartAdapters(out rebootRequired, out error, sessionBlocked);
+                outcome.Snapshot = outcome.Written = GpuSpoof.Read();
+                for (int second = 0; keepSettling() && restarted && !rebootRequired
+                    && !ReadbackConfirmed(outcome.Snapshot) && second < SettleSeconds; second++)
+                {
+                    Thread.Sleep(1000);
+                    if (!keepSettling()) break;
+                    outcome.Snapshot = GpuSpoof.Read();
+                }
+                if (!restarted && string.IsNullOrEmpty(error)) error = Lang.T("env.gpu.spoof.state.error");
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                outcome.Snapshot = GpuSpoof.Read();
+            }
+
+            if (rebootRequired) Volatile.Write(ref systemRestartRequired, 1);
+            outcome.Error = error ?? "";
+            outcome.Restarted = restarted;
+            outcome.RebootRequired = rebootRequired;
+            return outcome;
+        }
+
         private void RunGpuAction(GpuSpoofTier? tier, string title, GpuSpoofSnapshot before,
             SynchronizationContext dispatcher, Control focus)
         {
@@ -464,32 +531,11 @@ namespace PaviseApp
             {
                 if (ThreadPool.QueueUserWorkItem(delegate
                 {
-                    GpuSpoofSnapshot snapshot = null;
-                    GpuSpoofSnapshot written = null;
-                    string error = "";
-                    bool rebootRequired = false, restarted = false;
-                    try
-                    {
-                        restarted = tier.HasValue
-                            ? GpuSpoof.ChangeTier(tier.Value, out rebootRequired, out error, sessionBlocked)
-                            : GpuSpoof.RestartAdapters(out rebootRequired, out error, sessionBlocked);
-                        snapshot = written = GpuSpoof.Read();
-                        for (int second = 0; displayActive && restarted && !rebootRequired
-                            && !ReadbackConfirmed(snapshot) && second < SettleSeconds; second++)
-                        {
-                            Thread.Sleep(1000);
-                            if (!displayActive) break;
-                            snapshot = GpuSpoof.Read();
-                        }
-                        if (!restarted && string.IsNullOrEmpty(error)) error = Lang.T("env.gpu.spoof.state.error");
-                    }
-                    catch (Exception ex)
-                    {
-                        error = ex.Message;
-                        snapshot = GpuSpoof.Read();
-                    }
-
-                    if (rebootRequired) Volatile.Write(ref systemRestartRequired, 1);
+                    ChangeOutcome outcome = RunChange(tier, sessionBlocked, () => displayActive);
+                    GpuSpoofSnapshot snapshot = outcome.Snapshot;
+                    GpuSpoofSnapshot written = outcome.Written;
+                    string error = outcome.Error;
+                    bool rebootRequired = outcome.RebootRequired, restarted = outcome.Restarted;
                     if (!PostToUi(dispatcher, delegate
                     {
                         FinishChange(snapshot, focus);

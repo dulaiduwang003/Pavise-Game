@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace PaviseApp
 {
@@ -15,10 +16,59 @@ namespace PaviseApp
         internal static HashSet<int> Capture(out bool succeeded)
         {
             var result = new HashSet<int>();
-            succeeded = false;
+            succeeded = EnumerateApplicationWindows(delegate(IntPtr window, int pid) { result.Add(pid); });
+            return result;
+        }
+
+        // 一个进程的应用窗口概况 MCP 列运行进程时标出窗口标题 前台 最小化和隐藏到托盘
+        internal sealed class WindowFacts
+        {
+            internal string Title;
+            internal bool Visible;
+            internal bool Minimized;
+            internal bool Foreground;
+        }
+
+        internal static Dictionary<int, WindowFacts> CaptureFacts(out bool succeeded)
+        {
+            var result = new Dictionary<int, WindowFacts>();
+            IntPtr foreground = GetForegroundWindow();
+            succeeded = EnumerateApplicationWindows(delegate(IntPtr window, int pid)
+            {
+                WindowFacts facts;
+                if (!result.TryGetValue(pid, out facts)) result[pid] = facts = new WindowFacts();
+                bool visible = IsWindowVisible(window);
+                if (window == foreground) facts.Foreground = true;
+                // 可见窗口优先 隐藏窗口只在还没有标题时补上
+                if (visible && !facts.Visible)
+                {
+                    facts.Visible = true;
+                    facts.Minimized = IsIconic(window);
+                    string title = WindowTitle(window);
+                    if (title.Length > 0 || facts.Title == null) facts.Title = title;
+                }
+                else if (facts.Title == null || facts.Title.Length == 0 && !facts.Visible)
+                {
+                    facts.Title = WindowTitle(window);
+                }
+            });
+            return result;
+        }
+
+        private static string WindowTitle(IntPtr window)
+        {
+            int length = GetWindowTextLength(window);
+            if (length <= 0) return "";
+            var text = new StringBuilder(Math.Min(length, 1024) + 1);
+            GetWindowText(window, text, text.Capacity);
+            return text.ToString();
+        }
+
+        private static bool EnumerateApplicationWindows(Action<IntPtr, int> found)
+        {
             try
             {
-                succeeded = EnumWindows(delegate(IntPtr window, IntPtr state)
+                return EnumWindows(delegate(IntPtr window, IntPtr state)
                 {
                     try
                     {
@@ -31,7 +81,7 @@ namespace PaviseApp
                         {
                             uint pid;
                             GetWindowThreadProcessId(window, out pid);
-                            if (pid > 0 && pid <= int.MaxValue) result.Add((int)pid);
+                            if (pid > 0 && pid <= int.MaxValue) found(window, (int)pid);
                         }
                     }
                     catch { }
@@ -39,7 +89,7 @@ namespace PaviseApp
                 }, IntPtr.Zero);
             }
             catch { }
-            return result;
+            return false;
         }
 
         internal static bool IsApplicationWindow(bool visible, bool owned, uint style, uint extendedStyle, bool hasBounds)
@@ -58,5 +108,9 @@ namespace PaviseApp
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextLength(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int maxCount);
     }
 }

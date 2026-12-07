@@ -27,6 +27,9 @@ namespace PaviseApp
 
         private string paintStage = "background";
 
+        // 当前进度 0 到 1 供状态查询读取
+        public float Progress { get { return progress; } }
+
         public string Caption
         {
             get

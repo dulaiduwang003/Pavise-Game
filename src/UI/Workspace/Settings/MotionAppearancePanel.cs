@@ -85,6 +85,9 @@ namespace PaviseApp
         {var label=new Label{Text=text,Font=Theme.UI(size,bold),ForeColor=Theme.Fg,BackColor=Color.Transparent,AutoSize=false};Controls.Add(label);return label;}
         internal void SelectMotion(int id)
         {if(!CoreMotionCatalog.Valid(id))return;draft[(int)editing]=id;ApplyDraft();}
+        // 从外部为指定模式选用动效 编辑页签跟着切过去
+        internal bool ApplyMotion(PerformancePreset mode,int id)
+        {if(!PresetValue.IsValid((int)mode)||(int)mode>1||!CoreMotionCatalog.Valid(id))return false;editing=mode;modes.Index=(int)mode;draft[(int)mode]=id;return ApplyDraft();}
         private void SyncSelection()
         {
             int saved=CoreMotionPreferences.Get(editing);

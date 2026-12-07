@@ -170,10 +170,7 @@ namespace PaviseApp
             BuildStandbyCleanerTuningCard(performanceGrid, ref y);
             foreach (PolicyItem item in PolicyCatalog.All)
             {
-                if (PerformancePolicy.IsIntent(item.Key) || PerformancePolicy.IsRetired(item.Key)
-                    || PerformancePolicy.IsGamePriorityOption(item.Key) || item.Key == "GmThreadBoostStrategyV1"
-                    || item.Key == "PowerPlanOn" || item.Key == "AutoTimerTick" || item.Key == "AutoGlobalTimer"
-                    || item.Key == PolicyCatalog.KeyStandbyCleaner)
+                if (!IsManualPolicyCard(item.Key))
                 {
                     continue;
                 }
@@ -319,10 +316,7 @@ namespace PaviseApp
             {
                 if (PaviseDialog.Confirm(this, "PAVISE AUTO", Lang.T("rep.clear.ask"), DlgKind.Warn))
                 {
-                    Logger.Clear();
-                    Logger.Log(() => Lang.T("log.panelformlogpage.1"));
-                    Logger.RuntimeIdentity();
-                    RefreshLog(true);
+                    ClearDiagnosticLog();
                 }
             };
             swLogWrites = MakeSwitch(Settings.Load("LogWritesEnabled", true), OnLogWritesToggle);

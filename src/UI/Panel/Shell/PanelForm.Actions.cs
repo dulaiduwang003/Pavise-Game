@@ -53,6 +53,7 @@ namespace PaviseApp
                 return;
             }
             int version = Interlocked.Increment(ref auditRunVersion);
+            auditSamplingVersion = version;
             auditCancelRequested = false;
             ShowAuditRunning();
             try
@@ -115,7 +116,12 @@ namespace PaviseApp
         private void OnAuditFixClick(AuditFix fix)
         {
             if (!BeginAuditFix()) return;
-            RunAuditFix(fix, true, delegate(AuditFixOutcome outcome, bool restoring)
+            RunAuditFix(fix, true, AuditFixCompletion(null));
+        }
+        // 单项修复结束 记日志并刷新结果 observe 供 MCP 记录结果
+        private Action<AuditFixOutcome, bool> AuditFixCompletion(Action<AuditFixOutcome, bool> observe)
+        {
+            return delegate(AuditFixOutcome outcome, bool restoring)
             {
                 if (outcome == AuditFixOutcome.Failed)
                 {
@@ -124,8 +130,9 @@ namespace PaviseApp
                 }
                 else if (outcome == AuditFixOutcome.Succeeded)
                     Logger.Info(() => restoring ? Lang.T("log.panelformauditpage.1") : Lang.T("log.panelformauditpage.2"));
+                if (observe != null) observe(outcome, restoring);
                 EndAuditFix(outcome != AuditFixOutcome.Cancelled);
-            });
+            };
         }
         private void OnAuditFixAllClick()
         {
@@ -138,6 +145,10 @@ namespace PaviseApp
         private readonly object auditFixWriteSync = new object();
         private volatile bool auditFixWritesClosed;
         private enum AuditFixOutcome { Skipped, Cancelled, Failed, Succeeded }
+        // 无界面修复的显卡中断采样进度 未在采样时为 -1
+        private float auditFixProgress = -1f;
+        // 完整体检的运行版本 与 auditRunVersion 相同说明忙碌来自采样而不是修复后刷新
+        private int auditSamplingVersion;
 
         private bool AuditFixUiClosing()
         {
@@ -145,12 +156,19 @@ namespace PaviseApp
         }
         private bool BeginAuditFix()
         {
+            return TryBeginAuditFix(true);
+        }
+        // interactive 为 false 时供 MCP 使用 缺少管理员权限时不弹窗
+        private bool TryBeginAuditFix(bool interactive)
+        {
             if (auditBusy != 0 || wipeBusy != 0 || AuditFixUiClosing()) return false;
             if (!elevated)
             {
-                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.needadmin"));
+                if (interactive) PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.needadmin"));
                 return false;
             }
+            auditCancelRequested = false;
+            auditFixProgress = -1f;
             Interlocked.Exchange(ref auditBusy, AuditFixInProgress);
             ShowAuditFixPending();
             return true;
@@ -184,23 +202,35 @@ namespace PaviseApp
         }
         private void RunAuditFixAll(Queue<AuditFix> fixes, int processedCount, int failedCount)
         {
+            var keyed = new Queue<KeyValuePair<string, AuditFix>>();
+            foreach (AuditFix fix in fixes) keyed.Enqueue(new KeyValuePair<string, AuditFix>(null, fix));
+            RunAuditFixQueue(keyed, processedCount, failedCount, null, null);
+        }
+        // observe 每项结束时回调 finished 在结束前回调 均供 MCP 使用
+        private void RunAuditFixQueue(Queue<KeyValuePair<string, AuditFix>> fixes, int processedCount, int failedCount,
+            Action<string, AuditFixOutcome, bool> observe, Action finished)
+        {
             if (AuditFixUiClosing())
             {
+                if (finished != null) finished();
                 EndAuditFix(false);
                 return;
             }
             if (fixes.Count != 0)
             {
-                RunAuditFix(fixes.Dequeue(), false, delegate(AuditFixOutcome outcome, bool restoring)
+                KeyValuePair<string, AuditFix> next = fixes.Dequeue();
+                RunAuditFix(next.Value, false, delegate(AuditFixOutcome outcome, bool restoring)
                 {
                     if (outcome == AuditFixOutcome.Succeeded) processedCount++;
                     else if (outcome == AuditFixOutcome.Failed) failedCount++;
-                    RunAuditFixAll(fixes, processedCount, failedCount);
+                    if (observe != null) observe(next.Key, outcome, restoring);
+                    RunAuditFixQueue(fixes, processedCount, failedCount, observe, finished);
                 });
                 return;
             }
             Logger.Log(() => (processedCount > 0) ? (Lang.T("log.panelformauditpage.3") + processedCount + Lang.T("log.panelformauditpage.4")) : Lang.T("log.panelformauditpage.5"));
             if (failedCount > 0) Logger.WarnFormat("体检一键修复 {0} 项未生效", "Checkup fix-all: {0} item(s) did not take effect", failedCount);
+            if (finished != null) finished();
             EndAuditFix(true);
         }
         private void RunAuditFix(AuditFix fix, bool allowRestore, Action<AuditFixOutcome, bool> completed)
@@ -220,6 +250,11 @@ namespace PaviseApp
                 completed(AuditFixOutcome.Skipped, false);
                 return;
             }
+            RunAuditFixDirected(fix, restoring, completed);
+        }
+        // 方向已定的修复或还原 MCP 指定方向时直接调用
+        private void RunAuditFixDirected(AuditFix fix, bool restoring, Action<AuditFixOutcome, bool> completed)
+        {
             if ((!restoring && fix.ConfirmKey != null && !ConfirmSettingsAction(fix.ConfirmKey, DlgKind.Warn)) || AuditFixUiClosing())
             {
                 completed(AuditFixOutcome.Cancelled, restoring);
@@ -342,11 +377,28 @@ namespace PaviseApp
         }
         private void OnEnvironmentGameDvrToggle(object sender, EventArgs e)
         {
-            bool setGameDvrSuppressionSucceeded = gameMode.SetGameDvrSuppression(swEnvironmentGameDvr.Checked);
-            SyncEnvironmentGameDvr();
-            if (!setGameDvrSuppressionSucceeded)
+            if (!ApplyGameDvrSuppression(swEnvironmentGameDvr.Checked))
             {
                 PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
+            }
+        }
+        // 环境页开关和 MCP 共用
+        internal bool ApplyGameDvrSuppression(bool on)
+        {
+            bool setGameDvrSuppressionSucceeded = gameMode.SetGameDvrSuppression(on);
+            SyncEnvironmentGameDvr();
+            return setGameDvrSuppressionSucceeded;
+        }
+        // 还原本工具拥有的显卡中断放置 确认弹窗和 MCP 共用
+        private static bool ApplyIrqRestore()
+        {
+            try
+            {
+                return !GpuIrqCheck.HasResidue || GpuIrqCheck.RestoreAll();
+            }
+            catch
+            {
+                return false;
             }
         }
         private void OnIrqRestore(object sender, EventArgs e)
@@ -365,19 +417,7 @@ namespace PaviseApp
                 {
                     return;
                 }
-                bool allRestored = true;
-                try
-                {
-                    if (GpuIrqCheck.HasResidue)
-                    {
-                        allRestored &= GpuIrqCheck.RestoreAll();
-                    }
-                }
-                catch
-                {
-                    allRestored = false;
-                }
-                if (allRestored)
+                if (ApplyIrqRestore())
                 {
                     PaviseDialog.Success(this, Lang.T("irqcheck.restore.btn"), Lang.T("irqcheck.restore.done"));
                 }
@@ -416,20 +456,26 @@ namespace PaviseApp
                     return;
                 }
                 string lastError;
-                int addScannedGamesResult = gameMode.AddScannedGames(addGameDialog.Selected, out lastError);
-                if (!gameMode.ProfileStoreSaveFailed)
+                int addScannedGamesResult = ApplyAddGames(addGameDialog.Selected, out lastError);
+                if (!gameMode.ProfileStoreSaveFailed && addScannedGamesResult == 0 && lastError != null)
                 {
-                    RefreshGames();
-                    if (addScannedGamesResult > 0)
-                    {
-                        Logger.Success(() => string.Format(Lang.T("scan.added"), addScannedGamesResult));
-                    }
-                    else if (lastError != null)
-                    {
-                        PaviseDialog.Warn(this, "PAVISE AUTO", lastError);
-                    }
+                    PaviseDialog.Warn(this, "PAVISE AUTO", lastError);
                 }
             }
+        }
+        // 添加游戏 添加窗口和 MCP 共用 返回新增数量 失败原因由 lastError 带回
+        internal int ApplyAddGames(IList<ScanHit> hits, out string lastError)
+        {
+            int added = gameMode.AddScannedGames(hits, out lastError);
+            if (!gameMode.ProfileStoreSaveFailed)
+            {
+                RefreshGames();
+                if (added > 0)
+                {
+                    Logger.Success(() => string.Format(Lang.T("scan.added"), added));
+                }
+            }
+            return added;
         }
         private void OpenLibraryConfiguration(GameLibraryItem requested, Control anchor)
         {
@@ -501,26 +547,44 @@ namespace PaviseApp
         {
             if (!base.IsDisposed && swLogWrites != null && !swLogWrites.IsDisposed)
             {
-                bool @checked = swLogWrites.Checked;
-                if (!@checked)
-                {
-                    Logger.Log(() => Lang.T("log.logwrites.off"));
-                }
-                Logger.WritesEnabled = @checked;
-                Settings.Save("LogWritesEnabled", @checked);
-                if (@checked)
-                {
-                    Logger.Log(() => Lang.T("log.logwrites.on"));
-                }
-                swLogWrites.SetSilently(Settings.Load("LogWritesEnabled", true));
-                RefreshLog(true);
+                ApplyLogWrites(swLogWrites.Checked);
             }
+        }
+        // 日志页开关和 MCP 共用
+        internal bool ApplyLogWrites(bool on)
+        {
+            if (!on)
+            {
+                Logger.Log(() => Lang.T("log.logwrites.off"));
+            }
+            Logger.WritesEnabled = on;
+            bool saved = Settings.Save("LogWritesEnabled", on);
+            if (on)
+            {
+                Logger.Log(() => Lang.T("log.logwrites.on"));
+            }
+            if (swLogWrites != null && !swLogWrites.IsDisposed) swLogWrites.SetSilently(Settings.Load("LogWritesEnabled", true));
+            RefreshLog(true);
+            return saved;
+        }
+        // 日志页清空按钮确认后和 MCP 共用
+        internal void ClearDiagnosticLog()
+        {
+            Logger.Clear();
+            Logger.Log(() => Lang.T("log.panelformlogpage.1"));
+            Logger.RuntimeIdentity();
+            RefreshLog(true);
         }
         private void StartManualMemoryCleanup()
         {
+            BeginManualMemoryCleanup(null);
+        }
+        // 概览内存卡和 MCP 共用 finished 在界面线程收到报告 失败时为 null
+        private bool BeginManualMemoryCleanup(Action<ManualMemoryReport> finished)
+        {
             if (!elevated || manualMemoryDisposed || base.IsDisposed || base.Disposing || !base.IsHandleCreated || Interlocked.CompareExchange(ref manualMemoryPending, 1, 0) != 0)
             {
-                return;
+                return false;
             }
             int gameProtection = gameMode == null || gameMode.IsActive ? 1 : 0;
             Func<bool> gamePresent = delegate
@@ -558,6 +622,7 @@ namespace PaviseApp
                         Interlocked.Exchange(ref manualMemoryPending, 0);
                         overviewNextTelemetry = 0L;
                         QueueOverviewTelemetry(true);
+                        if (finished != null) finished(report);
                     });
                 }
                 catch
@@ -566,6 +631,7 @@ namespace PaviseApp
                     {
                         overviewMemoryCleanup.ShowError(ManualMemoryText.T("清理未完成 · 可重试", "Cleanup failed · retry available", "未完了 · 再試行できます"));
                         Interlocked.Exchange(ref manualMemoryPending, 0);
+                        if (finished != null) finished(null);
                     });
                 }
             };
@@ -578,11 +644,13 @@ namespace PaviseApp
                 {
                     throw new InvalidOperationException("Cannot queue manual memory cleanup");
                 }
+                return true;
             }
             catch
             {
                 Interlocked.Exchange(ref manualMemoryPending, 0);
                 overviewMemoryCleanup.ShowError(ManualMemoryText.T("无法启动清理 · 可重试", "Cannot start cleanup · retry available", "開始できません · 再試行できます"));
+                return false;
             }
         }
         private void ShowDonate()
@@ -676,17 +744,22 @@ namespace PaviseApp
         {
             if (Backdrop.Choose(this))
             {
-                SyncBackdropAppearance();
-                RefreshBackdrop();
+                BackdropChanged();
             }
+        }
+        // 按路径设置背景图 MCP 使用 和选图对话框走同一份写入
+        private bool ApplyBackdropImage(string path)
+        {
+            if (!Backdrop.Use(path)) return false;
+            BackdropChanged();
+            return true;
         }
         private void OnBackdropReset()
         {
             if (Backdrop.Active)
             {
                 Backdrop.Clear();
-                SyncBackdropAppearance();
-                RefreshBackdrop();
+                BackdropChanged();
             }
         }
         private void OnBackdropDim(int index)
@@ -699,6 +772,10 @@ namespace PaviseApp
             {
                 Backdrop.Dim = index - 1;
             }
+            BackdropChanged();
+        }
+        private void BackdropChanged()
+        {
             SyncBackdropAppearance();
             RefreshBackdrop();
         }
@@ -753,9 +830,15 @@ namespace PaviseApp
             if (base.IsDisposed || runtimeShutdownBusy || auto == null || auto.IsDisposed || !ReferenceEquals(auto, swAuto)) return;
             bool desired = auto.Checked;
             auto.SetSilently(!desired);
-            if (Interlocked.CompareExchange(ref startupTaskChanging, 1, 0) != 0) return;
+            BeginStartupTaskChange(desired, null);
+        }
+        // 设置页开关和 MCP 共用 completed 为空时失败弹窗提示 否则交给调用方
+        private bool BeginStartupTaskChange(bool desired, Action<bool?, string> completed)
+        {
+            if (base.IsDisposed || runtimeShutdownBusy || Interlocked.CompareExchange(ref startupTaskChanging, 1, 0) != 0) return false;
 
-            auto.Enabled = false;
+            Toggle auto = swAuto;
+            if (auto != null && !auto.IsDisposed) auto.Enabled = false;
             Interlocked.Increment(ref slowVersion);
             try
             {
@@ -763,16 +846,18 @@ namespace PaviseApp
                 {
                     string failure;
                     bool? state = TaskHelper.UpdateStartupTaskFromUi(desired, QueryStartupTaskState, ChangeStartupTask, out failure);
-                    try { PostUiStateResult(delegate { CompleteStartupTaskChange(state, failure); }); }
+                    try { PostUiStateResult(delegate { CompleteStartupTaskChange(state, failure, completed); }); }
                     catch { Interlocked.Exchange(ref startupTaskChanging, 0); }
                 });
             }
-            catch (Exception error) { CompleteStartupTaskChange(null, error.Message); }
+            catch (Exception error) { CompleteStartupTaskChange(null, error.Message, completed); }
+            return true;
         }
-        private void CompleteStartupTaskChange(bool? state, string failure)
+        private void CompleteStartupTaskChange(bool? state, string failure, Action<bool?, string> completed)
         {
             Interlocked.Increment(ref slowVersion);
             Interlocked.Exchange(ref startupTaskChanging, 0);
+            if (completed != null) completed(state, failure);
             if (base.IsDisposed || base.Disposing || runtimeShutdownBusy) return;
             Toggle auto = swAuto;
             if (auto != null && !auto.IsDisposed)
@@ -780,7 +865,7 @@ namespace PaviseApp
                 if (state.HasValue) auto.SetSilently(LatestStartupTaskState(state.Value));
                 auto.Enabled = true;
             }
-            if (failure != null) WarnStartupTaskFailure(failure);
+            if (failure != null && completed == null) WarnStartupTaskFailure(failure);
         }
         private void OnShaderClean(PillButton btn)
         {
@@ -923,9 +1008,7 @@ namespace PaviseApp
                 }
                 return;
             }
-            bool trySetStandbyCleanerEnabled = gameMode.TrySetStandbyCleanerEnabled(on);
-            RefreshStandbyCleanerPresentation();
-            if (!trySetStandbyCleanerEnabled)
+            if (!ApplyStandbyCleanerEnabled(on))
             {
 #if PAVISE_SELFTEST
                 if (StandbyCleanerSaveFailureForTest != null) StandbyCleanerSaveFailureForTest();
@@ -933,6 +1016,13 @@ namespace PaviseApp
 #endif
                 PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("standbycleaner.switch.savefailed"));
             }
+        }
+        // 确认之后的开关写入 环境页和 MCP 共用
+        private bool ApplyStandbyCleanerEnabled(bool on)
+        {
+            bool trySetStandbyCleanerEnabled = gameMode.TrySetStandbyCleanerEnabled(on);
+            RefreshStandbyCleanerPresentation();
+            return trySetStandbyCleanerEnabled;
         }
         private void OnWhiteDragEnter(object sender, DragEventArgs e)
         {
@@ -957,12 +1047,7 @@ namespace PaviseApp
             }
             if (whitelistItem.AccessHistory)
             {
-                PaviseDialog.ShowWithSecondaryAction(this, whitelistItem.Title, whitelistItem.Details, Lang.T("btn.roster.clear"), AutoText("清空失败", "Clear failed"), delegate
-                {
-                    ProtectedGameRoster.Clear();
-                    RefreshWhitelist(false);
-                    return ProtectedGameRoster.Names().Length == 0;
-                }, 560);
+                PaviseDialog.ShowWithSecondaryAction(this, whitelistItem.Title, whitelistItem.Details, Lang.T("btn.roster.clear"), AutoText("清空失败", "Clear failed"), ApplyAccessHistoryClear, 560);
                 return true;
             }
             TextBox textBox = new TextBox();
@@ -1015,6 +1100,7 @@ namespace PaviseApp
             {
                 RefreshSlowStateAsync();
             }
+            StartMcpIfEnabled();
         }
         internal void ShowPageForShot(PageId id)
         {
@@ -1293,6 +1379,7 @@ namespace PaviseApp
                 ApplyUiPalette(previous);
                 Logger.Log(() => Lang.T("log.panelform.8") + (light ? Lang.T("log.panelform.9") : Lang.T("log.panelform.10")));
             }
+            if (themeSwitch != null && !themeSwitch.IsDisposed) themeSwitch.SetSilently(Theme.LightMode);
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
@@ -1454,22 +1541,34 @@ namespace PaviseApp
         }
         private void OnAutoHideToggle(object s, EventArgs e)
         {
-            Settings.Save("AutoHideOnGame", swAutoHide.Checked);
-            if (!swAutoHide.Checked)
+            ApplyAutoHideOnGame(swAutoHide.Checked);
+        }
+        // 设置页开关和 MCP 共用
+        private bool ApplyAutoHideOnGame(bool on)
+        {
+            bool saved = Settings.Save("AutoHideOnGame", on);
+            if (!on)
             {
                 CancelAutoHide();
             }
-            swAutoHide.SetSilently(Settings.Load("AutoHideOnGame", true));
+            if (swAutoHide != null && !swAutoHide.IsDisposed) swAutoHide.SetSilently(Settings.Load("AutoHideOnGame", true));
+            return saved;
         }
         // 开关只管自动检查和提示 关于页手动检查与更新照常可用
         private void OnUpdateOffToggle(object s, EventArgs e)
         {
-            if (!Settings.Save(UpdateChecker.DisabledSetting, swUpdateOff.Checked))
+            if (!ApplyUpdateChecksOff(swUpdateOff.Checked))
             {
                 PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
             }
-            swUpdateOff.SetSilently(UpdateChecker.Disabled);
+        }
+        // 设置页开关和 MCP 共用
+        private bool ApplyUpdateChecksOff(bool off)
+        {
+            bool saved = Settings.Save(UpdateChecker.DisabledSetting, off);
+            if (swUpdateOff != null && !swUpdateOff.IsDisposed) swUpdateOff.SetSilently(UpdateChecker.Disabled);
             RefreshUpdatePresentation();
+            return saved;
         }
         private void OnEscHide(object s, KeyEventArgs e)
         {

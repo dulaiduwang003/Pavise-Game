@@ -211,24 +211,31 @@ namespace PaviseApp
                 }
             }
         }
+        private enum PowerPlanChoice { Applied, Handheld, Locked, Failed }
+
         private void ChoosePowerPlan(string id)
+        {
+            PowerPlanChoice result = ApplyPowerPlan(id);
+            if (result == PowerPlanChoice.Locked) PaviseDialog.Info(this, "PAVISE AUTO", Lang.T("mode.locked.ingame"));
+            else if (result == PowerPlanChoice.Failed) PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("lib.family.save.failed"));
+        }
+        // 策略面板电源选择和 MCP 共用 不弹窗
+        private PowerPlanChoice ApplyPowerPlan(string id)
         {
             if (PowerPlan.HandheldBypass)
             {
                 SetPowerFlyout(false);
                 RefreshStrategyControls();
-                return;
+                return PowerPlanChoice.Handheld;
             }
             if (gameMode.IsActive && gameMode.Enabled)
             {
                 SetPowerFlyout(false);
-                PaviseDialog.Info(this, "PAVISE AUTO", Lang.T("mode.locked.ingame"));
-                return;
+                return PowerPlanChoice.Locked;
             }
             if (id == null || !PowerPlan.SelectPlan(id))
             {
-                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("lib.family.save.failed"));
-                return;
+                return PowerPlanChoice.Failed;
             }
             gameMode.RefreshAutomaticPreferences();
             SetPowerFlyout(false);
@@ -238,6 +245,7 @@ namespace PaviseApp
                 policySync[i]();
             }
             RefreshPolicyPresentation();
+            return PowerPlanChoice.Applied;
         }
         private void SetModeFlyout(bool visible)
         {
@@ -280,6 +288,7 @@ namespace PaviseApp
         }
         protected override void DestroyHandle()
         {
+            StopMcp();
             System.Windows.Forms.Timer timer = fitTimer;
             fitTimer = null;
             if (timer != null)

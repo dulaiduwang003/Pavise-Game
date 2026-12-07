@@ -108,7 +108,7 @@ namespace PaviseApp
             {
                 return;
             }
-            if (!gameMode.SetProfileForceTrigger(keepId, automaticDetection))
+            if (!ApplyForceTrigger(keepId, automaticDetection))
             {
                 if (!gameMode.ProfileStoreSaveFailed)
                 {
@@ -117,9 +117,18 @@ namespace PaviseApp
             }
             else
             {
-                RefreshGames();
                 SelectProfile(keepId);
             }
+        }
+        // 强制接管 卡片菜单和 MCP 共用 没有登记 exe 的游戏不能开启
+        internal bool ApplyForceTrigger(string profileId, bool on)
+        {
+            if (!gameMode.SetProfileForceTrigger(profileId, on))
+            {
+                return false;
+            }
+            RefreshGames();
+            return true;
         }
         private GameLibraryItem ConfigurationItem(string id)
         {

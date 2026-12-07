@@ -9,18 +9,29 @@ namespace PaviseApp
             Toggle toggle = modeFlyout.BackgroundGovernance;
             toggle.CheckedChanged += delegate {
                 if (automationUpdating || !toggle.Enabled) return;
-                bool ok = gameMode.TrySetBackgroundGovernanceSelection(toggle.Checked ? 1 : 0);
-                RefreshStrategyControls();
-                RefreshAutomationPage();
-                if (!ok) ShowManualPerformanceSaveFailure();
+                if (!ApplyBackgroundGovernance(toggle.Checked)) ShowManualPerformanceSaveFailure();
             };
+        }
+
+        // 策略面板开关和 MCP 共用
+        internal bool ApplyBackgroundGovernance(bool on)
+        {
+            bool ok = gameMode.TrySetBackgroundGovernanceSelection(on ? 1 : 0);
+            RefreshStrategyControls();
+            RefreshAutomationPage();
+            return ok;
+        }
+
+        private bool PreferenceEditsAllowed
+        {
+            get { return !runtimeShutdownBusy && wipeBusy == 0; }
         }
 
         private void RefreshBackgroundGovernanceControl()
         {
             Toggle toggle = modeFlyout.BackgroundGovernance;
             toggle.SetSilently(PolicyResolver.RawGlobalValue(PolicyCatalog.KeySuppress) == "1");
-            toggle.Enabled = !runtimeShutdownBusy && wipeBusy == 0;
+            toggle.Enabled = PreferenceEditsAllowed;
             toggle.AccessibleDescription = Lang.T("background.governance.detail") + Environment.NewLine + gameMode.BackgroundGovernanceStatus;
             modeFlyout.RefreshBackgroundGovernanceInformation();
         }

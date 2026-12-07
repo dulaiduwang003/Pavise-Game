@@ -671,10 +671,7 @@ namespace PaviseApp
             lblOverviewGuard.TextAlign = ContentAlignment.MiddleLeft;
             swGame = MakeSwitch(gameMode.Enabled, delegate
             {
-                gameMode.Enabled = swGame.Checked;
-                Settings.Save("GameModeOn", swGame.Checked);
-                UpdateModePresentation(true);
-                RefreshOverviewAttention();
+                ApplyGuardSwitch(swGame.Checked);
             });
             swGame.Name = "overviewGuardToggle";
             swGame.OverviewGuard = true;

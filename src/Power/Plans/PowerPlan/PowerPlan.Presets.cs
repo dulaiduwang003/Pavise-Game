@@ -61,6 +61,21 @@ namespace PaviseApp
             return "\"" + detail.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
         }
 
+        // 托管计划用哪套参数 给 AI 和诊断看 托管计划是 Pavise 自己的计划 不等于 Windows 卓越性能
+        internal static string ManagedPlanSummary()
+        {
+            try
+            {
+                if (HandheldBypass) return "handheld: power is left to Windows and the vendor software";
+                if (UsesLegacyManagedPolicy()) return "legacy 3.1.1.0 managed policy (laptops and devices not confirmed as desktops)";
+                ManagedPowerPresetSelection selection = SelectManagedPreset();
+                return selection.Preset == null
+                    ? "no matching preset; the OEM or current plan is kept (" + selection.Reason + ")"
+                    : "preset " + selection.Preset.Id + " (" + selection.Reason + ")";
+            }
+            catch (Exception error) { return "unknown: " + error.Message; }
+        }
+
         private static ManagedPowerPresetSelection SelectManagedPreset()
         {
             return ManagedPowerPreset.Resolve(ReadManagedHardwareFacts());

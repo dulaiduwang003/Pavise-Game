@@ -22,8 +22,6 @@ Intelligent background suppression during play helps your existing hardware devo
 
 **[Website](https://pavise.club/en/) · [Download and updates](https://github.com/dulaiduwang003/Pavise-Game/releases/latest) · [User guide](https://pavise.club/en/docs/v3/) · [Report an issue](https://github.com/dulaiduwang003/Pavise-Game/issues)**
 
-**QQ group 6** · `1103525768` · [All QQ groups](https://pavise.club/en/about/)
-
 </div>
 
 > This repository provides **Pavise source code, build instructions, and runnable regression tests**. Downloads and the release notes for each version are on the [releases page](https://github.com/dulaiduwang003/Pavise-Game/releases/latest).
@@ -84,6 +82,7 @@ The following lists all Pavise features and sub-capabilities. Availability depen
 | **Window and appearance** | Adjust UI scale at the top of Appearance. Choose the language, light or dark theme, separate Smart and Competitive colors, and background intensity. Drag or minimize the window, or open, hide, or exit from the tray. |
 | **5 interface animations** | Choose a static thumbnail for each mode in Appearance to apply it immediately, or restore the default. Choices include Original Smart, Original Esports, Original Extreme, Astral Whale, and Event Horizon. |
 | **Logs and AI tuning** | In the diagnostic log, **Issues** shows warnings and errors. **Information** shows informational and success entries. Refresh or clear the log, copy selected entries, or choose a location and filename to export the complete raw log from either tab. Entries cover scheduling role identification, actual CPU placement, priority verification, and restoration. Log writing can be switched off. The AI tuning prompt summarizes this PC's hardware, features, and current settings. You can enter a tuning goal, preview the prompt, and copy it. |
+| **MCP server** | Turn it on in Settings → AI. AI clients such as Claude and Cursor read this PC's hardware, every feature and the current settings through MCP and adjust them directly: guard and mode, policies, the game library and per-game settings, the whitelist, focused suppression and checkup repairs. Running processes can be listed so the AI picks the real renderer before adding a game. Listens only on 127.0.0.1, requires a connection key and is off by default; choose Agent (Claude Code, Codex, WorkBuddy and similar) or web AI and copy a ready-made prompt in one click. Every change can be rolled back by turning the option off. Settings reset, cache cleanup, add-on deletion, uninstall and update installation are not exposed. |
 | **Updates, about, and support** | Version information and release notes; website and source links; voluntary donations; in-app update checks; signature verification; download, verification, and installation progress; cancelling checks or downloads; rollback on failure; manual updates; GitHub and Quark alternatives; preserving personal data during upgrades; restore and uninstall. |
 
 ## Before you start

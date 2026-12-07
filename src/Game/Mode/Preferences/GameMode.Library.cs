@@ -164,20 +164,7 @@ namespace PaviseApp
             }
             string item = StripExe(Path.GetFileName(executablePath2));
             string name2 = DisplayName(executablePath2, string.IsNullOrWhiteSpace(name) ? suggestedName : name);
-            string rootValue = null;
-            if (!string.IsNullOrEmpty(preferredRoot))
-            {
-                string gameRoot = NormalizeGameRoot(preferredRoot);
-                if (gameRoot != null && FamilyBoundary.UnderRoot(executablePath2, gameRoot))
-                {
-                    rootValue = gameRoot;
-                }
-            }
-            if (rootValue == null)
-            {
-                rootValue = NormalizeGameRoot(GameScan.InferGameRoot(executablePath2));
-            }
-            rootValue = ResolveLibraryInstallRoot(executablePath2, rootValue);
+            string rootValue = StagedLibraryRoot(executablePath2, preferredRoot);
             foreach (GameProfile item2 in next)
             {
                 if (string.Equals(item2.ExecutablePath, executablePath2, StringComparison.OrdinalIgnoreCase))
@@ -201,6 +188,88 @@ namespace PaviseApp
             next.Add(gameProfile);
             nextIgnore.Remove(executablePath2);
             return true;
+        }
+        // 指定的目录包住 exe 时沿用 否则按 exe 推断安装目录
+        private static string StagedLibraryRoot(string executablePath, string preferredRoot)
+        {
+            string rootValue = null;
+            if (!string.IsNullOrEmpty(preferredRoot))
+            {
+                string gameRoot = NormalizeGameRoot(preferredRoot);
+                if (gameRoot != null && FamilyBoundary.UnderRoot(executablePath, gameRoot))
+                {
+                    rootValue = gameRoot;
+                }
+            }
+            if (rootValue == null)
+            {
+                rootValue = NormalizeGameRoot(GameScan.InferGameRoot(executablePath));
+            }
+            return ResolveLibraryInstallRoot(executablePath, rootValue);
+        }
+        // 原卡片换登记的 exe 编号 名称 封面和逐游戏设置都保留 来源记为手工选择 渲染观测按新文件重新确认
+        internal ProfileExecutableChange SetProfileExecutable(string profileId, string selectedPath, out string error)
+        {
+            string executablePath;
+            if (!GameExecutableResolver.TryResolve(selectedPath, out executablePath, out error))
+            {
+                return ProfileExecutableChange.InvalidExecutable;
+            }
+            string name;
+            string previousPath;
+            lock (sync)
+            {
+                if (stopping || ProfileStoreSaveFailed || !EnsureLibraryReadyLocked())
+                {
+                    return ProfileExecutableChange.SaveFailed;
+                }
+                GameProfile current = FindProfileLocked(profileId);
+                if (current == null)
+                {
+                    return ProfileExecutableChange.NotFound;
+                }
+                if (SameLibraryPath(current.ExecutablePath, executablePath))
+                {
+                    return ProfileExecutableChange.Unchanged;
+                }
+                if (RendererPathClaimedLocked(current, executablePath))
+                {
+                    return ProfileExecutableChange.Duplicate;
+                }
+                previousPath = current.ExecutablePath;
+                GameProfile next = current.Clone();
+                next.ExecutablePath = executablePath;
+                next.Root = StagedLibraryRoot(executablePath, current.Root);
+                next.RecordSource(executablePath, true);
+                next.Entries.Clear();
+                next.Entries.Add(StripExe(Path.GetFileName(executablePath)));
+                int index = profiles.IndexOf(current);
+                List<GameProfile> list = new List<GameProfile>(profiles);
+                list[index] = next;
+                if (!SaveProfileSnapshotLocked(list))
+                {
+                    return ProfileExecutableChange.SaveFailed;
+                }
+                profiles[index] = next;
+                PublishGameProcessNames();
+                // 同一安装目录里的旧入口多半是启动器 记成入口 让识别能从它交接到新登记的渲染程序
+                RendererObservationStore store = rendererObservations;
+                if (store != null && !string.IsNullOrEmpty(previousPath) && next.Root != null && FamilyBoundary.UnderRoot(previousPath, next.Root))
+                    store.MarkEntryOnly(profileId, previousPath, executablePath);
+                ForgetRendererObservation(profileId);
+                InvalidateStandbyCleanerWork();
+                if ((activeDetection != null && activeDetection.Profile != null && string.Equals(activeDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase))
+                    || (sessionPolicy != null && string.Equals(sessionPolicy.ProfileId, profileId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    panicReq = true;
+                }
+                name = next.Name;
+            }
+            Logger.Success(() => Logger.Format("游戏库登记程序已更换：{0}；{1} → {2}", "Game library executable changed: {0}; {1} -> {2}", name, previousPath ?? "-", executablePath));
+            KickLibraryChanged();
+            ExeLaunchSettings.Sync(true, -1L);
+            SyncFrameGeneration();
+            return ProfileExecutableChange.Changed;
         }
         private bool PersistLibraryLocked()
         {
@@ -658,4 +727,6 @@ namespace PaviseApp
             return true;
         }
     }
+
+    internal enum ProfileExecutableChange { Changed, Unchanged, NotFound, InvalidExecutable, Duplicate, SaveFailed }
 }

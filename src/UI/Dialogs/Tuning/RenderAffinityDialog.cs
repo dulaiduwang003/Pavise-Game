@@ -67,14 +67,7 @@ namespace PaviseApp
             ForeColor = Theme.Fg;
             Font = Theme.UI(9f, false);
             // 容量检查与保存共用范围 扣除其他功能预留的物理核
-            all = CpuTopology.AllMask;
-            physical = CpuTopology.PhysicalCoreMasks();
-            allocated = AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask;
-            reserved = AutoCores.WholeCores(allocated, physical);
-            trusted = IntPtr.Size == 8 && !CpuTopology.MultiGroup && CpuTopology.TopologySourcesAgree && !CpuTopology.AllMaskReconciled;
-            CriticalThreadAllowedRange range = CriticalThreadAllowedRange.For(profile);
-            allowed = range.Mask;
-            scopeError = range.Error;
+            ReadScope(profile, out all, out physical, out allocated, out reserved, out trusted, out allowed, out scopeError);
             string storedRaw = CriticalThreadRule.Raw(profile);
             CriticalThreadRule stored = CriticalThreadRule.Parse(storedRaw);
             bool retiredComparison = IsRetiredComparison(storedRaw) || initial != null && IsRetiredComparison(initial.Encode());
@@ -758,9 +751,39 @@ namespace PaviseApp
 
         private CriticalThreadRule Draft(out string failure)
         {
-            failure = null;
             bool avoid = clearCoreRequested;
-            if (Manual)
+            return DraftRule(Manual, manualSelection, avoid, all, physical, allowed, reserved, trusted, scopeError, out failure);
+        }
+
+        private static void ReadScope(GameProfile profile, out ulong all, out ulong[] physical, out ulong allocated, out ulong reserved,
+            out bool trusted, out ulong allowed, out string scopeError)
+        {
+            all = CpuTopology.AllMask;
+            physical = CpuTopology.PhysicalCoreMasks();
+            allocated = AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask;
+            reserved = AutoCores.WholeCores(allocated, physical);
+            trusted = IntPtr.Size == 8 && !CpuTopology.MultiGroup && CpuTopology.TopologySourcesAgree && !CpuTopology.AllMaskReconciled;
+            CriticalThreadAllowedRange range = CriticalThreadAllowedRange.For(profile);
+            allowed = range.Mask;
+            scopeError = range.Error;
+        }
+
+        // 不开窗口保存规则时用 范围和容量按当前拓扑与其他功能占用重新读取 MCP 走这里
+        internal static CriticalThreadRule DraftRule(GameProfile profile, bool manualMode, ulong manualSelection, bool avoid, out string failure)
+        {
+            ulong all, allocated, reserved, allowed;
+            ulong[] physical;
+            bool trusted;
+            string scopeError;
+            ReadScope(profile, out all, out physical, out allocated, out reserved, out trusted, out allowed, out scopeError);
+            return DraftRule(manualMode, manualSelection, avoid, all, physical, allowed, reserved, trusted, scopeError, out failure);
+        }
+
+        private static CriticalThreadRule DraftRule(bool manualMode, ulong manualSelection, bool avoid, ulong all, ulong[] physical,
+            ulong allowed, ulong reserved, bool trusted, string scopeError, out string failure)
+        {
+            failure = null;
+            if (manualMode)
             {
                 if (!trusted) { failure = T("处理器拓扑不可验证，暂不能手动选核", "CPU topology could not be verified; manual selection is unavailable"); return null; }
                 if (manualSelection == 0) { failure = T("请至少选择一个逻辑 CPU。", "Choose at least one logical CPU."); return null; }

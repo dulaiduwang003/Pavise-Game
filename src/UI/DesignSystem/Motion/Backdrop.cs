@@ -132,23 +132,29 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                try
+                return Use(openFileDialog.FileName);
+            }
+        }
+
+        // 选图对话框和 MCP 共用 图片读不出来时保留当前背景
+        public static bool Use(string path)
+        {
+            try
+            {
+                using (Bitmap bitmap = Read(path))
                 {
-                    using (Bitmap bitmap = Read(openFileDialog.FileName))
+                    if (bitmap == null)
                     {
-                        if (bitmap == null)
-                        {
-                            return false;
-                        }
-                        Directory.CreateDirectory(Paths.Data);
-                        File.Copy(openFileDialog.FileName, StorePath, true);
+                        return false;
                     }
+                    Directory.CreateDirectory(Paths.Data);
+                    File.Copy(path, StorePath, true);
                 }
-                catch (Exception error)
-                {
-                    Logger.LogFailure(Lang.T("log.backdrop.1"), error);
-                    return false;
-                }
+            }
+            catch (Exception error)
+            {
+                Logger.LogFailure(Lang.T("log.backdrop.1"), error);
+                return false;
             }
             LoadFromStore();
             return Active;

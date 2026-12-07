@@ -15,11 +15,17 @@ namespace PaviseApp
                 "Uses performance mode during AC-powered matches and restores afterwards. Lenovo uses SmartFan; ASUS needs G-Helper running (first five profiles); Clevo uses the OEM InsydeDCHU driver. Preserves custom Turbo/Full Speed and manual changes. Disabled with Don't switch. Heat and fan noise may increase.");
             toggle.CheckedChanged += delegate
             {
-                bool supported = gameMode.LaptopPerformance.SupportKnown && gameMode.LaptopPerformance.Supported;
-                bool saved = !supported || gameMode.LaptopPerformance.TrySetEnabled(toggle.Checked);
-                RefreshStrategyControls();
-                if (!saved) ShowManualPerformanceSaveFailure();
+                if (!ApplyLaptopPerformance(toggle.Checked)) ShowManualPerformanceSaveFailure();
             };
+        }
+
+        // 策略面板开关和 MCP 共用 本机不支持时不保存
+        internal bool ApplyLaptopPerformance(bool on)
+        {
+            bool supported = gameMode.LaptopPerformance.SupportKnown && gameMode.LaptopPerformance.Supported;
+            bool saved = !supported || gameMode.LaptopPerformance.TrySetEnabled(on);
+            RefreshStrategyControls();
+            return saved;
         }
 
         private void QueueLaptopPerformanceProbe()

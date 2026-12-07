@@ -4,8 +4,6 @@
 
 O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia recursos durante jogos. De acordo com as configurações escolhidas, ele pode reduzir a competição de aplicativos em segundo plano por CPU, disco e GPU, e restaurar as alterações temporárias ao final da partida.
 
-**Grupo 6 no QQ** · `1103525768` · [Todos os grupos QQ](https://pavise.club/en/about/)
-
 ## Antes de começar
 
 - Requisitos: Windows 10 versão 2004 (compilação 19041) ou superior, .NET Framework 4.7.2 ou superior e privilégios de administrador.
@@ -43,6 +41,7 @@ Na Biblioteca, o **Ajuste avançado** oferece a supressão do anti-cheat ACE por
 | **Afinidade da thread de renderização** | Controle por jogo no Ajuste avançado da Biblioteca, desativado por padrão. Ao ativar, o Pavise pede confirmação e usa o modo salvo. Se não houver um modo salvo compatível, seleciona Núcleo duplo automático. Os dois modos permitem preservar o núcleo físico inteiro. |
 | **Suprimir processos da família (LoL)** | Adicione League of Legends.exe à Biblioteca e entre em uma partida para o Pavise observar a renderização. Após a ativação, os aplicativos relacionados e inicializadores elegíveis seguem as regras comuns de segundo plano durante as partidas e são restaurados ao final. A proteção do jogo, da lista de permissões e da plataforma continua valendo. |
 | **Disfarce da GPU** | Na página Ambiente, escolha o modelo da GPU na lista para alterar no Windows os nomes das GPUs PCI dedicadas compatíveis. Os modelos dependem do fabricante da GPU e do tipo de dispositivo. GPUs Intel dedicadas usam nomes da NVIDIA. Notebooks e consoles portáteis usam modelos de notebook. Desktops e dispositivos de tipo desconhecido usam modelos de desktop. O cartão mostra o nome original e o nome visível de cada GPU. Todos os aplicativos veem os novos nomes. Confirme para reiniciar os drivers de vídeo ao trocar de modelo ou escolher Sem disfarce para restaurar os nomes originais. A seleção fica desativada durante a preparação ou execução de um jogo. Se a alteração estiver pendente, use Tentar novamente, exceto quando o Windows exigir a reinicialização do PC. Uma atualização do driver pode restaurar os nomes originais. |
+| **Servidor MCP** | Ative em Configurações → IA. Clientes de IA como Claude e Cursor leem via MCP o hardware, todos os recursos e as configurações atuais e os ajustam diretamente: proteção e modo, políticas, biblioteca e configurações por jogo, lista de permissões, supressão reforçada e reparos da verificação. É possível listar os processos em execução para a IA escolher o processo de renderização antes de adicionar um jogo. Escuta somente em 127.0.0.1, exige uma chave de conexão e vem desativado; escolha Agent (Claude Code, Codex, WorkBuddy e similares) ou IA na web e copie para a IA com um clique. Toda alteração pode ser desfeita desativando a opção. Redefinição de configurações, limpeza de cache, remoção de complementos, desinstalação e instalação de atualizações não ficam disponíveis. |
 
 ## Compilação e testes
 

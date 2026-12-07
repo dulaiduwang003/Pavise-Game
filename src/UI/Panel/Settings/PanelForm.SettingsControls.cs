@@ -118,6 +118,7 @@ namespace PaviseApp
                 }
 
                 RealExit = true;
+                StopMcp();
                 auditCancelRequested = true;
                 Interlocked.Increment(ref slowVersion);
                 uiActive = false;
@@ -268,10 +269,11 @@ namespace PaviseApp
                 Visible = false,
                 TabStop = false
             };
-            string[] labels = new string[4]
+            string[] labels = new string[5]
             {
                 Lang.T("sec.app"),
                 Lang.T("sec.appearance"),
+                "AI",
                 PerformancePolicy.Text("鸣谢", "Credits"),
                 Lang.T("nav.about")
             };

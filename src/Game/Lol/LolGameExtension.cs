@@ -91,6 +91,12 @@ namespace PaviseApp
 
         public override GameCardExtension CreateCard(GameProfile profile)
         {
+            return new LolCardPanel(ServiceFor(profile));
+        }
+
+        // 卡片和 MCP 共用 启用服务并按条目路径定位安装目录
+        internal LolOptimizationService ServiceFor(GameProfile profile)
+        {
             LolOptimizationService lolOptimizationService = Service;
             if (!lolOptimizationService.Enabled)
             {
@@ -102,7 +108,7 @@ namespace PaviseApp
             {
                 lolOptimizationService.RequestDiscovery();
             }
-            return new LolCardPanel(lolOptimizationService);
+            return lolOptimizationService;
         }
 
         internal static bool TryResolveProfileRoot(GameProfile profile, out string root)

@@ -456,7 +456,7 @@ namespace PaviseApp
             all.AddRange(entries);
         }
 
-        private static List<Entry> Scan(HashSet<string> exclude, HashSet<int> governedPids,
+        internal static List<Entry> Scan(HashSet<string> exclude, HashSet<int> governedPids,
             bool focusPicker, Func<bool> canceled)
         {
             ProcessSnapshot start = focusPicker ? ProcessSnapshotSource.Capture() : null;

@@ -21,6 +21,21 @@ namespace PaviseApp
 
         private static string CatalogText(string key) { return Lang.T(key, IsPortuguese ? Lang.Portuguese : Lang.Chinese); }
 
+        // 目录里全部功能的键 与 Describe 的条目一一对应 MCP 覆盖检查按它核对
+        internal static List<string> Keys()
+        {
+            var keys = new List<string>();
+            foreach (PolicyItem item in PolicyCatalog.All)
+                if (!PerformancePolicy.IsRetired(item.Key)) keys.Add(item.Key);
+            foreach (PerformanceAction action in PerformanceActionCatalog.All)
+                if (action.Key != PerformanceActionCatalog.CpuMitigations && action.Key != PerformanceActionCatalog.AudioIdle
+                    && action.Key != PerformanceActionCatalog.MultimediaProfile) keys.Add(action.Key);
+            foreach (SystemEnhancementPart part in PerformanceTuning.SystemEnhancementParts) keys.Add(Lang.SystemEnhancementKey(part.ToString()));
+            foreach (Feature feature in ExtraFeatures()) keys.Add(feature.Key);
+            foreach (Feature feature in CheckupFeatures()) keys.Add(feature.Key);
+            return keys;
+        }
+
         internal static string Describe(GameMode mode)
         {
             var stringBuilder = new StringBuilder(12000);
@@ -90,6 +105,7 @@ namespace PaviseApp
                 case "LolAddonCleanup": case "ManualMemoryCleanup": case "Checkup":
                 case "ShaderCleanup": case "SettingsReset":
                 case "LogManagement": return T("刷新或清空日志、复制所选记录、导出完整诊断日志");
+                case "McpServer": return T("开关+选择所用AI+复制给AI+重置连接密钥");
                 case "SettingsLogsUninstall": case "SettingsAiTuning":
                 case "SoftwareUpdate": return T("手动");
                 case "OverviewTelemetry": case "AuditSlowDrivers": case "AuditPlatform": case "AuditCpu":
@@ -126,7 +142,7 @@ namespace PaviseApp
                 case "GmBoost": return F(key, T("性能优先级"), T("逐游戏开关，默认开，没有全局开关。游戏进程 CPU 优先级默认高，可选实时。另请求磁盘I/O高、GPU调度类高，并锁定高性能QoS（不被节流到能效核，Win11计时器请求照常）"), T("游戏与后台争用CPU/磁盘/GPU；需权限与驱动支持并读回；改动下局生效，退局按归属恢复"));
                 case PolicyCatalog.KeyGameCpuPriorityClass: return F(key, CatalogText("lib.priority.cpu.class"), CatalogText("lib.priority.cpu.detail"), T("实时优先级可能延迟鼠标和键盘输入"));
                 case ThreadBoostSelection.Key: return F(key, T("游戏线程提优"), T("逐游戏开关，默认开，没有全局开关。有游戏可用时启动预留一个系统采样会话。游戏在前台时轻量采样，识别画面提交线程并设为 TIME_CRITICAL，识别额度用尽改提最忙线程，不固定核心。"), T("渲染线程排队等CPU时；与亲和性叠加时亲和性只决定在哪些核上跑；退局恢复"));
-                case "PowerPlanOn": return F(key, T("对局电源计划"), T("选择不切换、由软件调度或指定已有计划，退局返回原计划；托管时原生逐项写入与回读，优先卓越性能、回退高性能，均缺失时核验后复制原计划（可为平衡）作独立候选，不改原计划；组策略锁定项跳过并记录；隐藏模板按GUID核验，权限或系统拒绝则停止"), T("减轻省电约束；对局中电源计划守护监视计划存储，外部切走或改托管参数即写回，不设累计上限、不自动改成不切换，对方反复改回时放慢到最多15秒；首次应用失败每项最多3次；指定计划只切换不改参数；读取失败不视为核验成功"));
+                case "PowerPlanOn": return F(key, T("对局电源计划"), T("选择不切换、由软件调度或指定已有计划，退局返回原计划；推荐托管：实测表现优秀；托管时新建Pavise自己的独立计划，参数按本机CPU匹配预置（台式机如Intel K系列，笔记本沿用旧策略）逐项写入与回读；系统卓越性能或高性能计划只作新建模板，托管计划不等于Windows卓越性能；模板均缺失时核验后复制原计划（可为平衡）作独立候选，不改原计划；组策略锁定项跳过并记录；隐藏模板按GUID核验，权限或系统拒绝则停止"), T("减轻省电约束；对局中电源计划守护监视计划存储，外部切走或改托管参数即写回，不设累计上限、不自动改成不切换，对方反复改回时放慢到最多15秒；首次应用失败每项最多3次；指定计划只切换不改参数；读取失败不视为核验成功"));
                 case PolicyCatalog.KeyStandbyCleaner: return F(key, T("待机内存清理"), T("对局中仅在待机列表达到阈值且可用内存低于阈值时清理；可选默认/保守/激进/自定义"), T("特定内存压力；频繁清理会丢缓存并增加卡顿"));
                 case "AutoGlobalTimer": return F(key, T("全局计时器分辨率"), T("对局按本机实测选档：先找略高于0.5ms的最细一档并读回、实测Sleep(1)；本机没有就实测0.5ms本身，不理想再往上找到1ms为止，避开正好0.5ms时多等一跳；系统精度不足时显示受限；故障后停止本阶段请求，有限次数恢复旧请求及自身豁免状态，耗尽保留恢复记录；全局配置重启后核验"), T("短等待敏感场景；Win10 2004至22H2只对自己请求精度的游戏生效，全局配置需build20348+并重启，运行故障不被环境就绪遮蔽；可能增耗"));
                 case "GmPauseUpdate": return F(key, T("暂停Windows更新"), T("开局暂停可控制的Windows更新服务，智能切出时恢复，竞技切出时保持"), T("更新正在下载/安装占资源，退局恢复"));
@@ -211,7 +227,8 @@ namespace PaviseApp
                 F("LogManagement", T("诊断日志"), T("设置→维护→诊断日志。「异常」显示警告和错误，「普通信息」显示信息和成功记录。两个页签共用同一份诊断日志，清空会同时清除两页记录。可从任一页选择保存位置和文件名，导出完整原始日志。关闭写入后仍可导出已有记录。"), T("不重新采样或执行调度；记录不足不代表成功；清空不还原系统")),
                 F("SettingsLogsUninstall", T("版本/说明/支持/卸载"), T("版本说明/官网/源码/捐赠；卸载先恢复"), T("版本核验；说明仅展示一次")),
                 F("SoftwareUpdate", T("软件内更新/失败手动下载"), T("在设置→关于中检查更新；验签下载EXE，显示下载/校验/安装进度；检查和下载可取消，取消后可重新检查，不将旧版误报为新版；更新期间禁止退出、替换不可取消；安全退出后原位替换，新版启动确认后删除旧版并同步启动入口；失败同一弹窗转手动更新、解除关闭限制，提供夸克官网入口/GitHub"), T("退局/维护结束后联网管理员操作；保留个人数据/恢复资产；替换失败先回滚，不强杀活跃进程；备用下载按页说明更新")),
-                F("SettingsAiTuning", T("AI调优提示词"), T("只读汇总硬件/全部功能/设置，补充目标、预览/复制"), T("供自选AI建议，不联网/应用"))
+                F("SettingsAiTuning", T("AI调优提示词"), T("只读汇总硬件/全部功能/设置，补充目标、预览/复制"), T("供自选AI建议，不联网/应用")),
+                F("McpServer", T("MCP服务"), T("设置→AI开启后只在本机127.0.0.1提供MCP接口，凭连接密钥让Claude/Cursor等AI客户端读取硬件、全部功能与当前设置并直接调整，含游戏库、逐游戏配置、白名单与体检修复；不开放重置设置/着色器缓存清理/LOL插件删除/卸载/安装更新"), T("让外部AI直接调优；默认关，选好所用AI点复制给AI即可连接，连接密钥可重置"))
             };
         }
 

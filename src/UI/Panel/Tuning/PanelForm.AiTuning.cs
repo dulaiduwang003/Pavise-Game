@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -9,16 +8,8 @@ namespace PaviseApp
     {
         private bool aiTuningPromptOpen;
 
-        private void BuildAiTuningSettingsCard(Control parent)
-        {
-            var button = new PillButton(PerformancePolicy.Text("生成提示词", "Generate prompt"))
-            { Name = "SettingsAiTuningGenerate", Size = new Size(Theme.S(152), Theme.S(40)), Bg = Theme.Card };
-            button.Click += delegate { ShowAiTuningPrompt(); };
-            AddSettingsTile(parent, "SettingsAiTuning", PerformancePolicy.Text("AI 调优建议", "AI tuning advice"),
-                PerformancePolicy.Text("读取本机配置，生成包含全部功能说明与当前设置的提示词，复制给 AI 获取建议。", "Read hardware and generate a prompt explaining every feature and current configuration for your AI."), "info", button);
-        }
-
-        private async void ShowAiTuningPrompt()
+        // 网页版 AI 不能接入 MCP 用完整提示词
+        private async void ShowAiTuningPrompt(string goal)
         {
             if (aiTuningPromptOpen || IsDisposed || Disposing) return;
             aiTuningPromptOpen = true;
@@ -32,7 +23,7 @@ namespace PaviseApp
                     using (Lang.Override(language)) return AiTuningFeatureCatalog.Describe(mode);
                 });
                 if (IsDisposed || Disposing || !UiActive) return;
-                using (var dialog = new AiTuningPromptDialog(features, display)) ShowDim(dialog);
+                using (var dialog = new AiTuningPromptDialog(features, display) { InitialGoals = goal }) ShowDim(dialog);
             }
             catch (Exception)
             {

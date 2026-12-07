@@ -534,8 +534,8 @@ namespace PaviseApp
                     swCleanup.Visible = snapshot.WeGameFound;
                     PerformLayout();
                 }
-                btnClean.Enabled = !controlsLocked && snapshot.ClientRunning && snapshot.LcuReady;
-                btnRestore.Enabled = !controlsLocked && snapshot.ClientRunning && (snapshot.HeadlessActive || snapshot.UxProcessCount == 0);
+                btnClean.Enabled = !controlsLocked && CanCleanNow(snapshot);
+                btnRestore.Enabled = !controlsLocked && CanRestoreNow(snapshot);
                 if (inspectFiles)
                 {
                     QueueInspection(snapshot);
@@ -548,6 +548,17 @@ namespace PaviseApp
                 PerformLayout();
                 Invalidate();
             }
+        }
+
+        // 立即净化和恢复界面的可用条件 卡片按钮和 MCP 共用
+        internal static bool CanCleanNow(LolOptimizationSnapshot snapshot)
+        {
+            return snapshot.ClientRunning && snapshot.LcuReady;
+        }
+
+        internal static bool CanRestoreNow(LolOptimizationSnapshot snapshot)
+        {
+            return snapshot.ClientRunning && (snapshot.HeadlessActive || snapshot.UxProcessCount == 0);
         }
 
         internal static bool IsAddonDeletionBlocked(LolOptimizationSnapshot snapshot, bool inspectionBlocked)

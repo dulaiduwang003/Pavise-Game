@@ -26,6 +26,9 @@ namespace PaviseApp
         private volatile bool ended;
         private bool arranging;
 
+        // 设置页已填的调优目标带进来
+        internal string InitialGoals { set { goals.Text = value ?? ""; } }
+
         internal AiTuningPromptDialog(string featureDescription, string displayDeviceName)
             : this(featureDescription, displayDeviceName, AiTuningHardwareReport.Read,
                 delegate(string value) { Clipboard.SetText(value, TextDataFormat.UnicodeText); },

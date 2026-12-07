@@ -30,6 +30,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Run-PublicTests.ps
 | `BuiltinProtectionCatalog` | 内置保护登记表的漏接检测、焦点优先级、运行期聚合例外、单组判定与按组停用 | 产品源码与内存设置；安全产品根目录用测试夹具，不启动应用 |
 | `PortugueseLanguage` | 巴西葡萄牙语选择与恢复、界面翻译和格式占位符 | 本地化源码和内存设置 |
 | `PortugueseIntegration` | 巴西葡萄牙语界面、AI 调优文本、诊断记录的会话归属、告警级别与进程标识 | 产品源码、临时内存设置和合成日志，不启动应用入口 |
+| `McpProtocol` | MCP 的 JSON 读写、协议处理、版本协商、工具错误、口令与来源校验，以及本机 HTTP 往返 | 只编译 MCP 框架源码，监听本机回环端口，不启动 Pavise |
+| `McpCoverage` | 功能目录里每一项要么对应 MCP 工具要么写明不开放，工具名、说明和参数结构有效，不开放的操作没有工具 | 产品源码与内存设置，不创建窗口，不启动 Pavise |
 
 各入口也可以单独运行，例如：
 

@@ -7,7 +7,7 @@ namespace PaviseApp
 {
     internal partial class PanelForm
     {
-        private const int AppearanceTab = 1, ContributorsTab = 2, AboutTab = 3;
+        private const int AppearanceTab = 1, AiTab = 2, ContributorsTab = 3, AboutTab = 4;
         private Label contributorsTitle, contributorsHint, contributorsJoin;
         private ContributorWall contributorWall;
 

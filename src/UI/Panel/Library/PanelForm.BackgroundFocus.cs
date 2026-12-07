@@ -234,6 +234,29 @@ namespace PaviseApp
             if (selected != null) ChangeFocusSuppression(selected.Name, selected.Path, false, focusFeedback);
         }
 
+        // 重点压制增删 界面和 MCP 共用 失败时 reason 是语言键
+        private bool ApplyFocusSuppression(string name, string path, bool add, out string reason)
+        {
+            reason = null;
+            try
+            {
+                return add ? gameMode.TryAddBackgroundFocus(name, path, out reason)
+                    : gameMode.TryRemoveBackgroundFocus(name, path, out reason);
+            }
+            catch (Exception)
+            {
+                reason = "background.focus.reason.save";
+                return false;
+            }
+        }
+
+        private void ReloadFocusEntries()
+        {
+            focusNextRead = 0;
+            RefreshFocusEntries();
+            SyncFocusActions();
+        }
+
         private void ChangeFocusSuppression(string name, string path, bool add, Label feedback)
         {
             if (!FocusActionsAvailable || Interlocked.CompareExchange(ref focusOpPending, 1, 0) != 0) return;
@@ -244,14 +267,8 @@ namespace PaviseApp
             try
             {
                 QueueUiStateWork(delegate {
-                    bool succeeded = false;
-                    string reason = null;
-                    try
-                    {
-                        succeeded = add ? gameMode.TryAddBackgroundFocus(name, path, out reason)
-                            : gameMode.TryRemoveBackgroundFocus(name, path, out reason);
-                    }
-                    catch (Exception) { reason = "background.focus.reason.save"; }
+                    string reason;
+                    bool succeeded = ApplyFocusSuppression(name, path, add, out reason);
                     try
                     {
                         PostUiStateResult(delegate {
@@ -266,9 +283,7 @@ namespace PaviseApp
                                     : Lang.T(reason ?? "background.focus.reason.save");
                                 feedback.AccessibleDescription = feedback.Text;
                             }
-                            focusNextRead = 0;
-                            RefreshFocusEntries();
-                            SyncFocusActions();
+                            ReloadFocusEntries();
                             if (showWhitelistWarning)
                                 PaviseDialog.Warn(this, Lang.T("background.focus.title"), Lang.T(reason));
                         });

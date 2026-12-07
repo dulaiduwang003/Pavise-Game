@@ -221,18 +221,23 @@ namespace PaviseApp
             bool restoredState = PerformancePolicy.EnvironmentPreference(key);
             if (RequireElevationFor(toggle, restoredState))
             {
-                bool setEnvironmentPreferenceSucceeded = gameMode.SetEnvironmentPreference(key, toggle.Checked);
-                if (setEnvironmentPreferenceSucceeded)
-                {
-                    environmentPreferenceOverrides[key] = toggle.Checked;
-                }
-                QueueEnvironmentObservation(true);
-                SyncEnvironmentPerformanceOptions();
-                if (!setEnvironmentPreferenceSucceeded)
+                if (!ApplyEnvironmentPerformanceOption(key, toggle.Checked))
                 {
                     PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
                 }
             }
+        }
+        // 环境页开关和 MCP 共用 调用方先确认管理员权限
+        private bool ApplyEnvironmentPerformanceOption(string key, bool on)
+        {
+            bool setEnvironmentPreferenceSucceeded = gameMode.SetEnvironmentPreference(key, on);
+            if (setEnvironmentPreferenceSucceeded)
+            {
+                environmentPreferenceOverrides[key] = on;
+            }
+            QueueEnvironmentObservation(true);
+            SyncEnvironmentPerformanceOptions();
+            return setEnvironmentPreferenceSucceeded;
         }
         private static string PerformanceEnvironmentExplanation(string key, string fallback)
         {

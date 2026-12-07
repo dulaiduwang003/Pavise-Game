@@ -112,27 +112,29 @@ namespace PaviseApp
         private void AddWhitelistFiles(IEnumerable<string> files)
         {
             List<string> list = new List<string>(files);
-            RunWhitelistOp(delegate
+            RunWhitelistOp(() => ApplyWhitelistTargets(list));
+        }
+        // 界面添加和 MCP 共用 返回 null 表示至少加入一项
+        private string ApplyWhitelistTargets(IEnumerable<string> files)
+        {
+            int processedCount = 0;
+            string whitelistLastError = null;
+            foreach (string item in files)
             {
-                int processedCount = 0;
-                string whitelistLastError = null;
-                foreach (string item in list)
+                string whitelistTarget = ResolveWhitelistTarget(item);
+                if (!string.IsNullOrEmpty(whitelistTarget))
                 {
-                    string whitelistTarget = ResolveWhitelistTarget(item);
-                    if (!string.IsNullOrEmpty(whitelistTarget))
+                    if (gameMode.AddWhitelistAuto(whitelistTarget))
                     {
-                        if (gameMode.AddWhitelistAuto(whitelistTarget))
-                        {
-                            processedCount++;
-                        }
-                        else if (whitelistLastError == null)
-                        {
-                            whitelistLastError = gameMode.WhitelistLastError;
-                        }
+                        processedCount++;
+                    }
+                    else if (whitelistLastError == null)
+                    {
+                        whitelistLastError = gameMode.WhitelistLastError;
                     }
                 }
-                return (processedCount != 0) ? null : whitelistLastError;
-            });
+            }
+            return (processedCount != 0) ? null : whitelistLastError;
         }
         internal static string ResolveWhitelistTarget(string raw)
         {
@@ -201,12 +203,17 @@ namespace PaviseApp
         private void RestoreWhitelistPreset()
         {
             if (!PaviseDialog.Confirm(this, "PAVISE AUTO", Lang.T("white.reset.confirm"), DlgKind.Warn)) return;
-            RunWhitelistOp(delegate
-            {
-                // 恢复默认也清掉同属自定义白名单的关键词
-                string keywordError = PeripheralUserKeywords.Clear();
-                return (!gameMode.ResetWhitelist()) ? gameMode.WhitelistLastError : keywordError;
-            });
+            RunWhitelistOp(ApplyWhitelistPresetReset);
+        }
+        private string ApplyWhitelistPresetReset()
+        {
+            // 恢复默认也清掉同属自定义白名单的关键词
+            string keywordError = PeripheralUserKeywords.Clear();
+            return (!gameMode.ResetWhitelist()) ? gameMode.WhitelistLastError : keywordError;
+        }
+        private string ApplyPlatformProtectionRestore()
+        {
+            return (!gameMode.RestorePlatformProtection()) ? gameMode.WhitelistLastError : null;
         }
         private void SelectProcessRulesTab(int index)
         {
@@ -334,7 +341,11 @@ namespace PaviseApp
                 return;
             }
             string key = whitelistItem.View.Key;
-            RunWhitelistOp(() => (!gameMode.RemoveWhitelistRule(key)) ? gameMode.WhitelistLastError : null);
+            RunWhitelistOp(() => ApplyWhitelistRuleRemoval(key));
+        }
+        private string ApplyWhitelistRuleRemoval(string key)
+        {
+            return (!gameMode.RemoveWhitelistRule(key)) ? gameMode.WhitelistLastError : null;
         }
         private void FinishWhitelistRefresh()
         {
@@ -547,23 +558,40 @@ namespace PaviseApp
                 return;
             }
             bool wanted = row.ToggleChecked;
-            if (!WhitelistOverrides.SetEnabled(row.Item.GroupId, wanted))
+            if (!ApplyBuiltinExemption(row.Item.GroupId, wanted))
             {
                 row.SetToggleSilently(!wanted);
                 PaviseDialog.Info(this, "PAVISE AUTO", Lang.T("white.exempt.savefailed"));
                 return;
             }
-            gameMode.ApplyBuiltinExemptionChange("WhitelistExemptionChanged");
             row.SetToggleSilently(wanted);
             row.Invalidate();
             SyncWhitelistRemoveAction();
         }
+        // 内置豁免组停用恢复 界面开关和 MCP 共用
+        private bool ApplyBuiltinExemption(string groupId, bool enabled)
+        {
+            if (!WhitelistOverrides.SetEnabled(groupId, enabled)) return false;
+            gameMode.ApplyBuiltinExemptionChange("WhitelistExemptionChanged");
+            return true;
+        }
         private void ResetBuiltinExemptions()
         {
             if (!PaviseDialog.Confirm(this, "PAVISE AUTO", Lang.T("white.exempt.reset.confirm"), DlgKind.Warn)) return;
+            ApplyBuiltinExemptionsReset();
+        }
+        private void ApplyBuiltinExemptionsReset()
+        {
             WhitelistOverrides.ResetAll();
             gameMode.ApplyBuiltinExemptionChange("ResetWhitelistExemptions");
             RefreshWhitelist(true);
+        }
+        // 进程访问受限历史 详情弹窗和 MCP 共用
+        private bool ApplyAccessHistoryClear()
+        {
+            ProtectedGameRoster.Clear();
+            RefreshWhitelist(false);
+            return ProtectedGameRoster.Names().Length == 0;
         }
 
         private Bitmap WhitelistIcon(WhitelistRule rule)

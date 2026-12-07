@@ -757,6 +757,7 @@ namespace PaviseApp
                 {
                     LayoutSettingsGeneral(settingsTabPanels[0]);
                     LayoutSettingsAppearance(settingsTabPanels[AppearanceTab]);
+                    LayoutAiSettings(settingsTabPanels[AiTab]);
                     LayoutAboutViewport();
                     LayoutContributors(settingsTabPanels[ContributorsTab]);
                     if (!aboutSelected) height = Math.Min(lowerBound, top2 + dBPanel2.AutoScrollMinSize.Height + Theme.S(8));
@@ -775,17 +776,16 @@ namespace PaviseApp
         }
         private void LayoutSettingsGeneral(DBPanel panel)
         {
-            // 常规与维护合在一页 两列时按行配对 其后 AI 调优整行 卸载放最底
+            // 常规与维护合在一页 两列时按行配对 卸载放最底
             SettingsWorkspaceTile[] grid = {
                 SettingsTile(panel, "SettingsStartup"), SettingsTile(panel, "SettingsExitGrace"),
                 SettingsTile(panel, "SettingsAutoHide"), SettingsTile(panel, "SettingsLanguage"),
                 SettingsTile(panel, "SettingsUpdateOff"), SettingsTile(panel, "SettingsLogs"),
                 SettingsTile(panel, "SettingsShader"), SettingsTile(panel, "SettingsReset")
             };
-            SettingsWorkspaceTile aiTuning = SettingsTile(panel, "SettingsAiTuning");
             SettingsWorkspaceTile uninstall = SettingsTile(panel, "SettingsUninstall");
             foreach (SettingsWorkspaceTile tile in grid) if (tile == null) return;
-            if (aiTuning == null || uninstall == null)
+            if (uninstall == null)
             {
                 return;
             }
@@ -814,8 +814,7 @@ namespace PaviseApp
                 }
             }
             int gridBottom = top;
-            aiTuning.SetBounds(0, top, width, aiTuning.MeasureHeight(width));
-            uninstall.SetBounds(0, aiTuning.Bottom, width, uninstall.MeasureHeight(width));
+            uninstall.SetBounds(0, top, width, uninstall.MeasureHeight(width));
             top = uninstall.Bottom;
             for (int i = 0; i < grid.Length; i++)
             {
@@ -823,10 +822,7 @@ namespace PaviseApp
                 grid[i].BottomSeparator = true;
                 grid[i].ArrangeContent();
             }
-            aiTuning.TabIndex = grid.Length;
-            aiTuning.BottomSeparator = true;
-            aiTuning.ArrangeContent();
-            uninstall.TabIndex = grid.Length + 1;
+            uninstall.TabIndex = grid.Length;
             uninstall.BottomSeparator = false;
             uninstall.ArrangeContent();
             SettingsWorkspaceCategoryPanel category = panel as SettingsWorkspaceCategoryPanel;

@@ -320,9 +320,9 @@ namespace PaviseApp
                 return;
             }
             // 确认窗口关闭后界面可能已切换或销毁 规则与开关的并发变化由下方的原值校验拦截
+            string profileId = criticalThreadProfile;
             if (enabled)
             {
-                string profileId = criticalThreadProfile;
                 string expectedRule = criticalThreadExpected;
                 CriticalThreadRule saved = CriticalThreadRule.Parse(expectedRule);
                 CriticalThreadRule effective = CriticalThreadRule.ParseForRuntime(expectedRule);
@@ -331,15 +331,32 @@ namespace PaviseApp
                     || criticalThreadProfile != profileId || criticalThreadExpected != expectedRule || criticalThreadSyncing)
                     return;
             }
-            GameProfile profile = FindLibraryProfile(criticalThreadProfile);
+            bool deferred;
+            string error = ApplyCriticalThreadSwitch(profileId, criticalThreadExpected, enabled, out deferred);
+            if (error == null)
+            {
+                criticalThreadExpected = CriticalThreadRule.Raw(FindLibraryProfile(profileId));
+            }
+            if (error == null && deferred)
+                error = ThreadUi("开关已开启；本局识别阶段已关闭，保留采集预算，下局应用已选策略。", "The switch is on; this session's capture stage was closed. Its budget is retained and the selected strategy starts next session.");
+            criticalThreadError = error;
+            SyncCriticalThreadEditor(FindLibraryProfile(profileId));
+        }
+
+        // 渲染线程亲和性逐游戏开关的保存 深度调优和 MCP 共用 不弹窗 返回失败原因
+        // 显式打开时顺带恢复隐藏的全局总开关 保存失败按原值回滚
+        internal string ApplyCriticalThreadSwitch(string profileId, string expectedRule, bool enabled, out bool deferred)
+        {
+            deferred = false;
+            GameProfile profile = FindLibraryProfile(profileId);
             string expectedEnabled = null;
-            string error = profile == null || CriticalThreadRule.Raw(profile) != criticalThreadExpected
+            string error = profile == null || CriticalThreadRule.Raw(profile) != expectedRule
                 ? ThreadUi("游戏规则已变化，请重新打开", "The game rule changed; reopen the editor") : null;
             if (profile != null) profile.Overrides.TryGetValue(PolicyCatalog.KeyGameScheduling, out expectedEnabled);
             CriticalThreadRule stored = profile == null ? null : CriticalThreadRule.Parse(CriticalThreadRule.Raw(profile));
             if (error == null && enabled && stored != null && stored.IsComparison)
                 error = ThreadUi("优先级对照已移除，请先选择一种正式策略", "Priority comparison was removed; choose a scheduling strategy first");
-            bool changedMaster = false, originalMaster = false, deferred = false;
+            bool changedMaster = false, originalMaster = false;
             int writtenGeneration = 0;
             // 仅显式打开外层开关可恢复隐藏的全局总开关 策略弹窗不改变开关
             if (error == null && enabled && PolicyResolver.RawGlobalValue(PolicyCatalog.KeyGameScheduling) != "1")
@@ -350,11 +367,7 @@ namespace PaviseApp
             }
             if (error == null)
             {
-                error = gameMode.SaveCriticalThreadEnabled(criticalThreadProfile, criticalThreadExpected, expectedEnabled, enabled, out deferred);
-                if (error == null)
-                {
-                    criticalThreadExpected = CriticalThreadRule.Raw(FindLibraryProfile(criticalThreadProfile));
-                }
+                error = gameMode.SaveCriticalThreadEnabled(profileId, expectedRule, expectedEnabled, enabled, out deferred);
             }
             if (error != null && changedMaster)
             {
@@ -365,7 +378,7 @@ namespace PaviseApp
                     string rollback = superseded
                         ? ThreadUi("全局设置随后已有修改，本次未覆盖；请核对当前开关。", "Global settings changed afterward and were retained; check the current switch.")
                         : ThreadUi("全局开关回滚未确认，请核对当前开关。", "Global switch rollback could not be confirmed; check the current switch.");
-                    string message = Logger.Format("游戏调度 逐游戏开关保存失败；全局回滚={0}；游戏={1}", "Game scheduling per-game switch save failed; globalRollback={0}; game={1}", (superseded ? Logger.Text("保留后续设置修改", "later setting changes kept") : Logger.Text("未确认", "unconfirmed")), criticalThreadProfile);
+                    string message = Logger.Format("游戏调度 逐游戏开关保存失败；全局回滚={0}；游戏={1}", "Game scheduling per-game switch save failed; globalRollback={0}; game={1}", (superseded ? Logger.Text("保留后续设置修改", "later setting changes kept") : Logger.Text("未确认", "unconfirmed")), profileId);
                     if (superseded) Logger.Info(message);
                     else Logger.Error(message);
                     error += "\n" + rollback;
@@ -376,11 +389,7 @@ namespace PaviseApp
                 gameMode.RefreshAutomaticPreferences();
                 RefreshAutomationPage();
             }
-            RecordSchedulingSave(criticalThreadProfile, PolicyCatalog.KeyGameScheduling, error);
-            if (error == null && deferred)
-                error = ThreadUi("开关已开启；本局识别阶段已关闭，保留采集预算，下局应用已选策略。", "The switch is on; this session's capture stage was closed. Its budget is retained and the selected strategy starts next session.");
-            criticalThreadError = error;
-            SyncCriticalThreadEditor(FindLibraryProfile(criticalThreadProfile));
+            return RecordSchedulingSave(profileId, PolicyCatalog.KeyGameScheduling, error);
         }
         private PerformanceInfoButton CoreInfo(Control parent, string name, string title, Func<string> body)
         {

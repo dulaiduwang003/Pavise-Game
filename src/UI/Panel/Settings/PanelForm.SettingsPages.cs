@@ -36,9 +36,7 @@ namespace PaviseApp
             btnAuditCancel.Visible = false;
             btnAuditCancel.Click += delegate
             {
-                auditCancelRequested = true;
-                btnAuditCancel.Enabled = false;
-                auditScan.ReportProgress(0f, Lang.T("irqcheck.dialog.stopping"));
+                CancelAudit();
             };
             pageAudit.Controls.Add(btnAuditCancel);
             pageHeaderResult += 44;
@@ -66,7 +64,19 @@ namespace PaviseApp
             };
             LayoutAuditViewport();
         }
+        // 取消正在进行的体检 取消按钮和 MCP 共用
+        private void CancelAudit()
+        {
+            auditCancelRequested = true;
+            btnAuditCancel.Enabled = false;
+            auditScan.ReportProgress(0f, Lang.T("irqcheck.dialog.stopping"));
+        }
+        // interactive 为 false 时供 MCP 使用 不弹确认和结果窗口 显卡中断采样改在后台线程执行
         private Dictionary<string, AuditFix> BuildAuditFixes()
+        {
+            return CreateAuditFixes(true);
+        }
+        private Dictionary<string, AuditFix> CreateAuditFixes(bool interactive)
         {
             Dictionary<string, AuditFix> dictionary = new Dictionary<string, AuditFix>(StringComparer.Ordinal);
             dictionary.Add("memcompress", new AuditFix
@@ -76,28 +86,52 @@ namespace PaviseApp
                 FixWithResult = MemCompressTweak.EnableCompression,
                 RevertWithResult = MemCompressTweak.Restore,
                 UseWorker = true,
-                ShowOutcome = ShowAuditMemoryCompressionOutcome,
+                ShowOutcome = interactive ? ShowAuditMemoryCompressionOutcome : (Action<bool, bool>)null,
                 FixLabel = "audit.mem.enable"
             });
-            dictionary.Add("gpuirq", new AuditFix
+            AuditFix irq = new AuditFix
             {
                 CanFix = () => auditReport != null && auditReport.GpuIrq != null && (auditReport.GpuIrq.Outcome == GpuIrqOutcome.NeedsPlacement || auditReport.GpuIrq.Outcome == GpuIrqOutcome.NeedsVerification) && !GpuIrqCheck.AwaitingReboot(GpuIrqCheck.LoadState()) && !gameMode.IsActive,
                 CanRevert = () => false,
-                Fix = delegate
+                FixLabel = ((auditReport != null && auditReport.GpuIrq != null && auditReport.GpuIrq.Outcome == GpuIrqOutcome.NeedsVerification) ? "irqcheck.btn.verify" : "audit.irq.apply")
+            };
+            if (interactive)
+            {
+                irq.Fix = delegate
                 {
                     auditIrqFix = RunIrqCheck();
-                },
-                FixLabel = ((auditReport != null && auditReport.GpuIrq != null && auditReport.GpuIrq.Outcome == GpuIrqOutcome.NeedsVerification) ? "irqcheck.btn.verify" : "audit.irq.apply")
-            });
-            dictionary.Add("gpuirqrestore", new AuditFix
+                };
+            }
+            else
+            {
+                irq.UseWorker = true;
+                irq.FixWithResult = delegate
+                {
+                    if (IrqCheckBlockedKey() != null) return false;
+                    GpuIrqResult result = ApplyIrqCheck(() => auditCancelRequested || AuditFixUiClosing(), progress => auditFixProgress = progress);
+                    auditFixProgress = -1f;
+                    auditIrqFix = result;
+                    return result != null && result.Outcome != GpuIrqOutcome.Failed && result.Outcome != GpuIrqOutcome.RolledBack && result.Outcome != GpuIrqOutcome.Cancelled;
+                };
+            }
+            dictionary.Add("gpuirq", irq);
+            AuditFix irqRestore = new AuditFix
             {
                 CanFix = () => false,
-                CanRevert = () => GpuIrqCheck.HasResidue,
-                Revert = delegate
+                CanRevert = () => GpuIrqCheck.HasResidue
+            };
+            if (interactive)
+            {
+                irqRestore.Revert = delegate
                 {
                     OnIrqRestore(null, EventArgs.Empty);
-                }
-            });
+                };
+            }
+            else
+            {
+                irqRestore.RevertWithResult = () => !gameMode.IsActive && ApplyIrqRestore();
+            }
+            dictionary.Add("gpuirqrestore", irqRestore);
             dictionary.Add("msi", new AuditFix
             {
                 CanFix = () => MsiModeTweak.Disabled().Count > 0,
@@ -110,7 +144,7 @@ namespace PaviseApp
                 {
                     MsiModeTweak.Restore();
                 },
-                ConfirmKey = "audit.msi.confirm"
+                ConfirmKey = interactive ? "audit.msi.confirm" : null
             });
             dictionary.Add("net", new AuditFix
             {
@@ -142,7 +176,7 @@ namespace PaviseApp
                 {
                     FthTweak.Restore();
                 },
-                ConfirmKey = "audit.fth.confirm"
+                ConfirmKey = interactive ? "audit.fth.confirm" : null
             });
             return dictionary;
         }
@@ -188,13 +222,14 @@ namespace PaviseApp
         {
             Interlocked.Increment(ref slowVersion);
             InitializeSettingsWorkspace();
+            BuildAiSettingsPage(settingsTabPanels[AiTab]);
             Control scroll = settingsTabPanels[0];
             swAuto = MakeSwitch(TaskHelper.IsStartupTaskEnabledCached(), OnAutoToggle);
             swAuto.Enabled = Volatile.Read(ref startupTaskChanging) == 0;
             AddSettingsTile(scroll, "SettingsStartup", Lang.T("set.autostart"), Lang.T("set.autostart.n"), "startup", swAuto).Summary = AutoText("登录后在托盘启动", "Start in the tray after sign-in");
             swAutoHide = MakeSwitch(Settings.Load("AutoHideOnGame", true), OnAutoHideToggle);
             AddSettingsTile(scroll, "SettingsAutoHide", Lang.T("set.autohide"), Lang.T("set.autohide.n"), "hide", swAutoHide).Summary = Lang.T("set.autohide.n");
-            int[] exitGraceChoices = new int[6] { 0, 2, 5, 8, 15, 30 };
+            int[] exitGraceChoices = ExitGraceChoices;
             TierPicker pickExitGrace = new TierPicker
             {
                 Name = "GameExitGracePicker"
@@ -209,9 +244,8 @@ namespace PaviseApp
             pickExitGrace.Size = new Size(Theme.S(404), Theme.S(40));
             pickExitGrace.IndexChanged = delegate(int index)
             {
-                if (index >= 0 && index < exitGraceChoices.Length && !gameMode.TrySetExitGraceSeconds(exitGraceChoices[index]))
+                if (index >= 0 && index < exitGraceChoices.Length && !ApplyExitGraceSeconds(exitGraceChoices[index]))
                 {
-                    pickExitGrace.Index = Array.IndexOf(exitGraceChoices, gameMode.ExitGraceSeconds);
                     PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("set.exitgrace.fail"));
                 }
             };
@@ -229,17 +263,14 @@ namespace PaviseApp
             tierPicker2.Size = new Size(Theme.S(232), Theme.S(40));
             tierPicker2.IndexChanged = delegate(int index)
             {
-                if (!Lang.Set(index == 2 ? Lang.Portuguese : index))
+                if (!ApplyLanguage(index == 2 ? Lang.Portuguese : index))
                 {
                     PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
                 }
-                // 失败时按原语言重建 选择器也回到原值
-                BeginInvoke(new MethodInvoker(RebuildUi));
             };
             AddSettingsTile(scroll, "SettingsLanguage", Lang.T("set.lang"), Lang.T("set.lang.n"), "language", tierPicker2).Summary = AutoText("界面与新日志一并切换", "Switch the UI and new log messages together");
             swUpdateOff = MakeSwitch(UpdateChecker.Disabled, OnUpdateOffToggle);
             AddSettingsTile(scroll, "SettingsUpdateOff", Lang.T("set.updateoff"), Lang.T("set.updateoff.n"), "update", swUpdateOff).Summary = AutoText("不检查新版本 不显示更新提示", "No version checks and no update prompts");
-            BuildAiTuningSettingsCard(scroll);
             // 维护项并入常规页
             PillButton pillButton = new PillButton(Lang.T("workflow.attention.action.logs"));
             pillButton.Name = "settingsOpenLogs";
@@ -308,25 +339,63 @@ namespace PaviseApp
             picker.SelectionChanged += delegate(int index)
             {
                 int percent = index == 0 ? 0 : 100 + (index - 1) * 25;
-                string storedValue = percent.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (!Settings.SaveStr("UiScalePercent", storedValue))
+                if (!ApplyUiScale(percent))
                 {
                     picker.SetSilently(Dpi.ScalePreferencePercent == 0 ? 0 : 1 + (Dpi.ScalePreferencePercent - 100) / 25);
                     PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("set.scale.fail"));
-                    return;
-                }
-                Dpi.UpdateWindowEnvironment(base.Handle);
-                if (Dpi.SetScalePreference(percent))
-                {
-                    BeginInvoke(new MethodInvoker(delegate
-                    {
-                        if (base.IsDisposed || base.Disposing || runtimeShutdownBusy) return;
-                        Dpi.UpdateWindow(base.Handle);
-                        RebuildUiForScale();
-                    }));
                 }
             };
             AddSettingsTile(parent, "SettingsUiScale", Lang.T("set.scale"), Lang.T("set.scale.n"), "appearance", picker);
+        }
+        private static readonly int[] ExitGraceChoices = new int[6] { 0, 2, 5, 8, 15, 30 };
+        // 以下设置写入由设置页和 MCP 共用 不弹窗
+        private bool ApplyExitGraceSeconds(int seconds)
+        {
+            bool saved = Array.IndexOf(ExitGraceChoices, seconds) >= 0 && gameMode.TrySetExitGraceSeconds(seconds);
+            TierPicker picker = FindSettingsControl("GameExitGracePicker") as TierPicker;
+            if (picker != null) picker.Index = Array.IndexOf(ExitGraceChoices, gameMode.ExitGraceSeconds);
+            return saved;
+        }
+        // 失败时按原语言重建 选择器也回到原值
+        private bool ApplyLanguage(int language)
+        {
+            bool saved = Lang.Set(language);
+            BeginInvoke(new MethodInvoker(RebuildUi));
+            return saved;
+        }
+        // 0 跟随 Windows 其余为 100 到 300 的 25 档 比例变化时重建界面
+        private bool ApplyUiScale(int percent)
+        {
+            if (!Dpi.IsScalePreferencePercent(percent)) return false;
+            string storedValue = percent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (!Settings.SaveStr("UiScalePercent", storedValue)) return false;
+            Dpi.UpdateWindowEnvironment(base.Handle);
+            if (Dpi.SetScalePreference(percent))
+            {
+                BeginInvoke(new MethodInvoker(delegate
+                {
+                    if (base.IsDisposed || base.Disposing || runtimeShutdownBusy) return;
+                    Dpi.UpdateWindow(base.Handle);
+                    RebuildUiForScale();
+                }));
+            }
+            else
+            {
+                TechSelect picker = FindSettingsControl("SettingsUiScalePicker") as TechSelect;
+                if (picker != null) picker.SetSilently(Dpi.ScalePreferencePercent == 0 ? 0 : 1 + (Dpi.ScalePreferencePercent - 100) / 25);
+            }
+            return true;
+        }
+        private Control FindSettingsControl(string name)
+        {
+            if (settingsTabPanels == null) return null;
+            foreach (Control panel in settingsTabPanels)
+            {
+                if (panel == null || panel.IsDisposed) continue;
+                Control[] found = panel.Controls.Find(name, true);
+                if (found.Length > 0) return found[0];
+            }
+            return null;
         }
 
     }

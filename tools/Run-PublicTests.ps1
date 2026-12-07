@@ -19,7 +19,9 @@ $suites = @(
     @{Name='ChineseLogs'; Arguments=''},
     @{Name='BuiltinProtectionCatalog'; Arguments=''},
     @{Name='PortugueseLanguage'; Arguments=''},
-    @{Name='PortugueseIntegration'; Arguments=''}
+    @{Name='PortugueseIntegration'; Arguments=''},
+    @{Name='McpProtocol'; Arguments=''},
+    @{Name='McpCoverage'; Arguments=''}
 )
 $results = New-Object 'Collections.Generic.List[object]'
 foreach ($suite in $suites) {

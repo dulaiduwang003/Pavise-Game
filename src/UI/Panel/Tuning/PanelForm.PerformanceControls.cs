@@ -102,6 +102,19 @@ namespace PaviseApp
             automationSync.Add(RefreshStandbyCleanerPresentation);
         }
 
+        // 环境页按目录逐项生成通用卡片的全局策略 MCP 的通用全局策略工具也按这里取
+        // 后台治理 电源 计时器 待机清理有专用控件 逐游戏项在游戏库
+        internal static bool IsManualPolicyCard(string key)
+        {
+            if (PerformancePolicy.IsIntent(key) || PerformancePolicy.IsRetired(key)
+                || PerformancePolicy.IsGamePriorityOption(key) || key == "GmThreadBoostStrategyV1"
+                || key == "PowerPlanOn" || key == "AutoTimerTick" || key == "AutoGlobalTimer"
+                || key == PolicyCatalog.KeyStandbyCleaner)
+            {
+                return false;
+            }
+            return key != PolicyCatalog.KeySuppress && key != PolicyCatalog.KeyGameScheduling && key != PolicyCatalog.KeyBoost;
+        }
         private void AddManualPolicyControl(Control parent, ref int y, PolicyItem item)
         {
             string key = item.Key;

@@ -269,25 +269,30 @@ namespace PaviseApp
             }
             return stringBuilder.ToString();
         }
+        // 显卡中断检查的前置条件 返回语言键 可以开始时返回 null
+        private string IrqCheckBlockedKey()
+        {
+            if (!Native.IsElevated()) return "irqcheck.needadmin";
+            if (gameMode.IsActive) return "irqcheck.ingame";
+            if (GpuIrqCheck.AwaitingReboot(GpuIrqCheck.LoadState())) return "irqcheck.out.awaiting";
+            return null;
+        }
+        // 采样并放置显卡中断 对话框和 MCP 共用 游戏开始即取消
+        private GpuIrqResult ApplyIrqCheck(Func<bool> cancelled, Action<float> progress)
+        {
+            return GpuIrqCheck.Run(() => cancelled() || gameMode.IsActive, progress);
+        }
         private GpuIrqResult RunIrqCheck()
         {
-            if (!Native.IsElevated())
+            string blocked = IrqCheckBlockedKey();
+            if (blocked != null)
             {
-                PaviseDialog.Warn(this, Lang.T("nav.irq"), Lang.T("irqcheck.needadmin"));
-                return null;
-            }
-            if (gameMode.IsActive)
-            {
-                PaviseDialog.Warn(this, Lang.T("nav.irq"), Lang.T("irqcheck.ingame"));
-                return null;
-            }
-            if (GpuIrqCheck.AwaitingReboot(GpuIrqCheck.LoadState()))
-            {
-                PaviseDialog.Info(this, Lang.T("nav.irq"), Lang.T("irqcheck.out.awaiting"));
+                if (blocked == "irqcheck.out.awaiting") PaviseDialog.Info(this, Lang.T("nav.irq"), Lang.T(blocked));
+                else PaviseDialog.Warn(this, Lang.T("nav.irq"), Lang.T(blocked));
                 return null;
             }
             GpuIrqResult result;
-            using (IrqCheckDialog irqCheckDialog = new IrqCheckDialog((Func<bool> cancelled, Action<float> progress) => GpuIrqCheck.Run(() => cancelled() || gameMode.IsActive, progress)))
+            using (IrqCheckDialog irqCheckDialog = new IrqCheckDialog(ApplyIrqCheck))
             {
                 irqCheckDialog.ShowDialog(this);
                 result = irqCheckDialog.Result;
