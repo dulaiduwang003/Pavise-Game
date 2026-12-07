@@ -39,6 +39,46 @@ namespace PaviseApp
 
         internal static string Detail { get { return detail; } }
 
+        // 原厂 DLL 在 Pavise 进程内执行 调用前写下标记 正常返回再清除
+        // 上次进程死在调用里时标记会留下 同一版本不再加载 避免每次启动都崩
+        internal const string CallMarkerKey = "ClevoDchuCallV1";
+        private const int CallTimeoutMs = 3000;
+        private static volatile bool hung, blocked;
+        private static int markerChecked;
+
+        // 只在用户开启厂商性能模式或还有待恢复的原档时才加载原厂 DLL
+        private static bool Allowed()
+        {
+            if (hung || blocked) return false;
+#if PAVISE_SELFTEST
+            if (RuntimeForTest != null) return true;
+#endif
+            if (Interlocked.Exchange(ref markerChecked, 1) == 0)
+            {
+                string marker = Settings.LoadStr(CallMarkerKey, "");
+                if (string.Equals(marker, App.Version, StringComparison.Ordinal))
+                {
+                    blocked = true;
+                    detail = Text("蓝天 (Clevo) InsydeDCHU：上次调用原厂驱动时 Pavise 异常退出，本版本不再调用",
+                        "Clevo InsydeDCHU: Pavise exited during a previous OEM driver call; this version will not call it again");
+                    Logger.Warn(() => detail);
+                    return false;
+                }
+                if (marker.Length != 0) Settings.SaveStr(CallMarkerKey, "");
+            }
+            return Settings.LoadCached(LaptopPerfMode.PreferenceKey, false) || LaptopPerfMode.HasResidue;
+        }
+
+        // 功能关着时只看驱动库里有没有原厂 DLL 不加载 让设置里能显示开关 开启后再加载核验
+        internal static bool InstalledWithoutLoading()
+        {
+            if (hung || blocked || Settings.LoadCached(LaptopPerfMode.PreferenceKey, false) || LaptopPerfMode.HasResidue) return false;
+            if (DchuRuntime.FindCandidates().Count == 0) return false;
+            detail = Text("蓝天 (Clevo) InsydeDCHU：已找到原厂驱动，开启后才加载并核验",
+                "Clevo InsydeDCHU: OEM driver found; it is loaded and verified only after you turn this on");
+            return true;
+        }
+
         private static IRuntime Runtime
         {
             get
@@ -66,6 +106,7 @@ namespace PaviseApp
         internal static bool Read(out int mode)
         {
             mode = -1;
+            if (!Allowed()) return false;
             IRuntime runtime = Runtime;
             if (runtime == null) return false;
             try
@@ -78,8 +119,8 @@ namespace PaviseApp
                 if (!runtime.ReadAppSetting(1, 1, out stored) || !IsKnownMode(stored)) return false;
                 mode = stored;
                 detail = Text(
-                    "蓝天 (Clevo) InsydeDCHU：原档读取与切档核验可用，退局恢复原档",
-                    "Clevo InsydeDCHU: original-mode reads and switch verification available");
+                    "蓝天 (Clevo) InsydeDCHU：可切换性能档，退局恢复原档；档位读自厂商设置记录，无法直接从 EC 读回",
+                    "Clevo InsydeDCHU: performance mode switching available and restored after the match; the mode is read from the vendor settings store, not from the EC");
                 return true;
             }
             catch
@@ -90,7 +131,7 @@ namespace PaviseApp
 
         internal static bool Write(int mode)
         {
-            if (!IsKnownMode(mode)) return false;
+            if (!IsKnownMode(mode) || !Allowed()) return false;
             IRuntime runtime = Runtime;
             if (runtime == null) return false;
             try
@@ -125,7 +166,8 @@ namespace PaviseApp
         private sealed class DchuRuntime : IRuntime
         {
             private const string DllName = "InsydeDCHU.dll";
-            private const uint LoadWithAlteredSearchPath = 0x00000008u;
+            // 只搜 DLL 所在目录和 System32 不走 PATH 与当前目录
+            private const uint LoadLibrarySearchFlags = 0x00000100u | 0x00000800u;
 
             [UnmanagedFunctionPointer(CallingConvention.Winapi)]
             private delegate int SetDchuDataFn(int command, [In] byte[] data, int length);
@@ -144,6 +186,9 @@ namespace PaviseApp
 
             [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true, SetLastError = true)]
             private static extern IntPtr GetProcAddress(IntPtr module, string procName);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            private static extern bool FreeLibrary(IntPtr module);
 
             private readonly object loadLock = new object();
             private readonly object ioLock = new object();
@@ -236,16 +281,29 @@ namespace PaviseApp
                 Thread.Sleep(100);
             }
 
+            // 原生调用放到独立后台线程 超时就认定驱动卡死 本进程不再调用 也不拖住电源恢复和退出
             private bool ExecuteLocked(Func<bool> action)
             {
-                if (!Monitor.TryEnter(ioLock, TimeSpan.FromSeconds(4.0))) return false;
+                if (hung || !Monitor.TryEnter(ioLock, TimeSpan.FromSeconds(4.0))) return false;
                 try
                 {
-                    return action();
-                }
-                catch
-                {
-                    return false;
+                    if (hung) return false;
+                    bool ok = false;
+                    Settings.SaveStr(CallMarkerKey, App.Version);
+                    Thread worker = new Thread(delegate() { try { ok = action(); } catch { ok = false; } });
+                    worker.IsBackground = true;
+                    worker.Name = "Pavise Clevo DCHU";
+                    worker.Start();
+                    if (!worker.Join(CallTimeoutMs))
+                    {
+                        hung = true;
+                        detail = Text("蓝天 (Clevo) InsydeDCHU：原厂驱动调用超时，本次运行不再调用",
+                            "Clevo InsydeDCHU: the OEM driver call timed out; it will not be called again this run");
+                        Logger.Warn(() => detail);
+                        return false;
+                    }
+                    Settings.SaveStr(CallMarkerKey, "");
+                    return ok;
                 }
                 finally
                 {
@@ -255,15 +313,18 @@ namespace PaviseApp
 
             private bool TryBind(string path)
             {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
-                IntPtr handle = LoadLibraryEx(path, IntPtr.Zero, LoadWithAlteredSearchPath);
+                if (string.IsNullOrEmpty(path) || !File.Exists(path) || !InDriverStore(path)) return false;
+                IntPtr handle = LoadLibraryEx(path, IntPtr.Zero, LoadLibrarySearchFlags);
                 if (handle == IntPtr.Zero) return false;
                 IntPtr pSet = GetProcAddress(handle, "SetDCHU_Data");
                 IntPtr pGetBuf = GetProcAddress(handle, "GetDCHU_Data_Buffer");
                 IntPtr pRead = GetProcAddress(handle, "ReadAppSettings");
                 IntPtr pWrite = GetProcAddress(handle, "WriteAppSettings");
                 if (pSet == IntPtr.Zero || pGetBuf == IntPtr.Zero || pRead == IntPtr.Zero || pWrite == IntPtr.Zero)
+                {
+                    FreeLibrary(handle);
                     return false;
+                }
                 setData = (SetDchuDataFn)Marshal.GetDelegateForFunctionPointer(pSet, typeof(SetDchuDataFn));
                 getDataBuffer = (GetDchuDataBufferFn)Marshal.GetDelegateForFunctionPointer(pGetBuf, typeof(GetDchuDataBufferFn));
                 readSettings = (ReadAppSettingsFn)Marshal.GetDelegateForFunctionPointer(pRead, typeof(ReadAppSettingsFn));
@@ -273,7 +334,7 @@ namespace PaviseApp
                 return true;
             }
 
-            private static List<string> FindCandidates()
+            internal static List<string> FindCandidates()
             {
                 var found = new List<string>();
                 string windir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
@@ -283,32 +344,34 @@ namespace PaviseApp
                     CollectDriverStore(repo, "acpibridge*", found);
                     CollectDriverStore(repo, "acpi0002*", found);
                 }
-                string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-                if (!string.IsNullOrEmpty(programFiles))
-                {
-                    string apps = Path.Combine(programFiles, "WindowsApps");
-                    try
-                    {
-                        if (Directory.Exists(apps))
-                        {
-                            string[] dirs = Directory.GetDirectories(apps, "CLEVOCO.*");
-                            for (int i = 0; i < dirs.Length; i++)
-                            {
-                                try
-                                {
-                                    string[] files = Directory.GetFiles(dirs[i], DllName, SearchOption.AllDirectories);
-                                    for (int j = 0; j < files.Length; j++)
-                                    {
-                                        if (!found.Contains(files[j])) found.Add(files[j]);
-                                    }
-                                }
-                                catch { }
-                            }
-                        }
-                    }
-                    catch { }
-                }
                 return found;
+            }
+
+            private static string DriverStoreRoot()
+            {
+                string windir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                return string.IsNullOrEmpty(windir) ? "" : Path.Combine(Path.Combine(Path.Combine(windir, "System32"), "DriverStore"), "FileRepository");
+            }
+
+            // 只认系统驱动库里的副本 那里只有管理员和 TrustedInstaller 能写 路径和上级目录都不能是重解析点
+            private static bool InDriverStore(string path)
+            {
+                try
+                {
+                    string root = DriverStoreRoot();
+                    if (root.Length == 0) return false;
+                    string full = Path.GetFullPath(path);
+                    if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+                    for (string current = full; current.Length > root.Length; current = Path.GetDirectoryName(current))
+                    {
+                        if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) return false;
+                    }
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
             }
 
             private static void CollectDriverStore(string repo, string pattern, List<string> target)

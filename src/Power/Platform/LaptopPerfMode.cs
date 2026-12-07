@@ -175,6 +175,9 @@ namespace PaviseApp
                 foreach (int vendor in new[] { (int)Vendor.Lenovo, (int)Vendor.AsusGHelper, (int)Vendor.ClevoDchu, (int)Vendor.Asus })
                 {
                     int mode;
+#if !PAVISE_SELFTEST
+                    if (vendor == (int)Vendor.ClevoDchu && ClevoPerformanceController.InstalledWithoutLoading()) { supportedVendor = vendor; break; }
+#endif
                     try { if (device.Read(vendor, out mode) && KnownMode(vendor, mode)) { supportedVendor = vendor; break; } }
                     catch { }
                 }
