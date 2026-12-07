@@ -921,7 +921,8 @@ namespace PaviseApp
                 }
                 try
                 {
-                    LaptopPerfMode.Restore();
+                    ClevoSmartSilentController.ShutdownRestore();
+            LaptopPerfMode.Restore();
                 }
                 catch
                 {
