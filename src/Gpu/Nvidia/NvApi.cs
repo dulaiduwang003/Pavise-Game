@@ -165,8 +165,6 @@ namespace PaviseApp
 
         public const uint ShaderCacheDefault = 16384u;
 
-        public const uint SettingFrlFpsBackground = 277041174u;
-
         public const uint SettingAnselAllow = 271965065u;
 
         public const uint SettingRebarFeature = 983226u;

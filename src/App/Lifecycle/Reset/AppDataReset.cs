@@ -123,11 +123,6 @@ namespace PaviseApp
                     hashSet2.Add(performanceAction.Key);
                 }
             }
-            PerformanceAction[] retired = PerformanceActionCatalog.Retired;
-            foreach (PerformanceAction performanceAction2 in retired)
-            {
-                hashSet2.Add(performanceAction2.Key);
-            }
             string[] retiredSettings = AutoCores.RetiredSettings;
             foreach (string item in retiredSettings)
             {

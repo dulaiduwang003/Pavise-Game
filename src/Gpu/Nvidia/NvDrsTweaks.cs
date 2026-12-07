@@ -97,14 +97,6 @@ namespace PaviseApp
             }
         }
 
-        internal static object SessionGate
-        {
-            get
-            {
-                return sync;
-            }
-        }
-
         private static void IsolateInvalidJournal(string executable)
         {
             // 隔离同一故障期间 保留最初失败及其恢复记录

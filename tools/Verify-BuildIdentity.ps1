@@ -71,8 +71,6 @@ foreach ($identityType in @(
     'SecurityProductSnapshot',
     'SecurityStartupProbe',
     'CpuMitigationPolicy',
-    'QuantumRuntime',
-    'QuantumLiveUpdate',
     'GpuInventoryDiscovery',
     'SelfUpdateManifest',
     'SelfUpdateDownload',

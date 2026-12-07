@@ -84,11 +84,6 @@ namespace PaviseApp
             messages.Add("netthrottle.disabled", new string[2] { "当前值 0xFFFFFFFF 表示已关闭网络节流，属于有效配置，保留现状，无需修复", "Current value 0xFFFFFFFF disables network throttling; this is valid and will be preserved, with no repair needed" });
             messages.Add("netthrottle.invalid", new string[2] { "配置值无效", "Invalid setting" });
             messages.Add("netthrottle.absent", new string[2] { "当前未设置该值，即为系统默认，无需校正", "The value is not set, which is the system default; no correction needed" });
-            messages.Add("quantum.absent", new string[2] { "当前未设置该值，即为系统默认，无需校正", "The value is not set, which is the system default; no correction needed" });
-            messages.Add("quantum.short", new string[2] { "短时间片", "short slice" });
-            messages.Add("quantum.long", new string[2] { "长时间片", "long slice" });
-            messages.Add("quantum.variable", new string[2] { "可变", "variable" });
-            messages.Add("quantum.fixed", new string[2] { "定长", "fixed" });
             messages.Add("fth.off", new string[2] { "本机容错堆功能已关闭，系统不会给任何程序挂堆垫片。", "The fault tolerant heap is disabled on this machine, so the system will not attach a heap shim to any program." });
             messages.Add("fth.clean", new string[2] { "未发现被挂堆垫片的程序，无需处理。", "No program was found carrying a heap shim; no action required." });
             messages.Add("fth.cleared", new string[2] { "已由 Pavise 解除，垫片文件保留在原处未删除，可随时还原。", "Already removed by Pavise. The shim file is left in place and untouched, so this can be reverted at any time." });
@@ -245,7 +240,6 @@ namespace PaviseApp
             messages.Add("log.presenceqos.1", new string[2] { "无输入降级已关闭", "No-input throttling disabled" });
             messages.Add("log.presenceqos.2", new string[2] { "无输入降级开关写入或回读失败 本轮未启用", "No-input throttling switch write or read-back failed, not enabled this round" });
             messages.Add("log.presenceqos.3", new string[2] { "无输入降级开关已还原", "No-input throttling switch restored" });
-            messages.Add("log.quantumtweak.7", new string[2] { "时间片校正 已还原为改动前的值", "Time slice correction: restored to the pre-change value" });
             messages.Add("log.reversiblereg.1", new string[2] { " 原值类型异常 ", " original value has unexpected type " });
             messages.Add("log.reversiblereg.2", new string[2] { " 跳过此项调整", " skipping this adjustment" });
             messages.Add("log.reversiblereg.3", new string[2] { "无法持久化 ", "Could not persist " });

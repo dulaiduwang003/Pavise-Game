@@ -26,9 +26,6 @@ namespace PaviseApp
 
         internal static bool ApplyEnvironment(string id, bool on)
         {
-            // 已下线的只走关闭和恢复
-            if (on && PerformanceActionCatalog.IsRetired(id)) return false;
-            if (id == PerformanceActionCatalog.Quantum) QuantumLiveUpdate.Begin();
             if (EnvironmentWorkClosing) return false;
 
             var result = new EnvironmentChangeResult();
@@ -59,19 +56,12 @@ namespace PaviseApp
                     ApplyEnvironmentTarget(id, target, result);
                 }
             }
-            else if (id == PerformanceActionCatalog.Quantum)
-            {
-                if (EnvironmentWorkClosing) return false;
-                RestoreQuantumEnvironment(id, result);
-            }
             else if (!RestoreEnvironmentTargets(id, result))
             {
                 return false;
             }
 
             string state = result.ResolveState(id, on);
-            if (result.Succeeded && id == PerformanceActionCatalog.Quantum)
-                state = QuantumLiveUpdate.Complete(on, state);
             SetState(id, state);
 
             PerformanceAction action = PerformanceActionCatalog.Find(id);
@@ -110,27 +100,6 @@ namespace PaviseApp
 
             try
             {
-                if (id == PerformanceActionCatalog.Quantum && QuantumRecovery.HasLegacyRecords)
-                {
-                    if (!SaveEnvironmentBoot(bootKey ?? id))
-                    {
-                        ActionFailureStore.CancelApply(id, target);
-                        result.Succeeded = false;
-                        return;
-                    }
-                    var legacy = new PerformanceActionStore.Receipt { Id = id, Target = "legacy-quantum" };
-                    bool restored = RestoreWithBudget(legacy, 3, QuantumRecovery.RestoreAll);
-                    result.Changed |= QuantumRecovery.LastWrote;
-                    if (!restored)
-                    {
-                        ActionFailureStore.CancelApply(id, target);
-                        Logger.Info(id + " | " + QuantumRecovery.LastFailure);
-                        result.Succeeded = false;
-                        result.RecoveryFailed = true;
-                        return;
-                    }
-                }
-
                 string current = PerformanceActionBackend.Read(id, target);
                 string desired = PerformanceActionBackend.WantedRegistry(id, target, current);
                 if (desired != current)
@@ -196,28 +165,6 @@ namespace PaviseApp
                 result.RecoveryFailed = true;
             }
             result.Succeeded = false;
-        }
-
-        private static void RestoreQuantumEnvironment(string id, EnvironmentChangeResult result)
-        {
-            try
-            {
-                if (!QuantumRecovery.HasRecords()) return;
-                string boot = Boot();
-                if (!BootSessionIdentity.Valid(boot) || !Settings.SaveStrDurable(id + "Boot", boot))
-                {
-                    result.Succeeded = false;
-                    return;
-                }
-                result.Changed = true;
-                var receipt = new PerformanceActionStore.Receipt { Id = id, Target = "legacy-quantum" };
-                if (!RestoreWithBudget(receipt, 3, QuantumRecovery.RestoreAll)) result.Succeeded = false;
-            }
-            catch (Exception error)
-            {
-                result.Succeeded = false;
-                Logger.Info(id + " | " + error.Message);
-            }
         }
 
         private static bool RestoreEnvironmentTargets(string id, EnvironmentChangeResult result)

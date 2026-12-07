@@ -46,7 +46,7 @@ namespace PaviseApp
                 AppendProfiles(stringBuilder, mode);
             }
             stringBuilder.AppendLine(T("功能条目：") + count.ToString(CultureInfo.InvariantCulture));
-            stringBuilder.AppendLine(T("已下线不可开启：通用/手动LOL脱壳、文件过滤/计时修复/音效减负、Defender、全局ETW、网络旁路/统一限速、后台全冻结/工作集修剪、旧极限档、AMD Anti-Lag、桌面合成调度、游戏高性能显卡预选、游戏内存优先级、独立反作弊引擎/强度/弱核绑定、独立游戏线程提优开关、计时器恒定节拍、前台时间片档位、NTFS最后访问时间/游戏盘短文件名/NTFS缓存池、实验室音频低缓冲、CPU空闲策略的禁止空闲档（实测或公开测试无可测收益）；缓存预热、限制Windows应用后台任务、Windows可变刷新率、窗口化游戏优化已整项删除，旧记录直接丢弃；其余3.x已下线功能的旧记录按归属恢复，1.x/2.x遗留及旧微软后台Job写入不再恢复；反作弊回执按原记录恢复。"));
+            stringBuilder.AppendLine(T("已下线不可开启：通用/手动LOL脱壳、文件过滤/计时修复/音效减负、全局ETW、网络旁路/统一限速、后台全冻结/工作集修剪、旧极限档、AMD Anti-Lag、桌面合成调度、游戏高性能显卡预选、游戏内存优先级、独立反作弊引擎/强度/弱核绑定、独立游戏线程提优开关、计时器恒定节拍、NTFS缓存池、实验室音频低缓冲、CPU空闲策略的禁止空闲档（实测或公开测试无可测收益）；缓存预热、限制Windows应用后台任务、Windows可变刷新率、窗口化游戏优化已整项删除，旧记录直接丢弃；其余3.x已下线功能的旧记录按归属恢复，1.x/2.x遗留及旧微软后台Job写入不再恢复；反作弊回执按原记录恢复。"));
             return stringBuilder.ToString();
         }
 
@@ -99,7 +99,6 @@ namespace PaviseApp
                 case "AuditGpuIrqRestore": return T("手动恢复");
                 case "AuditMsi": case "AuditMemoryCompression": case "AuditNetworkThrottle":
                 case "AuditLinkMetric": case "AuditFth": return T("手动修复/恢复");
-                case "AuditQuantum": return T("有恢复记录时手动恢复");
                 case "AuditFixAll": return T("手动执行当前可修复项");
                 case "SettingsAppearance": return T("外观选项");
                 default: return T("开关");
@@ -227,7 +226,6 @@ namespace PaviseApp
                 F("AuditNetworkThrottle", T("体检·网络限流值修复"), T("异常NetworkThrottlingIndex修复到10；1–70和0xFFFFFFFF均有效，后者关闭网络节流，保留不改"), T("不因非默认而修复；旧版修复记录仍可恢复；联网异常应撤回")),
                 F("AuditLinkMetric", T("体检·有线优先修复"), T("有可靠有线网关却默认走Wi-Fi时调整有线metric；撤销回自动metric"), T("路由选择异常且无歧义；不承诺保留任意原手动metric")),
                 F("AuditFth", T("体检·容错堆FTH修复"), T("对命中程序登记FTH排除、移除已挂载兼容补丁引用并保留文件，可恢复"), T("FTH补丁确实介入；可能影响容错，不是全局关闭所有兼容机制")),
-                F("AuditQuantum", T("体检·前台时间片检查"), T("显示当前时间片线索；有Pavise留下的时间片记录时可一键恢复"), T("前台时间片档位已下线；其他工具改的值只提示，不代改")),
                 F("AuditFixAll", T("体检·一键修复"), T("依次执行当前符合条件的体检修复，保留MSI/FTH等确认流程"), T("确诊后手动执行，非开启全部优化")),
                 F("AuditPlatform", T("体检·平台能力检测"), T("检查显卡清单、NVIDIA接口、CPU Sets分区、EcoQoS、Windows版本、3D V-Cache驱动与Windows游戏模式"), T("能力不等于可由Pavise开关")),
                 F("AuditCpu", T("体检·CPU/后台负载检测"), T("检查CPU拓扑、整机占用、近7天降频事件、后台占用前三和灯效常驻软件"), T("定位调度/功耗/后台争用线索")),

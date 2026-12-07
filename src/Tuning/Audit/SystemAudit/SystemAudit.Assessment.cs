@@ -41,16 +41,6 @@ namespace PaviseApp
                 Evidence = "机制明确",
                 Warn = false
             });
-            QuantumAudit.Finding finding = QuantumAudit.Inspect();
-            report.Persistent.Add(new AuditRow
-            {
-                Name = Lang.T("t.systemaudit.144"),
-                Value = finding.Value,
-                Note = finding.Note,
-                Evidence = "机制明确",
-                Warn = finding.Warn,
-                FixKey = (finding.CanRestore ? "quantum" : null)
-            });
             bool networkNeedsRepair = false;
             string message = "";
             try

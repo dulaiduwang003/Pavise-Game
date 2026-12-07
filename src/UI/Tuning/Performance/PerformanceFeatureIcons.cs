@@ -42,16 +42,11 @@ namespace PaviseApp
             Escalate,
             Idle,
             Trim,
-            ShortNames,
-            BackgroundFps,
-            Visual,
             GpuEconomy,
             Recording,
             TimerTick,
             GlobalTimer,
             CpuMitigations,
-            LastAccess,
-            Quantum,
             Audio,
             Environment,
             NtfsMemory,
@@ -64,8 +59,6 @@ namespace PaviseApp
             Personalization,
             Compatibility,
             Archives,
-            LegacyDefender,
-            LegacySession,
             Games,
             Whitelist,
             AntiCheat,
@@ -179,15 +172,10 @@ namespace PaviseApp
             Add(dictionary, Kind.Escalate, "GmAggressive", "GmAdaptiveEscalateV1");
             Add(dictionary, Kind.Idle, "GmIdlePolicyV1");
             Add(dictionary, Kind.Trim, "GmWsTrimV1");
-            Add(dictionary, Kind.ShortNames, "AutoNtfsShortNamesV1");
-            Add(dictionary, Kind.BackgroundFps, "AutoBackgroundFpsV1");
-            Add(dictionary, Kind.Visual, "MatchVisualEffectsV1");
             Add(dictionary, Kind.Recording, "GameDvrOff");
             Add(dictionary, Kind.TimerTick, "AutoTimerTick");
             Add(dictionary, Kind.GlobalTimer, "AutoGlobalTimer");
             Add(dictionary, Kind.CpuMitigations, "EnvCpuMitigationsV1");
-            Add(dictionary, Kind.LastAccess, "EnvNtfsLastAccessV1");
-            Add(dictionary, Kind.Quantum, "EnvQuantumProfileV1");
             Add(dictionary, Kind.Audio, "EnvAudioIdleV1", PerformanceActionCatalog.MultimediaProfile);
             Add(dictionary, Kind.Environment, "EnvPerformanceBundleV1");
             Add(dictionary, Kind.NtfsMemory, "EnvPrivacyNtfsMemoryV1");
@@ -200,8 +188,6 @@ namespace PaviseApp
             Add(dictionary, Kind.Personalization, "EnvPrivacyPersonalizedV1");
             Add(dictionary, Kind.Compatibility, "EnvPrivacyCompatibilityV1");
             Add(dictionary, Kind.Archives, "EnvPrivacyArchivesV1");
-            Add(dictionary, Kind.LegacyDefender, "AutoDefenderResourcesV1");
-            Add(dictionary, Kind.LegacySession, "AutoDefenderSessionV1");
             Add(dictionary, Kind.Games, "GameSettings");
             Add(dictionary, Kind.Whitelist, "WhitelistSettings");
             Add(dictionary, Kind.AntiCheat, "AntiCheatSettings");
@@ -228,7 +214,6 @@ namespace PaviseApp
         private static Dictionary<string, string> BuildAliases()
         {
             Dictionary<string, string> dictionary = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            dictionary.Add("VisualEffects", "MatchVisualEffectsV1");
             dictionary.Add("ThreadBoost", "GmThreadBoostStrategyV1");
             dictionary.Add("CoreScheduling", "GmAutoCoresV2");
             dictionary.Add("TimerTick", "AutoTimerTick");
@@ -448,23 +433,6 @@ namespace PaviseApp
                 Memory(g, p, 3f, 6f, 26f, 14f);
                 Line(g, p, 11f, 26f, 23f, 26f);
                 break;
-            case Kind.ShortNames:
-                File(g, p, 6f, 3f, 20f, 26f);
-                Digit(g, p, 8f, 13f, true);
-                g.FillEllipse(fill, 15f, 21f, 1.8f, 1.8f);
-                Digit(g, p, 19f, 13f, false);
-                break;
-            case Kind.BackgroundFps:
-                Window(g, d, 3f, 4f, 21f, 16f);
-                Monitor(g, p, 8f, 10f, 21f, 15f);
-                Line(g, p, 13f, 19f, 25f, 19f);
-                Line(g, p, 16f, 16f, 16f, 22f);
-                break;
-            case Kind.Visual:
-                Monitor(g, p, 3f, 9f, 25f, 17f);
-                Spark(g, p, 23f, 8f, 6f);
-                Spark(g, d, 11f, 15f, 3f);
-                break;
             case Kind.GpuEconomy:
                 Gpu(g, p, 3f, 5f, 24f, 16f);
                 Leaf(g, p, 20f, 20f, 9f);
@@ -490,16 +458,6 @@ namespace PaviseApp
                 Chip(g, p, 3f, 6f, 17f, 19f);
                 Shield(g, p, 17f, 14f, 12f, 15f);
                 Line(g, d, 23f, 18f, 23f, 23f);
-                break;
-            case Kind.LastAccess:
-                File(g, p, 5f, 3f, 18f, 25f);
-                Clock(g, p, 23f, 22f, 7f);
-                Line(g, d, 9f, 10f, 14f, 10f);
-                break;
-            case Kind.Quantum:
-                Window(g, d, 3f, 4f, 17f, 15f);
-                Window(g, p, 8f, 9f, 19f, 16f);
-                Clock(g, p, 24f, 24f, 6f);
                 break;
             case Kind.Audio:
                 Poly(g, p, 4f, 13f, 9f, 13f, 16f, 7f, 16f, 25f, 9f, 20f, 4f, 20f, 4f, 13f);
@@ -571,14 +529,6 @@ namespace PaviseApp
                 g.DrawRectangle(p, 14, 24, 6, 3);
                 break;
             }
-            case Kind.LegacyDefender:
-                Poly(g, p, 3f, 9f, 13f, 9f, 16f, 12f, 29f, 12f, 29f, 27f, 3f, 27f, 3f, 9f);
-                Shield(g, p, 10f, 3f, 12f, 16f);
-                break;
-            case Kind.LegacySession:
-                Shield(g, p, 4f, 3f, 22f, 27f);
-                Clock(g, p, 23f, 23f, 7f);
-                break;
             case Kind.Games:
                 Cut(g, p, 4f, 8f, 24f, 17f, 5f);
                 Line(g, p, 9f, 16f, 15f, 16f);
@@ -823,29 +773,10 @@ namespace PaviseApp
             Line(g, p, x + radius * 0.75f, y - radius * 0.75f, x + radius, y - radius);
         }
 
-        private static void Clock(Graphics g, Pen p, float x, float y, float radius)
-        {
-            g.DrawEllipse(p, x - radius, y - radius, radius * 2f, radius * 2f);
-            Line(g, p, x, y - radius * 0.55f, x, y);
-            Line(g, p, x, y, x + radius * 0.45f, y + radius * 0.25f);
-        }
-
         private static void Leaf(Graphics g, Pen p, float x, float y, float size)
         {
             Poly(g, p, x - size * 0.5f, y + size * 0.5f, x - size * 0.4f, y - size * 0.25f, x + size * 0.2f, y - size * 0.5f, x + size, y - size * 0.5f, x + size * 0.7f, y + size * 0.2f, x + size * 0.1f, y + size * 0.5f, x - size * 0.5f, y + size * 0.5f);
             Line(g, p, x - size * 0.5f, y + size * 0.5f, x + size * 0.55f, y - size * 0.12f);
-        }
-
-        private static void Digit(Graphics g, Pen p, float x, float y, bool eight)
-        {
-            Line(g, p, x, y, x + 5f, y);
-            Line(g, p, x, y + 5f, x + 5f, y + 5f);
-            Line(g, p, x, y + 10f, x + 5f, y + 10f);
-            Line(g, p, x + 5f, y, x + 5f, y + 10f);
-            if (eight)
-            {
-                Line(g, p, x, y, x, y + 10f);
-            }
         }
 
         private static void DashRectangle(Graphics g, Pen p, float x, float y, float w, float h)

@@ -170,12 +170,6 @@ namespace PaviseApp
             }
         }
 
-        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
-        public static extern bool SystemParametersInfoGet(uint action, uint param, ref int value, uint winIni);
-
-        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
-        public static extern bool SystemParametersInfoSet(uint action, uint param, IntPtr value, uint winIni);
-
         public static void RoundCorners(IntPtr hwnd)
         {
             try

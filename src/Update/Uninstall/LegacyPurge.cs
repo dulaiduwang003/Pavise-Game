@@ -272,7 +272,6 @@ namespace PaviseApp
             }, list);
             StepIf(Lang.T("set.apppref"), () => AppGpuPreferences.HasResidue, () => AppGpuPreferences.RestoreAll() || AppGpuPreferences.AbandonUnprovableForReset(), list);
             Step(Lang.T("t.legacypurge.10"), NetTweak.Restore, list);
-            Step(Lang.T("t.legacypurge.11"), QuantumTweak.Restore, list);
             Step("VBS", VbsTweak.Restore, list);
             StepIf(Lang.T("gm.laptopperf"), () => LaptopPerfMode.HasResidue, LaptopPerfMode.Restore, list);
             StepIf(Lang.T("t.linkmetric.name"), () => LinkMetricTweak.RepairedByPavise, LinkMetricTweak.Restore, list);

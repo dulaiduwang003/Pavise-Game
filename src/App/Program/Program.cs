@@ -19,18 +19,6 @@ namespace PaviseApp
 
         internal const int OsBuildBest = 26100;
 
-        private static readonly object mainInstanceBootstrapWitness = new object();
-
-        private static MainInstanceBootstrapLease mainInstanceBootstrap;
-
-        internal static MainInstanceBootstrapLease CurrentMainInstanceBootstrap
-        {
-            get
-            {
-                return Volatile.Read(ref mainInstanceBootstrap);
-            }
-        }
-
         [STAThread]
         private static void Main(string[] args)
         {

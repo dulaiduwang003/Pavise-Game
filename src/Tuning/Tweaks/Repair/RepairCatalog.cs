@@ -5,10 +5,9 @@ namespace PaviseApp
 {
     internal static class RepairCatalog
     {
-        private static readonly RepairTweak[] Items = new RepairTweak[4]
+        private static readonly RepairTweak[] Items = new RepairTweak[3]
         {
             new RepairTweak("net", () => NetTweak.NeedsRepair(), () => NetTweak.Repair(), () => NetTweak.Restore(), () => NetTweak.Describe(), () => NetTweak.RepairedByPavise),
-            new RepairTweak("quantum", () => QuantumTweak.NeedsRepair(), () => QuantumTweak.Repair(), () => QuantumTweak.Restore(), () => QuantumTweak.Describe(), () => QuantumTweak.RepairedByPavise),
             new RepairTweak("linkmetric", () => LinkMetricTweak.NeedsRepair(), () => LinkMetricTweak.Repair(), () => LinkMetricTweak.Restore(), () => LinkMetricTweak.Describe(), () => LinkMetricTweak.RepairedByPavise),
             new RepairTweak("fth", () => FthTweak.NeedsRepair(), () => FthTweak.Repair(), () => FthTweak.Restore(), () => FthTweak.Describe(), () => FthTweak.RepairedByPavise)
         };

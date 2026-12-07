@@ -153,7 +153,6 @@ namespace PaviseApp
             messages.Add("t.legacypurge.6", new string[2] { "无输入降级", "No-input throttling" });
             messages.Add("t.legacypurge.7", new string[2] { "电源滑块", "Power slider" });
             messages.Add("t.legacypurge.10", new string[2] { "网络优化", "Network optimization" });
-            messages.Add("t.legacypurge.11", new string[2] { "时间片校正", "Time-slice correction" });
             messages.Add("t.legacypurge.14", new string[2] { "辅助功能拦截", "Accessibility interception" });
             messages.Add("t.legacypurge.16", new string[2] { "旧键鼠队列设置恢复", "Legacy keyboard/mouse queue recovery" });
             messages.Add("t.legacypurge.21", new string[2] { "MSI 修复", "MSI fix" });

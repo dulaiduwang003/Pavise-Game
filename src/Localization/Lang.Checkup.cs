@@ -324,7 +324,6 @@ namespace PaviseApp
             messages.Add("t.systemaudit.138", new string[2] { "已关闭，无需处理。", "Disabled; no action required." });
             messages.Add("t.systemaudit.139", new string[2] { "当前电源计划", "Current power plan" });
             messages.Add("t.systemaudit.140", new string[2] { "启用电源计划后，对局自动切至高性能/卓越性能，退场还原。", "With power-plan control enabled, matches switch to High/Ultimate Performance and restore afterwards." });
-            messages.Add("t.systemaudit.144", new string[2] { "前台时间片", "Foreground time slice" });
             messages.Add("t.systemaudit.148", new string[2] { "网络限流值", "Network throttling index" });
             messages.Add("t.systemaudit.149", new string[2] { "NetworkThrottlingIndex 超出有效配置范围。", "NetworkThrottlingIndex is outside the valid settings." });
             messages.Add("t.systemaudit.150", new string[2] { "保留现有网络节流配置，无需修复。", "Preserve the existing network throttling setting; no repair required." });

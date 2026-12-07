@@ -327,9 +327,6 @@ namespace PaviseApp
             case "GmPauseUpdate":
                 card.Summary = AutoText("对局期间暂缓更新，退局恢复", "Pause updates during matches, restore on exit");
                 break;
-            case "AutoBackgroundFpsV1":
-                card.Summary = AutoText("限制合格后台渲染，不限制游戏前台", "Cap eligible background rendering, leave foreground uncapped");
-                break;
             case "NvMaxPerf":
                 card.Summary = AutoText("可在启动前预设电源偏好，退局恢复", "May preset power preferences before launch; restore after matches");
                 break;

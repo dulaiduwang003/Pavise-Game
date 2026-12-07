@@ -276,7 +276,6 @@ namespace PaviseApp
             InvalidatePowerPlanSession();
             Laboratory.Sync();
             RevokeCriticalThreadIntent("Stop");
-            SyncPerformanceAutomation();
             InvalidateStandbyCleanerWork();
             kick.Set();
             if (Monitor.IsEntered(sync) || !Monitor.TryEnter(sync, 8000))
@@ -345,10 +344,6 @@ namespace PaviseApp
                 allWorkersStopped = false;
             }
             if (!allWorkersStopped)
-            {
-                return false;
-            }
-            if (!performanceActions.Close(8000))
             {
                 return false;
             }
@@ -499,7 +494,7 @@ namespace PaviseApp
                     }
                     PrivacyControl.TryRestoreRetired(() => !active && !stopping && !panicReq);
                     var laboratoryReads = new LaboratorySelection.ReadScope();
-                    SyncPerformanceAutomation(laboratoryReads);
+                    Laboratory.Sync(laboratoryReads);
                     ExeLaunchSettings.Sync(false, -1L);
                     SyncGameNvDelivery();
                     MaybeRecoverHistoricalCriticalThreads();
@@ -671,7 +666,7 @@ namespace PaviseApp
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
-                SyncPerformanceAutomation(laboratoryReads);
+                Laboratory.Sync(laboratoryReads);
                 ApplyStandbyCleanerPolicy();
                 RefreshAutoCoreMode();
                 if (EffSuppress && !smartSceneSwitchedOut)

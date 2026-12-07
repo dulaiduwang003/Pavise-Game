@@ -24,7 +24,6 @@ namespace PaviseApp
             case "GmPauseServices":
             case "AutoLaptopPerformanceV1":
             case "AutoBackgroundCoreLayoutV1":
-            case "MatchVisualEffectsV1":
             case "GmBoostMemoryV1":
             case "GmDwmBoost":
             // 计时器节拍实测和公开测试都没有可测收益 已下线 只按记录恢复启动配置

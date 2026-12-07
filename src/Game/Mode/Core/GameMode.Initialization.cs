@@ -130,11 +130,6 @@ namespace PaviseApp
             Settings.Remove("GmIdlePolicyV1");
             // 计时器节拍已下线 开关值不再有意义 启动配置的恢复只看 Pavise 自己的记录
             Settings.Remove("AutoTimerTick");
-            // 时间片 最后访问时间 短文件名已下线 只按恢复记录还原 开关值和时间片档位一并清掉
-            Settings.Remove(PerformanceActionCatalog.Quantum);
-            Settings.Remove("EnvQuantumSelectedProfileV1");
-            Settings.Remove(PerformanceActionCatalog.LastAccess);
-            Settings.Remove(PerformanceActionCatalog.ShortNames);
             Settings.Remove("AutoBackgroundCoreLayoutV1");
             Settings.Remove("AutoLaptopPerformanceV1");
             Settings.Remove("GmLaptopPerfV1");

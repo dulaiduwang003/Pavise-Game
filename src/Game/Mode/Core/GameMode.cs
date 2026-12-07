@@ -459,8 +459,6 @@ namespace PaviseApp
 
         private volatile bool shutdownWritersStopped;
 
-        private readonly PerformanceActionCoordinator performanceActions = new PerformanceActionCoordinator();
-
         private Dictionary<int, PlatformProcessOwner> platformMembers = new Dictionary<int, PlatformProcessOwner>();
 
         private int whiteEvalPlatformMask = -1;

@@ -311,33 +311,6 @@ namespace PaviseApp
             string msg = "PRESTAGE " + Lang.T("auto.log.prestage") + " | " + AutomationActionLabel(key) + " | " + AutomationStateLabel(state);
             Logger.Info(msg);
         }
-        private void SyncPerformanceAutomation(LaboratorySelection.ReadScope selectionReads = null)
-        {
-            Laboratory.Sync(selectionReads);
-            bool automationAllowed;
-            bool gameActive;
-            bool visualMatch;
-            lock (sync)
-            {
-                automationAllowed = enabled && !stopping && !panicReq && !ProfileStoreSaveFailed && !autoIgnoreLoadFailed && (libraryIgnoreTransaction == null || !libraryIgnoreTransaction.RecoveryPending);
-                gameActive = automationAllowed && active;
-                visualMatch = false; // 桌面视觉简化功能已退役 只恢复旧记录
-            }
-            performanceActions.Queue(automationAllowed, gameActive, visualMatch);
-        }
-        internal bool SetVisualEffectsReduction(bool value)
-        {
-            lock (sync)
-            {
-                if (value || stopping || !Settings.Save("MatchVisualEffectsV1", false))
-                {
-                    return false;
-                }
-            }
-            SyncPerformanceAutomation();
-            RequestPolicyApply("SetVisualEffectsReduction");
-            return true;
-        }
         internal static NvGamePlan AutomaticPreStagePlan(PolicySnapshot policy, bool onAc)
         {
             return NvGamePlan.ForAutomatic(policy.NvMaxPerf, policy.NvShaderCacheMax, onAc, policy.NvRebar, policy.NvLowLatency, policy.NvRebarLarge);

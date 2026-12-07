@@ -112,13 +112,6 @@ namespace PaviseApp
                 },
                 ConfirmKey = "audit.msi.confirm"
             });
-            // 前台时间片已下线 体检只负责把 Pavise 自己留下的时间片记录恢复回去
-            dictionary.Add("quantum", new AuditFix
-            {
-                CanFix = () => false,
-                CanRevert = () => QuantumAudit.HasRestorableRecord(),
-                RevertWithResult = QuantumTweak.Restore
-            });
             dictionary.Add("net", new AuditFix
             {
                 CanFix = () => NetTweak.NeedsRepair(),

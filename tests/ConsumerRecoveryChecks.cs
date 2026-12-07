@@ -16,29 +16,21 @@ namespace PaviseApp
         private static void Check(bool value, string message) { checks++; if (!value) throw new Exception(message); }
         private static PerformanceActionStore.Receipt Receipt(string target, string expected)
         { return new PerformanceActionStore.Receipt { Id = "fixture", Target = target, Original = "0", Expected = expected, Committed = true }; }
-        private static void QuantumCycle()
+        private static void AutomaticPhaseCycle()
         {
-            // 前台时间片已下线 不做前向应用 自动阶段不跟保存的档位走 和其他系统设置一样只按会话和动作区分
-            Settings.Save(PerformanceActionCatalog.Quantum, true);
-            Settings.SaveStr(QuantumProfiles.SettingKey, "38");
-            string quantum = PerformanceTuning.EnvironmentAutomaticCycle(PerformanceActionCatalog.Quantum);
-            Settings.SaveStr(QuantumProfiles.SettingKey, "37");
-            Check(quantum == PerformanceTuning.EnvironmentAutomaticCycle(PerformanceActionCatalog.Quantum)
-                && quantum == PerformanceTuning.RecoveryCycleSerial + "\n" + PerformanceActionCatalog.Quantum, "Retired quantum phase still follows the saved profile");
-            Settings.SaveStr(QuantumProfiles.SettingKey, "38");
             // 阶段账本按 A B A 切回 A 时不补回 A 的失败次数
             string a = PerformanceTuning.EnvironmentAutomaticCycle(PerformanceActionCatalog.CpuMitigations), b = a + "\nfixture-material-change";
             Check(a != b, "Fixture phases are not distinct");
             string reason;
-            ActionFailureStore.BeginAutomaticCycle("fixture-quantum", "target", a);
-            Check(ActionFailureStore.TryBeginApply("fixture-quantum", "target", out reason), "Quantum initial admission failed");
-            ActionFailureStore.Trip("fixture-quantum", "target", "fixture");
-            ActionFailureStore.CancelApply("fixture-quantum", "target");
-            ActionFailureStore.BeginAutomaticCycle("fixture-quantum", "target", b);
-            Check(ActionFailureStore.TryBeginApply("fixture-quantum", "target", out reason), "Material quantum profile change was blocked");
-            ActionFailureStore.CancelApply("fixture-quantum", "target");
-            ActionFailureStore.BeginAutomaticCycle("fixture-quantum", "target", a);
-            Check(!ActionFailureStore.TryBeginApply("fixture-quantum", "target", out reason), "Quantum A-B-A replenished failed A");
+            ActionFailureStore.BeginAutomaticCycle("fixture-phase", "target", a);
+            Check(ActionFailureStore.TryBeginApply("fixture-phase", "target", out reason), "Initial phase admission failed");
+            ActionFailureStore.Trip("fixture-phase", "target", "fixture");
+            ActionFailureStore.CancelApply("fixture-phase", "target");
+            ActionFailureStore.BeginAutomaticCycle("fixture-phase", "target", b);
+            Check(ActionFailureStore.TryBeginApply("fixture-phase", "target", out reason), "Material phase change was blocked");
+            ActionFailureStore.CancelApply("fixture-phase", "target");
+            ActionFailureStore.BeginAutomaticCycle("fixture-phase", "target", a);
+            Check(!ActionFailureStore.TryBeginApply("fixture-phase", "target", out reason), "Phase A-B-A replenished failed A");
         }
         private static void SharedBudget()
         {
@@ -310,46 +302,6 @@ namespace PaviseApp
                 Check(neutralCalls == 1 && platform.Opens == 16, "Neutral route repeated owner I/O");
             }
             finally { platformField.SetValue(null, original); }
-
-            var receipt = new PerformanceActionStore.Receipt { Id = "MatchVisualEffectsV1", Target = "fixture", Original = "0", Expected = "1", Committed = true };
-            string slot = PerformanceActionStore.Slot(receipt.Id, receipt.Target);
-            Settings.SaveStrDurable(slot, PerformanceActionStore.Pack(receipt));
-            var coordinator = new PerformanceActionCoordinator(); Type coordinatorType = typeof(PerformanceActionCoordinator);
-            var attempts = (IDictionary)coordinatorType.GetField("restoreAttempts", fields).GetValue(coordinator);
-            Type attemptType = coordinatorType.GetNestedType("Attempt", BindingFlags.NonPublic); object attempt = Activator.CreateInstance(attemptType, true);
-            long due = DateTime.UtcNow.AddMinutes(2).Ticks;
-            attemptType.GetField("Failures", fields).SetValue(attempt, 2); attemptType.GetField("Next", fields).SetValue(attempt, due);
-            attempts[PerformanceTuning.RecoveryCycleSerial + "\n" + slot + "\n0\n1"] = attempt;
-            try
-            {
-                lock (SystemConfigurationGate.Sync)
-                {
-                    coordinator.Queue(false, false);
-                    using (var trace = new RecoveryAttemptTrace())
-                    {
-                        Check(!coordinator.WaitForSessionRestore(0) && trace.Reported && trace.Next > DateTime.UtcNow.Ticks
-                            && trace.Next <= DateTime.UtcNow.AddSeconds(2).Ticks, "Async wait did not report its one-second deferred state");
-                    }
-                }
-                Check(coordinator.DrainForTest(3000), "Coordinator cooldown worker did not drain");
-                using (var trace = new RecoveryAttemptTrace())
-                    Check(!coordinator.WaitForSessionRestore(0) && trace.Reported && trace.Next == due, "Worker's actual restore deadline was not published to the waiting route");
-                int actual = 0;
-                for (int i = 0; i < 5; i++) PerformanceTuning.RestoreWithBudget(receipt, 5, () => { actual++; return false; });
-                attemptType.GetField("Next", fields).SetValue(attempt, 0L);
-                coordinatorType.GetField("nextCheck", fields).SetValue(coordinator, 0L);
-                coordinator.Queue(false, false); Check(coordinator.DrainForTest(3000), "Coordinator exhausted worker did not drain");
-                using (var trace = new RecoveryAttemptTrace())
-                {
-                    Check(!coordinator.WaitForSessionRestore(0) && trace.Reported && trace.Next == long.MaxValue && trace.PhaseObservers.Count > 0,
-                        "True shared exhaustion was reported as a new failure or endless wait");
-                    Check(actual == 5 && Settings.LoadStr(slot, "").Length > 0, "Reporter changed actual attempt count or discarded ownership");
-                    PerformanceTuning.BeginRecoveryCycle(117); bool reopened = false;
-                    foreach (Func<bool> observe in trace.PhaseObservers) reopened |= observe();
-                    Check(reopened, "Published exhausted state lost its real-session observer");
-                }
-            }
-            finally { Settings.SaveStrDurable(slot, ""); Check(coordinator.Close(1000), "Memory coordinator did not close after fixture receipt cleanup"); }
         }
         // 写入途中进程退出留下的执行意图 没有恢复记录时按恢复完成结清 之后照常重新应用 有记录时不越过记录
         private static void DanglingIntentWithoutReceipt()
@@ -447,7 +399,7 @@ namespace PaviseApp
         private static int Main()
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
-                SharedBudget(); QuantumCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
+                SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
                 UserRestoreBudget();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

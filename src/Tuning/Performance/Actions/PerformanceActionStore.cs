@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Threading;
 
@@ -22,10 +19,6 @@ namespace PaviseApp
             internal string Expected;
 
             internal bool Committed;
-
-            internal string VisualOwner;
-
-            internal bool VisualRestored;
         }
 
         internal const string ListKey = "PerformanceActionReceiptsV1";
@@ -69,90 +62,23 @@ namespace PaviseApp
 
         internal static string Pack(Receipt r)
         {
-            if (r.VisualRestored && string.IsNullOrEmpty(r.VisualOwner))
-            {
-                if (r.Id != "MatchVisualEffectsV1" || !r.Committed || r.Original != r.Expected || (r.Original != "0" && r.Original != "1"))
-                {
-                    throw new FormatException("Invalid legacy visual terminal receipt");
-                }
-                return "visual-legacy-terminal1|1|" + Encode(r.Id) + "|" + Encode(r.Target) + "|" + Encode(r.Original) + "|" + Encode(r.Expected);
-            }
-            if (!string.IsNullOrEmpty(r.VisualOwner) || r.VisualRestored)
-            {
-                ValidateVisualOwner(r);
-                return "visual2|" + (r.Committed ? "1" : "0") + "|" + Encode(r.Id) + "|" + Encode(r.Target) + "|" + Encode(r.Original) + "|" + Encode(r.Expected) + "|" + Encode(r.VisualOwner) + "|" + (r.VisualRestored ? "1" : "0");
-            }
             return (r.Committed ? "1" : "0") + "|" + Encode(r.Id) + "|" + Encode(r.Target) + "|" + Encode(r.Original) + "|" + Encode(r.Expected);
-        }
-
-        private static void ValidateVisualOwner(Receipt r)
-        {
-            if (r.Id != "MatchVisualEffectsV1" || (r.Original != "0" && r.Original != "1") || (r.Expected != "0" && r.Expected != "1") || (r.VisualRestored && (!r.Committed || r.Expected != r.Original)))
-            {
-                throw new FormatException("Invalid owned visual effect receipt");
-            }
-            string[] parts = (r.VisualOwner ?? "").Split(':');
-            long result;
-            Guid result2;
-            Guid result3;
-            if (parts.Length != 4 || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out result) || result <= 0 || result.ToString(CultureInfo.InvariantCulture) != parts[1] || !Guid.TryParseExact(parts[2], "N", out result2) || result2 == Guid.Empty || result2.ToString("N") != parts[2] || !Guid.TryParseExact(parts[3], "N", out result3) || result3 == Guid.Empty || result3.ToString("N") != parts[3] || new SecurityIdentifier(parts[0]).Value != parts[0])
-            {
-                throw new FormatException("Invalid owned visual effect receipt epoch");
-            }
         }
 
         internal static Receipt Unpack(string text)
         {
             string[] parts = (text ?? "").Split('|');
-            if (parts.Length == 6 && parts[0] == "visual-legacy-terminal1" && parts[1] == "1")
-            {
-                Receipt receipt = new Receipt();
-                receipt.Id = Decode(parts[2]);
-                receipt.Target = Decode(parts[3]);
-                receipt.Original = Decode(parts[4]);
-                receipt.Expected = Decode(parts[5]);
-                receipt.Committed = true;
-                receipt.VisualRestored = true;
-                Receipt receipt2 = receipt;
-                if (Pack(receipt2) != text)
-                {
-                    throw new FormatException("Noncanonical legacy visual terminal receipt");
-                }
-                return receipt2;
-            }
-            if (parts.Length == 8 && parts[0] == "visual2")
-            {
-                if ((parts[1] != "0" && parts[1] != "1") || (parts[7] != "0" && parts[7] != "1"))
-                {
-                    throw new FormatException("Invalid owned visual effect receipt state");
-                }
-                Receipt receipt3 = new Receipt();
-                receipt3.Committed = parts[1] == "1";
-                receipt3.Id = Decode(parts[2]);
-                receipt3.Target = Decode(parts[3]);
-                receipt3.Original = Decode(parts[4]);
-                receipt3.Expected = Decode(parts[5]);
-                receipt3.VisualOwner = Decode(parts[6]);
-                receipt3.VisualRestored = parts[7] == "1";
-                Receipt receipt4 = receipt3;
-                ValidateVisualOwner(receipt4);
-                if (Pack(receipt4) != text)
-                {
-                    throw new FormatException("Noncanonical owned visual effect receipt");
-                }
-                return receipt4;
-            }
             if (parts.Length != 5 || (parts[0] != "0" && parts[0] != "1"))
             {
                 throw new FormatException("Invalid performance receipt");
             }
-            Receipt receipt5 = new Receipt();
-            receipt5.Committed = parts[0] == "1";
-            receipt5.Id = Decode(parts[1]);
-            receipt5.Target = Decode(parts[2]);
-            receipt5.Original = Decode(parts[3]);
-            receipt5.Expected = Decode(parts[4]);
-            return receipt5;
+            Receipt receipt = new Receipt();
+            receipt.Committed = parts[0] == "1";
+            receipt.Id = Decode(parts[1]);
+            receipt.Target = Decode(parts[2]);
+            receipt.Original = Decode(parts[3]);
+            receipt.Expected = Decode(parts[4]);
+            return receipt;
         }
 
         private static string Read(string key)
@@ -174,47 +100,55 @@ namespace PaviseApp
             return false;
         }
 
+        private static List<string> Keys()
+        {
+            List<string> list2 = new List<string>();
+            HashSet<string> hashSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] readParts = Read("PerformanceActionReceiptsV1").Split(new char[1] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string item in readParts)
+            {
+                if (hashSet.Add(item))
+                {
+                    list2.Add(item);
+                }
+            }
+            string[] names;
+            if (!Settings.TryLoadStoredNames("PerformanceReceipt_", out names))
+            {
+                throw new InvalidOperationException("Unreadable performance receipt names");
+            }
+            string[] namesSnapshot = names;
+            foreach (string item2 in namesSnapshot)
+            {
+                if (hashSet.Add(item2))
+                {
+                    list2.Add(item2);
+                }
+            }
+            foreach (string item3 in list2)
+            {
+                bool receiptKey = item3.StartsWith("PerformanceReceipt_", StringComparison.OrdinalIgnoreCase) && item3.Length == "PerformanceReceipt_".Length + 64;
+                int processedCount = "PerformanceReceipt_".Length;
+                while (receiptKey && processedCount < item3.Length)
+                {
+                    receiptKey = (item3[processedCount] >= '0' && item3[processedCount] <= '9') || (item3[processedCount] >= 'a' && item3[processedCount] <= 'f') || (item3[processedCount] >= 'A' && item3[processedCount] <= 'F');
+                    processedCount++;
+                }
+                if (!receiptKey)
+                {
+                    throw new FormatException("Invalid performance receipt key: " + item3);
+                }
+            }
+            return list2;
+        }
+
         internal static List<Receipt> All()
         {
             lock (gate)
             {
                 List<Receipt> list = new List<Receipt>();
-                List<string> list2 = new List<string>();
-                HashSet<string> hashSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                string[] readParts = Read("PerformanceActionReceiptsV1").Split(new char[1] { ';' }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (string item in readParts)
+                foreach (string item3 in Keys())
                 {
-                    if (hashSet.Add(item))
-                    {
-                        list2.Add(item);
-                    }
-                }
-                string[] names;
-                if (!Settings.TryLoadStoredNames("PerformanceReceipt_", out names))
-                {
-                    throw new InvalidOperationException("Unreadable performance receipt names");
-                }
-                string[] namesSnapshot = names;
-                foreach (string item2 in namesSnapshot)
-                {
-                    if (hashSet.Add(item2))
-                    {
-                        list2.Add(item2);
-                    }
-                }
-                foreach (string item3 in list2)
-                {
-                    bool receiptKey = item3.StartsWith("PerformanceReceipt_", StringComparison.OrdinalIgnoreCase) && item3.Length == "PerformanceReceipt_".Length + 64;
-                    int processedCount = "PerformanceReceipt_".Length;
-                    while (receiptKey && processedCount < item3.Length)
-                    {
-                        receiptKey = (item3[processedCount] >= '0' && item3[processedCount] <= '9') || (item3[processedCount] >= 'a' && item3[processedCount] <= 'f') || (item3[processedCount] >= 'A' && item3[processedCount] <= 'F');
-                        processedCount++;
-                    }
-                    if (!receiptKey)
-                    {
-                        throw new FormatException("Invalid performance receipt key: " + item3);
-                    }
                     string readResult = Read(item3);
                     if (readResult.Length != 0)
                     {
@@ -231,7 +165,8 @@ namespace PaviseApp
         }
 
         // 这几项功能已经删掉 它们的恢复记录只丢弃 不改系统里的值
-        internal static readonly string[] RemovedIds = new string[6] { "AutoGameMitigationsV1", "AutoOpenGlThreadsV1", "EnvStorageIdleV1", "EnvStorageRuntimeV1", "EnvStorageD3ColdV1", "EnvPrivacyBackgroundGlobalV1" };
+        internal static readonly string[] RemovedIds = new string[13] { "AutoGameMitigationsV1", "AutoOpenGlThreadsV1", "EnvStorageIdleV1", "EnvStorageRuntimeV1", "EnvStorageD3ColdV1", "EnvPrivacyBackgroundGlobalV1",
+            "AutoNtfsShortNamesV1", "EnvNtfsLastAccessV1", "EnvQuantumProfileV1", "MatchVisualEffectsV1", "AutoBackgroundFpsV1", "AutoDefenderResourcesV1", "AutoDefenderSessionV1" };
 
         internal static bool IsRemoved(string id)
         {
@@ -255,22 +190,26 @@ namespace PaviseApp
         {
             lock (gate)
             {
-                List<Receipt> receipts;
+                bool clean = true;
                 try
                 {
-                    receipts = All();
+                    foreach (string key in Keys())
+                    {
+                        string text = Read(key);
+                        // 旧版视觉效果记录是另一种格式 解析不了 按原文直接清掉
+                        if (text.StartsWith("visual", StringComparison.Ordinal))
+                        {
+                            clean &= Clear(key, text);
+                        }
+                        else if (text.Length != 0 && IsRemoved(Unpack(text).Id))
+                        {
+                            clean &= Clear(key, text);
+                        }
+                    }
                 }
                 catch
                 {
                     return false;
-                }
-                bool clean = true;
-                foreach (Receipt receipt in receipts)
-                {
-                    if (IsRemoved(receipt.Id))
-                    {
-                        clean &= Discard(receipt);
-                    }
                 }
                 return clean;
             }
@@ -317,10 +256,6 @@ namespace PaviseApp
                 string key = Slot(id, target);
                 string readResult = Read(key);
                 Receipt receipt = ((readResult.Length == 0) ? null : Unpack(readResult));
-                if (receipt != null && (!string.IsNullOrEmpty(receipt.VisualOwner) || receipt.VisualRestored))
-                {
-                    return ChangeFailed("Owned visual receipts require the shared SPI capability path");
-                }
                 string originalValue = read();
                 if (receipt != null && (receipt.Id != id || !string.Equals(receipt.Target, target, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -392,10 +327,6 @@ namespace PaviseApp
 
         internal static bool Restore(Receipt r, Func<string> read, Func<string, bool> write, Func<string, bool> preparedMatch)
         {
-            if (!string.IsNullOrEmpty(r.VisualOwner) || r.VisualRestored)
-            {
-                return false;
-            }
             lock (gate)
             {
                 string readResult = Read(Slot(r.Id, r.Target));
@@ -413,180 +344,6 @@ namespace PaviseApp
                     return false;
                 }
                 return Clear(Slot(r.Id, r.Target), readResult);
-            }
-        }
-
-        internal static bool RestoreComponents(Receipt r, Func<string> read, Func<string, bool> write, Func<string, string> merge)
-        {
-            if (!string.IsNullOrEmpty(r.VisualOwner) || r.VisualRestored)
-            {
-                return false;
-            }
-            lock (gate)
-            {
-                string readResult = Read(Slot(r.Id, r.Target));
-                if (readResult.Length == 0)
-                {
-                    return true;
-                }
-                if (readResult != Pack(r))
-                {
-                    return false;
-                }
-                for (int i = 0; i < 3; i++)
-                {
-                    string readResult2 = read();
-                    string mergeResult = merge(readResult2);
-                    if (mergeResult == null)
-                    {
-                        return false;
-                    }
-                    if (read() == readResult2)
-                    {
-                        if (mergeResult != readResult2 && (!write(mergeResult) || read() != mergeResult))
-                        {
-                            return false;
-                        }
-                        return Clear(Slot(r.Id, r.Target), readResult);
-                    }
-                }
-                return false;
-            }
-        }
-
-        internal static bool RestoreVisualOwned(SpiOwnership.SpiOwnerAccess access, Receipt receipt, Func<string> read, Func<string, bool> write)
-        {
-            if (access == null || access.Operation != SpiOwnerOperation.Restore || receipt == null)
-            {
-                throw new InvalidOperationException("Visual restoration needs its original SPI owner capability");
-            }
-            access.Assert(access.Stamp, false);
-            if (receipt.VisualOwner != access.Stamp.ManualReceiptOwner)
-            {
-                return false;
-            }
-            lock (gate)
-            {
-                string key = Slot(receipt.Id, receipt.Target);
-                string readResult = Read(key);
-                if (readResult.Length == 0 || readResult != Pack(receipt) || receipt.Id != "MatchVisualEffectsV1")
-                {
-                    return false;
-                }
-                if (receipt.VisualRestored)
-                {
-                    return true;
-                }
-                string readResult2 = read();
-                if (readResult2 != receipt.Original)
-                {
-                    if (readResult2 != receipt.Expected)
-                    {
-                        return false;
-                    }
-                    access.Assert(access.Stamp, true);
-                    if (!write(receipt.Original) || read() != receipt.Original)
-                    {
-                        return false;
-                    }
-                }
-                Receipt receipt2 = new Receipt();
-                receipt2.Id = receipt.Id;
-                receipt2.Target = receipt.Target;
-                receipt2.Original = receipt.Original;
-                receipt2.Expected = receipt.Original;
-                receipt2.VisualOwner = receipt.VisualOwner;
-                receipt2.Committed = true;
-                receipt2.VisualRestored = true;
-                Receipt r = receipt2;
-                return Save(key, Pack(r));
-            }
-        }
-
-        internal static bool ClearVisualTerminalAfterClose(SpiOwnership.SpiOwnerAccess closedAccess)
-        {
-            if (closedAccess == null)
-            {
-                throw new ArgumentNullException("closedAccess");
-            }
-            closedAccess.AssertMetadata(closedAccess.Stamp, true);
-            string manualReceiptOwner = closedAccess.Stamp.ManualReceiptOwner;
-            IDictionary<string, string> dictionary = SpiManualClosureManifest.Read(closedAccess);
-            lock (gate)
-            {
-                List<Receipt> list = All();
-                foreach (Receipt item in list)
-                {
-                    string value;
-                    if (item.Id == "MatchVisualEffectsV1" && (item.VisualOwner != manualReceiptOwner || !item.VisualRestored || !dictionary.TryGetValue(Slot(item.Id, item.Target), out value) || SpiOwnerRecord.Digest(Encoding.UTF8.GetBytes(Pack(item))) != value))
-                    {
-                        return false;
-                    }
-                }
-                foreach (Receipt item2 in list)
-                {
-                    if (item2.Id == "MatchVisualEffectsV1" && !Clear(Slot(item2.Id, item2.Target), Pack(item2)))
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-        }
-
-        internal static string ExactVisualBytes(Receipt row)
-        {
-            lock (gate)
-            {
-                string readResult = Read(Slot(row.Id, row.Target));
-                if (row.Id != "MatchVisualEffectsV1" || readResult != Pack(row))
-                {
-                    throw new InvalidDataException("Visual receipt is not its exact canonical stored bytes");
-                }
-                return readResult;
-            }
-        }
-
-        internal static bool RestoreLegacyVisualBeforeInitialization(Receipt row)
-        {
-            SharedSpiLegacyMigration.RequireReceipt(row);
-            lock (gate)
-            {
-                if (!string.IsNullOrEmpty(row.VisualOwner) || Read(Slot(row.Id, row.Target)) != Pack(row))
-                {
-                    return false;
-                }
-                string readResult = PerformanceActionBackend.Read(row.Id, row.Target);
-                if (row.VisualRestored)
-                {
-                    return readResult == row.Original;
-                }
-                if (readResult != row.Original && (readResult != row.Expected || !PerformanceActionBackend.Write(row.Id, row.Target, row.Original) || PerformanceActionBackend.Read(row.Id, row.Target) != row.Original))
-                {
-                    return false;
-                }
-                SharedSpiLegacyMigration.RequireReceipt(row);
-                return Save(Slot(row.Id, row.Target), Pack(new Receipt
-                {
-                    Id = row.Id,
-                    Target = row.Target,
-                    Original = row.Original,
-                    Expected = row.Original,
-                    Committed = true,
-                    VisualRestored = true
-                }));
-            }
-        }
-
-        internal static bool ClearLegacyVisualTerminal(Receipt row)
-        {
-            lock (gate)
-            {
-                if (row == null || row.Id != "MatchVisualEffectsV1" || !string.IsNullOrEmpty(row.VisualOwner) || !row.VisualRestored)
-                {
-                    return false;
-                }
-                return Clear(Slot(row.Id, row.Target), Pack(row));
             }
         }
     }

@@ -37,7 +37,7 @@ namespace PaviseApp
             {
                 // 有意排除可变的诊断信息和提交标志
                 string key = recoverySessionSerial + "|" + RecoveryPart(receipt.Id) + RecoveryPart(receipt.Target)
-                    + RecoveryPart(receipt.Original) + RecoveryPart(receipt.Expected) + RecoveryPart(receipt.VisualOwner);
+                    + RecoveryPart(receipt.Original) + RecoveryPart(receipt.Expected);
                 UserRestoreScope user = UserRestoreScope.Current;
                 if (user != null) return RestoreForUser(user, key, receipt, restore);
                 int failures;
@@ -197,26 +197,25 @@ namespace PaviseApp
             {
                 value = Settings.LoadStr(id + "State", "");
             }
-            bool live = value == "live-applied" || value == "live-restored";
-            if (value != "configured" && value != "restored" && !live)
+            if (value != "configured" && value != "restored")
             {
                 return value;
             }
             switch (BootSessionIdentity.Compare(Settings.LoadStr(id + "Boot", ""), readBoot()))
             {
             case IrqRebootState.Rebooted:
-                return (value == "configured" || value == "live-applied") ? "ready" : "restored";
+                return value == "configured" ? "ready" : "restored";
             case IrqRebootState.Unknown:
                 return "unverified";
             default:
-                return live ? value : (value == "configured" ? "pending-reboot" : "restore-pending-reboot");
+                return value == "configured" ? "pending-reboot" : "restore-pending-reboot";
             }
         }
 
         internal static bool SetEnvironment(string id, bool on, Action completed)
         {
             PerformanceAction action = PerformanceActionCatalog.Find(id);
-            if (action == null || !action.Environment || (on && PerformanceActionCatalog.IsRetired(id)))
+            if (action == null || !action.Environment)
             {
                 return false;
             }
@@ -317,8 +316,6 @@ namespace PaviseApp
         private static string VerifiedEnvironmentState(string id, bool on)
         {
             string value = Settings.LoadStr(id + "State", "");
-            if (id == PerformanceActionCatalog.Quantum && (on ? value == "live-applied" : value == "live-restored"))
-                return value;
             if (!on)
             {
                 if (value != "restored")
@@ -544,19 +541,10 @@ namespace PaviseApp
             return RestoreAllFailures().Count == 0;
         }
 
-        internal static bool RestoreSession()
-        {
-            return RestoreWhere((PerformanceActionStore.Receipt r) => r.Id == "AutoDefenderSessionV1" || r.Id == "AutoBackgroundFpsV1" || r.Id == "MatchVisualEffectsV1");
-        }
-
         internal static string Label(string state)
         {
             switch (state)
             {
-            case "live-applied":
-                return PerformancePolicy.Text("已在线应用 · 无需重启电脑", "Applied online; no PC restart");
-            case "live-restored":
-                return PerformancePolicy.Text("已在线恢复 · 无需重启电脑", "Restored online; no PC restart");
             case "working":
                 return PerformancePolicy.Text("正在配置", "Configuring");
             case "restoring":
@@ -579,8 +567,6 @@ namespace PaviseApp
                 return PerformancePolicy.Text("已关闭", "Off");
             case "unsupported":
                 return PerformancePolicy.Text("无适用设备或接口", "No applicable target");
-            case "inactive":
-                return PerformancePolicy.Text("Defender 未运行 · 已跳过", "Defender off; skipped");
             case "failed":
                 return PerformancePolicy.Text("配置未完成 · 查看记录", "Configuration incomplete; see records");
             case "stopped":
