@@ -245,6 +245,14 @@ namespace PaviseApp
                     return false;
                 case 0:
                 {
+#if PAVISE_SELFTEST
+                    if (BoostNativeRestoreForTest != null && (action == "GamePriority" || action == "GameGpuPriority"))
+                    {
+                        bool testRestored = BoostNativeRestoreForTest(action, handle);
+                        if (testRestored) SetBoostActionRecovery(pid, action, false);
+                        return testRestored;
+                    }
+#endif
                     if (action == "GamePriority")
                     {
                         bool restored = CrashGuard.RestoreBoostPriority(handle, pid, creation);

@@ -10,6 +10,7 @@ namespace PaviseApp
 #if PAVISE_SELFTEST
         internal static Func<string, IntPtr, long?> BoostActionReadForTest;
         internal static Func<string, IntPtr, long, int> BoostActionWriteForTest;
+        internal static Func<string, IntPtr, bool> BoostNativeRestoreForTest;
         internal static Func<IntPtr, long, int> BoostActionIdentityForTest;
         internal static Func<IntPtr, string> BoostActionPathForTest;
 #endif
@@ -213,6 +214,13 @@ namespace PaviseApp
             }
         }
 
+        // 测试替换了原生恢复时 GPU 写入也用调用方给的替身
+#if PAVISE_SELFTEST
+        private static bool BoostNativeReplacedForTest { get { return BoostNativeRestoreForTest != null; } }
+#else
+        private const bool BoostNativeReplacedForTest = false;
+#endif
+
         private bool ApplyIsolatedBoostAction(IntPtr handle, int pid, BoostPass pass, string action, Func<long, bool> desired, Func<int> write)
         {
             GamePriorityWrite acceptedPriorityWrite = new GamePriorityWrite();
@@ -221,7 +229,7 @@ namespace PaviseApp
                 Func<int> requestedWrite = write;
                 write = () => WriteOwnedGamePriority(handle, pid, pass, requestedWrite, out acceptedPriorityWrite);
             }
-            else if (action == "GameGpuPriority")
+            else if (action == "GameGpuPriority" && !BoostNativeReplacedForTest)
             {
                 write = () => CrashGuard.ApplyBoostGpu(handle, pid, pass.RendererCreation) ? 0 : -1;
             }
