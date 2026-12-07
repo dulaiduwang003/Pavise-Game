@@ -4,6 +4,8 @@
 
 O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia recursos durante jogos. De acordo com as configurações escolhidas, ele pode reduzir a competição de aplicativos em segundo plano por CPU, disco e GPU, e restaurar as alterações temporárias ao final da partida.
 
+**Grupo 6 no QQ** · `1103525768` · [Todos os grupos QQ](https://pavise.club/en/about/)
+
 ## Antes de começar
 
 - Requisitos: Windows 10 versão 2004 (compilação 19041) ou superior, .NET Framework 4.7.2 ou superior e privilégios de administrador.
