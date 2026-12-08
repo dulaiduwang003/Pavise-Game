@@ -669,6 +669,50 @@ namespace PaviseApp
                 "Retired levels must be removed without losing other overrides");
         }
 
+        // 首次压制和第一次纠正后各有两轮 4 秒快速复查 程序之后还反复改回 就按 20 到 30 秒的常规节奏 不再每 4 秒重压
+        private static void DriftCorrectionCadence()
+        {
+            Type entryType = typeof(SuppressionCore).GetNestedType("Entry", BindingFlags.NonPublic);
+            MethodInfo schedule = typeof(SuppressionCore).GetMethod("ScheduleAfterApply", BindingFlags.Static | BindingFlags.NonPublic);
+            Check(entryType != null && schedule != null, "Suppression entry or scheduler not found");
+            object entry = Activator.CreateInstance(entryType, true);
+            Func<string, object> get = name => entryType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(entry);
+            Func<double> secondsAhead = () => (new DateTime((long)get("NextReconcileTicks"), DateTimeKind.Utc) - DateTime.UtcNow).TotalSeconds;
+            const int pid = 4242;
+            for (int apply = 1; apply <= 5; apply++)
+            {
+                schedule.Invoke(null, new object[] { entry, true, pid });
+                double ahead = secondsAhead();
+                int remaining = (int)get("FastReconcileRemaining");
+                if (apply <= SuppressionCore.MaxFastReconcileArms)
+                    Check(remaining == 2 && ahead > 3 && ahead <= 4.1, "Apply " + apply + " lost its fast follow-up: remaining=" + remaining + " ahead=" + ahead.ToString("F1"));
+                else
+                    Check(remaining == 0 && ahead >= 19.5 && ahead <= 31, "Repeated drift correction " + apply + " still re-armed fast checks: remaining=" + remaining + " ahead=" + ahead.ToString("F1"));
+            }
+            Check((int)get("FastReconcileArms") == SuppressionCore.MaxFastReconcileArms, "Fast check budget overflowed");
+        }
+
+        // 游戏优先级的轻量回读 每 3 秒最多一次 一分钟内纠正 3 次后不再提前核对 换进程重新计数
+        private static void GamePriorityWatch()
+        {
+            var watch = new PriorityWatch();
+            long now = DateTime.UtcNow.Ticks, second = TimeSpan.TicksPerSecond;
+            Check(watch.TryBegin(100, 7, now), "First priority read was not allowed");
+            Check(!watch.TryBegin(100, 7, now + 2 * second), "Priority was read again inside 3 seconds");
+            Check(watch.TryBegin(100, 7, now + 3 * second), "Priority read was not allowed after 3 seconds");
+            for (int i = 0; i < PriorityWatch.MaxCorrectionsPerMinute; i++) watch.RecordCorrection(now + 3 * second);
+            Check(!watch.TryBegin(100, 7, now + 6 * second), "A game that keeps resetting its priority was still re-audited early");
+            Check(watch.TryBegin(100, 7, now + 61 * second), "The correction budget did not recover after a minute");
+            watch.RecordCorrection(now + 61 * second); watch.RecordCorrection(now + 61 * second); watch.RecordCorrection(now + 61 * second);
+            Check(watch.TryBegin(200, 9, now + 62 * second), "A new game process inherited the old correction budget");
+            Check(watch.TryBegin(100, 8, now + 66 * second), "A reused PID with a new creation time inherited the old budget");
+            uint high = Native.HIGH_PRIORITY_CLASS, normal = 0x20, realtime = Native.REALTIME_PRIORITY_CLASS;
+            Check(PriorityWatch.NeedsAudit(high, normal, 7, 7), "A priority reset to Normal was not flagged");
+            Check(!PriorityWatch.NeedsAudit(high, high, 7, 7) && !PriorityWatch.NeedsAudit(high, realtime, 7, 7), "A satisfied priority was flagged");
+            Check(!PriorityWatch.NeedsAudit(high, normal, 8, 7), "A different process with the same PID was flagged");
+            Check(!PriorityWatch.NeedsAudit(high, 0, 7, 7), "An unreadable priority was flagged");
+        }
+
         private static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--priority-worker") return RunPriorityWorker();
@@ -683,7 +727,7 @@ namespace PaviseApp
                 Check(RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.ReceiptKey) && RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.LegacyReceiptKey),
                     "Retired CPU cap receipts must still be swept by reset and settings archival");
                 NativeOrdinaryValues(); NativeOrdinarySessionsAndRelease();
-                JournalPublishRetries(); OrdinaryOwnershipFailure(); OrdinaryIdleReapply();
+                JournalPublishRetries(); OrdinaryOwnershipFailure(); OrdinaryIdleReapply(); DriftCorrectionCadence(); GamePriorityWatch();
                 Console.WriteLine("PASS Background governance runtime: " + checks + " checks; native priority and timer on owned processes; isolated settings and profile storage"); return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }

@@ -36,6 +36,7 @@ namespace PaviseApp
             tools.AddRange(McpProtectionTools());
             tools.AddRange(McpSystemTools());
             tools.AddRange(McpCheckupTools());
+            tools.AddRange(McpBenchTools());
             return tools;
         }
 
@@ -67,6 +68,7 @@ namespace PaviseApp
             + "- If a request reports that a value was changed externally and ownership was released, request it again once; Pavise takes it over again.\n"
             + "- Results say when a restart is needed (for example system enhancements). Per-game settings usually apply from the next game session.\n"
             + "- Add only real games to the library; use list_running_processes to pick the process that actually renders, and remove anything you added only for testing.\n"
+            + "- To measure the effect of a change, run start_bench before and after it (it takes several minutes and the user must not touch the PC meanwhile).\n"
             + "Start with get_tuning_context: it returns this PC's hardware, every feature with its key and purpose, and the current global and per-game settings.";
 
         internal bool StartMcp()

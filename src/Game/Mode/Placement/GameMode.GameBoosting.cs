@@ -202,7 +202,12 @@ namespace PaviseApp
                 bool known;
                 bool needTweak;
                 bool needPlacement;
-                if (boostPass.RendererPid <= 0 || pid != boostPass.RendererPid || !ComputeAuditDue(pid, boostPass, out known, out needTweak, out needPlacement))
+                if (boostPass.RendererPid <= 0 || pid != boostPass.RendererPid)
+                {
+                    return;
+                }
+                // 两次完整核对之间每 3 秒只读一次优先级类 被游戏或反作弊改回才提前做完整核对
+                if (!ComputeAuditDue(pid, boostPass, out known, out needTweak, out needPlacement) && !PriorityDrifted(pid, boostPass))
                 {
                     return;
                 }
@@ -253,6 +258,37 @@ namespace PaviseApp
                 if (realtimeAudit) lock (sync) realtimePriorityOwner = boostPass;
             }
         }
+        // 只读不写 句柄只要查询权限 进程身份对不上 读不到或游戏已是目标档位都不触发
+        private bool PriorityDrifted(int pid, BoostPass pass)
+        {
+            if (!pass.CpuBoost || pass.WriteDenied || pass.RendererCreation <= 0) return false;
+            long now = DateTime.UtcNow.Ticks;
+            lock (sync)
+            {
+                if (!boostStateVerified.Contains(pid) || !priorityWatch.TryBegin(pid, pass.RendererCreation, now)) return false;
+            }
+            IntPtr handle = Native.OpenProcess(0x1000, false, pid);
+            if (handle == IntPtr.Zero) return false;
+            uint observed;
+            long creation;
+            try
+            {
+                observed = Native.GetPriorityClass(handle);
+                if (!Native.TryGetProcessCreation(handle, out creation)) return false;
+            }
+            finally { Native.CloseHandle(handle); }
+            if (!PriorityWatch.NeedsAudit(pass.PriorityTarget, observed, creation, pass.RendererCreation)) return false;
+            lock (sync)
+            {
+                priorityWatch.RecordCorrection(now);
+                gameBoostNextAudit.Remove(pid);
+            }
+            Logger.RepeatedInfo("game-priority-drift", Logger.Format("游戏提优 {0} 进程编号 {1} 优先级被改为 0x{2:X}，提前重新核对", "Game boost {0} pid {1}: priority changed to 0x{2:X}; re-auditing early", pass.RendererName, pid, observed));
+            return true;
+        }
+
+        private readonly PriorityWatch priorityWatch = new PriorityWatch();
+
         private BoostPass PrepareBoostPass()
         {
             BoostPass boostPass = new BoostPass();
@@ -756,5 +792,39 @@ namespace PaviseApp
             return Math.Max(0.0, Math.Min(100.0, cpuPercent));
         }
 
+    }
+    // 游戏优先级的轻量回读节奏 每 3 秒最多读一次 一分钟内被改回 3 次以上就不再提前核对
+    // 说明游戏或反作弊在主动设优先级 再抢只会来回拉锯 退回原来 20 到 30 秒一次的完整核对
+    internal sealed class PriorityWatch
+    {
+        internal const int IntervalMs = 3000;
+        internal const int MaxCorrectionsPerMinute = 3;
+        private int pid;
+        private long creation, nextTicks, windowStart;
+        private int corrections;
+
+        internal bool TryBegin(int targetPid, long targetCreation, long now)
+        {
+            if (targetPid != pid || targetCreation != creation)
+            {
+                pid = targetPid; creation = targetCreation;
+                nextTicks = 0; windowStart = now; corrections = 0;
+            }
+            if (now < nextTicks) return false;
+            nextTicks = now + IntervalMs * TimeSpan.TicksPerMillisecond;
+            if (now - windowStart >= TimeSpan.TicksPerMinute) { windowStart = now; corrections = 0; }
+            return corrections < MaxCorrectionsPerMinute;
+        }
+
+        internal void RecordCorrection(long now)
+        {
+            if (now - windowStart >= TimeSpan.TicksPerMinute) { windowStart = now; corrections = 0; }
+            corrections++;
+        }
+
+        internal static bool NeedsAudit(uint target, uint observed, long observedCreation, long expectedCreation)
+        {
+            return observed != 0 && observedCreation == expectedCreation && !GameMode.BoostPrioritySatisfied(target, observed);
+        }
     }
 }

@@ -43,6 +43,18 @@ namespace PaviseApp
 
         public bool ForceTrigger;
 
+        // 性能台架的临时档案 不进游戏库 不保存 只认启动时记下的那一个进程
+        internal bool Transient;
+        internal int PinnedPid;
+        internal long PinnedCreation;
+
+        internal bool Pinned { get { return PinnedPid > 0; } }
+
+        internal bool PinAdmits(int pid, long creation)
+        {
+            return PinnedPid <= 0 || (pid == PinnedPid && creation == PinnedCreation);
+        }
+
         public readonly HashSet<string> Entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public readonly Dictionary<string, string> Overrides = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -99,6 +111,9 @@ namespace PaviseApp
             gameProfile.DiscoverySource = DiscoverySource;
             gameProfile.DiscoverySourcePath = DiscoverySourcePath;
             gameProfile.ForceTrigger = ForceTrigger;
+            gameProfile.Transient = Transient;
+            gameProfile.PinnedPid = PinnedPid;
+            gameProfile.PinnedCreation = PinnedCreation;
             GameProfile gameProfile2 = gameProfile;
             foreach (string entry in Entries)
             {

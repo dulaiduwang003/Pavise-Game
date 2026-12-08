@@ -189,18 +189,48 @@ namespace PaviseApp
             return false;
         }
 
-        // 避免加载阶段的采样和提交线程提优影响开局帧时间。测试可以改成 0。
-        internal static int StartupSettleMs = 120000;
+        // 开局 3 秒后开始识别提交线程 避开进程刚起来时的初始化。测试可以改成 0。
+        internal static int StartupSettleMs = 3000;
         // 提优生效后复查提交线程换没换（ETW 采集）为 0 时不复查。默认关：3.3.1.7 识别完就停止采集，
         // 整局定期采集是对局后段帧率低于 3.3.1.7 的主要嫌疑；提优线程退出仍由租约检查即时发现并重新识别
         internal static int VerifyLeaseMs = 0;
         private const int VerifyRepeatMs = 120000;
         private const int ForegroundSettleMs = 5000;
 
+        // 开局宽限期 这段时间里游戏多半还在启动或加载 画面提交稀少 也可能还没有固定的提交线程
+        // 宽限期内证据不足不算识别失败 不消耗识别额度 仍按原间隔重试 否则开局一分钟就会把额度用光 整局只剩备用提优
+        // 宽限期内认出的提交线程可能只是启动或加载画面的线程 过了宽限期复查一次 没换就不再复查 换了就放开重新识别
+        // 为 0 时两项都关闭 行为与没有宽限期时相同。测试可以改。
+        internal static int StartupGraceMs = 120000;
+        private const int EarlyConfirmMarginMs = 15000, EarlyConfirmRetryMs = 30000, EarlyConfirmMaxInconclusive = 4;
+
+        // 提交线程的提优稳定这么久之后 补做一次找主逻辑线程的完整采样 找到就一并提优 整局只做一次 不依赖定期复查
+        // 开局宽限期内认出的提交线程 要等开局确认结束后才开始计时 为 0 时不补 只提优提交线程。测试可以改。
+        internal static int WorkerProbeDelayMs = 30000;
+
+        private static long ProcessAgeMs(long created)
+        {
+            return (DateTime.UtcNow.ToFileTimeUtc() - created) / TimeSpan.TicksPerMillisecond;
+        }
+
         private static bool StartupSettled(long created)
         {
-            long ageMs = (DateTime.UtcNow.ToFileTimeUtc() - created) / TimeSpan.TicksPerMillisecond;
+            long ageMs = ProcessAgeMs(created);
             return ageMs < 0 || ageMs >= StartupSettleMs;
+        }
+
+        internal static bool InStartupGrace(long created)
+        {
+            long ageMs = ProcessAgeMs(created);
+            return StartupGraceMs > 0 && ageMs >= 0 && ageMs < StartupGraceMs;
+        }
+
+        // 提优生效时进程还在宽限期内 返回离复查还要等的毫秒数 否则为 0 表示不用复查
+        internal static int EarlyConfirmDelayMs(long created)
+        {
+            long ageMs = ProcessAgeMs(created);
+            if (StartupGraceMs <= 0 || ageMs < 0 || ageMs >= StartupGraceMs) return 0;
+            return (int)(StartupGraceMs - ageMs) + EarlyConfirmMarginMs;
         }
 
         private static bool Wait(int ms, Func<bool> alive)
@@ -374,6 +404,10 @@ namespace PaviseApp
                     state = 2;
                     Logger.SuccessFormat("线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7}", "FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents);
                     int verifyIn = VerifyLeaseMs, changedTid = 0;
+                    // 定期复查开着时由它负责 不再另做开局确认
+                    int confirmIn = VerifyLeaseMs > 0 ? 0 : EarlyConfirmDelayMs(created), confirmInconclusive = 0;
+                    // 定期复查开着时由它在首次复查后补主逻辑线程 已经带着工作线程或本局补过的不再补
+                    int workerIn = VerifyLeaseMs > 0 || frameCoordinationSample.WorkerTid > 0 || session.WorkerProbeDone ? 0 : Math.Max(0, WorkerProbeDelayMs);
                     long presenterBirth = frameCoordinationSample.Threads[frameCoordinationSample.PresentTid];
                     long changedBirth = 0;
                     while (Wait(LeaseCheckMs, func))
@@ -403,7 +437,21 @@ namespace PaviseApp
                             }
                             break;
                         }
-                        if (VerifyLeaseMs <= 0 || (verifyIn -= LeaseCheckMs) > 0) continue;
+                        bool periodic = VerifyLeaseMs > 0 && (verifyIn -= LeaseCheckMs) <= 0;
+                        bool confirming = !periodic && confirmIn > 0 && (confirmIn -= LeaseCheckMs) <= 0;
+                        // 开局确认还没结束时不找主逻辑线程 提交线程本身还可能换
+                        bool probing = !periodic && !confirming && confirmIn <= 0 && workerIn > 0 && (workerIn -= LeaseCheckMs) <= 0;
+                        if (probing)
+                        {
+                            workerIn = 0;
+                            FrameCoordinationSample added;
+                            int outcome = TryAddWorker(target, created, name, func, canApply, foregroundOwner, session,
+                                frameCoordinationSample, ref appliedReleaseVersion, out added);
+                            if (outcome > 0) frameCoordinationSample = added;
+                            else if (outcome < 0) break;
+                            continue;
+                        }
+                        if (!periodic && !confirming) continue;
                         // 只看谁在提交画面 不撤提优 连续两次都是同一条新线程才结束租约重新识别
                         FrameCoordinationSample check = TakeCapture(target, created, func, foregroundOwner);
                         if (!func()) break;
@@ -413,6 +461,16 @@ namespace PaviseApp
                         if (observedBirth == 0 || samePresenter)
                         {
                             changedTid = 0;
+                            if (confirming)
+                            {
+                                // 开局确认 没换就到此为止 没看清隔一会再看 切出游戏打断的不算次数 看不清的次数有上限
+                                bool interrupted = check != null && check.Issue == FrameCaptureIssue.ForegroundInterrupted;
+                                if (!samePresenter && !interrupted) confirmInconclusive++;
+                                confirmIn = samePresenter || confirmInconclusive >= EarlyConfirmMaxInconclusive ? 0 : EarlyConfirmRetryMs;
+                                if (samePresenter)
+                                    Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("开局认出的提交线程过了加载期仍在提交画面；不再复查", "The presenter identified at startup is still presenting after loading; no further rechecks")));
+                                continue;
+                            }
                             verifyIn = VerifyRepeatMs;
                             if (samePresenter && frameCoordinationSample.WorkerTid <= 0 && !session.WorkerProbeDone)
                             {
@@ -431,7 +489,8 @@ namespace PaviseApp
                         }
                         changedTid = check.PresentTid;
                         changedBirth = observedBirth;
-                        verifyIn = LeaseCheckMs;
+                        if (confirming) confirmIn = LeaseCheckMs;
+                        else verifyIn = LeaseCheckMs;
                     }
                     break;
                 }
@@ -1406,7 +1465,9 @@ namespace PaviseApp
                     session.LastFailureKey = sample == null ? "lib.runtime.capture.failed"
                         : sample.Valid ? "lib.runtime.thread.write" : sample.LibraryFailureKey();
                     // 切屏打断的窗口不算失败 回到前台稳定后重采
-                    if (!session.LastAttemptInterrupted && session.Failures < MaxCaptureFailures)
+                    // 开局宽限期内的证据不足多半是游戏还没稳定出画面 也不算失败 照常重试
+                    bool graced = frameCaptureIssue == FrameCaptureIssue.InsufficientEvidence && InStartupGrace(session.Birth);
+                    if (!session.LastAttemptInterrupted && !graced && session.Failures < MaxCaptureFailures)
                     {
                         session.Failures++;
                     }

@@ -745,7 +745,7 @@ namespace PaviseApp
                 return;
             }
             List<string> list = new List<string>();
-            string error = null;
+            var hits = new List<ScanHit>();
             foreach (string filePath in files)
             {
                 if (!string.IsNullOrEmpty(filePath))
@@ -754,15 +754,25 @@ namespace PaviseApp
                     {
                         list.Add(filePath);
                     }
-                    else if (!gameMode.AddGameFile(filePath, out error) && error != Lang.T("t.gamemodelibrary.1"))
+                    else
                     {
-                        break;
+                        // 拖进来的文件和添加窗口一样处理 同一个游戏会问用户
+                        string executablePath, resolveError;
+                        if (!GameExecutableResolver.TryResolve(filePath, out executablePath, out resolveError))
+                        {
+                            PaviseDialog.Warn(this, "PAVISE AUTO", resolveError);
+                            break;
+                        }
+                        if (gameMode.GetProfiles().Exists(p => GameMode.SameLibraryPath(p.ExecutablePath, executablePath))) continue;
+                        hits.Add(new ScanHit { Exe = executablePath });
                     }
                 }
             }
-            if (!string.IsNullOrEmpty(error) && error != Lang.T("t.gamemodelibrary.1"))
+            if (hits.Count > 0)
             {
-                PaviseDialog.Warn(this, "PAVISE AUTO", error);
+                string error;
+                int added = AddGamesResolvingFamilies(hits, out error);
+                if (added == 0 && !string.IsNullOrEmpty(error) && !gameMode.ProfileStoreSaveFailed) PaviseDialog.Warn(this, "PAVISE AUTO", error);
             }
             RefreshGames();
             if (list.Count > 0)

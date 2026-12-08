@@ -215,7 +215,15 @@ namespace PaviseApp
         }
         public int AddScannedGames(IList<ScanHit> hits, out string lastError)
         {
+            List<FamilyConflict> conflicts;
+            return AddScannedGames(hits, null, out lastError, out conflicts);
+        }
+        // 和游戏库里已有的游戏同一个安装目录的程序不新建卡片 放进 conflicts 交给调用方问用户
+        // allowSameFamily 里的程序是用户选了仍然单独添加的
+        public int AddScannedGames(IList<ScanHit> hits, ICollection<string> allowSameFamily, out string lastError, out List<FamilyConflict> conflicts)
+        {
             lastError = null;
+            conflicts = new List<FamilyConflict>();
             int processedCount = 0;
             if (hits == null)
             {
@@ -234,13 +242,16 @@ namespace PaviseApp
                     if (hit != null && !string.IsNullOrEmpty(hit.Exe))
                     {
                         string error;
-                        if (StageGameExecutable(hit.Name, hit.Exe, hit.Root, next, nextIgnore, out error, true))
+                        GameProfile owner;
+                        bool allowed = allowSameFamily != null && allowSameFamily.Contains(hit.Exe);
+                        if (StageGameExecutable(hit.Name, hit.Exe, hit.Root, next, nextIgnore, out error, true, allowed, out owner))
                         {
                             processedCount++;
                         }
-                        else if (!string.IsNullOrEmpty(error))
+                        else
                         {
-                            lastError = error;
+                            if (owner != null) conflicts.Add(new FamilyConflict { Hit = hit, OwnerId = owner.Id, OwnerName = owner.Name, OwnerExecutable = owner.ExecutablePath, Message = error });
+                            else if (!string.IsNullOrEmpty(error)) lastError = error;
                         }
                     }
                 }
@@ -704,7 +715,8 @@ namespace PaviseApp
                 }
                 // 系统时间往回调时从当前时刻重新计宽限 最多多等一个宽限期 不会无限延长
                 if (ticks < gameGoneSinceTicks) gameGoneSinceTicks = ticks;
-                if (ExitGraceElapsed(gameGoneSinceTicks, ticks, ExitGraceSeconds))
+                // 台架子进程退出后立即结束 不等退出宽限 下一次运行要从干净的状态开始
+                if (ExitGraceElapsed(gameGoneSinceTicks, ticks, benchSessionEnding ? 0 : ExitGraceSeconds))
                 {
                     Deactivate(Lang.T("t.gamemode.50"));
                 }
@@ -725,7 +737,7 @@ namespace PaviseApp
                 {
                     RetryDeactivate(Lang.T("t.gamemode.51"));
                 }
-                AutoAdd.TryForegroundGame();
+                if (!benchRunActive) AutoAdd.TryForegroundGame();
             }
             return true;
         }
@@ -755,13 +767,20 @@ namespace PaviseApp
             bool transitionChanged = false;
             lock (sync)
             {
-                overflowed |= active || armedAwaitingElection;
+                // 对局中只有本会话新启动的进程需要马上拍新快照去压制
+                // 进程退出不用 它的记录由之后的快照清掉 恢复按创建时间核对 晚几秒无妨 渲染进程退出另走紧急扫描
+                // 其他会话 比如服务会话 里启动的进程后台治理本来就不处理
+                bool sessionWatch = active || armedAwaitingElection;
                 ProcessChange[] changes = batch.Changes;
                 foreach (ProcessChange processChange in changes)
                 {
                     if (processChange == null)
                     {
                         continue;
+                    }
+                    if (sessionWatch && ChangeNeedsFreshSnapshot(processChange, selfSession))
+                    {
+                        overflowed = true;
                     }
                     if (processChange.Kind == ProcessChangeKind.Stopped)
                     {
@@ -817,6 +836,11 @@ namespace PaviseApp
                 Interlocked.Exchange(ref processSetDirty, 1);
                 kick.Set();
             }
+        }
+        // 对局中哪些进程事件要马上拍新快照 只有本会话或会话未知的新进程 退出和其他会话的启动都不用
+        internal static bool ChangeNeedsFreshSnapshot(ProcessChange change, int selfSession)
+        {
+            return change != null && change.Kind != ProcessChangeKind.Stopped && (change.Session < 0 || change.Session == selfSession);
         }
         internal static bool IsSameTransitionEpoch(int storedPid, long storedCreation, int currentPid, long currentCreation)
         {
@@ -913,6 +937,13 @@ namespace PaviseApp
                 Interlocked.Exchange(ref lastProcessScanTicks, ticks);
                 return true;
             }
+            // 新进程宽限到期 沿用当前快照补扫一次 不重新枚举进程
+            if (TakeDueGraceRescan(DateTime.UtcNow.ToFileTimeUtc()))
+            {
+                fallbackOnly = true;
+                if (processesChanged) Interlocked.Exchange(ref processSetDirty, 1);
+                return true;
+            }
             int processScanIntervalMsResult = ProcessScanIntervalMs(ProcessEventsAvailable, IsActive);
             if (armedAwaitingElection)
             {
@@ -964,6 +995,7 @@ namespace PaviseApp
             {
                 remainingProcessScanIntervalMsResult = Math.Min(remainingProcessScanIntervalMsResult, 500 - ratio);
             }
+            remainingProcessScanIntervalMsResult = Math.Min(remainingProcessScanIntervalMsResult, GraceRescanWaitMs(DateTime.UtcNow.ToFileTimeUtc()));
             if (remainingProcessScanIntervalMsResult <= 0)
             {
                 return 1;
@@ -1138,8 +1170,10 @@ namespace PaviseApp
             Dictionary<int, long> dictionary3;
             Dictionary<int, long> dictionary4;
             long repPaviseCpuStartSnapshot;
+            bool benchSession;
             lock (sync)
             {
+                benchSession = IsBenchProfileId(repProfileId);
                 repGameSnapshot = repGame;
                 if (repGameSnapshot != null) ResetBackgroundFocusGame();
                 repStartSnapshot = repStart;
@@ -1207,7 +1241,8 @@ namespace PaviseApp
             double averageCpuPercentResult = AverageCpuPercent(cpuTicks, timeSpan);
             repDoneText += Lang.F("rep.pavise.cpu", averageCpuPercentResult.ToString("0.00", CultureInfo.InvariantCulture));
             Logger.Info(() => Lang.T("log.gamemodesession.1") + repDoneText);
-            if (!(timeSpan.TotalSeconds >= 60.0))
+            // 台架的局不留对局简报 不算玩家的游戏记录
+            if (!(timeSpan.TotalSeconds >= 60.0) || benchSession)
             {
                 return;
             }

@@ -15,7 +15,7 @@ namespace PaviseApp
     {
         private void PreStageDriverTuning(List<GameProfile> copy, string armedName)
         {
-            if (stopping || (sessionRecoveryCaptured && sessionRecoveryRoutes != null && !sessionRecoveryRoutes.Complete))
+            if (stopping || benchRunActive || (sessionRecoveryCaptured && sessionRecoveryRoutes != null && !sessionRecoveryRoutes.Complete))
             {
                 return;
             }

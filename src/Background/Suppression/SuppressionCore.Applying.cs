@@ -608,6 +608,8 @@ namespace PaviseApp
             }
         }
 
+        internal const int MaxFastReconcileArms = 2;
+
         private static void ScheduleAfterApply(Entry e, bool applied, int pid)
         {
             if (HasAntiCheatResources(e) && AntiCheatThrottled(e))
@@ -623,8 +625,11 @@ namespace PaviseApp
                 RecordFailureBudget(e, "reconcile", true, 0);
                 e.BackgroundReleaseDebt = false;
                 e.ReconcileFailures = 0;
-                e.FastReconcileRemaining = 2;
-                e.NextReconcileTicks = DateTime.UtcNow.AddSeconds(AntiCheatThrottled(e) ? AntiCheatAuditSeconds(e.Level) : 4).Ticks;
+                // 首次压制和第一次纠正后 4 秒内复查两次 之后程序还反复改回 就按常规 20 到 30 秒复查 避免无休止地重压
+                bool fast = e.FastReconcileArms < MaxFastReconcileArms;
+                if (fast) e.FastReconcileArms++;
+                e.FastReconcileRemaining = fast ? 2 : 0;
+                e.NextReconcileTicks = DateTime.UtcNow.AddSeconds(AntiCheatThrottled(e) ? AntiCheatAuditSeconds(e.Level) : fast ? 4 : 20 + PositiveMod(pid, 11)).Ticks;
                 return;
             }
             if (e.ReconcileFailures < 8)

@@ -48,7 +48,8 @@ namespace PaviseApp
 #endif
         private void StartAudit()
         {
-            if (runtimeShutdownBusy || base.IsDisposed || Interlocked.CompareExchange(ref auditBusy, 1, 0) != 0)
+            // 台架运行时不能体检 台架会让 Pavise 进入对局状态 体检遇到对局会自行取消
+            if (runtimeShutdownBusy || base.IsDisposed || (benchRunner != null && benchRunner.Running) || Interlocked.CompareExchange(ref auditBusy, 1, 0) != 0)
             {
                 return;
             }
@@ -456,7 +457,7 @@ namespace PaviseApp
                     return;
                 }
                 string lastError;
-                int addScannedGamesResult = ApplyAddGames(addGameDialog.Selected, out lastError);
+                int addScannedGamesResult = AddGamesResolvingFamilies(addGameDialog.Selected, out lastError);
                 if (!gameMode.ProfileStoreSaveFailed && addScannedGamesResult == 0 && lastError != null)
                 {
                     PaviseDialog.Warn(this, "PAVISE AUTO", lastError);

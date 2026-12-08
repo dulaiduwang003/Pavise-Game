@@ -690,6 +690,19 @@ namespace PaviseApp
             }
         }
 
+        public static bool Confirm(IWin32Window owner, string title, string body, DlgKind kind, Control content, int width, string okText, string cancelText)
+        {
+            using (PaviseDialog paviseDialog = new PaviseDialog(title, body, kind, okText, cancelText, content, width, owner))
+            {
+                Form form = owner as Form;
+                if (form == null || !form.Visible)
+                {
+                    paviseDialog.StartPosition = FormStartPosition.CenterScreen;
+                }
+                return ((owner != null) ? paviseDialog.ShowDialog(owner) : paviseDialog.ShowDialog()) == DialogResult.OK;
+            }
+        }
+
         public static string Prompt(IWin32Window owner, string title, string body, string initial)
         {
             TextBox box = Theme.MakeTextBox(0, 0, Theme.S(DlgW) - Theme.S(26) * 2);

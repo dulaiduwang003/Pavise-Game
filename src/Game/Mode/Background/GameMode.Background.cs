@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 
 namespace PaviseApp
 {
@@ -99,6 +100,37 @@ namespace PaviseApp
 
         private SweepInputs lastSweepInputs;
 
+        // 新进程有 2 秒宽限 宽限内被跳过的进程 到期那一刻要补扫一次 否则要等快照过期才会被压
+        // 扫描时记下最早的到期时间 主循环按它准时醒来 补扫沿用当前快照 不重新枚举进程
+        // sweepGraceDeadline 只在持有 whiteEvalSync 的扫描里写 graceRescanAt 和 graceSweepForced 跨线程读写
+        internal const long NewProcessGraceTicks = 20000000;
+        private long sweepGraceDeadline;
+        private long graceRescanAt;
+        private int graceSweepForced;
+
+        private void NoteGraceDeadline(long creation)
+        {
+            long deadline = creation + NewProcessGraceTicks;
+            if (sweepGraceDeadline == 0 || deadline < sweepGraceDeadline) sweepGraceDeadline = deadline;
+        }
+
+        // 到期了就交给下一次扫描强制执行 同时清掉到期时间 不会因为本轮没跑扫描而反复唤醒
+        private bool TakeDueGraceRescan(long nowFileTime)
+        {
+            long due = Interlocked.Read(ref graceRescanAt);
+            if (due == 0 || nowFileTime < due) return false;
+            if (Interlocked.CompareExchange(ref graceRescanAt, 0, due) != due) return false;
+            Interlocked.Exchange(ref graceSweepForced, 1);
+            return true;
+        }
+
+        private long GraceRescanWaitMs(long nowFileTime)
+        {
+            long due = Interlocked.Read(ref graceRescanAt);
+            if (due == 0) return long.MaxValue;
+            return Math.Max(1, (due - nowFileTime) / 10000 + 1);
+        }
+
         private SweepInputs CaptureSweepInputs(ProcessSnapshot all, HashSet<int> gamePids, out bool first)
         {
             int gameHash = 0;
@@ -126,9 +158,12 @@ namespace PaviseApp
             {
                 bool first;
                 SweepInputs inputs = CaptureSweepInputs(all, gamePids, out first);
-                if (!first && inputs.Same(lastSweepInputs)) return;
+                bool graceDue = Interlocked.Exchange(ref graceSweepForced, 0) != 0;
+                if (!first && !graceDue && inputs.Same(lastSweepInputs)) return;
                 lastSweepInputs = null;
+                sweepGraceDeadline = 0;
                 SweepWithStableWhitelist(all, gamePids, inputs);
+                Interlocked.Exchange(ref graceRescanAt, sweepGraceDeadline);
                 lastSweepInputs = inputs;
             }
         }

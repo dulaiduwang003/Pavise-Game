@@ -48,6 +48,11 @@ namespace PaviseApp
 
         private bool chosenWithoutExemptionQuery;
 
+        // 选中的档位跨重启记住 下次启动后的第一局先请求它 读回不变就不再逐档试和实测 开局约半秒的同步等待降到约 60 毫秒
+        // 读回变了 比如换了机器或系统 照常从头比 记录只是提示 不影响判定
+        internal const string ChoiceKey = "TimerLeaseChoiceV1";
+        private bool choiceLoaded;
+
         internal const string FailureAction = "GlobalTimerResolutionLeaseV1";
 
         internal const int AuditSeconds = 5;
@@ -661,8 +666,45 @@ namespace PaviseApp
             return true;
         }
 
+        private void LoadChoice()
+        {
+            if (choiceLoaded || chosenStep != 0) return;
+            choiceLoaded = true;
+            string raw;
+            if (!Settings.TryLoadStr(ChoiceKey, out raw) || string.IsNullOrEmpty(raw)) return;
+            uint step, actual;
+            double median;
+            bool withoutQuery;
+            if (!TryParseChoice(raw, out step, out actual, out median, out withoutQuery)) return;
+            chosenStep = step;
+            chosenActual = actual;
+            chosenMedian = median;
+            chosenWithoutExemptionQuery = withoutQuery;
+        }
+
+        internal static string FormatChoice(uint step, uint actual, double median, bool withoutQuery)
+        {
+            return "v1|" + step.ToString(CultureInfo.InvariantCulture) + "|" + actual.ToString(CultureInfo.InvariantCulture) + "|"
+                + median.ToString("R", CultureInfo.InvariantCulture) + "|" + (withoutQuery ? "1" : "0");
+        }
+
+        internal static bool TryParseChoice(string raw, out uint step, out uint actual, out double median, out bool withoutQuery)
+        {
+            step = actual = 0; median = 0; withoutQuery = false;
+            string[] parts = (raw ?? "").Split('|');
+            if (parts.Length != 5 || parts[0] != "v1"
+                || !uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out step)
+                || !uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out actual)
+                || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out median)
+                || (parts[4] != "0" && parts[4] != "1")) return false;
+            withoutQuery = parts[4] == "1";
+            bool knownStep = Array.IndexOf(Steps, step) >= 0 || Array.IndexOf(CoarseSteps, step) >= 0;
+            return knownStep && actual > 0 && actual <= CoarseCeiling && median > 0 && median < 100;
+        }
+
         private IEnumerable<uint> StepOrder()
         {
+            LoadChoice();
             if (chosenStep != 0) yield return chosenStep;
             foreach (uint step in Steps)
                 if (step != chosenStep) yield return step;
@@ -685,6 +727,8 @@ namespace PaviseApp
             chosenActual = Actual;
             chosenMedian = median;
             chosenWithoutExemptionQuery = exemptionQueryUnavailable;
+            choiceLoaded = true;
+            Settings.SaveStr(ChoiceKey, FormatChoice(step, Actual, median, exemptionQueryUnavailable));
             TraceAcquisition("chosen=" + step + " actual100ns=" + Actual);
         }
 

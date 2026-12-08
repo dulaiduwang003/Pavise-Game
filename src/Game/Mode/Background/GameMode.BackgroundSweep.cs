@@ -339,8 +339,12 @@ namespace PaviseApp
                         if (!RunBackgroundPolicy(epoch, () => ready = PrepareFocusedBackground(procEntry))) return;
                         if (!ready) continue;
                     }
-                    if (!focused && procEntry.Creation > 0 && scanTime - procEntry.Creation < 20000000
-                        && !ServiceSpawnedBackground(pid, imagePath, whitelist)) continue;
+                    if (!focused && procEntry.Creation > 0 && scanTime - procEntry.Creation < NewProcessGraceTicks
+                        && !ServiceSpawnedBackground(pid, imagePath, whitelist))
+                    {
+                        NoteGraceDeadline(procEntry.Creation);
+                        continue;
+                    }
                     suppressionLevel = (EffSuppress ? BackgroundLevel() : SuppressionLevel.None);
                     string trackedName = core.NameOf(pid);
                     if (trackedName != null)

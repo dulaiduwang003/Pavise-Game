@@ -255,6 +255,9 @@ namespace PaviseApp
 
             public int FastReconcileRemaining;
 
+            // 这个进程已经用掉的快速复查轮数 程序反复改回设置时 不再每 4 秒重压一次
+            public int FastReconcileArms;
+
             public long AntiCheatCorrectionWindow;
 
             public int AntiCheatCorrections;

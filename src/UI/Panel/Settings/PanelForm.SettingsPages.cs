@@ -57,6 +57,7 @@ namespace PaviseApp
                 StartAudit();
             };
             auditScan.Controls.Add(btnAuditStart);
+            BuildBenchPanel();
             RestoreAuditPagePresentation();
             pageAudit.SizeChanged += delegate
             {

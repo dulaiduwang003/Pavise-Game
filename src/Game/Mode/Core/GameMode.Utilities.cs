@@ -231,7 +231,9 @@ namespace PaviseApp
         private void OnGameHandleStripped(int pid, string rendererName, uint granted)
         {
             Logger.Info(() => Logger.Format("{0}{1} 进程编号 {2}{3}{4}{5}{6}", "{0}{1} pid {2}{3}{4}{5}{6}", Lang.T("log.gamemodeboost.3"), rendererName, pid, Lang.T("log.gamemodeboost.34"), Lang.T("log.gamemodeboost.35"), granted.ToString("X"), Lang.T("log.gamemodeboost.36")));
-            ProtectedGameRoster.Remember(rendererName);
+            bool bench;
+            lock (sync) bench = ActiveDetectionTransientLocked();
+            if (!bench) ProtectedGameRoster.Remember(rendererName);
         }
             // 省电状态仅读取 不以未修改判为失败
         private static string EcoStateText(IntPtr process)

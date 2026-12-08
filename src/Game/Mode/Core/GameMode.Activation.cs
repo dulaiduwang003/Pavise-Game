@@ -12,6 +12,8 @@ namespace PaviseApp
         private void ApplyGameTweaks(IntPtr h, int pid, BoostPass pass, bool needTweak)
         {
             if (!needTweak) return;
+            // 显卡驱动配置按程序名写入 台架就是 Pavise.exe 写了会落到 Pavise 自己身上
+            lock (sync) if (ActiveDetectionTransientLocked()) return;
             NvGamePlan plan = NvGamePlan.ForAutomatic(pass.NvMaxPerf, pass.NvShader, pass.NvMaxPerf && Native.OnAcPower(), pass.NvRebar, pass.NvLowLatency, pass.NvRebarLarge);
             string targetPath;
             lock (sync) targetPath = activeDetection == null ? pass.ActionTarget : activeDetection.RendererPath;

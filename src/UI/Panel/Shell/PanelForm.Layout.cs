@@ -178,7 +178,8 @@ namespace PaviseApp
                 pageAudit.AutoScrollMinSize = Size.Empty;
                 int left = Theme.S(24);
                 int scaledDimension = Theme.S(8);
-                int top = Theme.S(16);
+                // 最上面留给 系统体检 / 性能台架 切换条
+                int top = Theme.S(16 + AuditTabsHeight);
                 int height = pageAudit.ClientSize.Height;
                 bool auditRunning = Volatile.Read(ref auditBusy) == 1;
                 bool reportReady = auditReport != null && !auditRunning;
@@ -197,6 +198,7 @@ namespace PaviseApp
                 btnAuditStart.SetBounds((width - width3) / 2, Math.Min(auditScan.ContentBottom + Theme.S(20), height2 - height3 - scaledDimension), width3, height3);
                 auditScroll.SetBounds(left, top2, width, Math.Max(1, height - top2 - scaledDimension));
                 LayoutAuditRows();
+                LayoutBenchPanel(left, Math.Max(1, pageAudit.ClientSize.Width - left * 2), height);
                 if (placeholderOverflows)
                 {
                     pageAudit.AutoScrollMinSize = new Size(0, top2 + height2 + scaledDimension);

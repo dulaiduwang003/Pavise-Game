@@ -26,6 +26,10 @@ namespace PaviseApp
             int securityProbeExit;
             if (SecurityStartupProbe.TryRunHelper(args, out securityProbeExit))
             { Environment.ExitCode = securityProbeExit; return; }
+            // 性能台架子进程 由运行中的 Pavise 启动 只跑被测程序 不进入正常启动流程
+            int benchExit;
+            if (BenchHost.TryRun(args, out benchExit))
+            { Environment.ExitCode = benchExit; return; }
             AutostartJobHandoff.Incoming jobHandoff;
             args = AutostartJobHandoff.Strip(args, out jobHandoff);
             if (SelfUpdateInstaller.TryRun(args)) return;

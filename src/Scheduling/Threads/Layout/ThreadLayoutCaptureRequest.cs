@@ -80,6 +80,12 @@ namespace PaviseApp
         // 对局中不再定期开 ETW 采集；渲染线程退出仍由运行期身份核验发现并重新识别
         internal static int VerifySeconds = 0;
         private const int VerifyRepeatSeconds = 120, VerifyConfirmSeconds = 5;
+        // 开局宽限期内认出的提交线程可能只是启动或加载画面的线程 接管后过了宽限期复查一次
+        // 没换就不再复查 换了照常由 PresenterChanged 撤回绑定重新识别 看不清最多再看几次
+        // 宽限期由 FrameCoordination.StartupGraceMs 决定 为 0 时不做这次复查
+        private const int EarlyConfirmRetrySeconds = 30, EarlyConfirmMaxInconclusive = 4;
+        private bool baselineEarly, earlyConfirm;
+        private int earlyInconclusive;
         private long verifyAt;
         private bool verifying, presenterChanged;
         private HardThreadIdentity changedPresenter;
@@ -101,7 +107,14 @@ namespace PaviseApp
             if (!known || evidence.Presenter.Key == unifiedBaseline.Presenter.Key)
             {
                 changedPresenter = null;
-                verifyAt = now + TimeSpan.FromSeconds(VerifyRepeatSeconds).Ticks;
+                if (earlyConfirm)
+                {
+                    if (!known) earlyInconclusive++;
+                    bool settled = known || earlyInconclusive >= EarlyConfirmMaxInconclusive;
+                    if (settled) earlyConfirm = false;
+                    verifyAt = settled ? 0 : now + TimeSpan.FromSeconds(EarlyConfirmRetrySeconds).Ticks;
+                }
+                else verifyAt = now + TimeSpan.FromSeconds(VerifyRepeatSeconds).Ticks;
             }
             else if (changedPresenter != null && changedPresenter.Key == evidence.Presenter.Key)
             {
@@ -182,6 +195,7 @@ namespace PaviseApp
                 finalFailureKey = null;
                 appliedAt = 0;
                 verifyAt = 0; presenterChanged = false; changedPresenter = null;
+                baselineEarly = earlyConfirm = false; earlyInconclusive = 0;
                 unifiedBaseline = null;
                 baselineState = BaselineState.CoolingDown; nextBaselineAt = now + TimeSpan.FromSeconds(5).Ticks;
                 return true;
@@ -246,6 +260,7 @@ namespace PaviseApp
                     {
                         unifiedBaseline = evidence;
                         baselineState = BaselineState.Frozen;
+                        baselineEarly = FrameCoordination.InStartupGrace(Birth);
                     }
                 }
                 reservationUnavailable = sample != null && sample.Issue == FrameCaptureIssue.TraceUnavailable
@@ -379,7 +394,15 @@ namespace PaviseApp
             {
                 if (canceled || appliedAt != 0) return;
                 appliedAt = now;
-                verifyAt = VerifySeconds > 0 && unifiedBaseline != null ? now + TimeSpan.FromSeconds(VerifySeconds).Ticks : 0;
+                if (VerifySeconds > 0 && unifiedBaseline != null) verifyAt = now + TimeSpan.FromSeconds(VerifySeconds).Ticks;
+                else if (baselineEarly && unifiedBaseline != null)
+                {
+                    // 定期复查关着时 只对宽限期内认出的提交线程补一次复查 时间定在宽限期结束之后
+                    earlyConfirm = true; earlyInconclusive = 0;
+                    verifyAt = now + Math.Max(TimeSpan.FromSeconds(VerifyConfirmSeconds).Ticks,
+                        FrameCoordination.EarlyConfirmDelayMs(Birth) * TimeSpan.TicksPerMillisecond);
+                }
+                else verifyAt = 0;
                 if (unifiedBaseline == null) baselineState = BaselineState.Intervened;
                 failure = capturing ? null : pendingFailure;
                 pendingFailure = null;

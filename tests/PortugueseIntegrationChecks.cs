@@ -60,21 +60,21 @@ namespace PaviseApp {
             Check(threadBoost.Contains("reserva uma sessão de rastreamento do sistema ao iniciar")
                 && threadBoost.Contains("coleta leve em primeiro plano"),
                 "Portuguese thread boost catalog must describe reserved lightweight foreground sampling");
-            string[] currentNotes = { "修复未接管电源计划时，对局中反复切换电源方案。", "Fixed the power scheme switching back and forth during matches when Pavise isn't managing the power plan.", "Corrigida a troca repetida do esquema de energia durante as partidas quando o Pavise não gerencia o plano de energia." };
+            string[] currentNotes = { "AI 可以通过 MCP 启动台架、读取测试记录，用调优前后的数据说明效果。", "AI tools can start the bench and read its records over MCP, so they can show the effect of tuning with before-and-after data.", "Ferramentas de IA podem iniciar a bancada e ler os registros pelo MCP, mostrando o efeito do ajuste com dados de antes e depois." };
             int[] noteLanguages = { Lang.Chinese, Lang.English, Lang.Portuguese };
             string[] newEnglishNotes;
             using (Lang.Override(Lang.English))
-                newEnglishNotes = Enumerable.Range(0, 10).Select(ReleaseNotes.Current.Item).ToArray();
+                newEnglishNotes = Enumerable.Range(0, 6).Select(ReleaseNotes.Current.Item).ToArray();
             for (int i = 0; i < noteLanguages.Length; i++)
                 using (Lang.Override(noteLanguages[i]))
                 {
                     ReleaseNote current = ReleaseNotes.Current;
-                    Check(current.Count == 10, "The current release must show all ten notes");
-                    Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The power plan note is missing a translation");
+                    Check(current.Count == 6, "The current release must show all six notes");
+                    Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The bench MCP note is missing a translation");
                     if (noteLanguages[i] == Lang.Portuguese)
                         for (int item = 0; item < newEnglishNotes.Length; item++)
                             Check(!string.IsNullOrWhiteSpace(current.Item(item)) && current.Item(item) != newEnglishNotes[item],
-                                "Every 3.3.2.1 note must have a PT-BR translation: " + item);
+                                "Every 3.3.2.2 note must have a PT-BR translation: " + item);
                     for (int item = 0; noteLanguages[i] != Lang.Chinese && item < current.Count; item++)
                         Check(!current.Item(item).Any(c => c >= '一' && c <= '鿿'), "The current release note is missing a translation: " + item);
                 }

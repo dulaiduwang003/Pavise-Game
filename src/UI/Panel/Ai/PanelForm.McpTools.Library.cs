@@ -101,11 +101,14 @@ namespace PaviseApp
                 null, true, args => McpScanPlatformGames());
 
             yield return new McpTool("add_game",
-                "Add a game to the library by exe (or shortcut/folder that resolves to one) path, or by the pid of a running process. The card is waiting for detection until the game runs.",
+                "Add a game to the library by exe (or shortcut/folder that resolves to one) path, or by the pid of a running process. The card is waiting for detection until the game runs. "
+                + "The library keeps one card per game: if the exe shares an install folder with an existing card, nothing is added and the result names that card (sameFamily=true); "
+                + "use set_game_executable to point that card at this exe, or pass allow_same_family=true to add a separate card anyway.",
                 new McpSchema().Str("path", "Full path of the game exe.", false)
                     .Int("pid", "Pid of a running process to add instead of a path.", false, 1)
                     .Str("name", "Display name (default: from the exe).", false)
-                    .Str("root", "Install root that contains the exe (default: inferred).", false), false,
+                    .Str("root", "Install root that contains the exe (default: inferred).", false)
+                    .Bool("allow_same_family", "Add a separate card even when an existing card shares the install folder (default false).", false), false,
                 args => McpAddGame(args));
 
             yield return new McpTool("set_game_executable",
@@ -469,7 +472,15 @@ namespace PaviseApp
                 if (existing != null) return McpMap("added", false, "alreadyInLibrary", true, "game", McpGame(existing, null));
                 var hit = new ScanHit { Name = name, Root = string.IsNullOrEmpty(root) ? GameScan.InferGameRoot(exe) : root, Exe = exe };
                 string lastError;
-                ApplyAddGames(new List<ScanHit> { hit }, out lastError);
+                List<FamilyConflict> conflicts;
+                var allow = args.Has("allow_same_family") && args.Bool("allow_same_family") ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { exe } : null;
+                gameMode.AddScannedGames(new List<ScanHit> { hit }, allow, out lastError, out conflicts);
+                if (!gameMode.ProfileStoreSaveFailed) RefreshGames();
+                if (conflicts.Count > 0)
+                {
+                    GameProfile owner = FindLibraryProfile(conflicts[0].OwnerId);
+                    return McpMap("added", false, "sameFamily", true, "reason", conflicts[0].Message, "game", owner == null ? null : McpGame(owner, null));
+                }
                 GameProfile added = gameMode.GetProfiles().Find(p => GameMode.SameLibraryPath(p.ExecutablePath, exe));
                 if (added == null) throw new McpToolException(lastError ?? McpLibrarySaveFailure());
                 return McpMap("added", true, "game", McpGame(added, null));

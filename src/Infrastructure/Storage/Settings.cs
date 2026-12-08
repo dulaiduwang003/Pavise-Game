@@ -446,9 +446,17 @@ namespace PaviseApp
                 }
                 finally
                 {
-                    BumpMutationGeneration();
+                    if (!BookkeepingKey(name)) BumpMutationGeneration();
                 }
             }
+        }
+
+        // 写入代次用来让偏好读取缓存失效 这些键只是执行记录 不是偏好 没有缓存读它们
+        // 后台压制每次执行都要写两次执行意向 以前每次都会让偏好缓存失效 还会逼后台重扫一整轮
+        private static bool BookkeepingKey(string name)
+        {
+            return name == FrameCaptureReservation.ReceiptKey
+                || (name != null && name.StartsWith(ActionFailureStore.AttemptPrefix, StringComparison.Ordinal));
         }
 
         private static bool TryLoadRawNames(string prefix, out string[] names)
@@ -775,7 +783,7 @@ namespace PaviseApp
                 }
                 finally
                 {
-                    if (!unchanged && name != FrameCaptureReservation.ReceiptKey) BumpMutationGeneration();
+                    if (!unchanged && !BookkeepingKey(name)) BumpMutationGeneration();
                 }
             }
         }

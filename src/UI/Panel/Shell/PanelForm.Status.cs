@@ -615,6 +615,7 @@ namespace PaviseApp
                     ? count + (count == 1 ? " jogo" : " jogos")
                     : AutoText(count + " 款游戏", count + " games");
             }
+            SyncLibraryDuplicates(profiles);
             SyncLibraryHint();
             RefreshLibraryInspector();
             if (UiActive && curPage == pageLibrary)
