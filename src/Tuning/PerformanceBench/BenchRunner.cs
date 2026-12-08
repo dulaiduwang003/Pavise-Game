@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -197,7 +198,7 @@ namespace PaviseApp
             Process load = null;
             if (plan.BackgroundLoad)
             {
-                var loadStart = new ProcessStartInfo(Application.ExecutablePath,
+                var loadStart = new ProcessStartInfo(LoadExecutable(),
                     BenchHost.LoadArguments(Math.Min(BenchHost.MaxLoadSeconds, plan.WarmupMs / 1000 + plan.Seconds + 20), Math.Min(BenchHost.MaxLoadThreads, Environment.ProcessorCount), BenchPlan.LoadDutyPercent))
                 {
                     UseShellExecute = false, CreateNoWindow = true
@@ -252,6 +253,32 @@ namespace PaviseApp
                 process.Dispose();
                 StopLoad(load);
             }
+        }
+
+        // 模拟负载要像浏览器一样是个独立的后台程序 用 Pavise.exe 本身会和被测程序同路径
+        // 后台治理按路径认游戏家族 会把它当成游戏的一部分保护起来 测不到后台压制
+        // 复制一份改名放到临时目录再运行 名字不能以 Pavise 开头 否则会被当成 Pavise 自己的程序放过 复制失败就退回本体
+        private static string LoadExecutable()
+        {
+            string self = Application.ExecutablePath;
+            try
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "PaviseBenchLoad");
+                string copy = Path.Combine(dir, "BenchBackgroundLoad.exe");
+                Directory.CreateDirectory(dir);
+                var source = new FileInfo(self);
+                var target = new FileInfo(copy);
+                if (!target.Exists || target.Length != source.Length || target.LastWriteTimeUtc != source.LastWriteTimeUtc)
+                {
+                    File.Copy(self, copy, true);
+                    File.SetLastWriteTimeUtc(copy, source.LastWriteTimeUtc);
+                }
+                string config = self + ".config";
+                if (File.Exists(config)) File.Copy(config, copy + ".config", true);
+                return copy;
+            }
+            catch (IOException) { return self; }
+            catch (UnauthorizedAccessException) { return self; }
         }
 
         private static void StopLoad(Process load)

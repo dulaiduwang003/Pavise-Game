@@ -139,6 +139,10 @@ namespace
     typedef LRESULT(WINAPI* DefWindowProcWFn)(HWND, UINT, WPARAM, LPARAM);
     typedef HWND(WINAPI* GetForegroundWindowFn)();
     typedef BOOL(WINAPI* SetForegroundWindowFn)(HWND);
+    typedef DWORD(WINAPI* GetWindowThreadProcessIdFn)(HWND, LPDWORD);
+    typedef BOOL(WINAPI* AttachThreadInputFn)(DWORD, DWORD, BOOL);
+    typedef BOOL(WINAPI* BringWindowToTopFn)(HWND);
+    typedef BOOL(WINAPI* AllowSetForegroundWindowFn)(DWORD);
     typedef UINT(WINAPI* SendInputFn)(UINT, LPINPUT, int);
     typedef BOOL(WINAPI* PostMessageWFn)(HWND, UINT, WPARAM, LPARAM);
     typedef int(WINAPI* GetSystemMetricsFn)(int);
@@ -163,6 +167,10 @@ namespace
         DefWindowProcWFn DefWindowProcW;
         GetForegroundWindowFn GetForegroundWindow;
         SetForegroundWindowFn SetForegroundWindow;
+        GetWindowThreadProcessIdFn GetWindowThreadProcessId;
+        AttachThreadInputFn AttachThreadInput;
+        BringWindowToTopFn BringWindowToTop;
+        AllowSetForegroundWindowFn AllowSetForegroundWindow;
         SendInputFn SendInput;
         PostMessageWFn PostMessageW;
         GetSystemMetricsFn GetSystemMetrics;
@@ -198,6 +206,10 @@ namespace
             && Resolve(api.User32, "DefWindowProcW", api.DefWindowProcW)
             && Resolve(api.User32, "GetForegroundWindow", api.GetForegroundWindow)
             && Resolve(api.User32, "SetForegroundWindow", api.SetForegroundWindow)
+            && Resolve(api.User32, "GetWindowThreadProcessId", api.GetWindowThreadProcessId)
+            && Resolve(api.User32, "AttachThreadInput", api.AttachThreadInput)
+            && Resolve(api.User32, "BringWindowToTop", api.BringWindowToTop)
+            && Resolve(api.User32, "AllowSetForegroundWindow", api.AllowSetForegroundWindow)
             && Resolve(api.User32, "SendInput", api.SendInput)
             && Resolve(api.User32, "PostMessageW", api.PostMessageW)
             && Resolve(api.User32, "GetSystemMetrics", api.GetSystemMetrics)
@@ -3532,6 +3544,20 @@ namespace
     }
 
     // ---------------------------------------------------------------- 窗口与设备
+    // 后台进程切前台会被系统的前台锁拦下 比如上一段台架窗口刚关 焦点落在桌面
+    // 直接切不成就临时挂到当前前台线程的输入队列上再切 切完立刻解除挂接
+    void BringToFront(Bench& bench)
+    {
+        if (bench.Calls.SetForegroundWindow(bench.Window)) return;
+        HWND foreground = bench.Calls.GetForegroundWindow();
+        DWORD foregroundThread = foreground ? bench.Calls.GetWindowThreadProcessId(foreground, nullptr) : 0;
+        DWORD self = GetCurrentThreadId();
+        bool attached = foregroundThread != 0 && foregroundThread != self && bench.Calls.AttachThreadInput(self, foregroundThread, TRUE);
+        bench.Calls.BringWindowToTop(bench.Window);
+        bench.Calls.SetForegroundWindow(bench.Window);
+        if (attached) bench.Calls.AttachThreadInput(self, foregroundThread, FALSE);
+    }
+
     bool CreateBenchWindow(Bench& bench)
     {
         HMODULE module = nullptr;
@@ -3556,13 +3582,13 @@ namespace
         bench.Height = height;
         bench.Outcome->Width = width;
         bench.Outcome->Height = height;
-        bench.Window = bench.Calls.CreateWindowExW(hidden ? WS_EX_TOOLWINDOW : WS_EX_APPWINDOW, L"PaviseBench", L"Pavise Bench", WS_POPUP,
+        bench.Window = bench.Calls.CreateWindowExW(hidden ? WS_EX_TOOLWINDOW : (WS_EX_APPWINDOW | WS_EX_TOPMOST), L"PaviseBench", L"Pavise Bench", WS_POPUP,
             hidden ? -32000 : 0, hidden ? -32000 : 0, width, height, nullptr, nullptr, module, nullptr);
         if (!bench.Window) return false;
         if (!hidden)
         {
             bench.Calls.ShowWindow(bench.Window, SW_SHOW);
-            bench.Calls.SetForegroundWindow(bench.Window);
+            BringToFront(bench);
             bench.Calls.ShowCursor(FALSE);
         }
         return true;
@@ -4314,7 +4340,7 @@ namespace
                     if (!measuring && frameStart - lastForegroundTry > frequency / 2)
                     {
                         lastForegroundTry = frameStart;
-                        bench.Calls.SetForegroundWindow(bench.Window);
+                        BringToFront(bench);
                     }
                     if (measuring && (frameStart - lostSince) * 1000 / frequency > LostForegroundLimitMs)
                     {
@@ -4327,6 +4353,8 @@ namespace
             if (!measuring && frameStart >= warmupEnd)
             {
                 measuring = true;
+                // 预热期没切到前台不算切出 正式测量从这一刻重新计时
+                lostSince = 0;
                 measureEnd = frameStart + frequency * bench.Config.Seconds;
                 if (measureInput) __atomic_store_n(&bench.Measuring, 1, __ATOMIC_RELEASE);
             }
@@ -4490,6 +4518,8 @@ namespace
         SafeRelease(bench.Chain);
         SafeRelease(bench.Context);
         SafeRelease(bench.Device);
+        // 关窗前还在前台 把切前台的许可交出去 Pavise 收尾时才能把自己的窗口带到前面
+        if (bench.Window && (bench.Config.Flags & FlagHidden) == 0 && bench.Calls.AllowSetForegroundWindow) bench.Calls.AllowSetForegroundWindow(ASFW_ANY);
         if (bench.Window) bench.Calls.DestroyWindow(bench.Window);
         bench.Window = nullptr;
         if (bench.ClassRegistered) bench.Calls.UnregisterClassW(L"PaviseBench", bench.Instance);

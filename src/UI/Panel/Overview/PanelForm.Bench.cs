@@ -9,7 +9,7 @@ using System.Windows.Forms;
 namespace PaviseApp
 {
     // 体检页的性能台架 顶部切换 系统体检 与 性能台架 台架面板盖在体检内容上面 不改体检自己的布局和状态
-    // 选项 开始与取消 进度 最近一次结果和历史记录都在这里 执行见 BenchRunner 记录见 BenchHistory
+    // 两个标签 开始测试放启动卡片和选项 测试记录每条一张结果卡片 执行见 BenchRunner 记录见 BenchHistory
     internal partial class PanelForm
     {
         private const int AuditTabsHeight = 44;
@@ -19,16 +19,14 @@ namespace PaviseApp
         private DBPanel benchPanel;
         private TierPicker benchLengthPicker, benchModePicker, benchLoadPicker;
         private PillButton btnBenchStart;
-        private SettingsWorkspaceTile benchHeroTile, benchLengthTile, benchModeTile, benchLoadTile;
-        private readonly List<SettingsWorkspaceTile> benchResultTiles = new List<SettingsWorkspaceTile>();
-        private readonly List<SettingsWorkspaceTile> benchHistoryTiles = new List<SettingsWorkspaceTile>();
-        private Label lblBenchFootnote;
-        // 台架页里的二级标签 开始测试 测试结果 历史记录 每次只显示一组 不用一路往下滚
+        private BenchHeroCard benchHero;
+        private SettingsWorkspaceTile benchLengthTile, benchModeTile, benchLoadTile;
+        private readonly List<BenchResultCard> benchRecordCards = new List<BenchResultCard>();
+        // 台架页里的二级标签 开始测试 测试记录 每次只显示一组
         private TierPicker benchTabs;
         private bool benchWasRunning;
-        private const int BenchTabStart = 0, BenchTabResult = 1, BenchTabHistory = 2;
+        private const int BenchTabStart = 0, BenchTabRecords = 1;
         private BenchRunner benchRunner;
-        private string benchSelectedRecordId;
         private System.Windows.Forms.Timer benchClock;
 
         private BenchRunner Bench { get { return benchRunner ?? (benchRunner = CreateBenchRunner()); } }
@@ -76,8 +74,10 @@ namespace PaviseApp
             // 开始和取消是同一个按钮 运行时变成取消 底色跟卡片一致 切角处才不露底
             btnBenchStart = new PillButton(Lang.Text("开始测试", "Start bench"), BtnKind.Primary) { Name = "BenchStart", Size = new Size(Theme.S(132), Theme.S(38)), Bg = Theme.Card };
             btnBenchStart.Click += delegate { if (Bench.Running) Bench.Cancel(); else StartBenchFromUi(); };
-            benchHeroTile = AddBenchTile("BenchHero", Lang.Text("性能台架", "Performance bench"), "", "monitoring", btnBenchStart);
-            benchHeroTile.Desc = Lang.Text(
+            benchHero = new BenchHeroCard { Name = "BenchHero", Title = Lang.Text("性能台架", "Performance bench") };
+            benchHero.Host(btnBenchStart);
+            benchPanel.Controls.Add(benchHero);
+            benchHero.Desc = Lang.Text(
                 "用一段第一人称竞技场枪战（敌人跑动开火、曳光和手雷爆炸）测试，比较 Pavise 接管与不接管时的帧率、1% Low、卡顿和输入延迟。测试时全屏运行，期间请不要操作鼠标键盘；切走窗口这一次结果作废，连按两次 Esc 可以退出。",
                 "Runs a first-person arena shootout (moving, shooting enemies, tracers and grenades) and compares frame rate, 1% low, stutter and input latency with and without Pavise. It runs full screen; do not touch the mouse or keyboard meanwhile, or the run is discarded. Press Esc twice to quit.");
 
@@ -93,15 +93,11 @@ namespace PaviseApp
             benchTabs = new TierPicker
             {
                 Name = "BenchTabs",
-                Labels = new[] { Lang.Text("开始测试", "Start"), Lang.Text("测试结果", "Result"), Lang.Text("历史记录", "History") },
+                Labels = new[] { Lang.Text("开始测试", "Start"), Lang.Text("测试记录", "Records") },
                 Index = BenchTabStart
             };
             benchTabs.IndexChanged = delegate { LayoutBenchContent(); };
             benchPanel.Controls.Add(benchTabs);
-            lblBenchFootnote = CardLabel(benchPanel, Lang.Text("输入延迟指从输入发出到对应画面提交的系统延迟，不含键盘、鼠标和显示器自身的延迟。提升不到 3% 视为差异不明显。",
-                "Input latency is the system time from an input to the presented frame that reacts to it; it excludes keyboard, mouse and display latency. Gains under 3% count as no clear difference."),
-                8, 0, 600, 34, 7.6f, false, Theme.Faint);
-            lblBenchFootnote.AutoEllipsis = false;
 
             benchClock = new System.Windows.Forms.Timer { Interval = 1000 };
             benchClock.Tick += delegate { if (Bench.Running) RefreshBenchStatus(); else benchClock.Stop(); };
@@ -134,7 +130,7 @@ namespace PaviseApp
 
         private bool benchArranging;
 
-        // 选项一组 结果一组 历史一组 组内用分隔线 组间留空
+        // 开始测试 启动卡片在上 选项一组在下 测试记录 每条记录一张结果卡片 新的在上
         private void LayoutBenchContent()
         {
             if (benchPanel == null || benchArranging) return;
@@ -144,26 +140,27 @@ namespace PaviseApp
                 Point scroll = new Point(0, -benchPanel.AutoScrollPosition.Y);
                 benchPanel.AutoScrollPosition = Point.Empty;
                 int width = SettingsContentWidth(benchPanel);
-                benchTabs.SetBounds(0, 0, Math.Min(Theme.S(420), width), Theme.S(36));
-                int top = benchTabs.Bottom + Theme.S(12);
-                int tab = benchTabs.Index;
-                SettingsWorkspaceTile[] start = { benchHeroTile, benchLengthTile, benchModeTile, benchLoadTile };
-                foreach (SettingsWorkspaceTile tile in start) tile.Visible = tab == BenchTabStart;
-                foreach (SettingsWorkspaceTile tile in benchResultTiles) tile.Visible = tab == BenchTabResult;
-                foreach (SettingsWorkspaceTile tile in benchHistoryTiles) tile.Visible = tab == BenchTabHistory;
-                bool hasResult = benchResultTiles.Count > 0 && benchResultTiles[0].Name != "BenchEmpty";
-                lblBenchFootnote.Visible = tab == BenchTabResult && hasResult;
-                if (tab == BenchTabStart) top = StackBenchTiles(start, top, width);
-                else if (tab == BenchTabResult)
+                benchTabs.SetBounds(0, 0, Math.Min(Theme.S(320), width), Theme.S(36));
+                int top = benchTabs.Bottom + Theme.S(14);
+                bool start = benchTabs.Index == BenchTabStart;
+                SettingsWorkspaceTile[] options = { benchLengthTile, benchModeTile, benchLoadTile };
+                benchHero.Visible = start;
+                foreach (SettingsWorkspaceTile tile in options) tile.Visible = start;
+                foreach (BenchResultCard card in benchRecordCards) card.Visible = !start;
+                if (start)
                 {
-                    top = StackBenchTiles(benchResultTiles.ToArray(), top, width);
-                    if (hasResult)
-                    {
-                        lblBenchFootnote.SetBounds(Theme.S(8), top + Theme.S(8), Math.Max(1, width - Theme.S(16)), Theme.S(34));
-                        top = lblBenchFootnote.Bottom;
-                    }
+                    benchHero.SetBounds(0, top, width, benchHero.PreferredHeightFor(width));
+                    benchHero.PerformLayout();
+                    benchHero.Invalidate();
+                    top = StackBenchTiles(options, benchHero.Bottom + Theme.S(14), width);
                 }
-                else top = StackBenchTiles(benchHistoryTiles.ToArray(), top, width);
+                else
+                    foreach (BenchResultCard card in benchRecordCards)
+                    {
+                        card.SetBounds(0, top, width, card.PreferredHeightFor(width));
+                        card.Invalidate();
+                        top = card.Bottom + Theme.S(14);
+                    }
                 benchPanel.AutoScrollMinSize = new Size(0, top + Theme.S(12));
                 benchPanel.AutoScrollPosition = scroll;
             }
@@ -204,7 +201,6 @@ namespace PaviseApp
         {
             if (Volatile.Read(ref auditBusy) == 1) { failure = "checkup-running"; return false; }
             if (!Bench.TryStart(plan, BenchContext(), out failure)) return false;
-            benchSelectedRecordId = null;
             if (benchClock != null) benchClock.Start();
             RefreshBenchPresentation();
             return true;
@@ -222,18 +218,20 @@ namespace PaviseApp
         {
             if (benchPanel == null || benchPanel.IsDisposed) return;
             RefreshBenchStatus();
-            if (BenchSelected) RenderBenchResults();
+            if (BenchSelected) RenderBenchRecords();
             LayoutBenchContent();
         }
 
         private void RefreshBenchStatus()
         {
-            if (benchHeroTile == null) return;
+            if (benchHero == null) return;
             Dictionary<string, object> state = Bench.Snapshot();
             bool running = Equals(state["state"], "running");
-            // 跑完一次直接切到结果
-            if (benchWasRunning && !running && Equals(state["state"], "completed") && benchTabs != null) benchTabs.Index = BenchTabResult;
+            // 跑完一次直接切到测试记录 新的一条在最上面 不论成败都把收起的主窗口带回前台
+            bool finished = benchWasRunning && !running;
+            if (finished && Equals(state["state"], "completed") && benchTabs != null) { benchTabs.Index = BenchTabRecords; benchPanel.AutoScrollPosition = Point.Empty; }
             benchWasRunning = running;
+            if (finished) BeginInvoke((Action)ShowPanel);
             btnBenchStart.Text = running ? Lang.T("dlg.cancel") : Lang.Text("开始测试", "Start bench");
             btnBenchStart.Invalidate();
             foreach (TierPicker picker in new[] { benchLengthPicker, benchModePicker, benchLoadPicker }) picker.Enabled = !running;
@@ -245,18 +243,25 @@ namespace PaviseApp
             string estimate = Lang.Text("预计用时 ", "Estimated ") + Clock(BenchRunner.EstimateSeconds(BenchPlanFromUi()));
             benchLengthTile.Summary = estimate;
             string reason = state["reason"] as string;
+            benchHero.Warning = false;
+            benchHero.Progress = -1;
             if (running)
             {
                 bool takeover = Equals(state["takeover"], true);
-                benchHeroTile.Summary = Lang.Text("正在测试 第 ", "Running ") + state["step"] + "/" + state["steps"] + " · "
+                int elapsed = (int)state["elapsedSeconds"], estimated = (int)state["estimatedSeconds"];
+                benchHero.Status = Lang.Text("正在测试 第 ", "Running ") + state["step"] + "/" + state["steps"] + " · "
                     + (takeover ? Lang.Text("Pavise 接管", "Pavise on") : Lang.Text("不接管", "Pavise off")) + " · "
-                    + Clock((int)state["elapsedSeconds"]) + " / " + Lang.Text("约 ", "about ") + Clock((int)state["estimatedSeconds"]);
+                    + Clock(elapsed) + " / " + Lang.Text("约 ", "about ") + Clock(estimated);
+                benchHero.Progress = estimated > 0 ? Math.Min(1.0, elapsed / (double)estimated) : 0;
             }
             else if (Equals(state["state"], "failed") && reason != null)
-                benchHeroTile.Summary = Lang.Text("上次测试未完成：", "Last bench did not finish: ") + BenchReasonText(reason);
+            {
+                benchHero.Status = Lang.Text("上次测试未完成：", "Last bench did not finish: ") + BenchReasonText(reason);
+                benchHero.Warning = true;
+            }
             else
-                benchHeroTile.Summary = benchHeroTile.Desc;
-            benchHeroTile.Invalidate();
+                benchHero.Status = Lang.Text("准备就绪 · ", "Ready · ") + estimate;
+            benchHero.Invalidate();
             benchLengthTile.Invalidate();
             benchModeTile.Invalidate();
             benchLoadTile.Invalidate();
@@ -294,97 +299,93 @@ namespace PaviseApp
         }
 
         // 结果和历史每次整块重建 记录不多 卡片也不多
-        private void RenderBenchResults()
+        // 每条记录一张结果卡片 指标按 不接管 对 接管 上下对照 只测一次的记录只显示一个值
+        private void RenderBenchRecords()
         {
             benchPanel.SuspendLayout();
-            foreach (SettingsWorkspaceTile tile in benchResultTiles) { benchPanel.Controls.Remove(tile); tile.Dispose(); }
-            foreach (SettingsWorkspaceTile tile in benchHistoryTiles) { benchPanel.Controls.Remove(tile); tile.Dispose(); }
-            benchResultTiles.Clear();
-            benchHistoryTiles.Clear();
+            foreach (BenchResultCard card in benchRecordCards) { benchPanel.Controls.Remove(card); card.Dispose(); }
+            benchRecordCards.Clear();
             List<Dictionary<string, object>> records = BenchHistory.Load();
-            Dictionary<string, object> selected = null;
-            foreach (Dictionary<string, object> record in records)
-                if (benchSelectedRecordId == null || Equals(record["id"], benchSelectedRecordId)) { selected = record; break; }
-            if (selected == null)
-                benchResultTiles.Add(AddBenchTile("BenchEmpty", Lang.Text("还没有测试记录", "No bench records yet"),
-                    Lang.Text("开始一次测试后，结果和历史记录会显示在这里。", "Results and history appear here after the first bench."), "logs", null));
-            else
-            {
-                benchResultTiles.Add(AddBenchTile("BenchResultHeader", BenchRecordTitle(selected), BenchRecordHeader(selected), "monitoring", null));
-                var genres = BenchRecord.Get(selected, "genres") as List<object>;
-                if (genres != null)
-                    foreach (object item in genres)
-                    {
-                        var genre = item as Dictionary<string, object>;
-                        if (genre == null) continue;
-                        benchResultTiles.Add(AddBenchTile("BenchResult_" + BenchRecord.Get(genre, "genre"), BenchGenreTitle(genre), BenchGenreSummary(genre), "handheld", null));
-                    }
-            }
             if (records.Count == 0)
-                benchHistoryTiles.Add(AddBenchTile("BenchHistoryEmpty", Lang.Text("还没有测试记录", "No bench records yet"),
-                    Lang.Text("开始一次测试后，结果和历史记录会显示在这里。", "Results and history appear here after the first bench."), "logs", null));
-            foreach (Dictionary<string, object> record in records)
-            {
-                string id = record["id"] as string;
-                bool current = selected != null && Equals(selected["id"], id);
-                PillButton view = new PillButton(current ? Lang.Text("当前", "Shown") : Lang.Text("查看", "View"), current ? BtnKind.Primary : BtnKind.Normal)
+                benchRecordCards.Add(new BenchResultCard
                 {
-                    Size = new Size(Theme.S(84), Theme.S(34)), Enabled = !current, Bg = Theme.Card
+                    Name = "BenchEmpty", Eyebrow = "PAVISE BENCH", Title = Lang.Text("还没有测试记录", "No bench records yet"),
+                    Empty = Lang.Text("在「开始测试」跑一次，每次的结果都会作为一张卡片出现在这里，方便对比 Pavise 接管与不接管的差别。",
+                        "Run a bench from Start. Every run appears here as a card so you can compare Pavise on and off.")
+                });
+            for (int i = 0; i < records.Count; i++)
+            {
+                Dictionary<string, object> record = records[i];
+                var card = new BenchResultCard
+                {
+                    Name = "BenchRecord_" + record["id"],
+                    Eyebrow = (i == 0 ? Lang.Text("最新 · ", "LATEST · ") : "") + BenchRecord.Get(record, "time") + " · " + BenchRecord.Get(record, "version"),
+                    Title = BenchRecordTitle(record),
+                    Detail = BenchRecordDetail(record),
+                    Note = i == records.Count - 1 ? Lang.Text("输入延迟指从输入发出到对应画面提交的系统延迟，不含键盘、鼠标和显示器自身的延迟。提升不到 3% 视为差异不明显。",
+                        "Input latency is the system time from an input to the presented frame that reacts to it; it excludes keyboard, mouse and display latency. Changes under 3% count as no clear difference.") : ""
                 };
-                view.Click += delegate { benchSelectedRecordId = id; benchTabs.Index = BenchTabResult; RefreshBenchPresentation(); };
-                benchHistoryTiles.Add(AddBenchTile("BenchHistory_" + id, BenchRecordHeader(record), BenchRecordBrief(record), "logs", view));
+                var genres = BenchRecord.Get(record, "genres") as List<object>;
+                var genre = genres != null && genres.Count > 0 ? genres[0] as Dictionary<string, object> : null;
+                if (genre != null) card.Metrics.AddRange(BenchMetrics(genre));
+                if (card.Metrics.Count == 0) card.Empty = Lang.Text("这次测试没有产生可用的数据。", "This run produced no usable data.");
+                benchRecordCards.Add(card);
             }
+            foreach (BenchResultCard card in benchRecordCards) benchPanel.Controls.Add(card);
             benchPanel.ResumeLayout();
+        }
+
+        private static List<BenchMetric> BenchMetrics(Dictionary<string, object> genre)
+        {
+            var off = BenchRecord.Get(genre, "off") as Dictionary<string, object>;
+            var on = BenchRecord.Get(genre, "on") as Dictionary<string, object>;
+            var gain = BenchRecord.Get(genre, "gain") as Dictionary<string, object>;
+            var list = new List<BenchMetric>
+            {
+                Metric(Lang.Text("平均帧率", "Average FPS"), "FPS", off, on, gain, "averageFps", "averageFpsPercent", "0.0", false),
+                Metric("1% Low", "FPS", off, on, gain, "low1Fps", "low1FpsPercent", "0.0", false),
+                Metric("0.1% Low", "FPS", off, on, gain, "low01Fps", "low01FpsPercent", "0.0", false),
+                Metric(Lang.Text("卡顿次数", "Stutters"), "", off, on, null, "stutters", null, "0", true)
+            };
+            if (Number(off, "latencyMedianMs", "0.0") != "-" || Number(on, "latencyMedianMs", "0.0") != "-")
+                list.Add(Metric(Lang.Text("输入延迟", "Input latency"), "ms", off, on, gain, "latencyMedianMs", "latencyMedianPercent", "0.0", true));
+            return list;
+        }
+
+        private static BenchMetric Metric(string label, string unit, Dictionary<string, object> off, Dictionary<string, object> on, Dictionary<string, object> gain,
+            string key, string gainKey, string format, bool lowerIsBetter)
+        {
+            var metric = new BenchMetric { Label = label, Unit = unit, LowerIsBetter = lowerIsBetter, NoticeablePercent = BenchRecord.NoticeablePercent };
+            double value;
+            if (off != null && BenchRecord.TryNumber(BenchRecord.Get(off, key), out value) && value >= 0) { metric.Off = value.ToString(format, CultureInfo.InvariantCulture); metric.OffValue = value; }
+            if (on != null && BenchRecord.TryNumber(BenchRecord.Get(on, key), out value) && value >= 0) { metric.On = value.ToString(format, CultureInfo.InvariantCulture); metric.OnValue = value; }
+            double percent;
+            if (gainKey != null && gain != null && BenchRecord.TryNumber(BenchRecord.Get(gain, gainKey), out percent)) metric.Gain = percent;
+            return metric;
+        }
+
+        // 结果卡片标题下的一行 模式 显卡 分辨率 后台环境
+        private static string BenchRecordDetail(Dictionary<string, object> record)
+        {
+            var parts = new List<string>();
+            var context = BenchRecord.Get(record, "context") as Dictionary<string, object>;
+            if (context != null) parts.Add(Equals(BenchRecord.Get(context, "mode"), "competitive") ? Lang.Text("竞技模式", "Competitive") : Lang.Text("智能模式", "Smart"));
+            string adapter = BenchRecord.Get(record, "adapter") as string;
+            if (!string.IsNullOrEmpty(adapter)) parts.Add(adapter);
+            double w, h;
+            if (BenchRecord.TryNumber(BenchRecord.Get(record, "width"), out w) && BenchRecord.TryNumber(BenchRecord.Get(record, "height"), out h))
+                parts.Add(w.ToString("0", CultureInfo.InvariantCulture) + "×" + h.ToString("0", CultureInfo.InvariantCulture));
+            parts.Add(Equals(BenchRecord.Get(record, "backgroundLoad"), true) ? Lang.Text("模拟后台负载", "Simulated load") : Lang.Text("后台空闲", "Idle background"));
+            return string.Join(" · ", parts.ToArray());
         }
 
         private static string BenchRecordTitle(Dictionary<string, object> record)
         {
             bool compare = Equals(BenchRecord.Get(record, "compare"), true);
             string title = compare ? Lang.Text("Pavise 接管 对比 不接管", "Pavise on vs off") : Lang.Text("当前状态", "Current state");
-            if (Equals(BenchRecord.Get(record, "backgroundLoad"), true)) title += Lang.Text(" · 模拟后台负载", " · simulated load");
             if (!Equals(BenchRecord.Get(record, "status"), "completed"))
                 title += Lang.Text("（未完成：", " (incomplete: ") + BenchReasonText(BenchRecord.Get(record, "reason") as string) + Lang.Text("）", ")");
             return title;
-        }
-
-        // 标题写类型和最关键的 1% Low 变化 说明里写全部指标
-        private static string BenchGenreTitle(Dictionary<string, object> genre)
-        {
-            string label = BenchGenreLabel(BenchRecord.Get(genre, "genre") as string);
-            var gain = BenchRecord.Get(genre, "gain") as Dictionary<string, object>;
-            string low = GainText(gain, "low1FpsPercent");
-            return low.Length > 0 ? label + "   1% Low" + low : label;
-        }
-
-        private static string BenchGenreSummary(Dictionary<string, object> genre)
-        {
-            var off = BenchRecord.Get(genre, "off") as Dictionary<string, object>;
-            var on = BenchRecord.Get(genre, "on") as Dictionary<string, object>;
-            var gain = BenchRecord.Get(genre, "gain") as Dictionary<string, object>;
-            var text = new StringBuilder();
-            text.Append(Lang.Text("平均帧率 ", "Average ")).Append(Pair(off, on, "averageFps", "0.0")).Append(GainText(gain, "averageFpsPercent"));
-            text.Append(" · 1% Low ").Append(Pair(off, on, "low1Fps", "0.0"));
-            text.Append(" · 0.1% Low ").Append(Pair(off, on, "low01Fps", "0.0")).Append(GainText(gain, "low01FpsPercent"));
-            text.Append(Lang.Text(" · 卡顿 ", " · Stutters ")).Append(Pair(off, on, "stutters", "0"));
-            if (Number(off, "latencyMedianMs", "0.0") != "-" || Number(on, "latencyMedianMs", "0.0") != "-")
-                text.Append(Lang.Text(" · 输入延迟 ", " · Input latency ")).Append(Pair(off, on, "latencyMedianMs", "0.0")).Append(" ms").Append(GainText(gain, "latencyMedianPercent"));
-            return text.ToString();
-        }
-
-        internal static string BenchRecordHeader(Dictionary<string, object> record)
-        {
-            var text = new StringBuilder();
-            text.Append(BenchRecord.Get(record, "time"));
-            text.Append(" · ").Append(BenchRecord.Get(record, "version"));
-            var context = BenchRecord.Get(record, "context") as Dictionary<string, object>;
-            if (context != null) text.Append(" · ").Append(Equals(BenchRecord.Get(context, "mode"), "competitive") ? Lang.Text("竞技模式", "Competitive") : Lang.Text("智能模式", "Smart"));
-            string adapter = BenchRecord.Get(record, "adapter") as string;
-            if (!string.IsNullOrEmpty(adapter)) text.Append(" · ").Append(adapter);
-            double w, h;
-            if (BenchRecord.TryNumber(BenchRecord.Get(record, "width"), out w) && BenchRecord.TryNumber(BenchRecord.Get(record, "height"), out h))
-                text.Append(" · ").Append(w.ToString("0", CultureInfo.InvariantCulture)).Append('×').Append(h.ToString("0", CultureInfo.InvariantCulture));
-            if (!Equals(BenchRecord.Get(record, "status"), "completed")) text.Append(" · ").Append(Lang.Text("未完成", "incomplete"));
-            return text.ToString();
         }
 
         // 历史行的简短结论 每种类型的 1% Low 提升
@@ -411,26 +412,11 @@ namespace PaviseApp
             return string.Join("  ", parts.ToArray());
         }
 
-        private static string Pair(Dictionary<string, object> off, Dictionary<string, object> on, string metric, string format)
-        {
-            string a = Number(off, metric, format), b = Number(on, metric, format);
-            if (off != null && on != null) return a + " → " + b;
-            return on != null ? b : a;
-        }
-
         private static string Number(Dictionary<string, object> map, string metric, string format)
         {
             double value;
             if (map == null || !BenchRecord.TryNumber(BenchRecord.Get(map, metric), out value) || value < 0) return "-";
             return value.ToString(format, CultureInfo.InvariantCulture);
-        }
-
-        private static string GainText(Dictionary<string, object> gain, string key)
-        {
-            double percent;
-            if (gain == null || !BenchRecord.TryNumber(BenchRecord.Get(gain, key), out percent)) return "";
-            if (Math.Abs(percent) < BenchRecord.NoticeablePercent) return Lang.Text("（差异不明显）", " (no clear difference)");
-            return Lang.Text("（", " (") + Signed(percent) + "%" + Lang.Text("）", ")");
         }
 
         private static string Signed(double value)
