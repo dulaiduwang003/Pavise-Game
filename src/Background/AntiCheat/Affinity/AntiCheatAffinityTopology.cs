@@ -330,8 +330,9 @@ namespace PaviseApp
 
         private static int CompareAuxiliary(AntiCheatAffinityCore a, AntiCheatAffinityCore b)
         {
-            // 未停泊的核排在前面 只有按游戏核心范围放宽时列表里才会出现停泊核
+            // 未停泊的核排在前面 只有按游戏核心范围放宽时列表里才会出现停泊核；同时避开承载 USB/HID 中断的 0 号核
             int order = a.Parked.CompareTo(b.Parked);
+            if (order == 0) order = ((a.Mask & 1) != 0).CompareTo((b.Mask & 1) != 0);
             if (order == 0) order = a.Scheduling.CompareTo(b.Scheduling);
             return order != 0 ? order : b.Mask.CompareTo(a.Mask);
         }

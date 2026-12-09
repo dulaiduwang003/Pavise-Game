@@ -1,4 +1,5 @@
 using System;
+using System.CodeDom.Compiler;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -6,7 +7,9 @@ using System.Threading;
 using System.IO;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.CSharp;
 
 namespace PaviseApp
 {
@@ -94,9 +97,13 @@ namespace PaviseApp
             internal int Pid { get { return process.Id; } }
             internal IntPtr Handle { get { return process.Handle; } }
 
-            internal OwnedWorker()
+            internal OwnedWorker() : this(typeof(BackgroundGovernanceRuntimeChecks).Assembly.Location, "--priority-worker")
             {
-                var info = new ProcessStartInfo(typeof(BackgroundGovernanceRuntimeChecks).Assembly.Location, "--priority-worker");
+            }
+
+            internal OwnedWorker(string executablePath, string arguments)
+            {
+                var info = new ProcessStartInfo(executablePath, arguments ?? "");
                 info.UseShellExecute = false;
                 info.CreateNoWindow = true;
                 info.WindowStyle = ProcessWindowStyle.Hidden;
@@ -713,6 +720,347 @@ namespace PaviseApp
             Check(!PriorityWatch.NeedsAudit(high, 0, 7, 7), "An unreadable priority was flagged");
         }
 
+        private static void CpuPartitionNonCore0Checks()
+        {
+            CpuPartitionPolicy.CoreDesc[] uniform8 = new CpuPartitionPolicy.CoreDesc[8];
+            for (int i = 0; i < 8; i++)
+            {
+                uniform8[i] = new CpuPartitionPolicy.CoreDesc { Mask = 1uL << i, L3 = 0, Die = 0, Eff = 0, L3Size = 32768, Rank = 0 };
+            }
+            CpuPartitionPolicy.CorePlan uniformPlan = CpuPartitionPolicy.Decide(uniform8, 0xFFuL);
+            Check(uniformPlan.Partitioned && uniformPlan.Tag != "pool-iso-core0",
+                "Uniform >=8-core CPU must not use legacy pool-iso-core0 Core-0 isolation: tag=" + uniformPlan.Tag);
+            Check((uniformPlan.Background & 1uL) == 0 && (uniformPlan.Game & 1uL) == 1uL,
+                "Uniform >=8-core CPU dumped background onto Core 0: bg=0x" + uniformPlan.Background.ToString("X"));
+
+            CpuPartitionPolicy.CoreDesc[] ranked8 = new CpuPartitionPolicy.CoreDesc[8];
+            for (int i = 0; i < 8; i++)
+            {
+                int rank = (i == 0 || i == 7) ? 10 : 100;
+                ranked8[i] = new CpuPartitionPolicy.CoreDesc { Mask = 1uL << i, L3 = 0, Die = 0, Eff = 0, L3Size = 32768, Rank = rank };
+            }
+            ulong lowestWithPref = CpuPartitionPolicy.LowestRanked(ranked8, 1, true);
+            Check(lowestWithPref != 0 && (lowestWithPref & 1uL) == 0,
+                "LowestRanked(preferCore0:true) routed background to Core 0: mask=0x" + lowestWithPref.ToString("X"));
+            CpuPartitionPolicy.CorePlan rankedPlan = CpuPartitionPolicy.Decide(ranked8, 0xFFuL);
+            Check(rankedPlan.Partitioned && (rankedPlan.Background & 1uL) == 0 && (rankedPlan.Game & 1uL) == 1uL,
+                "Decide routed ranked background onto Core 0: bg=0x" + rankedPlan.Background.ToString("X"));
+
+            ulong[] physCores = new ulong[8];
+            int[] ranks = new int[8];
+            for (int i = 0; i < 8; i++)
+            {
+                physCores[i] = 1uL << i;
+                ranks[i] = (i == 0 || i == 7) ? 10 : 100;
+            }
+            ulong squeeze = CpuPartitionPolicy.SqueezeMask(physCores, 0xFFuL, 0uL, false, null, 0x3FuL, ranks);
+            Check(squeeze != 0 && (squeeze & 1uL) == 0,
+                "SqueezeMask placed background onto Core 0: mask=0x" + squeeze.ToString("X"));
+
+            var acSnap = new AntiCheatAffinitySnapshot
+            {
+                Valid = true,
+                CpuSetMetadata = true,
+                Cores = new AntiCheatAffinityCore[]
+                {
+                    new AntiCheatAffinityCore { Group = 0, Mask = 1uL, Scheduling = 0, L3Id = 0 },
+                    new AntiCheatAffinityCore { Group = 0, Mask = 2uL, Scheduling = 10, L3Id = 0 },
+                    new AntiCheatAffinityCore { Group = 0, Mask = 4uL, Scheduling = 20, L3Id = 0 },
+                    new AntiCheatAffinityCore { Group = 0, Mask = 8uL, Scheduling = 30, L3Id = 0 },
+                    new AntiCheatAffinityCore { Group = 0, Mask = 16uL, Scheduling = 40, L3Id = 0 },
+                    new AntiCheatAffinityCore { Group = 0, Mask = 32uL, Scheduling = 50, L3Id = 0 }
+                }
+            };
+            AntiCheatAffinityChoice acChoice = AntiCheatAffinityTopology.Select(acSnap, 0, 0x3FuL, 0x3CuL, 0uL, 1, 0uL);
+            Check(acChoice.Applicable && (acChoice.Mask & 1uL) == 0 && acChoice.Mask == 2uL,
+                "AntiCheatAffinityTopology picked Core 0 ahead of Core 1: reason=" + acChoice.Reason + " mask=0x" + acChoice.Mask.ToString("X"));
+        }
+
+        private static void HybridAndAsymCacheTopologyChecks()
+        {
+            ulong[] fourPFourE = new ulong[8];
+            for (int i = 0; i < 8; i++) fourPFourE[i] = 1uL << i;
+            Check(CpuTopology.ShouldPartitionHybridBackground(fourPFourE, 0x0FuL, 0xF0uL),
+                "4P+4E non-HT hybrid topology (Lunar Lake class) must enable hybrid background partitioning");
+
+            ulong[] sixPEightE = new ulong[14];
+            for (int i = 0; i < 14; i++) sixPEightE[i] = 1uL << i;
+            Check(CpuTopology.ShouldPartitionHybridBackground(sixPEightE, 0x3FuL, 0x3FC0uL),
+                "6P+8E non-HT hybrid topology (Arrow Lake class) must enable hybrid background partitioning");
+
+            ulong[] twoPFourE = new ulong[6];
+            for (int i = 0; i < 6; i++) twoPFourE[i] = 1uL << i;
+            Check(!CpuTopology.ShouldPartitionHybridBackground(twoPFourE, 0x03uL, 0x3CuL),
+                "2P+4E topology below 4 physical P-cores must not enable hybrid background partitioning");
+
+            ulong savedAll = CpuTopology.AllMask;
+            ulong savedPerf = CpuTopology.PerfMask;
+            ulong savedEff = CpuTopology.EffMask;
+            ulong savedBig = CpuTopology.BigL3Mask;
+            ulong savedSmall = CpuTopology.SmallL3Mask;
+            ulong savedThrottle = CpuTopology.ThrottleMask;
+            ulong savedBoost = CpuTopology.BoostMask;
+            ulong savedStrict = CpuTopology.StrictBoostMask;
+            bool savedHybrid = CpuTopology.Hybrid;
+            bool savedAsym = CpuTopology.AsymCache;
+            bool savedUnsafe = CpuTopology.StrictMaskUnsafe;
+            bool savedMultiGroup = CpuTopology.MultiGroup;
+            bool savedReconciled = CpuTopology.AllMaskReconciled;
+            FieldInfo physCoresField = typeof(CpuTopology).GetField("physicalCoreMasks", BindingFlags.Static | BindingFlags.NonPublic);
+            ulong[] savedParsed = physCoresField != null ? ((List<ulong>)physCoresField.GetValue(null)).ToArray() : new ulong[0];
+            FieldInfo topoClassesField = typeof(CpuTopology).GetField("topologyClasses", BindingFlags.Static | BindingFlags.NonPublic);
+            int[] savedTopoClasses = topoClassesField != null ? (int[])topoClassesField.GetValue(null) : null;
+            try
+            {
+                CpuTopology.InjectTopologyForTest(0xFFuL, fourPFourE, new ulong[0], 0x0FuL, 0xF0uL, 0x0FuL, 0xF0uL, true, true);
+                if (topoClassesField != null) topoClassesField.SetValue(null, null);
+                MethodInfo resolve = typeof(CpuTopology).GetMethod("ResolveCoreTypes", BindingFlags.Static | BindingFlags.NonPublic);
+                MethodInfo derive = typeof(CpuTopology).GetMethod("DeriveMasks", BindingFlags.Static | BindingFlags.NonPublic);
+                Check(resolve != null && derive != null, "CpuTopology internal methods missing");
+                int[] classes = new int[64];
+                for (int i = 0; i < 64; i++) classes[i] = i < 4 ? 1 : (i < 8 ? 0 : -1);
+                resolve.Invoke(null, new object[] { classes });
+                Check(CpuTopology.Hybrid && CpuTopology.AsymCache,
+                    "ResolveCoreTypes wiped AsymCache on a Hybrid CPU with distinct BigL3Mask/SmallL3Mask: detail=" + CpuTopology.CoreTypeDetail);
+                derive.Invoke(null, null);
+                Check(CpuTopology.StrictBoostMask == 0x0FuL && CpuTopology.ThrottleMask == 0xF0uL,
+                    "Hybrid + AsymCache DeriveMasks computed wrong masks: strict=0x" + CpuTopology.StrictBoostMask.ToString("X"));
+
+                // 验证 BigL3 与 E 核重叠（如 Ring L3 + LPE 无 L3）时 StrictBoostMask 不包含 E 核
+                CpuTopology.InjectTopologyForTest(0xFFuL, fourPFourE, new ulong[0], 0x0FuL, 0xF0uL, 0x3FuL, 0xC0uL, true, true);
+                if (topoClassesField != null) topoClassesField.SetValue(null, null);
+                resolve.Invoke(null, new object[] { classes });
+                derive.Invoke(null, null);
+                Check((CpuTopology.StrictBoostMask & CpuTopology.EffMask) == 0 && CpuTopology.StrictBoostMask == 0x0FuL,
+                    "Hybrid + overlapping BigL3 leaked EffMask into StrictBoostMask: strict=0x" + CpuTopology.StrictBoostMask.ToString("X"));
+            }
+            finally
+            {
+                if (topoClassesField != null) topoClassesField.SetValue(null, savedTopoClasses);
+                CpuTopology.InjectTopologyForTest(savedAll, savedParsed, new ulong[0], savedPerf, savedEff, savedBig, savedSmall, savedHybrid, savedAsym);
+                CpuTopology.MultiGroup = savedMultiGroup;
+                CpuTopology.AllMaskReconciled = savedReconciled;
+                CpuTopology.ThrottleMask = savedThrottle;
+                CpuTopology.BoostMask = savedBoost;
+                CpuTopology.StrictBoostMask = savedStrict;
+                CpuTopology.StrictMaskUnsafe = savedUnsafe;
+            }
+        }
+
+        private static string CompileGenericPeripheralWorker(string exePath, string company)
+        {
+            string source = string.Join(Environment.NewLine, new string[]
+            {
+                "using System;",
+                "using System.Reflection;",
+                "[assembly: AssemblyCompany(\"" + company + "\")]",
+                "[assembly: AssemblyDescription(\"Generic Vendor Device Helper\")]",
+                "namespace TempPeriphWorker {",
+                "  public static class Program {",
+                "    public static int Main() {",
+                "      Console.WriteLine(\"ready\");",
+                "      string line;",
+                "      while ((line = Console.ReadLine()) != null && line != \"exit\") {",
+                "        Console.WriteLine(\"ok\");",
+                "      }",
+                "      return 0;",
+                "    }",
+                "  }",
+                "}"
+            });
+            using (CSharpCodeProvider provider = new CSharpCodeProvider())
+            {
+                CompilerParameters cp = new CompilerParameters();
+                cp.GenerateExecutable = true;
+                cp.OutputAssembly = exePath;
+                cp.IncludeDebugInformation = false;
+                CompilerResults cr = provider.CompileAssemblyFromSource(cp, source);
+                if (cr.Errors.HasErrors)
+                {
+                    throw new InvalidOperationException("Failed to compile generic peripheral worker: " + cr.Errors[0].ErrorText);
+                }
+            }
+            return exePath;
+        }
+
+        private static void HelperTimerSealAndGenericPeripheralSuppressionChecks()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "pavise_runtime_helpers_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string periphExe = CompileGenericPeripheralWorker(Path.Combine(tempDir, "generictool.exe"), "Logitech");
+                using (var worker = new OwnedWorker(periphExe, ""))
+                {
+                    var core = new SuppressionCore(Path.Combine(tempDir, "periph.state"));
+                    AcquireResult res = core.Acquire(worker.Pid, worker.Name, SuppressReason.Background, null, SuppressionLevel.Isolated, worker.Birth);
+                    Check(res == AcquireResult.AlreadyProtected,
+                        "SuppressionCore did not protect generic-named vendor peripheral executable by image metadata: result=" + res);
+                }
+
+                string frapsCopy = Path.Combine(tempDir, "fraps.exe");
+                File.Copy(typeof(BackgroundGovernanceRuntimeChecks).Assembly.Location, frapsCopy, true);
+                using (var helperWorker = new OwnedWorker(frapsCopy, "--priority-worker"))
+                {
+                    bool timerSupported = Native.PowerThrottlingSupported && Native.EcoQoSWantMask(true) == 5;
+                    if (timerSupported) helperWorker.Change("qos 0 0");
+                    var core = new SuppressionCore(Path.Combine(tempDir, "helper.state"));
+                    AcquireResult res = core.Acquire(helperWorker.Pid, helperWorker.Name, SuppressReason.Background, null, SuppressionLevel.Isolated, helperWorker.Birth);
+                    Check(res == AcquireResult.NewlyThrottled, "Helper fixture failed to acquire under Isolated: " + core.LastApplyError);
+                    if (timerSupported)
+                    {
+                        int ctrl, state;
+                        Check(Native.TryQueryPowerThrottling(helperWorker.Handle, out ctrl, out state), "Failed to read helper QoS");
+                        Check((ctrl & 4) == 0 && (state & 4) == 0,
+                            "IGNORE_TIMER_RESOLUTION (0x4) was set on overlay helper fraps.exe: ctrl=0x" + ctrl.ToString("X") + " state=0x" + state.ToString("X"));
+                        Check((ctrl & 1) == 1 && (state & 1) == 1,
+                            "Normal EcoQoS execution bit (0x1) was missing on overlay helper");
+                    }
+                    Release(core, helperWorker);
+                    if (timerSupported) helperWorker.CheckPower(0, 0, "Overlay helper release did not cleanly restore QoS");
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static void GameDiscoveryAndEtwLineageChecks()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "pavise_discovery_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string selfExe = typeof(BackgroundGovernanceRuntimeChecks).Assembly.Location;
+
+                // 1. .GamingRoot + multi-Executable MicrosoftGame.config
+                string gamingRootFile = Path.Combine(tempDir, ".GamingRoot");
+                byte[] relBytes = Encoding.Unicode.GetBytes("CustomXboxLib\0");
+                byte[] grBytes = new byte[8 + relBytes.Length];
+                grBytes[0] = (byte)'R'; grBytes[1] = (byte)'G'; grBytes[2] = (byte)'B'; grBytes[3] = (byte)'X';
+                grBytes[4] = 1;
+                Buffer.BlockCopy(relBytes, 0, grBytes, 8, relBytes.Length);
+                File.WriteAllBytes(gamingRootFile, grBytes);
+                Check(GameScan.ParseGamingRootFile(gamingRootFile) == "CustomXboxLib", ".GamingRoot UTF-16LE relative folder parse failed");
+
+                string xboxContent = Path.Combine(tempDir, "CustomXboxLib\\HaloInfinite\\Content");
+                Directory.CreateDirectory(xboxContent);
+                string helperExe = Path.Combine(xboxContent, "gamelaunchhelper.exe");
+                string mainExe = Path.Combine(xboxContent, "HaloCampaign.exe");
+                string coopExe = Path.Combine(xboxContent, "HaloCoop.exe");
+                File.Copy(selfExe, helperExe, true);
+                File.Copy(selfExe, mainExe, true);
+                File.Copy(selfExe, coopExe, true);
+                File.WriteAllText(Path.Combine(xboxContent, "MicrosoftGame.config"),
+                    "<Game configVersion=\"1\"><ShellVisuals DefaultDisplayName=\"Halo Infinite\" /><ExecutableList><Executable Name=\"gamelaunchhelper.exe\" /><Executable Name=\"HaloCampaign.exe\" /><Executable Name=\"HaloCoop.exe\" /></ExecutableList></Game>");
+
+                var xboxHits = new List<ScanHit>();
+                var xboxRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                GameScan.FromXboxLibraries(tempDir, new string[] { Path.Combine(tempDir, "CustomXboxLib") }, xboxHits, xboxRoots);
+                Check(xboxHits.Count == 2 && xboxHits.Exists(h => h.Exe.EndsWith("HaloCampaign.exe", StringComparison.OrdinalIgnoreCase))
+                    && xboxHits.Exists(h => h.Exe.EndsWith("HaloCoop.exe", StringComparison.OrdinalIgnoreCase))
+                    && !xboxHits.Exists(h => h.Exe.EndsWith("gamelaunchhelper.exe", StringComparison.OrdinalIgnoreCase)),
+                    "FromXboxLibraries did not enumerate all primary MicrosoftGame.config executables cleanly");
+
+                // 2. ModifiableWindowsApps package folder support
+                string modRoot = Path.Combine(tempDir, "ModifiableWindowsApps\\Vendor.TestGame_1.0.0.0_x64__abc");
+                Directory.CreateDirectory(modRoot);
+                string modExe = Path.Combine(modRoot, "ModGame.exe");
+                File.Copy(selfExe, modExe, true);
+                File.WriteAllText(Path.Combine(modRoot, "MicrosoftGame.config"),
+                    "<Game configVersion=\"1\"><ShellVisuals DefaultDisplayName=\"Modifiable Store Title\" /><ExecutableList><Executable Name=\"ModGame.exe\" /></ExecutableList></Game>");
+                var modHits = new List<ScanHit>();
+                var modRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                GameScan.ParsePackageFolderEntry(tempDir, modRoot, "Vendor.TestGame", modHits, modRoots);
+                Check(modHits.Count == 1 && modHits[0].Exe.Equals(modExe, StringComparison.OrdinalIgnoreCase),
+                    "ParsePackageFolderEntry failed to accept ModifiableWindowsApps package root");
+
+                // 3. EA InstallData installerdata.xml + [HKEY_LOCAL_MACHINE\...] resolution
+                string eaGameDir = Path.Combine(tempDir, "EAGames\\DeadSpaceRemake");
+                string eaBinDir = Path.Combine(eaGameDir, "Bin");
+                Directory.CreateDirectory(eaBinDir);
+                string eaGameExe = Path.Combine(eaBinDir, "DeadSpace.exe");
+                File.Copy(selfExe, eaGameExe, true);
+                string eaInstallData = Path.Combine(tempDir, "EAInstallData\\199999");
+                Directory.CreateDirectory(eaInstallData);
+                File.WriteAllText(Path.Combine(eaInstallData, "installerdata.xml"),
+                    "<DiPManifest><gameTitles><gameTitle locale=\"en_US\">Dead Space Test</gameTitle></gameTitles><runtime><launcher><filePath>[HKEY_LOCAL_MACHINE\\SOFTWARE\\EA Games\\Dead Space\\Install Dir]\\Bin\\DeadSpace.exe</filePath></launcher></runtime></DiPManifest>");
+                var eaHits = new List<ScanHit>();
+                var eaRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                GameScan.FromEaSources(tempDir, null, Path.Combine(tempDir, "EAInstallData"), eaHits, eaRoots,
+                    delegate(string subKey, string val)
+                    {
+                        return subKey == "SOFTWARE\\EA Games\\Dead Space" && val == "Install Dir" ? eaGameDir : null;
+                    });
+                Check(eaHits.Count == 1 && eaHits[0].Name == "Dead Space Test" && eaHits[0].Exe.Equals(eaGameExe, StringComparison.OrdinalIgnoreCase),
+                    "FromEaSources failed to resolve installerdata.xml [HKEY_LOCAL_MACHINE\\...] executable");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+
+            // 4. ETW ProcessStart v2/v3 parsing & splash-screen respawn lineage + PID reuse protection
+            FamilyBoundary.ClearEtwStartEdgesForTest();
+            IntPtr buf = Marshal.AllocHGlobal(24);
+            try
+            {
+                for (int i = 0; i < 24; i++) Marshal.WriteByte(buf, i, 0);
+                // v2 layout: pid@0, createTime@4, parentPid@12
+                Marshal.WriteInt32(buf, 0, 200);
+                Marshal.WriteInt64(buf, 4, 1000L);
+                Marshal.WriteInt32(buf, 12, 100);
+                int pid, parent;
+                long createTime;
+                Check(EtwProcessWatcher.TryReadProcessStart(2, buf, 16, out pid, out parent, out createTime)
+                    && pid == 200 && parent == 100 && createTime == 1000L, "ETW v2 ProcessStart layout parse failed");
+
+                // v3/v4 layout: pid@0, seq@4, createTime@12, parentPid@20
+                Marshal.WriteInt32(buf, 0, 300);
+                Marshal.WriteInt64(buf, 4, 42L);
+                Marshal.WriteInt64(buf, 12, 1200L);
+                Marshal.WriteInt32(buf, 20, 200);
+                Check(EtwProcessWatcher.TryReadProcessStart(4, buf, 24, out pid, out parent, out createTime)
+                    && pid == 300 && parent == 200 && createTime == 1200L, "ETW v4 ProcessStart layout parse failed");
+
+                FamilyBoundary.RecordEtwStartEdge(200, 100, 1000L);
+                FamilyBoundary.RecordEtwStartEdge(300, 200, 1200L);
+
+                ProcEntry launcher = new ProcEntry { Pid = 100, ParentPid = 50, Session = 1, Creation = 500L, Name = "EADesktop", Path = "C:\\Program Files\\EA\\EADesktop.exe" };
+                ProcEntry game = new ProcEntry { Pid = 300, ParentPid = 200, Session = 1, Creation = 1200L, Name = "Game", Path = "C:\\Games\\Game.exe" };
+                ProcessSnapshot snap = new ProcessSnapshot(new ProcEntry[] { launcher, game });
+
+                ProcEntry bridged = FamilyBoundary.ResolveLiveParent(snap.Find, game, 9999, 1, true);
+                Check(bridged != null && bridged.Pid == 100, "FamilyBoundary did not bridge exited splash PID 200 back to launcher PID 100");
+
+                HashSet<int> hosts = FamilyBoundary.CollectGameCreationHosts(snap, new int[] { 300 }, 9999, 1);
+                Check(hosts.Contains(100), "CollectGameCreationHosts missed launcher host PID 100 across exited splash PID 200");
+
+                // PID reuse test: PID 200 reused AFTER game started (creation = 1500 > 1200) -> must NOT attach to unrelated parent 999
+                ProcEntry reusedSplash = new ProcEntry { Pid = 200, ParentPid = 999, Session = 1, Creation = 1500L, Name = "notepad", Path = "C:\\Windows\\System32\\notepad.exe" };
+                ProcEntry unrelated = new ProcEntry { Pid = 999, ParentPid = 50, Session = 1, Creation = 100L, Name = "unrelated", Path = "C:\\Other\\unrelated.exe" };
+                FamilyBoundary.RecordEtwStartEdge(200, 999, 1500L);
+                ProcessSnapshot reusedSnap = new ProcessSnapshot(new ProcEntry[] { launcher, reusedSplash, game, unrelated });
+                ProcEntry rejected = FamilyBoundary.ResolveLiveParent(reusedSnap.Find, game, 9999, 1, true);
+                Check(rejected == null, "PID reuse with newer creation/edge falsely linked child to unrelated ancestor");
+
+                // Bounded capacity check
+                FamilyBoundary.ClearEtwStartEdgesForTest();
+                for (int p = 100; p < 100 + FamilyBoundary.MaxEtwStartEdges + 256; p++)
+                {
+                    FamilyBoundary.RecordEtwStartEdge(p, p + 10000, p * 10L);
+                }
+                Check(FamilyBoundary.EtwStartEdgeCountForTest() <= FamilyBoundary.MaxEtwStartEdges,
+                    "ETW start edge cache exceeded bounded capacity: count=" + FamilyBoundary.EtwStartEdgeCountForTest());
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
+                FamilyBoundary.ClearEtwStartEdgesForTest();
+            }
+        }
+
         private static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--priority-worker") return RunPriorityWorker();
@@ -728,6 +1076,7 @@ namespace PaviseApp
                     "Retired CPU cap receipts must still be swept by reset and settings archival");
                 NativeOrdinaryValues(); NativeOrdinarySessionsAndRelease();
                 JournalPublishRetries(); OrdinaryOwnershipFailure(); OrdinaryIdleReapply(); DriftCorrectionCadence(); GamePriorityWatch();
+                CpuPartitionNonCore0Checks(); HybridAndAsymCacheTopologyChecks(); HelperTimerSealAndGenericPeripheralSuppressionChecks(); GameDiscoveryAndEtwLineageChecks();
                 Console.WriteLine("PASS Background governance runtime: " + checks + " checks; native priority and timer on owned processes; isolated settings and profile storage"); return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }

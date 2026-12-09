@@ -1332,6 +1332,22 @@ namespace PaviseApp
             {
                 return true;
             }
+            if (PeripheralCatalog.IsAudioInputUwpHsaPath(imagePath2))
+            {
+                return true;
+            }
+            if (UnderProgramFilesWindowsApps(imagePath2) && (string.Equals(name, "audiodg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "wudfhost", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "ctfmon", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "textinputhost", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "runtimebroker", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "applicationframehost", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "shellexperiencehost", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "startmenuexperiencehost", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "searchhost", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
             if (string.Equals(name, "wslservice", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "vmmem", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "vmmemwsl", StringComparison.OrdinalIgnoreCase))
             {
                 string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -1350,6 +1366,15 @@ namespace PaviseApp
                 return false;
             }
             return false;
+        }
+        private static bool UnderProgramFilesWindowsApps(string normalizedImagePath)
+        {
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            return (!string.IsNullOrEmpty(pf) && FamilyBoundary.UnderRoot(normalizedImagePath, Path.Combine(pf, "WindowsApps")))
+                || (!string.IsNullOrEmpty(pf86) && FamilyBoundary.UnderRoot(normalizedImagePath, Path.Combine(pf86, "WindowsApps")))
+                || FamilyBoundary.UnderRoot(normalizedImagePath, "C:\\Program Files\\WindowsApps")
+                || FamilyBoundary.UnderRoot(normalizedImagePath, "C:\\Program Files (x86)\\WindowsApps");
         }
         private static Dictionary<int, long> CaptureStoppedProcessIdentity(IEnumerable<int> pids)
         {

@@ -196,6 +196,42 @@ namespace PaviseApp
             }
         }
 
+        internal static bool TryReadProcessStart(byte version, IntPtr userData, int userDataLength, out int pid, out int parentPid, out long createTime)
+        {
+            pid = 0;
+            parentPid = 0;
+            createTime = 0L;
+            if (userData == IntPtr.Zero || userDataLength < 4)
+            {
+                return false;
+            }
+            try
+            {
+                pid = Marshal.ReadInt32(userData, 0);
+                if (version >= 3)
+                {
+                    if (userDataLength >= 24)
+                    {
+                        createTime = Marshal.ReadInt64(userData, 12);
+                        parentPid = Marshal.ReadInt32(userData, 20);
+                    }
+                }
+                else if (userDataLength >= 16)
+                {
+                    createTime = Marshal.ReadInt64(userData, 4);
+                    parentPid = Marshal.ReadInt32(userData, 12);
+                }
+                return true;
+            }
+            catch
+            {
+                pid = 0;
+                parentPid = 0;
+                createTime = 0L;
+                return false;
+            }
+        }
+
         private void OnEvent(ref Native.EventRecord record)
         {
             if (stopping)
@@ -206,13 +242,15 @@ namespace PaviseApp
             if (record.EventHeader.EventDescriptor.Id == EventIdProcessStart && record.UserData != IntPtr.Zero && record.UserDataLength >= 4)
             {
                 int arg;
-                try
-                {
-                    arg = Marshal.ReadInt32(record.UserData);
-                }
-                catch
+                int parentPid;
+                long createTime;
+                if (!TryReadProcessStart(record.EventHeader.EventDescriptor.Version, record.UserData, record.UserDataLength, out arg, out parentPid, out createTime))
                 {
                     return;
+                }
+                if (arg > 4 && parentPid > 4)
+                {
+                    FamilyBoundary.RecordEtwStartEdge(arg, parentPid, createTime);
                 }
                 Action<int, long> processStarted = this.ProcessStarted;
                 if (processStarted != null && !stopping)

@@ -89,6 +89,70 @@ namespace PaviseApp
 
         private static readonly Dictionary<string, string> infoCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        // WindowsApps 下的音频与输入 UWP 硬件支持应用包前缀 这类进程常使用通用文件名且受 ACL 限制无法读出版本信息
+        private static readonly string[] AudioInputUwpHsaTokens = new string[]
+        {
+            "realteksemiconductorcorp.realtekaudiocontrol", "realtekaudio",
+            "a-volute.nahimic", "nahimic",
+            "dolbylaboratories.dolbyaccess", "dolbylaboratories.dolbyatmos", "dolbyaccess",
+            "dtsinc.dtssoundunbound", "dtsinc.dtsaudio", "dtssoundunbound",
+            "wavesaudio.maxxaudio", "wavesaudio.", "maxxaudio",
+            "creativetechnology.", "soundblaster",
+            "asustekcomputer.sonic", "b9eced6f.asussonic", "sonicstudio", "sonicradar",
+            "hpinc.hpaudio", "ad2f1837.hpaudio", "b02e09d9", "bangolufsen", "conexant",
+            "22094synaptics", "synaptics", "elanmicroelectronics", "alpsalpine",
+            "icepower.", "thxspatial", "steelseries.", "razerusa.", "logitech", "corsair",
+            "microsoft.xboxaccessories"
+        };
+
+        internal static bool IsAudioInputUwpHsaPath(string path)
+        {
+            string normalized = WhitelistRule.NormalizeImagePath(path);
+            if (normalized.Length < 16 || !char.IsLetter(normalized[0]) || normalized[1] != ':' || normalized[2] != '\\')
+            {
+                return false;
+            }
+            if (!normalized.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            int windowsAppsIdx = normalized.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase);
+            if (windowsAppsIdx < 2)
+            {
+                return false;
+            }
+            bool validWindowsAppsRoot = windowsAppsIdx == 2;
+            if (!validWindowsAppsRoot)
+            {
+                string parentRoot = normalized.Substring(0, windowsAppsIdx);
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+                validWindowsAppsRoot = (!string.IsNullOrEmpty(pf) && WhitelistRule.PathEquals(parentRoot, pf))
+                    || (!string.IsNullOrEmpty(pf86) && WhitelistRule.PathEquals(parentRoot, pf86))
+                    || string.Equals(parentRoot, "C:\\Program Files", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(parentRoot, "C:\\Program Files (x86)", StringComparison.OrdinalIgnoreCase);
+            }
+            if (!validWindowsAppsRoot)
+            {
+                return false;
+            }
+            int pkgStart = windowsAppsIdx + "\\WindowsApps\\".Length;
+            int pkgEnd = normalized.IndexOf('\\', pkgStart);
+            if (pkgEnd <= pkgStart)
+            {
+                return false;
+            }
+            string packageFolder = normalized.Substring(pkgStart, pkgEnd - pkgStart).ToLowerInvariant();
+            for (int i = 0; i < AudioInputUwpHsaTokens.Length; i++)
+            {
+                if (packageFolder.Contains(AudioInputUwpHsaTokens[i]))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         internal static bool IsInputChainProcess(string name, string path)
         {
             if (IsAmdNoiseSuppressionProcess(name, path))
@@ -102,6 +166,10 @@ namespace PaviseApp
             if (IsNotInputChainName(name))
             {
                 return ContainsUserKeyword(FileInfoText(path));
+            }
+            if (IsAudioInputUwpHsaPath(path))
+            {
+                return true;
             }
             string fileInfoTextResult = FileInfoText(path);
             if (fileInfoTextResult.Length > 0 && DescriptionLooksInputAudio(fileInfoTextResult))

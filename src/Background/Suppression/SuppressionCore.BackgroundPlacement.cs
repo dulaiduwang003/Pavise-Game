@@ -103,7 +103,8 @@ namespace PaviseApp
                     if (!map.TryGetValue(pid, out entry) || !SqueezeOwnedBy(entry, SuppressReason.Background)
                         || entry.OrigPri == uint.MaxValue || !entry.Journaled || entry.Creation <= 0 || entry.SqueezeAff != 0
                         || entry.BackgroundJobPlacement || entry.BackgroundRestorePending || entry.AutomaticLayoutSets != null
-                        || entry.SqueezeRefused || entry.GaveUp || now < entry.SqueezeRetryAt) continue;
+                        || entry.SqueezeRefused || entry.GaveUp || now < entry.SqueezeRetryAt
+                        || (!PeripheralCatalog.IsAmdNoiseSuppressionName(entry.Name) && PeripheralCatalog.IsInputChainProcess(entry.Name, entry.ImagePath))) continue;
                     ulong requested = squeezeMask & (entry.OrigAff == 0 ? allMask : entry.OrigAff);
                     ulong target = requested == 0 ? 0 : SuppressionAffinityPolicy.SqueezeTarget(requested, entry.OrigAff, entry.OrigCpuSets, allMask, CpuTopology.MultiGroup);
                     if (target == 0) continue;
@@ -228,12 +229,26 @@ namespace PaviseApp
                 {
                     return false;
                 }
+                string imagePath = entry.ImagePath;
+                if (string.IsNullOrEmpty(imagePath))
+                {
+                    imagePath = Native.ImagePath(processHandle);
+                }
+                if (squeezeAffValue != 0 && reason == SuppressReason.Background
+                    && PeripheralCatalog.IsInputChainProcess(name, imagePath))
+                {
+                    return false;
+                }
                 lock (sync)
                 {
                     Entry currentEntry;
                     if (!map.TryGetValue(pid, out currentEntry) || currentEntry != entry || !SqueezeOwnedBy(currentEntry, reason) || currentEntry.OrigPri == uint.MaxValue || currentEntry.Creation != creation)
                     {
                         return false;
+                    }
+                    if (string.IsNullOrEmpty(currentEntry.ImagePath) && !string.IsNullOrEmpty(imagePath))
+                    {
+                        currentEntry.ImagePath = imagePath;
                     }
                     ulong squeezeAff = currentEntry.SqueezeAff;
                     if (squeezeAffValue == 0)

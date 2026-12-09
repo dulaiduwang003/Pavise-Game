@@ -101,6 +101,8 @@ namespace PaviseApp
             internal int AntiCheatPid;
             public string Name;
 
+            public string ImagePath;
+
             public string FailureTarget;
 
             public string Group;
@@ -511,6 +513,15 @@ namespace PaviseApp
             {
                 Entry entry;
                 return map.TryGetValue(pid, out entry) ? entry.Name : null;
+            }
+        }
+
+        internal string PathOf(int pid)
+        {
+            lock (sync)
+            {
+                Entry entry;
+                return map.TryGetValue(pid, out entry) ? entry.ImagePath : null;
             }
         }
 

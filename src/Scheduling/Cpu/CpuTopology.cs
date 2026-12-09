@@ -69,7 +69,16 @@ namespace PaviseApp
         // 系统首选核常落在频率更高的另一组 但游戏的帧时间更受缓存命中影响 其余 CPU 沿用系统首选核
         internal static ulong CriticalPlacementPreferredMask
         {
-            get { ulong big = BigL3Mask & AllMask; return AsymCache && big != 0 && big != AllMask ? big : FavoredMask; }
+            get
+            {
+                ulong big = BigL3Mask & AllMask;
+                if (Hybrid)
+                {
+                    ulong bigPerf = big & PerfMask;
+                    return AsymCache && bigPerf != 0 && bigPerf != (PerfMask & AllMask) ? bigPerf : FavoredMask;
+                }
+                return AsymCache && big != 0 && big != AllMask ? big : FavoredMask;
+            }
         }
 
         public static string FavoredDetail;
@@ -422,7 +431,7 @@ namespace PaviseApp
                 HashSet<string> hashSet = new HashSet<string>(StringComparer.Ordinal);
                 if (Hybrid)
                 {
-                    if (CountSetBits(PerfMask) >= 8)
+                    if (ShouldPartitionHybridBackground(physicalCoreMasks, PerfMask, EffMask))
                     {
                         foreach (CpuSetRec row in dictionary.Values)
                             if (row.Group == 0 && row.Logical < 64 && (EffMask & (1UL << row.Logical)) != 0)
@@ -531,21 +540,34 @@ namespace PaviseApp
                 }
                 if (AsymCache && !MultiGroup)
                 {
-                    uint[] cpuSetIdsForResult4 = CpuSetIdsFor(ThrottleMask);
-                    uint[] cpuSetIdsForResult5 = CpuSetIdsFor(BigL3Mask);
-                    if (cpuSetIdsForResult4 != null && cpuSetIdsForResult4.Length > 0)
+                    ulong gameCacheMask = Hybrid ? ((BigL3Mask & PerfMask) != 0 ? (BigL3Mask & PerfMask) : PerfMask) : BigL3Mask;
+                    if (!Hybrid || (list3.Count > 0 && list4.Count > 0))
                     {
-                        backgroundIds = cpuSetIdsForResult4;
-                    }
-                    if (cpuSetIdsForResult5 != null && cpuSetIdsForResult5.Length > 0)
-                    {
-                        partitionGameIds = cpuSetIdsForResult5;
-                    }
-                    uint[] cpuSetIdsForResult6 = CpuSetIdsFor(BigL3Mask);
-                    if (cpuSetIdsForResult6 != null && cpuSetIdsForResult6.Length > 0)
-                    {
-                        altBackgroundIds = cpuSetIdsForResult6;
-                        AltThrottleMask = BigL3Mask;
+                        uint[] cpuSetIdsForResult4 = CpuSetIdsFor(ThrottleMask);
+                        uint[] cpuSetIdsForResult5 = CpuSetIdsFor(gameCacheMask);
+                        if (cpuSetIdsForResult4 != null && cpuSetIdsForResult4.Length > 0)
+                        {
+                            backgroundIds = cpuSetIdsForResult4;
+                        }
+                        if (cpuSetIdsForResult5 != null && cpuSetIdsForResult5.Length > 0)
+                        {
+                            partitionGameIds = cpuSetIdsForResult5;
+                        }
+                        if (!Hybrid)
+                        {
+                            uint[] cpuSetIdsForResult6 = CpuSetIdsFor(BigL3Mask);
+                            if (cpuSetIdsForResult6 != null && cpuSetIdsForResult6.Length > 0)
+                            {
+                                altBackgroundIds = cpuSetIdsForResult6;
+                                AltThrottleMask = BigL3Mask;
+                            }
+                        }
+                        else if (!PartitionAgreesWithEfficiency(gameCacheMask, ThrottleMask))
+                        {
+                            CpuSetPartitionRejected = true;
+                            backgroundIds = null;
+                            partitionGameIds = null;
+                        }
                     }
                 }
                 else if (list3.Count > 0 && list4.Count > 0)
@@ -787,7 +809,7 @@ namespace PaviseApp
                         Hybrid = true;
                     }
                 }
-                if (Hybrid || list2.Count < 2)
+                if (list2.Count < 2)
                 {
                     return;
                 }
@@ -932,9 +954,36 @@ namespace PaviseApp
             CoreTypeDetail = result.Source + ":" + result.Reason + (probeReason.Length == 0 ? "" : ";" + probeReason);
             if (Hybrid)
             {
-                AsymCache = false;
+                AsymCache = BigL3Mask != 0 && SmallL3Mask != 0;
                 FavoredMask &= PerfMask;
             }
+        }
+
+        internal static bool ShouldPartitionHybridBackground(IList<ulong> physicalCores, ulong perfMask, ulong effMask)
+        {
+            if (physicalCores == null || physicalCores.Count == 0 || perfMask == 0 || effMask == 0)
+            {
+                return false;
+            }
+            int physPerf = 0;
+            int physEff = 0;
+            for (int i = 0; i < physicalCores.Count; i++)
+            {
+                ulong mask = physicalCores[i];
+                if (mask == 0)
+                {
+                    continue;
+                }
+                if ((mask & perfMask) != 0 && (mask & effMask) == 0)
+                {
+                    physPerf++;
+                }
+                else if ((mask & effMask) != 0 && (mask & perfMask) == 0)
+                {
+                    physEff++;
+                }
+            }
+            return physPerf >= 4 && physEff >= 2;
         }
 
         internal static bool PartitionAgreesWithEfficiency(ulong gamePartition, ulong background)
@@ -985,7 +1034,8 @@ namespace PaviseApp
                     if ((AllMask & (1UL << logical)) != 0) { ThrottleMask |= 1UL << logical; remaining--; }
                 BoostMask = AllMask;
             }
-            StrictBoostMask = CpuPartitionPolicy.StrictMask(AllMask, ThrottleMask, Hybrid ? PerfMask : 0, AsymCache ? BigL3Mask : 0);
+            ulong asymGameMask = (Hybrid && AsymCache) ? ((BigL3Mask & PerfMask) != 0 ? (BigL3Mask & PerfMask) : 0uL) : (AsymCache ? BigL3Mask : 0uL);
+            StrictBoostMask = CpuPartitionPolicy.StrictMask(AllMask, ThrottleMask, Hybrid ? PerfMask : 0, asymGameMask);
         }
 
         internal static ulong SafeStrictMask(ulong strict, ulong throttle, ulong all, ulong eff, bool hybrid)

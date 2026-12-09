@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 
 namespace PaviseApp
@@ -273,13 +274,237 @@ namespace PaviseApp
             return true;
         }
 
+        private static readonly HashSet<string> RequiredGameLaunchHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "LeagueClient", "RiotClientServices", "gamelaunchhelper", "EOSBootstrapper", "EADesktop", "Battle.net"
+        };
+
+        internal const int MaxEtwStartEdges = 2048;
+        internal const long EtwStartEdgeTtlMs = 60000L;
+
+        private struct EtwStartEdge
+        {
+            public int ParentPid;
+            public long CreateTime;
+            public long ObservedMs;
+        }
+
+        private static readonly object etwStartEdgeSync = new object();
+        private static readonly Dictionary<int, EtwStartEdge> etwStartEdges = new Dictionary<int, EtwStartEdge>();
+
+        private static long NowMonotonicMs()
+        {
+            return (long)(Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency));
+        }
+
+        internal static void RecordEtwStartEdge(int pid, int parentPid, long createTime)
+        {
+            if (pid <= 4 || parentPid <= 4 || pid == parentPid)
+            {
+                return;
+            }
+            long nowMs = NowMonotonicMs();
+            lock (etwStartEdgeSync)
+            {
+                if (etwStartEdges.Count >= 256)
+                {
+                    PruneEtwStartEdgesLocked(nowMs);
+                }
+                if (etwStartEdges.Count >= MaxEtwStartEdges && !etwStartEdges.ContainsKey(pid))
+                {
+                    EvictOldestEtwStartEdgesLocked(Math.Max(1, MaxEtwStartEdges / 4));
+                }
+                etwStartEdges[pid] = new EtwStartEdge
+                {
+                    ParentPid = parentPid,
+                    CreateTime = createTime,
+                    ObservedMs = nowMs
+                };
+            }
+        }
+
+        private static void PruneEtwStartEdgesLocked(long nowMs)
+        {
+            List<int> expired = null;
+            foreach (KeyValuePair<int, EtwStartEdge> kv in etwStartEdges)
+            {
+                if (nowMs - kv.Value.ObservedMs > EtwStartEdgeTtlMs)
+                {
+                    if (expired == null) expired = new List<int>();
+                    expired.Add(kv.Key);
+                }
+            }
+            if (expired != null)
+            {
+                for (int i = 0; i < expired.Count; i++)
+                {
+                    etwStartEdges.Remove(expired[i]);
+                }
+            }
+        }
+
+        private static void EvictOldestEtwStartEdgesLocked(int removeCount)
+        {
+            List<KeyValuePair<int, long>> items = new List<KeyValuePair<int, long>>(etwStartEdges.Count);
+            foreach (KeyValuePair<int, EtwStartEdge> kv in etwStartEdges)
+            {
+                items.Add(new KeyValuePair<int, long>(kv.Key, kv.Value.ObservedMs));
+            }
+            items.Sort(delegate(KeyValuePair<int, long> a, KeyValuePair<int, long> b) { return a.Value.CompareTo(b.Value); });
+            int limit = Math.Min(removeCount, items.Count);
+            for (int i = 0; i < limit; i++)
+            {
+                etwStartEdges.Remove(items[i].Key);
+            }
+        }
+
+        internal static bool TryGetEtwStartParent(int pid, long upperCreationBound, out int parentPid, out long createTime)
+        {
+            parentPid = 0;
+            createTime = 0L;
+            if (pid <= 4)
+            {
+                return false;
+            }
+            long nowMs = NowMonotonicMs();
+            lock (etwStartEdgeSync)
+            {
+                EtwStartEdge edge;
+                if (!etwStartEdges.TryGetValue(pid, out edge))
+                {
+                    return false;
+                }
+                if (nowMs - edge.ObservedMs > EtwStartEdgeTtlMs)
+                {
+                    etwStartEdges.Remove(pid);
+                    return false;
+                }
+                if (edge.CreateTime > 0 && upperCreationBound > 0 && edge.CreateTime > upperCreationBound)
+                {
+                    return false;
+                }
+                parentPid = edge.ParentPid;
+                createTime = edge.CreateTime;
+                return parentPid > 4;
+            }
+        }
+
+        internal static int EtwStartEdgeCountForTest()
+        {
+            lock (etwStartEdgeSync)
+            {
+                return etwStartEdges.Count;
+            }
+        }
+
+        internal static void ClearEtwStartEdgesForTest()
+        {
+            lock (etwStartEdgeSync)
+            {
+                etwStartEdges.Clear();
+            }
+        }
+
+        private static bool IsValidAncestor(ProcEntry candidate, int childPid, long upperCreationBound, int selfPid, int ownerSession, bool strictCreationOrder)
+        {
+            if (candidate == null || candidate.Pid <= 4 || candidate.Pid == selfPid || candidate.Pid == childPid
+                || candidate.Session != ownerSession || candidate.Creation <= 0)
+            {
+                return false;
+            }
+            return strictCreationOrder ? candidate.Creation < upperCreationBound : candidate.Creation <= upperCreationBound;
+        }
+
+        // 查找进程在快照中的存活父进程；中间启动器/闪屏退出或发生短时 PID 复用时通过短时 ETW 启动边向上桥接
+        internal static ProcEntry ResolveLiveParent(Func<int, ProcEntry> findProcess, ProcEntry child, int selfPid, int ownerSession, bool strictCreationOrder)
+        {
+            if (findProcess == null || child == null || child.Pid <= 4 || child.Creation <= 0 || ownerSession < 0)
+            {
+                return null;
+            }
+            int directParentPid = child.ParentPid;
+            if (directParentPid == selfPid || directParentPid == child.Pid)
+            {
+                return null;
+            }
+            if (directParentPid > 4)
+            {
+                ProcEntry direct = findProcess(directParentPid);
+                if (IsValidAncestor(direct, child.Pid, child.Creation, selfPid, ownerSession, strictCreationOrder))
+                {
+                    return direct;
+                }
+                if (direct != null && direct.Creation > 0 && direct.Session != ownerSession
+                    && (strictCreationOrder ? direct.Creation < child.Creation : direct.Creation <= child.Creation))
+                {
+                    return null;
+                }
+            }
+            long upperCreation = child.Creation;
+            int hopPid = directParentPid;
+            if (hopPid <= 4)
+            {
+                int etwDirectParent;
+                long etwChildCreateTime;
+                if (!TryGetEtwStartParent(child.Pid, upperCreation, out etwDirectParent, out etwChildCreateTime)
+                    || etwDirectParent <= 4 || etwDirectParent == selfPid || etwDirectParent == child.Pid)
+                {
+                    return null;
+                }
+                if (etwChildCreateTime > 0 && etwChildCreateTime < upperCreation)
+                {
+                    upperCreation = etwChildCreateTime;
+                }
+                ProcEntry resolvedDirect = findProcess(etwDirectParent);
+                if (IsValidAncestor(resolvedDirect, child.Pid, upperCreation, selfPid, ownerSession, strictCreationOrder))
+                {
+                    return resolvedDirect;
+                }
+                if (resolvedDirect != null && resolvedDirect.Creation > 0 && resolvedDirect.Session != ownerSession
+                    && (strictCreationOrder ? resolvedDirect.Creation < upperCreation : resolvedDirect.Creation <= upperCreation))
+                {
+                    return null;
+                }
+                hopPid = etwDirectParent;
+            }
+            HashSet<int> visited = new HashSet<int>();
+            visited.Add(child.Pid);
+            for (int depth = 0; depth < 8 && hopPid > 4 && visited.Add(hopPid); depth++)
+            {
+                int nextParentPid;
+                long hopCreateTime;
+                if (!TryGetEtwStartParent(hopPid, upperCreation, out nextParentPid, out hopCreateTime))
+                {
+                    break;
+                }
+                if (hopCreateTime > 0 && hopCreateTime < upperCreation)
+                {
+                    upperCreation = hopCreateTime;
+                }
+                if (nextParentPid <= 4 || nextParentPid == selfPid || nextParentPid == child.Pid)
+                {
+                    break;
+                }
+                ProcEntry candidate = findProcess(nextParentPid);
+                if (IsValidAncestor(candidate, child.Pid, upperCreation, selfPid, ownerSession, strictCreationOrder))
+                {
+                    return candidate;
+                }
+                if (candidate != null && candidate.Creation > 0 && candidate.Session != ownerSession
+                    && (strictCreationOrder ? candidate.Creation < upperCreation : candidate.Creation <= upperCreation))
+                {
+                    break;
+                }
+                hopPid = nextParentPid;
+            }
+            return null;
+        }
+
         internal static bool IsRequiredGameLaunchHost(string name, string path)
         {
             string normalized = WhitelistRule.NormalizeName(name);
             // 这些后端会创建游戏进程并承担会话和网络工作 其界面渲染进程仍可独立纳入家族治理
-
-            if (!string.Equals(normalized, "LeagueClient", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(normalized, "RiotClientServices", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!RequiredGameLaunchHosts.Contains(normalized)) return false;
             if (string.IsNullOrEmpty(path)) return true;
             string image = WhitelistRule.NormalizeImagePath(path);
             return image.Length > 0 && string.Equals(normalized, WhitelistRule.NormalizeName(Path.GetFileName(image)), StringComparison.OrdinalIgnoreCase);
@@ -312,9 +537,8 @@ namespace PaviseApp
                 parents = new Dictionary<int, int>();
                 foreach (ProcEntry process in Entries)
                 {
-                    ProcEntry parent = snapshot.Find(process.ParentPid);
-                    if (parent != null && parent.Pid > 4 && parent.Pid != selfPid && parent.Pid != process.Pid
-                        && parent.Session == ownerSession && parent.Creation > 0 && parent.Creation <= process.Creation)
+                    ProcEntry parent = ResolveLiveParent(snapshot.Find, process, selfPid, ownerSession, false);
+                    if (parent != null)
                         parents[process.Pid] = parent.Pid;
                 }
                 return parents;
@@ -354,9 +578,12 @@ namespace PaviseApp
                 for (int depth = 0; depth < 24 && visited.Add(child.Pid); depth++)
                 {
                     if (SystemProcessCatalog.IsShellProcess(child.Name) || SystemProcessCatalog.IsCoreSystemProcess(child.Name, child.Path, windows)) break;
-                    ProcEntry parent;
-                    if (child.ParentPid <= 4 || child.ParentPid == selfPid || !processes.TryGetValue(child.ParentPid, out parent)
-                        || parent.Session != ownerSession || parent.Creation <= 0 || parent.Creation > child.Creation || visited.Contains(parent.Pid)) break;
+                    ProcEntry parent = ResolveLiveParent(pid =>
+                    {
+                        ProcEntry found;
+                        return processes.TryGetValue(pid, out found) ? found : null;
+                    }, child, selfPid, ownerSession, false);
+                    if (parent == null || visited.Contains(parent.Pid)) break;
                     if (SystemProcessCatalog.IsShellProcess(parent.Name) || SystemProcessCatalog.IsCoreSystemProcess(parent.Name, parent.Path, windows)) break;
                     result.Add(parent.Pid);
                     child = parent;
@@ -419,8 +646,8 @@ namespace PaviseApp
                 }
                 if (!exactExecutablesOnly && index == null)
                 {
-                    ProcEntry procEntry2 = snapshot.Find(procEntry.ParentPid);
-                    if (procEntry2 != null && procEntry2.Pid > 4 && procEntry2.Pid != selfPid && procEntry2.Pid != procEntry.Pid && procEntry2.Session == ownerSession && procEntry2.Creation > 0 && procEntry2.Creation <= procEntry.Creation)
+                    ProcEntry procEntry2 = ResolveLiveParent(snapshot.Find, procEntry, selfPid, ownerSession, false);
+                    if (procEntry2 != null)
                     {
                         dictionary[procEntry.Pid] = procEntry2.Pid;
                     }
@@ -622,8 +849,12 @@ namespace PaviseApp
                 {
                     hashSet2.Add(value2.Pid);
                 }
-                ProcEntry value;
-                if (value2.ParentPid != value2.Pid && dictionary.TryGetValue(value2.ParentPid, out value) && value.Creation <= value2.Creation)
+                ProcEntry value = ResolveLiveParent(pid =>
+                {
+                    ProcEntry found;
+                    return dictionary.TryGetValue(pid, out found) ? found : null;
+                }, value2, selfPid, ownerSession, false);
+                if (value != null)
                 {
                     dictionary2.Add(value2.Pid, value.Pid);
                 }
@@ -702,8 +933,8 @@ namespace PaviseApp
             foreach (ProcEntry child in snapshot.ByPid.Values)
             {
                 if (child.Pid <= 4 || child.Pid == selfPid || child.Session != ownerSession || child.Creation <= 0) continue;
-                ProcEntry parent = snapshot.Find(child.ParentPid);
-                if (parent != null && parent.Session == ownerSession && parent.Creation > 0 && parent.Creation < child.Creation)
+                ProcEntry parent = ResolveLiveParent(snapshot.Find, child, selfPid, ownerSession, true);
+                if (parent != null)
                     parents.Add(child.Pid, parent.Pid);
             }
             var index = new DescendantIndex(parents);

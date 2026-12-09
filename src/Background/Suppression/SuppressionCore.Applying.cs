@@ -86,7 +86,9 @@ namespace PaviseApp
                 {
                     return AcquireResult.AlreadyProtected;
                 }
-                if (reason == SuppressReason.Background && (WeGameRuntimeProtection.IsProtectedRuntimeName(processName) || PeripheralCatalog.IsInputAudioLike(processName)))
+                string imagePath = Native.ImagePath(processHandle);
+                if (reason == SuppressReason.Background && (WeGameRuntimeProtection.IsProtectedRuntimeName(processName)
+                    || (!PeripheralCatalog.IsAmdNoiseSuppressionName(processName) && PeripheralCatalog.IsInputChainProcess(processName, imagePath))))
                 {
                     return AcquireResult.AlreadyProtected;
                 }
@@ -98,7 +100,7 @@ namespace PaviseApp
                 {
                     if (reason == SuppressReason.Background
                         && PeripheralCatalog.IsAmdNoiseSuppressionName(processName)
-                        && PeripheralCatalog.IsAmdNoiseSuppressionProcess(processName, Native.ImagePath(processHandle)))
+                        && PeripheralCatalog.IsAmdNoiseSuppressionProcess(processName, imagePath))
                     {
                         ReleaseBackgroundForRenderer(pid, creation, processName);
                         return AcquireResult.AlreadyProtected;
@@ -315,6 +317,10 @@ namespace PaviseApp
                         if (alreadyTracked)
                         {
                             trackedEntry.SetOriginalPriority(priorityClassSnapshot);
+                            if (!string.IsNullOrEmpty(imagePath))
+                            {
+                                trackedEntry.ImagePath = imagePath;
+                            }
                             trackedEntry.OrigAff = origAffValue;
                             trackedEntry.OrigIo = origIoValue;
                             trackedEntry.OrigPg = origPgValue;
@@ -338,6 +344,7 @@ namespace PaviseApp
                         {
                             Entry snapshotEntry = new Entry();
                             snapshotEntry.Name = name;
+                            snapshotEntry.ImagePath = imagePath;
                             snapshotEntry.SetGroup(group);
                             snapshotEntry.SetOriginalPriority(priorityClassSnapshot);
                             snapshotEntry.OrigAff = origAffValue;
@@ -854,14 +861,25 @@ namespace PaviseApp
                         entry.OrigQoSControl = sampled ? control : -1;
                         entry.OrigQoSState = sampled ? state : -1;
                     }
-                    if (AccountBackgroundWrite(entry, Native.ApplyEcoQoS(handle, true)))
-                        entry.OrdinaryTimerOwned = Native.EcoQoSWantMask(true) == 5;
+                    bool sealTimer = !ShouldAvoidTimerSeal(entry.Name, entry.ImagePath);
+                    if (AccountBackgroundWrite(entry, Native.ApplyEcoQoS(handle, sealTimer)))
+                        entry.OrdinaryTimerOwned = sealTimer && Native.EcoQoSWantMask(true) == 5;
                     else
                         LogSkippedOrdinaryField(entry, "timer-write", System.Runtime.InteropServices.Marshal.GetLastWin32Error());
                 }
                 entry.OrdinaryOwnershipJournalPending |= entry.OrdinaryPriorityOwned || entry.OrdinaryTimerOwned;
                 SavePendingOrdinaryOwnershipJournal(entry);
             }
+        }
+
+        // 输入/音频/覆盖层辅助进程不能封锁高精度定时器分辨率（0x4）
+        internal static bool ShouldAvoidTimerSeal(string name, string imagePath)
+        {
+            return PeripheralCatalog.IsInputChainProcess(name, imagePath)
+                || OverlayHostCatalog.IsOverlayHelperProcess(name, imagePath)
+                || VoiceChatCatalog.IsVoiceChatProcess(name, imagePath)
+                || StreamingToolCatalog.IsStreamingToolProcess(name, imagePath)
+                || HardwareControlCatalog.IsHardwareControlProcess(name);
         }
 
         // 普通后台的 Idle 每局只设一次 浏览器等程序切标签时会把优先级改回普通 压制随之失效

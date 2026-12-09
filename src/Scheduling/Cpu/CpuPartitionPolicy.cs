@@ -121,10 +121,31 @@ namespace PaviseApp
             }
             List<ulong> list2 = PreferCleanCacheDomain(list, l3Domains, gameMask, squeezeMaskValue);
             ulong squeezeMaskResult = 0uL;
+            int nonCore0Count = 0;
+            foreach (ulong coreMask in list2)
+            {
+                if ((coreMask & 1) == 0)
+                {
+                    nonCore0Count++;
+                }
+            }
+            bool avoidCore0 = nonCore0Count > 0;
             Dictionary<ulong, int> rankOf = RankLookup(physicalCores, ranks);
             if (rankOf != null && RanksDiffer(list2, rankOf))
             {
-                list2.Sort((a, b) => rankOf[a] != rankOf[b] ? rankOf[a].CompareTo(rankOf[b]) : b.CompareTo(a));
+                list2.Sort((a, b) =>
+                {
+                    if (avoidCore0)
+                    {
+                        int isZeroA = ((a & 1) != 0) ? 1 : 0;
+                        int isZeroB = ((b & 1) != 0) ? 1 : 0;
+                        if (isZeroA != isZeroB)
+                        {
+                            return isZeroA.CompareTo(isZeroB);
+                        }
+                    }
+                    return rankOf[a] != rankOf[b] ? rankOf[a].CompareTo(rankOf[b]) : b.CompareTo(a);
+                });
                 for (int k = 0; k < squeezeMaskValue && k < list2.Count; k++)
                 {
                     squeezeMaskResult |= list2[k];
@@ -133,11 +154,22 @@ namespace PaviseApp
             else
             {
                 list2.Sort();
-                for (int k = list2.Count - squeezeMaskValue; k < list2.Count; k++)
+                int picked = 0;
+                for (int k = list2.Count - 1; k >= 0 && picked < squeezeMaskValue; k--)
                 {
-                    if (k >= 0)
+                    if (avoidCore0 && (list2[k] & 1) != 0)
+                    {
+                        continue;
+                    }
+                    squeezeMaskResult |= list2[k];
+                    picked++;
+                }
+                for (int k = list2.Count - 1; k >= 0 && picked < squeezeMaskValue; k--)
+                {
+                    if ((squeezeMaskResult & list2[k]) == 0)
                     {
                         squeezeMaskResult |= list2[k];
+                        picked++;
                     }
                 }
             }
@@ -244,32 +276,35 @@ namespace PaviseApp
 
         // 后台取评级最低的 count 个物理核 不碰首选核
         // 有多组三级缓存时先避开首选核所在的那组 让游戏的缓存干净 同一档评级里优先末尾的核
-        // preferCore0 时同一档里先取 0 号核 把中断多的 0 号核让给后台 0 号核评级高时自然不会被选
+        // 0 号核承载 USB/HID 等硬中断与 DPC，即便 preferCore0 为真也优先避开 0 号核（仅在无其他物理核可选时兜底）
         internal static ulong LowestRanked(CoreDesc[] cores, int count, bool preferCore0)
         {
             if (cores == null || count <= 0 || cores.Length <= count) return 0uL;
             CoreDesc best = cores[0];
             var domains = new HashSet<int>();
+            int nonCore0Count = 0;
             foreach (CoreDesc core in cores)
             {
                 if (core.Rank > best.Rank || (core.Rank == best.Rank && core.Mask < best.Mask)) best = core;
                 if (core.L3 >= 0) domains.Add(core.L3);
+                if ((core.Mask & 1) == 0) nonCore0Count++;
             }
             bool splitCache = domains.Count >= 2 && best.L3 >= 0;
+            bool avoidCore0 = nonCore0Count > 0;
             var order = new List<CoreDesc>(cores);
             order.Sort((a, b) =>
             {
+                if (avoidCore0)
+                {
+                    int isZeroA = (a.Mask & 1) != 0 ? 1 : 0, isZeroB = (b.Mask & 1) != 0 ? 1 : 0;
+                    if (isZeroA != isZeroB) return isZeroA.CompareTo(isZeroB);
+                }
                 if (splitCache)
                 {
                     int sharesA = a.L3 == best.L3 ? 1 : 0, sharesB = b.L3 == best.L3 ? 1 : 0;
                     if (sharesA != sharesB) return sharesA.CompareTo(sharesB);
                 }
                 if (a.Rank != b.Rank) return a.Rank.CompareTo(b.Rank);
-                if (preferCore0)
-                {
-                    int zeroA = (a.Mask & 1) != 0 ? 0 : 1, zeroB = (b.Mask & 1) != 0 ? 0 : 1;
-                    if (zeroA != zeroB) return zeroA.CompareTo(zeroB);
-                }
                 return b.Mask.CompareTo(a.Mask);
             });
             ulong chosen = 0uL;
@@ -342,16 +377,6 @@ namespace PaviseApp
                     dictionary.TryGetValue(coreDesc3.L3, out value);
                     dictionary[coreDesc3.L3] = value | coreDesc3.Mask;
                     dictionary2[coreDesc3.L3] = coreDesc3.L3Size;
-                }
-            }
-            ulong numericValue = 0uL;
-            for (int l = 0; l < cores.Length; l++)
-            {
-                CoreDesc coreDesc4 = cores[l];
-                if ((coreDesc4.Mask & 1) != 0)
-                {
-                    numericValue = coreDesc4.Mask;
-                    break;
                 }
             }
             if (dictionary.Count >= 2)
@@ -464,55 +489,42 @@ namespace PaviseApp
                     return result;
                 }
             }
-            if (cores.Length >= 8 && numericValue != 0)
-            {
-                int backgroundCoreCountLimit = Math.Max(1, BackgroundCoreCount(cores.Length));
-                // 0 号核常常就是评级最高的首选核 评级有高低时后台改取评级最低的核 首选核留给游戏
-                if (RanksDiffer(cores) && PlaceLowestRanked(cores, allMask, backgroundCoreCountLimit, true, ref result)) return result;
-                List<ulong> list = new List<ulong>();
-                coresSnapshot = cores;
-                for (int i = 0; i < coresSnapshot.Length; i++)
-                {
-                    CoreDesc coreDesc6 = coresSnapshot[i];
-                    if (coreDesc6.Mask != numericValue)
-                    {
-                        list.Add(coreDesc6.Mask);
-                    }
-                }
-                list.Sort();
-                ulong backgroundValue4 = numericValue;
-                for (int n = 0; n < backgroundCoreCountLimit - 1 && list.Count - n - 1 >= 0; n++)
-                {
-                    backgroundValue4 |= list[list.Count - n - 1];
-                }
-                ulong gameValue4 = allMask & ~backgroundValue4;
-                if (gameValue4 != 0)
-                {
-                    result.Game = gameValue4;
-                    result.Background = backgroundValue4;
-                    result.Partitioned = true;
-                    result.Tag = "pool-iso-core0";
-                    return result;
-                }
-            }
+            // 核心数足够多时为后台保留低评级或末尾物理核 避开承载 USB/HID 中断的 0 号核
             int backgroundCoreCountResult = BackgroundCoreCount(cores.Length);
             if (backgroundCoreCountResult > 0 && RanksDiffer(cores) && PlaceLowestRanked(cores, allMask, backgroundCoreCountResult, false, ref result)) return result;
             if (backgroundCoreCountResult > 0)
             {
                 List<ulong> list2 = new List<ulong>();
+                int nonCore0Count = 0;
                 coresSnapshot = cores;
                 for (int i = 0; i < coresSnapshot.Length; i++)
                 {
                     CoreDesc coreDesc7 = coresSnapshot[i];
                     list2.Add(coreDesc7.Mask);
+                    if ((coreDesc7.Mask & 1) == 0)
+                    {
+                        nonCore0Count++;
+                    }
                 }
                 list2.Sort();
+                bool avoidCore0 = nonCore0Count > 0;
                 ulong backgroundValue5 = 0uL;
-                for (int list2Index = list2.Count - backgroundCoreCountResult; list2Index < list2.Count; list2Index++)
+                int picked = 0;
+                for (int list2Index = list2.Count - 1; list2Index >= 0 && picked < backgroundCoreCountResult; list2Index--)
                 {
-                    if (list2Index >= 0)
+                    if (avoidCore0 && (list2[list2Index] & 1) != 0)
+                    {
+                        continue;
+                    }
+                    backgroundValue5 |= list2[list2Index];
+                    picked++;
+                }
+                for (int list2Index = list2.Count - 1; list2Index >= 0 && picked < backgroundCoreCountResult; list2Index--)
+                {
+                    if ((backgroundValue5 & list2[list2Index]) == 0)
                     {
                         backgroundValue5 |= list2[list2Index];
+                        picked++;
                     }
                 }
                 ulong gameValue5 = allMask & ~backgroundValue5;

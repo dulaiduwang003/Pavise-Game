@@ -175,6 +175,17 @@ namespace PaviseApp
             }
             try
             {
+                FromEa(root, hits, roots);
+            }
+            catch
+            {
+            }
+            if (Stop(canceled))
+            {
+                return;
+            }
+            try
+            {
                 FromXbox(root, hits, roots);
             }
             catch
@@ -236,6 +247,75 @@ namespace PaviseApp
                 return (dir.TrimEnd('\\') + "\\").StartsWith(value, StringComparison.OrdinalIgnoreCase);
             }
             return false;
+        }
+
+        private static void AddManifestHits(string root, List<ScanHit> hits, HashSet<string> roots, string name, string dir, IList<string> exeCandidates)
+        {
+            dir = CleanDir(dir);
+            if (dir == null || !UnderRoot(dir, root) || !Directory.Exists(dir) || roots.Contains(dir))
+            {
+                return;
+            }
+            if (string.IsNullOrEmpty(name))
+            {
+                name = Path.GetFileName(dir);
+            }
+            List<string> primary = new List<string>();
+            List<string> helpers = new List<string>();
+            HashSet<string> seenResolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (exeCandidates != null)
+            {
+                for (int i = 0; i < exeCandidates.Count; i++)
+                {
+                    string candidate = exeCandidates[i];
+                    if (string.IsNullOrWhiteSpace(candidate))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        string resolvedCandidate = Environment.ExpandEnvironmentVariables(candidate.Trim().Trim('"')).Replace('/', '\\');
+                        if (!Path.IsPathRooted(resolvedCandidate))
+                        {
+                            resolvedCandidate = Path.Combine(dir, resolvedCandidate);
+                        }
+                        resolvedCandidate = Path.GetFullPath(resolvedCandidate);
+                        if (!UnderRoot(resolvedCandidate, dir) || !string.Equals(Path.GetExtension(resolvedCandidate), ".exe", StringComparison.OrdinalIgnoreCase) || IsJunkName(resolvedCandidate))
+                        {
+                            continue;
+                        }
+                        string executablePath;
+                        string error;
+                        if (GameExecutableResolver.TryResolve(resolvedCandidate, out executablePath, out error) && executablePath != null && seenResolved.Add(executablePath))
+                        {
+                            string baseName = Path.GetFileNameWithoutExtension(executablePath);
+                            if (string.Equals(baseName, "gamelaunchhelper", StringComparison.OrdinalIgnoreCase))
+                            {
+                                helpers.Add(executablePath);
+                            }
+                            else
+                            {
+                                primary.Add(executablePath);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            List<string> chosen = primary.Count > 0 ? primary : helpers;
+            if (chosen.Count > 0)
+            {
+                bool needsChoice = chosen.Count > 1;
+                for (int i = 0; i < chosen.Count; i++)
+                {
+                    AddUniqueManifestEntry(hits, name, dir, chosen[i], needsChoice);
+                }
+                roots.Add(dir);
+                return;
+            }
+            AddManifestHit(root, hits, roots, name, dir, null);
         }
 
         internal static void AddManifestHit(string root, List<ScanHit> hits, HashSet<string> roots, string name, string dir, string exePath)
@@ -1150,49 +1230,109 @@ namespace PaviseApp
             return list.ToArray();
         }
 
-        private static void FromXbox(string root, List<ScanHit> hits, HashSet<string> roots)
+        internal static string ParseGamingRootFile(string filePath)
         {
-            string[] fixedDriveRootsResult = FixedDriveRoots();
-            foreach (string path in fixedDriveRootsResult)
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
             {
+                return null;
+            }
+            byte[] bytes;
+            try
+            {
+                bytes = File.ReadAllBytes(filePath);
+            }
+            catch
+            {
+                return null;
+            }
+            if (bytes == null || bytes.Length < 10)
+            {
+                return null;
+            }
+            if (bytes[0] != (byte)'R' || bytes[1] != (byte)'G' || bytes[2] != (byte)'B' || bytes[3] != (byte)'X')
+            {
+                return null;
+            }
+            string relative = Encoding.Unicode.GetString(bytes, 8, bytes.Length - 8);
+            int nul = relative.IndexOf('\0');
+            if (nul >= 0)
+            {
+                relative = relative.Substring(0, nul);
+            }
+            relative = relative.Replace('/', '\\').Trim().Trim('\\');
+            return relative.Length == 0 ? null : relative;
+        }
+
+        private static List<string> ReadMicrosoftGameConfig(string configPath, string baseDir, ref string name)
+        {
+            List<string> exes = new List<string>();
+            if (string.IsNullOrEmpty(configPath) || !File.Exists(configPath))
+            {
+                return exes;
+            }
+            string input = File.ReadAllText(configPath);
+            foreach (Match match in Regex.Matches(input, "<Executable[^>]*\\bName\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase))
+            {
+                string combinedPath = Path.Combine(baseDir, DecodeXmlEntities(match.Groups[1].Value).Replace('/', '\\'));
+                if (File.Exists(combinedPath))
+                {
+                    exes.Add(combinedPath);
+                }
+            }
+            Match match2 = Regex.Match(input, "DefaultDisplayName\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
+            if (match2.Success)
+            {
+                string displayName = DecodeXmlEntities(match2.Groups[1].Value).Trim();
+                if (displayName.Length > 0 && !displayName.StartsWith("ms-resource", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = displayName;
+                }
+            }
+            return exes;
+        }
+
+        internal static void FromXboxLibraries(string root, IEnumerable<string> libraryDirs, List<ScanHit> hits, HashSet<string> roots)
+        {
+            if (libraryDirs == null)
+            {
+                return;
+            }
+            HashSet<string> seenLibs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string rawLib in libraryDirs)
+            {
+                string libDir = CleanDir(rawLib);
+                if (libDir == null || !seenLibs.Add(libDir) || !Directory.Exists(libDir))
+                {
+                    continue;
+                }
                 string[] directories;
                 try
                 {
-                    directories = Directory.GetDirectories(Path.Combine(path, "XboxGames"));
+                    directories = Directory.GetDirectories(libDir);
                 }
                 catch
                 {
                     continue;
                 }
-                string[] directoriesSnapshot = directories;
-                foreach (string entryText in directoriesSnapshot)
+                for (int i = 0; i < directories.Length; i++)
                 {
+                    string entryText = directories[i];
                     try
                     {
                         string name = Path.GetFileName(entryText.TrimEnd('\\'));
                         string contentPath = Path.Combine(entryText, "Content");
                         string message = (Directory.Exists(contentPath) ? contentPath : entryText);
-                        string exePath = null;
-                        string path2 = Path.Combine(message, "MicrosoftGame.config");
-                        if (File.Exists(path2))
+                        string configPath = Path.Combine(message, "MicrosoftGame.config");
+                        if (!File.Exists(configPath) && !string.Equals(message, entryText, StringComparison.OrdinalIgnoreCase))
                         {
-                            string input = File.ReadAllText(path2);
-                            Match match = Regex.Match(input, "<Executable[^>]*\\bName\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                            if (match.Success)
+                            string altConfig = Path.Combine(entryText, "MicrosoftGame.config");
+                            if (File.Exists(altConfig))
                             {
-                                string combinedPath = Path.Combine(message, match.Groups[1].Value.Replace('/', '\\'));
-                                if (File.Exists(combinedPath))
-                                {
-                                    exePath = combinedPath;
-                                }
-                            }
-                            Match match2 = Regex.Match(input, "DefaultDisplayName\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                            if (match2.Success && match2.Groups[1].Value.Trim().Length > 0 && !match2.Groups[1].Value.StartsWith("ms-resource", StringComparison.OrdinalIgnoreCase))
-                            {
-                                name = match2.Groups[1].Value.Trim();
+                                configPath = altConfig;
                             }
                         }
-                        AddManifestHit(root, hits, roots, name, message, exePath);
+                        List<string> exes = ReadMicrosoftGameConfig(configPath, message, ref name);
+                        AddManifestHits(root, hits, roots, name, message, exes);
                     }
                     catch
                     {
@@ -1201,9 +1341,86 @@ namespace PaviseApp
             }
         }
 
+        private static void FromXbox(string root, List<ScanHit> hits, HashSet<string> roots)
+        {
+            string[] fixedDriveRootsResult = FixedDriveRoots();
+            List<string> libraries = new List<string>();
+            foreach (string driveRoot in fixedDriveRootsResult)
+            {
+                libraries.Add(Path.Combine(driveRoot, "XboxGames"));
+                try
+                {
+                    string gamingRootRel = ParseGamingRootFile(Path.Combine(driveRoot, ".GamingRoot"));
+                    if (!string.IsNullOrEmpty(gamingRootRel))
+                    {
+                        string customLib = Path.GetFullPath(Path.Combine(driveRoot, gamingRootRel));
+                        if (UnderRoot(customLib, driveRoot))
+                        {
+                            libraries.Add(customLib);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+            FromXboxLibraries(root, libraries, hits, roots);
+        }
+
         private static void FromMicrosoftStore(string root, List<ScanHit> hits, HashSet<string> roots)
         {
             FromPackageRepository(root, "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages", hits, roots);
+        }
+
+        internal static void ParsePackageFolderEntry(string root, string packageRootFolder, string displayName, List<ScanHit> hits, HashSet<string> roots)
+        {
+            if (string.IsNullOrEmpty(packageRootFolder))
+            {
+                return;
+            }
+            string folder = packageRootFolder.Trim().TrimEnd('\\');
+            bool inStoreApps = folder.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0
+                || folder.IndexOf("\\ModifiableWindowsApps\\", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!inStoreApps || (!File.Exists(Path.Combine(folder, "MicrosoftGame.config")) && !File.Exists(Path.Combine(folder, "xboxservices.config"))))
+            {
+                return;
+            }
+            string configName = displayName;
+            List<string> exeCandidates = new List<string>();
+            string mgConfig = Path.Combine(folder, "MicrosoftGame.config");
+            if (File.Exists(mgConfig))
+            {
+                try
+                {
+                    exeCandidates.AddRange(ReadMicrosoftGameConfig(mgConfig, folder, ref configName));
+                }
+                catch
+                {
+                }
+            }
+            if (exeCandidates.Count == 0)
+            {
+                string appxPath = Path.Combine(folder, "AppxManifest.xml");
+                if (File.Exists(appxPath))
+                {
+                    try
+                    {
+                        foreach (Match match2 in Regex.Matches(File.ReadAllText(appxPath), "<Application\\b[^>]*\\bExecutable\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase))
+                        {
+                            string combinedPath2 = Path.Combine(folder, DecodeXmlEntities(match2.Groups[1].Value).Replace('/', '\\'));
+                            if (File.Exists(combinedPath2))
+                            {
+                                exeCandidates.Add(combinedPath2);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            string finalName = (!string.IsNullOrEmpty(configName) && !configName.StartsWith("@")) ? configName : displayName;
+            AddManifestHits(root, hits, roots, finalName, folder, exeCandidates);
         }
 
         internal static void FromPackageRepository(string root, string repoKey, List<ScanHit> hits, HashSet<string> roots)
@@ -1226,63 +1443,12 @@ namespace PaviseApp
                                 continue;
                             }
                             string getValueOffset = registryKey2.GetValue("PackageRootFolder") as string;
-                            if (string.IsNullOrEmpty(getValueOffset))
-                            {
-                                continue;
-                            }
-                            getValueOffset = getValueOffset.Trim().TrimEnd('\\');
-                            if (getValueOffset.IndexOf("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase) < 0 || (!File.Exists(Path.Combine(getValueOffset, "MicrosoftGame.config")) && !File.Exists(Path.Combine(getValueOffset, "xboxservices.config"))))
-                            {
-                                continue;
-                            }
-                            string message = null;
-                            string path = Path.Combine(getValueOffset, "MicrosoftGame.config");
-                            if (File.Exists(path))
-                            {
-                                try
-                                {
-                                    Match match = Regex.Match(File.ReadAllText(path), "<Executable[^>]*\\bName\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                                    if (match.Success)
-                                    {
-                                        string combinedPath = Path.Combine(getValueOffset, match.Groups[1].Value.Replace('/', '\\'));
-                                        if (File.Exists(combinedPath))
-                                        {
-                                            message = combinedPath;
-                                        }
-                                    }
-                                }
-                                catch
-                                {
-                                }
-                            }
-                            if (message == null)
-                            {
-                                string path2 = Path.Combine(getValueOffset, "AppxManifest.xml");
-                                if (File.Exists(path2))
-                                {
-                                    try
-                                    {
-                                        Match match2 = Regex.Match(File.ReadAllText(path2), "<Application\\b[^>]*\\bExecutable\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                                        if (match2.Success)
-                                        {
-                                            string combinedPath2 = Path.Combine(getValueOffset, match2.Groups[1].Value.Replace('/', '\\'));
-                                            if (File.Exists(combinedPath2))
-                                            {
-                                                message = combinedPath2;
-                                            }
-                                        }
-                                    }
-                                    catch
-                                    {
-                                    }
-                                }
-                            }
                             string getValueOffset2 = registryKey2.GetValue("DisplayName") as string;
                             if (string.IsNullOrEmpty(getValueOffset2) || getValueOffset2.StartsWith("@"))
                             {
                                 getValueOffset2 = PackageBaseName(entryKey);
                             }
-                            AddManifestHit(root, hits, roots, getValueOffset2, getValueOffset, message);
+                            ParsePackageFolderEntry(root, getValueOffset, getValueOffset2, hits, roots);
                         }
                     }
                     catch
@@ -1414,6 +1580,245 @@ namespace PaviseApp
                 {
                 }
             }
+        }
+
+        private static string DecodeXmlEntities(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf('&') < 0)
+            {
+                return text;
+            }
+            return text.Replace("&amp;", "&").Replace("&lt;", "<").Replace("&gt;", ">").Replace("&quot;", "\"").Replace("&apos;", "'");
+        }
+
+        private static bool IsEaClientDirectory(string dir, string name)
+        {
+            string leaf = string.IsNullOrEmpty(dir) ? "" : Path.GetFileName(dir.TrimEnd('\\'));
+            if (string.Equals(leaf, "EA Desktop", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(leaf, "Origin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "EA app", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "EA Desktop", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Origin", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static string ReadRegistryLocalMachineValue(string subKeyPath, string valueName)
+        {
+            if (string.IsNullOrEmpty(subKeyPath) || string.IsNullOrEmpty(valueName))
+            {
+                return null;
+            }
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(subKeyPath))
+            {
+                return key == null ? null : (key.GetValue(valueName) as string);
+            }
+        }
+
+        private static string ResolveEaPathExpression(string rawValue, Func<string, string, string> regLookup, out string resolvedExe)
+        {
+            resolvedExe = null;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return null;
+            }
+            string text = DecodeXmlEntities(rawValue.Trim()).Trim('"');
+            if (text.StartsWith("[HKEY_LOCAL_MACHINE\\", StringComparison.OrdinalIgnoreCase))
+            {
+                int close = text.IndexOf(']');
+                if (close <= "[HKEY_LOCAL_MACHINE\\".Length)
+                {
+                    return null;
+                }
+                string regPart = text.Substring("[HKEY_LOCAL_MACHINE\\".Length, close - "[HKEY_LOCAL_MACHINE\\".Length);
+                int lastSlash = regPart.LastIndexOf('\\');
+                if (lastSlash <= 0 || lastSlash >= regPart.Length - 1)
+                {
+                    return null;
+                }
+                string subKey = regPart.Substring(0, lastSlash);
+                string valueName = regPart.Substring(lastSlash + 1);
+                string baseDir = regLookup != null ? regLookup(subKey, valueName) : ReadRegistryLocalMachineValue(subKey, valueName);
+                if (string.IsNullOrWhiteSpace(baseDir))
+                {
+                    return null;
+                }
+                baseDir = baseDir.Trim().Trim('"').Replace('/', '\\').TrimEnd('\\');
+                string suffix = text.Substring(close + 1).Replace('/', '\\').TrimStart('\\');
+                if (suffix.Length == 0)
+                {
+                    return baseDir;
+                }
+                string combined = Path.Combine(baseDir, suffix);
+                if (combined.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    resolvedExe = combined;
+                    return baseDir;
+                }
+                return combined;
+            }
+            text = text.Replace('/', '\\');
+            if (text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                resolvedExe = text;
+                try { return Path.GetDirectoryName(text); }
+                catch { return null; }
+            }
+            return text;
+        }
+
+        private static void ScanEaRegistryKey(RegistryKey key, int depth, string root, List<ScanHit> hits, HashSet<string> roots)
+        {
+            if (key == null || depth > 2)
+            {
+                return;
+            }
+            string dir = (key.GetValue("Install Dir") as string)
+                ?? (key.GetValue("InstallDir") as string)
+                ?? (key.GetValue("InstallLocation") as string);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                string displayName = (key.GetValue("DisplayName") as string) ?? (key.GetValue("GameName") as string);
+                if (!IsEaClientDirectory(dir, displayName))
+                {
+                    AddManifestHit(root, hits, roots, displayName, dir, null);
+                }
+            }
+            if (depth >= 2)
+            {
+                return;
+            }
+            string[] subKeyNames = key.GetSubKeyNames();
+            for (int i = 0; i < subKeyNames.Length; i++)
+            {
+                try
+                {
+                    using (RegistryKey sub = key.OpenSubKey(subKeyNames[i]))
+                    {
+                        ScanEaRegistryKey(sub, depth + 1, root, hits, roots);
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        internal static void FromEaSources(string root, IEnumerable<string> eaRegistryKeys, string eaInstallDataDir,
+            List<ScanHit> hits, HashSet<string> roots, Func<string, string, string> registryLookup = null)
+        {
+            if (eaRegistryKeys != null)
+            {
+                foreach (string regKeyPath in eaRegistryKeys)
+                {
+                    if (string.IsNullOrEmpty(regKeyPath))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        using (RegistryKey rootKey = Registry.LocalMachine.OpenSubKey(regKeyPath))
+                        {
+                            ScanEaRegistryKey(rootKey, 0, root, hits, roots);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            if (!string.IsNullOrEmpty(eaInstallDataDir) && Directory.Exists(eaInstallDataDir))
+            {
+                Queue<string> dirs = new Queue<string>();
+                dirs.Enqueue(eaInstallDataDir);
+                int inspectedFiles = 0;
+                while (dirs.Count > 0 && inspectedFiles < 256)
+                {
+                    string currentDir = dirs.Dequeue();
+                    string[] subDirs;
+                    try { subDirs = Directory.GetDirectories(currentDir); }
+                    catch { subDirs = null; }
+                    if (subDirs != null)
+                    {
+                        for (int i = 0; i < subDirs.Length && dirs.Count < 256; i++)
+                        {
+                            dirs.Enqueue(subDirs[i]);
+                        }
+                    }
+                    string[] files;
+                    try { files = Directory.GetFiles(currentDir, "*.xml"); }
+                    catch { continue; }
+                    for (int i = 0; i < files.Length && inspectedFiles < 256; i++)
+                    {
+                        string xmlFile = files[i];
+                        inspectedFiles++;
+                        try
+                        {
+                            string xml = File.ReadAllText(xmlFile);
+                            string title = null;
+                            Match titleEn = Regex.Match(xml, "<gameTitle\\b[^>]*\\blocale\\s*=\\s*\"en[^\"]*\"[^>]*>([^<]+)</gameTitle>", RegexOptions.IgnoreCase);
+                            if (titleEn.Success)
+                            {
+                                title = DecodeXmlEntities(titleEn.Groups[1].Value).Trim();
+                            }
+                            if (string.IsNullOrEmpty(title))
+                            {
+                                Match titleAny = Regex.Match(xml, "<gameTitle\\b[^>]*>([^<]+)</gameTitle>", RegexOptions.IgnoreCase);
+                                if (titleAny.Success)
+                                {
+                                    title = DecodeXmlEntities(titleAny.Groups[1].Value).Trim();
+                                }
+                            }
+                            string installDir = null;
+                            List<string> exeCandidates = new List<string>();
+                            foreach (Match tagMatch in Regex.Matches(xml, "<(installLocation|installPath|installDir|filePath)\\b[^>]*>([^<]+)</\\1>", RegexOptions.IgnoreCase))
+                            {
+                                string tagName = tagMatch.Groups[1].Value;
+                                string rawVal = tagMatch.Groups[2].Value;
+                                string resolvedExe;
+                                string candidateDir = ResolveEaPathExpression(rawVal, registryLookup, out resolvedExe);
+                                if (!string.IsNullOrEmpty(resolvedExe) && File.Exists(resolvedExe))
+                                {
+                                    exeCandidates.Add(resolvedExe);
+                                }
+                                if (installDir == null && !string.IsNullOrEmpty(candidateDir))
+                                {
+                                    if (!string.Equals(tagName, "filePath", StringComparison.OrdinalIgnoreCase) || Directory.Exists(candidateDir))
+                                    {
+                                        installDir = candidateDir;
+                                    }
+                                }
+                            }
+                            if (string.IsNullOrEmpty(installDir) && exeCandidates.Count > 0)
+                            {
+                                installDir = Path.GetDirectoryName(exeCandidates[0]);
+                            }
+                            if (!string.IsNullOrEmpty(installDir) && !IsEaClientDirectory(installDir, title))
+                            {
+                                AddManifestHits(root, hits, roots, title, installDir, exeCandidates);
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void FromEa(string root, List<ScanHit> hits, HashSet<string> roots)
+        {
+            string[] eaRegistryKeys = new string[]
+            {
+                "SOFTWARE\\EA Games",
+                "SOFTWARE\\WOW6432Node\\EA Games",
+                "SOFTWARE\\WOW6432Node\\Electronic Arts",
+                "SOFTWARE\\Electronic Arts"
+            };
+            string installDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EA Desktop\\InstallData");
+            FromEaSources(root, eaRegistryKeys, installDataDir, hits, roots);
         }
 
         private static void FromShortcuts(string root, List<ScanHit> hits, HashSet<string> roots, Func<bool> canceled)

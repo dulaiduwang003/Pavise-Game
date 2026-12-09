@@ -29,6 +29,39 @@ namespace PaviseApp
             return PlatformRuntimePolicy.Enabled("steam") && GamePlatformProcessNames.Contains(WhitelistRule.NormalizeName(name)) && ShouldProtectProcess(name, imagePath);
         }
 
+        // 识别覆盖层或帧率挂钩辅助进程 即使未加入保护名单也不应被设置 IGNORE_TIMER_RESOLUTION
+        internal static bool IsOverlayHelperProcess(string name, string imagePath)
+        {
+            if (StreamingToolCatalog.IsStreamingToolProcess(name, imagePath)) return true;
+            string name2 = WhitelistRule.NormalizeName(name);
+            if (name2.Length == 0) return false;
+            bool matchName = ProcessNames.Contains(name2)
+                || GamePlatformProcessNames.Contains(name2)
+                || name2.StartsWith("eosoverlayrenderer", StringComparison.OrdinalIgnoreCase)
+                || name2.StartsWith("rtss", StringComparison.OrdinalIgnoreCase)
+                || name2.StartsWith("discordhook", StringComparison.OrdinalIgnoreCase)
+                || name2.StartsWith("gamebar", StringComparison.OrdinalIgnoreCase)
+                || name2.StartsWith("overwolf", StringComparison.OrdinalIgnoreCase)
+                || name2.StartsWith("nahimic", StringComparison.OrdinalIgnoreCase)
+                || name2.StartsWith("nvsphelper", StringComparison.OrdinalIgnoreCase)
+                || name2.StartsWith("gameoverlay", StringComparison.OrdinalIgnoreCase);
+            if (!matchName) return false;
+            string imagePath2 = WhitelistRule.NormalizeImagePath(imagePath);
+            if (imagePath2.Length == 0) return true;
+            try
+            {
+                string pathRoot = Path.GetPathRoot(imagePath2);
+                if (string.IsNullOrEmpty(pathRoot) || imagePath2.Length <= pathRoot.Length) return false;
+                string fileName = Path.GetFileName(imagePath2);
+                if (!fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+                return string.Equals(name2, fileName.Substring(0, fileName.Length - 4), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         // Steam 的主程序 网页和覆盖层跟白名单里的 Steam 平台保护走 保护没被移除就一直算覆盖层宿主
         internal static bool ShouldProtectProcess(string name, string imagePath)
         {

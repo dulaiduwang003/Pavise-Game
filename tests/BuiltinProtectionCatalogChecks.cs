@@ -1,6 +1,9 @@
 using System;
+using System.CodeDom.Compiler;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using Microsoft.CSharp;
 
 namespace PaviseApp
 {
@@ -356,6 +359,87 @@ namespace PaviseApp
             Lang.Cur = Lang.Chinese;
         }
 
+        private static string CompileTempPeripheralExe(string dir, string exeName, string company, string description)
+        {
+            string exePath = Path.Combine(dir, exeName);
+            string code = string.Join(Environment.NewLine, new string[]
+            {
+                "using System.Reflection;",
+                "[assembly: AssemblyCompany(\"" + company + "\")]",
+                "[assembly: AssemblyDescription(\"" + description + "\")]",
+                "namespace TempFixture { public static class Program { public static int Main() { return 0; } } }"
+            });
+            using (CSharpCodeProvider provider = new CSharpCodeProvider())
+            {
+                CompilerParameters cp = new CompilerParameters();
+                cp.GenerateExecutable = true;
+                cp.OutputAssembly = exePath;
+                cp.IncludeDebugInformation = false;
+                CompilerResults cr = provider.CompileAssemblyFromSource(cp, code);
+                if (cr.Errors.HasErrors)
+                {
+                    throw new InvalidOperationException("编译外设测试夹具失败: " + cr.Errors[0].ErrorText);
+                }
+            }
+            return exePath;
+        }
+
+        private static void CheckPeripheralMetadataAndUwpHsa()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "pavise_periph_check_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string genericExe = CompileTempPeripheralExe(tempDir, "devagent_helper.exe", "Logitech Inc.", "Wireless Input Device Service");
+                Check(!PeripheralCatalog.IsInputAudioLike("devagent_helper.exe"),
+                    "通用名外设进程不应仅靠文件名被 IsInputAudioLike 命中");
+                Check(!PeripheralCatalog.IsInputChainProcess("devagent_helper.exe", ""),
+                    "无路径的通用进程名不应被外设链保护误判");
+                Check(PeripheralCatalog.IsInputChainProcess("devagent_helper.exe", genericExe),
+                    "带外设厂商 FileVersionInfo 的通用进程应受 IsInputChainProcess(name, path) 保护");
+                Check(BuiltinProtectionCatalog.IsProtecting("peripheral", "devagent_helper.exe", genericExe),
+                    "BuiltinProtectionCatalog 应放行带外设厂商版本信息的通用进程");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+
+            string realtekUwp = "C:\\Program Files\\WindowsApps\\RealtekSemiconductorCorp.RealtekAudioControl_1.45.310.0_x64__dt26b99r8h8gj\\RtkUWP.exe";
+            string dolbyUwp = "C:\\Program Files\\WindowsApps\\DolbyLaboratories.DolbyAccess_3.20.0.0_x64__rz1tebttyb220\\DolbyUWP.exe";
+            string nahimicUwp = "D:\\WindowsApps\\A-Volute.Nahimic_1.9.0.0_x64__abc\\SvcHostApp.exe";
+            string unrelatedGameUwp = "C:\\Program Files\\WindowsApps\\RandomPublisher.SomeGame_1.0.0.0_x64__xyz\\Game.exe";
+            Check(PeripheralCatalog.IsAudioInputUwpHsaPath(realtekUwp) && PeripheralCatalog.IsInputChainProcess("RtkUWP.exe", realtekUwp),
+                "WindowsApps Realtek Audio HSA 应被识别为外设/音频链路进程");
+            Check(PeripheralCatalog.IsAudioInputUwpHsaPath(dolbyUwp) && PeripheralCatalog.IsInputChainProcess("DolbyUWP.exe", dolbyUwp),
+                "WindowsApps Dolby Access HSA 应被识别为外设/音频链路进程");
+            Check(PeripheralCatalog.IsAudioInputUwpHsaPath(nahimicUwp) && PeripheralCatalog.IsInputChainProcess("SvcHostApp.exe", nahimicUwp),
+                "自定义盘符 WindowsApps Nahimic HSA 应受外设链保护");
+            Check(!PeripheralCatalog.IsAudioInputUwpHsaPath(unrelatedGameUwp),
+                "普通 WindowsApps 游戏不应误判为音频/输入 UWP HSA");
+
+            Check(GameMode.IsTrustedPresetProcessPath("TextInputHost", "C:\\Program Files\\WindowsApps\\MicrosoftWindows.Client.Core_1.0_x64__cw5n1h2txyewy\\TextInputHost.exe"),
+                "WindowsApps 下的 TextInputHost 应通过系统预置白名单路径校验");
+            Check(GameMode.IsTrustedPresetProcessPath("RtkUWP", realtekUwp),
+                "WindowsApps 下的音频 UWP HSA 应通过可信预置路径校验");
+            Check(!GameMode.IsTrustedPresetProcessPath("svchost", "C:\\Program Files\\WindowsApps\\RandomPublisher.Bad_1.0_x64__xyz\\svchost.exe"),
+                "未授权 WindowsApps 包下的 svchost 不应通过系统路径校验");
+
+            Check(OverlayHostCatalog.IsOverlayHelperProcess("fraps", "C:\\Program Files\\Fraps\\fraps.exe"),
+                "fraps 覆盖层助手应被 IsOverlayHelperProcess 识别");
+            Check(OverlayHostCatalog.IsOverlayHelperProcess("RTSSHooksLoader64", "C:\\Program Files (x86)\\RivaTuner Statistics Server\\RTSSHooksLoader64.exe"),
+                "RTSS hook 助手应被 IsOverlayHelperProcess 识别");
+            Check(!OverlayHostCatalog.IsOverlayHelperProcess("notepad", "C:\\Windows\\System32\\notepad.exe"),
+                "普通记事本进程不应被识别为覆盖层助手");
+
+            foreach (string host in new string[] { "gamelaunchhelper", "EOSBootstrapper", "EADesktop", "Battle.net", "LeagueClient", "RiotClientServices" })
+            {
+                Check(FamilyBoundary.IsRequiredGameLaunchHost(host, ""), "启动器宿主未纳入保留集合：" + host);
+                Check(FamilyBoundary.IsRequiredGameLaunchHost(host, "C:\\Launcher\\" + host + ".exe"), "启动器宿主带匹配路径校验失败：" + host);
+                Check(!FamilyBoundary.IsRequiredGameLaunchHost(host, "C:\\Launcher\\Spoof.exe"), "启动器宿主路径不一致时不应匹配：" + host);
+            }
+        }
+
         private static string[] SeedSecurityRoots()
         {
             // 安全产品根目录由启动扫描封存 自检用夹具替换 避免在本机运行真实扫描
@@ -391,6 +475,7 @@ namespace PaviseApp
                     CheckProtecting();
                     CheckOverrides();
                     CheckExemptLangKeys();
+                    CheckPeripheralMetadataAndUwpHsa();
                 }
                 finally
                 {

@@ -260,12 +260,22 @@ namespace PaviseApp
             core.EnforceBackgroundAffinity = true;
             var squeeze = new List<Tuple<int, long, string>>();
             var exempt = new HashSet<int>();
+            ProcessSnapshot snapshot = latestProcessSnapshot;
             foreach (int item in core.PidsWith(SuppressReason.Background))
             {
                 long creation = core.CreationOf(item);
                 string processName = core.NameOf(item);
+                string processPath = core.PathOf(item);
+                if (string.IsNullOrEmpty(processPath) && snapshot != null)
+                {
+                    ProcEntry procEntry = snapshot.Find(item);
+                    if (procEntry != null && procEntry.Creation == creation)
+                    {
+                        processPath = procEntry.Path;
+                    }
+                }
                 if (creation <= 0 || string.IsNullOrEmpty(processName) || TryProtectHardwareControlBackground(item, creation, processName)) continue;
-                if (item == foreground || item == coreWatchPid || protectedPids.Contains(item) || WeGameRuntimeProtection.IsProtectedRuntimeName(processName) || PeripheralCatalog.IsInputAudioLike(processName))
+                if (item == foreground || item == coreWatchPid || protectedPids.Contains(item) || WeGameRuntimeProtection.IsProtectedRuntimeName(processName) || PeripheralCatalog.IsInputChainProcess(processName, processPath))
                     exempt.Add(item);
                 squeeze.Add(Tuple.Create(item, creation, processName));
             }

@@ -30,7 +30,7 @@ namespace PaviseApp
             catch
             {
             }
-            string tSystemauditText = (CpuTopology.Hybrid ? Lang.T("t.systemaudit.28") : (CpuTopology.AsymCache ? Lang.T("t.systemaudit.29") : ((CpuTopology.PartitionTag == "symmetric-ccd") ? Lang.T("t.systemaudit.30") : ((CpuTopology.PartitionTag == "pool-iso-core0" || CpuTopology.PartitionTag == "pool-low-rank") ? Lang.T("t.systemaudit.31") : Lang.T("t.systemaudit.32")))));
+            string tSystemauditText = (CpuTopology.Hybrid ? Lang.T("t.systemaudit.28") : (CpuTopology.AsymCache ? Lang.T("t.systemaudit.29") : ((CpuTopology.PartitionTag == "symmetric-ccd") ? Lang.T("t.systemaudit.30") : ((CpuTopology.PartitionTag == "pool-iso-core0" || CpuTopology.PartitionTag == "pool-low-rank" || CpuTopology.PartitionTag == "tail-reserve") ? Lang.T("t.systemaudit.31") : Lang.T("t.systemaudit.32")))));
             report.Machine.Add(new AuditRow
             {
                 Name = Lang.T("t.systemaudit.33"),

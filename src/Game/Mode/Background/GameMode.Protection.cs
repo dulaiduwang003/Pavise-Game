@@ -631,13 +631,22 @@ namespace PaviseApp
                     info.Creation = procEntry.Creation;
                     whitelistEvaluation.Creations[pid] = info.Creation;
 
-                    ProcEntry parent = all.Find(procEntry.ParentPid);
-                    if (procEntry.Path == null || (parent != null && parent.Path == null && parent.Session == selfSession && parent.Creation > 0))
+                    ProcEntry resolvedParent = FamilyBoundary.ResolveLiveParent(all.Find, procEntry, 0, selfSession, true);
+                    if (resolvedParent != null)
                     {
-                        if (parent == null || parent.Session != selfSession || parent.Creation <= 0 || info.Creation <= parent.Creation) continue;
+                        info.Parent = resolvedParent.Pid;
+                        whitelistEvaluation.Parents[pid] = info.Parent;
                     }
-                    info.Parent = procEntry.ParentPid;
-                    whitelistEvaluation.Parents[pid] = info.Parent;
+                    else
+                    {
+                        ProcEntry parent = all.Find(procEntry.ParentPid);
+                        if (procEntry.Path == null || (parent != null && parent.Path == null && parent.Session == selfSession && parent.Creation > 0))
+                        {
+                            if (parent == null || parent.Session != selfSession || parent.Creation <= 0 || info.Creation <= parent.Creation) continue;
+                        }
+                        info.Parent = procEntry.ParentPid;
+                        whitelistEvaluation.Parents[pid] = info.Parent;
+                    }
                 }
                 catch
                 {
