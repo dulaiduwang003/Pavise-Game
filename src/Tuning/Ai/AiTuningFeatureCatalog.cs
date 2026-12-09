@@ -111,6 +111,7 @@ namespace PaviseApp
                 case "OverviewTelemetry": case "AuditSlowDrivers": case "AuditPlatform": case "AuditCpu":
                 case "AuditMemory": case "AuditGraphics": case "AuditPower": case "AuditInput":
                 case "AuditStorageNetwork": case "AuditResults": return T("只读检测");
+                case "SessionTelemetry": return CatalogText("session.telemetry.operation");
                 case "AuditGpuIrq": return T("手动应用/重启后验证");
                 case "AuditGpuIrqRestore": return T("手动恢复");
                 case "AuditMsi": case "AuditMemoryCompression": case "AuditNetworkThrottle":
@@ -191,7 +192,8 @@ namespace PaviseApp
                 F("GmAwake", T("对局保持唤醒"), T("守护开启且游戏前台时自动阻止显示器/系统休眠；切出、退局或停守护释放，不读取旧开关偏好"), T("防止黑屏/休眠，不是禁止CPU空闲，不阻止手动休眠")),
                 F("GmPauseDl", T("传递优化下载让路"), T("后台治理开启后每局开局确认一次传递优化后台下载，仅确认后台下载活动时暂停（限带宽并停止DoSvc），未知/空闲/前台下载不触发，开局未检测到本局不再暂停，读取失败每局最多3次；智能切出恢复，竞技切出保留，停用或退局恢复"), T("DO争网或磁盘；仅处理此组件，不控制Steam等下载器")),
                 F("GmPauseMaintenanceV1", T("对局阻止自动维护"), T("后台治理开启时对局中阻止新的Windows自动维护开始，智能切出时恢复，竞技切出时保持，退局恢复"), T("维护任务竞争资源；不中止已在运行的维护")),
-                F("OverviewTelemetry", T("概览硬件/占用监控"), T("显示CPU/GPU/内存/显示器型号与CPU/GPU/内存占用；窗口前台且无对局每2秒刷新，对局中或失焦每10秒；GPU读取连续失败3次后本次运行暂停读取；隐藏或离页停止读取"), T("查看资源状态，不测游戏FPS，不采集游戏帧率")),
+                F("OverviewTelemetry", T("概览硬件/占用监控"), T("显示CPU/GPU/内存/显示器型号与CPU/GPU/内存占用及只读温度功耗降频；窗口前台且无对局每2秒刷新，对局中或失焦每10秒；GPU读取连续失败3次后本次运行暂停读取；隐藏或离页停止读取"), T("查看资源状态，不测游戏FPS，不采集游戏帧率")),
+                F("SessionTelemetry", CatalogText("session.telemetry.title"), CatalogText("session.telemetry.purpose"), CatalogText("session.telemetry.scene")),
                 F("ModeSmart", T("智能模式"), T("游戏前台期间完整范围治理（带窗口的应用也纳入）；切出释放并保护前台"), T("常切屏、兼顾浏览器/语音；切屏不全清优先级/绑核")),
                 F("ModeCompetitive", T("竞技模式"), T("较广治理，切出保留，合格软件前台不豁免；保护游戏、白名单、必要依赖"), T("后台争用；用户会话范围回归2223，不普压Session0服务")),
                 F("ManagedPower2223", T("托管电源"), T("核验台式机按CPU匹配新版预置，CPU/平台无法安全匹配保留原计划；笔记本、检测中或未知机型沿用3.1.1.0旧策略；不靠电池判机型，UPS不当笔记本；智能/竞技共用所选策略参数；无来源选择器，旧手选无效；复制标准模板，按AC/DC及架构规则逐项设置；对局中参数漂移原地写回，结构不符或被切走才重建，不设累计上限"), T("按厂商与设备型号自动识别掌机（含ROG Ally和GPD WIN系列）；掌机不切换，不创建/维护托管计划，指定已有计划也不接管，保留原选择偏好，交给系统和厂商软件管理；不把S0或带电池单独视为掌机；维护避开实验室持有参数，换计划先恢复实验室，退局还原；可能增耗增热")),
@@ -296,6 +298,7 @@ namespace PaviseApp
                     case "GameModeOn": return BoolConfiguration(key, true);
                     case "LogWritesEnabled": return BoolConfiguration(key, true);
                     case "OverviewTelemetry": return T("运行时只读显示");
+                    case "SessionTelemetry": return CatalogText("session.telemetry.state");
                     case "SettingsAppearance": return T("智能动效=") + CoreMotionCatalog.Name(CoreMotionPreferences.Get(PerformancePreset.Standard)) + T("；电竞动效=") + CoreMotionCatalog.Name(CoreMotionPreferences.Get(PerformancePreset.Competitive));
                     case "GameForceTrigger": return T("逐游戏设置见下文");
                     case "ManagedPower2223": case "ManagedPowerDynamic": return PowerConfiguration();

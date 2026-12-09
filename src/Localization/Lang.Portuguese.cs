@@ -1623,6 +1623,7 @@ namespace PaviseApp
             { "This update manifest format is not supported.", "Este formato de manifesto de atualização não é suportado." },
             { "This updater cannot install this version. Use the official backup download.", "Este atualizador não pode instalar esta versão. Use o download de backup oficial." },
             { "Threads restored; receipt and handle closure is pending: ", "Threads restauradas; comprovante e fechamento de identificador pendentes: " },
+            { "Throttled", "Limitado" },
             { "Too many update redirects.", "Muitos redirecionamentos de atualização." },
             { "Update checks are off", "A verificação de atualizações está desativada" },
             { "Update manifest signature verification failed. Use the official backup download.", "A verificação de assinatura do manifesto de atualização falhou. Use o download de backup oficial." },
@@ -3357,6 +3358,11 @@ namespace PaviseApp
             { "white.keyword.exists", "Esta palavra-chave já foi adicionada." },
             { "white.keyword.full", "Você pode adicionar até {0} palavras-chave." },
             { "white.keyword.savefail", "Não foi possível salvar a palavra-chave. Tente novamente." },
+            { "session.telemetry.title", "Telemetria passiva de sessão e pontos de restauração" },
+            { "session.telemetry.purpose", "Observa passivamente sessões de jogo usando interfaces locais somente leitura para registrar FPS médio, 1% low, 0,1% low, engasgos, picos DPC >1 ms, processos suprimidos, serviços pausados, temperatura, energia, sinais de limitação térmica e hash das configurações, sem drivers de kernel nem injeção. O MCP pode comparar até 20 sessões e reverter pontos de restauração." },
+            { "session.telemetry.scene", "Compare FPS, engasgos e comportamento térmico antes e depois dos ajustes via MCP e restaure configurações globais e por jogo com segurança usando pontos de restauração." },
+            { "session.telemetry.operation", "Ferramentas MCP get_session_telemetry / compare_session_telemetry / create_tuning_checkpoint / rollback_tuning_checkpoint e recursos pavise://sessions/*" },
+            { "session.telemetry.state", "Registra automaticamente até 20 sessões recentes localmente ao fim da partida" },
         };
     }
 }

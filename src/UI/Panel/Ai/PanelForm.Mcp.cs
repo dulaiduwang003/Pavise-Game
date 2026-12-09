@@ -37,12 +37,13 @@ namespace PaviseApp
             tools.AddRange(McpSystemTools());
             tools.AddRange(McpCheckupTools());
             tools.AddRange(McpBenchTools());
+            tools.AddRange(McpTelemetryTools());
             return tools;
         }
 
         internal McpProtocol CreateMcpProtocol()
         {
-            var protocol = new McpProtocol(App.Version, McpInstructions, McpTools());
+            var protocol = new McpProtocol(App.Version, McpInstructions, McpTools(), McpTelemetryResources());
             protocol.Called = (tool, succeeded) =>
             {
                 mcpLastCallName = tool.Name;

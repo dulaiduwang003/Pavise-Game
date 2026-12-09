@@ -11,11 +11,11 @@ namespace PaviseApp
 
         private static readonly HashSet<string> UserFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn", "Pavise.log", "Pavise.log.old", "Pavise.preview.log",
+            "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn", "Pavise.sessions.json", "Pavise.checkpoints.json", "Pavise.log", "Pavise.log.old", "Pavise.preview.log",
             "crash.log", "backdrop.img", "donate.png"
         };
 
-        private static readonly string[] AtomicFiles = new string[7] { "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn" };
+        private static readonly string[] AtomicFiles = new string[9] { "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn", "Pavise.sessions.json", "Pavise.checkpoints.json" };
 
 #if PAVISE_SELFTEST
         internal static Func<ResetDataReport> ClearUserPreferencesForTest;

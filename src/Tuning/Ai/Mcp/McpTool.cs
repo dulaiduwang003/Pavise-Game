@@ -217,4 +217,35 @@ namespace PaviseApp
             return value;
         }
     }
+
+    // 只读 MCP 资源 供 resources/list 与 resources/read 暴露遥测快照与历史记录
+    internal sealed class McpResource
+    {
+        internal readonly string Uri;
+        internal readonly string Name;
+        internal readonly string Description;
+        internal readonly string MimeType;
+        internal readonly Func<object> Read;
+
+        internal McpResource(string uri, string name, string description, string mimeType, Func<object> read)
+        {
+            if (string.IsNullOrEmpty(uri) || read == null) throw new ArgumentException("MCP resource needs a URI and a reader");
+            Uri = uri;
+            Name = string.IsNullOrEmpty(name) ? uri : name;
+            Description = description ?? "";
+            MimeType = string.IsNullOrEmpty(mimeType) ? "application/json" : mimeType;
+            Read = read;
+        }
+
+        internal Dictionary<string, object> Describe()
+        {
+            return new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "uri", Uri },
+                { "name", Name },
+                { "description", Description },
+                { "mimeType", MimeType }
+            };
+        }
+    }
 }

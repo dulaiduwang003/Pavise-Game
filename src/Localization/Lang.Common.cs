@@ -180,6 +180,11 @@ namespace PaviseApp
             messages.Add("t.panelform.4", new string[2] { "导航视觉排序含越界项 ", "Navigation visual order contains an out-of-range item " });
             messages.Add("t.panelform.5", new string[2] { "导航视觉排序重复了 ", "Navigation visual order duplicates " });
             messages.Add("t.panelformsettingspage.3", new string[2] { "手动清除全部配置", "Manually clear all configuration" });
+            messages.Add("session.telemetry.title", new string[2] { "对局被动遥测与调优检查点", "Passive session telemetry & tuning checkpoints" });
+            messages.Add("session.telemetry.purpose", new string[2] { "对局期间仅通过现有系统观察记录平均帧率、1% low、0.1% low、卡顿数、1ms 以上 DPC 计数、已压制进程/已暂停服务数、温度功耗与降频标志及配置哈希；零内核驱动、零游戏注入。MCP 可读取最近 20 局对比前后差异，并按检查点可逆回滚设置", "Passively observes game sessions via existing local system interfaces to record average FPS, 1% low, 0.1% low, stutters, >1ms DPC spikes, suppressed processes, paused services, thermals/power/throttle flags, and settings hash with zero kernel drivers or injection. MCP can compare the last 20 sessions and deterministically roll back reversible checkpoints." });
+            messages.Add("session.telemetry.scene", new string[2] { "结合 MCP 验证调优前后的真实对局帧时间、卡顿与温控表现，并在回退时恢复已保存的全局与逐游戏可逆配置", "Verify before-and-after session FPS, stutters, and thermals over MCP and deterministically revert reversible global and per-game overrides using checkpoints." });
+            messages.Add("session.telemetry.operation", new string[2] { "MCP 工具 get_session_telemetry / compare_session_telemetry / create_tuning_checkpoint / rollback_tuning_checkpoint 及资源 pavise://sessions/*", "MCP tools get_session_telemetry / compare_session_telemetry / create_tuning_checkpoint / rollback_tuning_checkpoint and resources pavise://sessions/*" });
+            messages.Add("session.telemetry.state", new string[2] { "对局结束自动写入最近 20 局本地记录", "Automatically records up to 20 recent sessions locally on session end" });
         }
     }
 }

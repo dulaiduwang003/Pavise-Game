@@ -197,6 +197,7 @@ namespace PaviseApp
             { "是", "Sim" },
             { "显卡MSI被明确关闭；不为所有设备强造设置，需重启；与中断放置不同", "Quando MSI estiver explicitamente desativado na GPU. Não força a configuração em todos os dispositivos; exige reinicialização. É diferente de posicionar interrupções." },
             { "显示CPU/GPU/内存/显示器型号与CPU/GPU/内存占用；窗口前台且无对局每2秒刷新，对局中或失焦每10秒；GPU读取连续失败3次后本次运行暂停读取；隐藏或离页停止读取", "Mostra modelos de CPU, GPU, memória e monitor, além do uso de CPU, GPU e memória. Atualiza a cada dois segundos quando a janela está em primeiro plano e não há partida; durante a partida ou sem foco, a cada dez segundos. Após três falhas consecutivas de leitura da GPU, pausa novas leituras nessa execução. Ocultar a janela ou sair da página interrompe as leituras." },
+            { "显示CPU/GPU/内存/显示器型号与CPU/GPU/内存占用及只读温度功耗降频；窗口前台且无对局每2秒刷新，对局中或失焦每10秒；GPU读取连续失败3次后本次运行暂停读取；隐藏或离页停止读取", "Mostra modelos de CPU, GPU, memória e monitor, uso de CPU, GPU e memória, além de temperatura, consumo e sinais de limitação em modo de usuário. Atualiza a cada dois segundos em primeiro plano fora de partidas e a cada dez segundos durante partidas ou sem foco. Após três falhas consecutivas de leitura da GPU, pausa novas leituras nessa execução. Ocultar a janela ou sair da página interrompe as leituras." },
             { "智能", "Inteligente" },
             { "智能动效=", "Animação inteligente=" },
             { "智能模式", "Modo inteligente" },

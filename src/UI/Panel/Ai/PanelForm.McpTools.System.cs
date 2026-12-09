@@ -43,7 +43,7 @@ namespace PaviseApp
                 null, false, args => McpRunMemoryCleanup());
 
             yield return new McpTool("get_hardware_telemetry",
-                "Read the Overview hardware panel: CPU, GPU, memory and display model data plus current CPU, GPU (busiest 3D engine) and memory usage. Takes about one second to sample.",
+                "Read the Overview hardware panel: CPU, GPU, memory and display model data plus current CPU, GPU (busiest 3D engine), memory usage, and user-mode thermal/power/throttle sensors. Takes about one second to sample.",
                 null, true, args => McpHardwareTelemetry());
 
             yield return new McpTool("get_general_settings",
@@ -280,9 +280,25 @@ namespace PaviseApp
                 Thread.Sleep(1000);
                 resources = reader.Sample() ?? new OverviewResourceSnapshot();
             }
+            ThermalPowerSnapshot thermal = resources.Thermal;
+            string[] throttleReasons = thermal == null || string.IsNullOrEmpty(thermal.GpuThrottleReasons)
+                ? new string[0]
+                : thermal.GpuThrottleReasons.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
             return McpMap(
-                "cpu", McpMap("name", hardware.CpuName, "physicalCores", hardware.PhysicalCores, "logicalProcessors", hardware.LogicalProcessors),
-                "gpu", McpMap("name", hardware.GpuName, "memoryBytes", hardware.GpuMemoryBytes),
+                "cpu", McpMap(
+                    "name", hardware.CpuName,
+                    "physicalCores", hardware.PhysicalCores,
+                    "logicalProcessors", hardware.LogicalProcessors,
+                    "packagePowerWatts", McpTelemetryRound(thermal == null ? null : thermal.CpuPackagePowerWatts),
+                    "temperatureCelsius", McpTelemetryRound(thermal == null ? null : thermal.CpuTemperatureCelsius)),
+                "gpu", McpMap(
+                    "name", hardware.GpuName,
+                    "memoryBytes", hardware.GpuMemoryBytes,
+                    "temperatureCelsius", McpTelemetryRound(thermal == null ? null : thermal.GpuTemperatureCelsius),
+                    "boardPowerWatts", McpTelemetryRound(thermal == null ? null : thermal.GpuBoardPowerWatts),
+                    "throttled", thermal != null && thermal.GpuThrottled,
+                    "thermalThrottled", thermal != null && thermal.GpuThermalThrottled,
+                    "throttleReasons", throttleReasons),
                 "memory", McpMap("installedBytes", hardware.InstalledMemoryBytes, "type", hardware.MemoryType, "speedMts", hardware.MemorySpeedMts),
                 "display", McpMap("width", hardware.DisplayWidth, "height", hardware.DisplayHeight, "refreshHz", hardware.DisplayRefreshRate),
                 "usage", McpMap(

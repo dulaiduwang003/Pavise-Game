@@ -369,6 +369,7 @@ namespace PaviseApp
                 () => { bool isolationClean = StopCoreIsolation(); bool backgroundClean = core.StopBackgroundAffinityJobs(); return coreAffinityJobs.Stop() && backgroundClean && isolationClean; }, RestoreAllHardPins, RestoreGuardScheduling);
             SelfYield.Release();
             bool frameGenerationClosed = FrameGenerationService.WaitForStop(RemainingShutdownMs(elapsed, 8000));
+            DisposeSessionThermalProbe();
             return recovered && manualRestored && frameClosed && frameGenerationClosed && !SelfYield.HasResidue && !Volatile.Read(ref shutdownDeactivateFailed);
         }
         // 检测循环每轮最多等二十来秒 两分钟没转一圈就是卡住了 记一次当时的调用栈 免得下次只能抓转储
@@ -675,6 +676,7 @@ namespace PaviseApp
                 }
                 SyncFrameGeneration();
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
+                UpdateSessionTelemetry(rendererPid, birth);
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
                 Laboratory.Sync(laboratoryReads);
@@ -1078,12 +1080,57 @@ namespace PaviseApp
 
         internal void ProbeSessionFinish() { ReportFinish(); }
 #endif
+        private void DisposeSessionThermalProbe()
+        {
+            OverviewThermalProbe probe = Interlocked.Exchange(ref sessionThermalProbe, null);
+            if (probe != null)
+            {
+                try { probe.Dispose(); }
+                catch { }
+            }
+            Interlocked.Exchange(ref nextSessionThermalTicks, 0L);
+        }
+
+        private void UpdateSessionTelemetry(int rendererPid, long birth)
+        {
+            SessionTelemetryRecorder.UpdateTarget(rendererPid, birth);
+            RecordConfirmedPausedServices();
+            long now = Stopwatch.GetTimestamp();
+            long next = Volatile.Read(ref nextSessionThermalTicks);
+            if (now < next) return;
+            bool first = sessionThermalProbe == null;
+            if (first) sessionThermalProbe = new OverviewThermalProbe();
+            long interval = first ? 2L : 15L;
+            Interlocked.Exchange(ref nextSessionThermalTicks, now + Stopwatch.Frequency * interval);
+            try
+            {
+                SessionTelemetryRecorder.RecordThermal(sessionThermalProbe.Sample());
+            }
+            catch { }
+        }
+
+        private void RecordConfirmedPausedServices()
+        {
+            try
+            {
+                List<string> paused = new List<string>(DoTweak.CaptureConfirmedStops());
+                paused.AddRange(UpdatePause.CaptureConfirmedStops());
+                paused.AddRange(OptionalServicePause.CaptureConfirmedStops());
+                SessionTelemetryRecorder.RecordPausedServices(paused);
+            }
+            catch { }
+        }
+
         private void ReportBegin(string game)
         {
             core.ResetOrdinaryBackgroundAttempts();
             BeginBackgroundRecoveryAccounting();
             ResetBoostIdentity();
             long currentProcessCpuTicksResult = CurrentProcessCpuTicks();
+            int targetPid;
+            long targetBirth;
+            string profileIdSnapshot;
+            GameProfile profileSnapshot = null;
             lock (sync)
             {
                 repCpu.Clear();
@@ -1095,6 +1142,27 @@ namespace PaviseApp
                 repStart = Stopwatch.GetTimestamp();
                 repPaviseCpuStart = currentProcessCpuTicksResult;
                 repProfileId = ((activeDetection != null && activeDetection.Profile != null) ? activeDetection.Profile.Id : null);
+                targetPid = activeDetection != null ? activeDetection.RendererPid : 0;
+                targetBirth = activeDetection != null ? activeDetection.RendererCreation : 0L;
+                profileIdSnapshot = repProfileId;
+                if (activeDetection != null && activeDetection.Profile != null)
+                {
+                    profileSnapshot = activeDetection.Profile.Clone();
+                }
+            }
+            bool benchSession = IsBenchProfileId(profileIdSnapshot);
+            DisposeSessionThermalProbe();
+            if (!benchSession)
+            {
+                Dictionary<string, string> settingsSnapshot;
+                string settingsHash;
+                SessionTelemetryStore.CaptureActiveSettings(profileSnapshot, Enabled, Preset == PerformancePreset.Competitive ? "competitive" : "smart", out settingsSnapshot, out settingsHash);
+                SessionTelemetryRecorder.BeginSession(game, profileIdSnapshot, targetPid, targetBirth,
+                    Preset == PerformancePreset.Competitive ? "competitive" : "smart", false, settingsSnapshot, settingsHash);
+            }
+            else
+            {
+                SessionTelemetryRecorder.DiscardSession();
             }
         }
         private void ReportUntrack(int pid)
@@ -1170,9 +1238,11 @@ namespace PaviseApp
             Dictionary<int, long> dictionary3;
             Dictionary<int, long> dictionary4;
             long repPaviseCpuStartSnapshot;
+            string repProfileIdSnapshot;
             bool benchSession;
             lock (sync)
             {
+                repProfileIdSnapshot = repProfileId;
                 benchSession = IsBenchProfileId(repProfileId);
                 repGameSnapshot = repGame;
                 if (repGameSnapshot != null) ResetBackgroundFocusGame();
@@ -1241,11 +1311,37 @@ namespace PaviseApp
             double averageCpuPercentResult = AverageCpuPercent(cpuTicks, timeSpan);
             repDoneText += Lang.F("rep.pavise.cpu", averageCpuPercentResult.ToString("0.00", CultureInfo.InvariantCulture));
             Logger.Info(() => Lang.T("log.gamemodesession.1") + repDoneText);
+            RecordConfirmedPausedServices();
+            DisposeSessionThermalProbe();
             // 台架的局不留对局简报 不算玩家的游戏记录
             if (!(timeSpan.TotalSeconds >= 60.0) || benchSession)
             {
+                SessionTelemetryRecorder.DiscardSession();
                 return;
             }
+            try
+            {
+                Dictionary<string, string> finalSettings;
+                string finalHash;
+                GameProfile endProfile = null;
+                List<GameProfile> currentProfiles = GetProfiles();
+                if (currentProfiles != null)
+                {
+                    foreach (GameProfile p in currentProfiles)
+                    {
+                        if (!string.IsNullOrEmpty(repProfileIdSnapshot)
+                            ? string.Equals(p.Id, repProfileIdSnapshot, StringComparison.OrdinalIgnoreCase)
+                            : string.Equals(p.Name, repGameSnapshot, StringComparison.OrdinalIgnoreCase))
+                        {
+                            endProfile = p;
+                            break;
+                        }
+                    }
+                }
+                SessionTelemetryStore.CaptureActiveSettings(endProfile, Enabled, Preset == PerformancePreset.Competitive ? "competitive" : "smart", out finalSettings, out finalHash);
+                SessionTelemetryRecorder.CompleteAndSave(repGameSnapshot, timeSpan.TotalSeconds, dictionary4.Count, finalSettings, finalHash);
+            }
+            catch { }
             string repBriefText = Lang.F("rep.brief", repGameSnapshot, FmtDur(timeSpan), dictionary4.Count);
             try
             {

@@ -119,6 +119,37 @@ namespace PaviseApp
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int FnDriverVersion(out uint version, IntPtr branchBuffer);
 
+        [StructLayout(LayoutKind.Sequential, Pack = 8)]
+        private struct GpuThermalSensor
+        {
+            public int Controller;
+
+            public int DefaultMinTemp;
+
+            public int DefaultMaxTemp;
+
+            public int CurrentTemp;
+
+            public int Target;
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 8)]
+        private struct GpuThermalSettings
+        {
+            public uint Version;
+
+            public uint Count;
+
+            public GpuThermalSensor Sensor0;
+
+            public GpuThermalSensor Sensor1;
+
+            public GpuThermalSensor Sensor2;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int FnGpuThermalGetSettings(IntPtr gpu, uint targetIndex, ref GpuThermalSettings settings);
+
         private const uint IdInitialize = 22079528u;
 
         private const uint IdDrsCreateSession = 110417198u;
@@ -148,6 +179,12 @@ namespace PaviseApp
         private const uint IdEnumPhysicalGPUs = 3853292063u;
 
         private const uint IdGpuGetPerfDecreaseInfo = 2139047424u;
+
+        private const uint IdGpuThermalGetSettings = 3814984278u;
+
+        private const uint ThermalTargetGpu = 1u;
+
+        private const uint ThermalTargetAll = 15u;
 
         private const uint IdSysGetDriverAndBranchVersion = 690399917u;
 
@@ -247,6 +284,8 @@ namespace PaviseApp
         private static FnEnumGpus enumGpus;
 
         private static FnGpuDwordOut gpuPerfDecrease;
+
+        private static FnGpuThermalGetSettings gpuThermalGetSettings;
 
         private static FnDriverVersion sysDriverVersion;
 
@@ -538,6 +577,7 @@ namespace PaviseApp
                     drsEnumSettingIds = Resolve<FnEnumSettingIds>(IdDrsEnumAvailableSettingIds);
                     enumGpus = Resolve<FnEnumGpus>(IdEnumPhysicalGPUs);
                     gpuPerfDecrease = Resolve<FnGpuDwordOut>(IdGpuGetPerfDecreaseInfo);
+                    gpuThermalGetSettings = Resolve<FnGpuThermalGetSettings>(IdGpuThermalGetSettings);
                     sysDriverVersion = Resolve<FnDriverVersion>(IdSysGetDriverAndBranchVersion);
                 }
                 catch
@@ -583,6 +623,68 @@ namespace PaviseApp
             try
             {
                 return gpuPerfDecrease(gpu, out mask) == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool TryGetGpuTemperature(IntPtr gpu, out int celsius)
+        {
+            celsius = 0;
+            EnsureExtResolved();
+            if (gpuThermalGetSettings == null || gpu == IntPtr.Zero)
+            {
+                return false;
+            }
+            try
+            {
+                GpuThermalSettings settings = default(GpuThermalSettings);
+                settings.Version = VersionOf<GpuThermalSettings>(2);
+                int status = gpuThermalGetSettings(gpu, ThermalTargetAll, ref settings);
+                if (status != 0)
+                {
+                    settings = default(GpuThermalSettings);
+                    settings.Version = VersionOf<GpuThermalSettings>(1);
+                    status = gpuThermalGetSettings(gpu, ThermalTargetAll, ref settings);
+                    if (status != 0)
+                    {
+                        return false;
+                    }
+                }
+                int count = (int)Math.Min(settings.Count, 3u);
+                if (count <= 0)
+                {
+                    return false;
+                }
+                GpuThermalSensor[] sensors = new GpuThermalSensor[3] { settings.Sensor0, settings.Sensor1, settings.Sensor2 };
+                bool foundFallback = false;
+                int fallbackTemp = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    GpuThermalSensor sensor = sensors[i];
+                    if (sensor.Controller == 0 || sensor.CurrentTemp < -20 || sensor.CurrentTemp > 150)
+                    {
+                        continue;
+                    }
+                    if ((uint)sensor.Target == ThermalTargetGpu)
+                    {
+                        celsius = sensor.CurrentTemp;
+                        return true;
+                    }
+                    if (!foundFallback)
+                    {
+                        fallbackTemp = sensor.CurrentTemp;
+                        foundFallback = true;
+                    }
+                }
+                if (foundFallback)
+                {
+                    celsius = fallbackTemp;
+                    return true;
+                }
+                return false;
             }
             catch
             {

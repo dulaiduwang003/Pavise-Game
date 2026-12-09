@@ -150,7 +150,62 @@ namespace PaviseApp
                 internal int Total { get { return First + Second; } }
             }
 
+            private const int MaxTelemetryTimestamps = 4096;
             private readonly KernelPresentEvidence[] kernelPresents = new KernelPresentEvidence[3];
+            private readonly Dictionary<int, List<long>> runtimePresentTimestamps = new Dictionary<int, List<long>>();
+            private readonly Dictionary<int, List<long>> kernelPresentTimestamps = new Dictionary<int, List<long>>();
+
+            private static void RecordPresentTimestamp(Dictionary<int, List<long>> map, int tid, long time)
+            {
+                if (tid <= 0 || time <= 0) return;
+                List<long> list;
+                if (!map.TryGetValue(tid, out list))
+                {
+                    if (map.Count >= 64) return;
+                    list = new List<long>(128);
+                    map.Add(tid, list);
+                }
+                if (list.Count < MaxTelemetryTimestamps)
+                {
+                    list.Add(time);
+                }
+            }
+
+            internal void PublishTelemetryTimestamps(int firstTid, int secondTid, FrameCaptureIssue issue)
+            {
+                if (Sample == null || ResourceBudgetIssue(issue)) return;
+                Dictionary<int, List<long>> sourceMap = runtimePresentSeen ? runtimePresentTimestamps : (Sample.UsedDxgKrnlPresent ? kernelPresentTimestamps : null);
+                if (sourceMap == null || sourceMap.Count == 0) return;
+                int tid = (firstTid != 0 && firstTid == secondTid) ? firstTid : (firstTid != 0 ? firstTid : secondTid);
+                List<long> series = null;
+                if (tid != 0) sourceMap.TryGetValue(tid, out series);
+                if (series == null || series.Count < 2)
+                {
+                    foreach (KeyValuePair<int, List<long>> pair in sourceMap)
+                    {
+                        if (series == null || pair.Value.Count > series.Count)
+                        {
+                            series = pair.Value;
+                        }
+                    }
+                }
+                if (series == null || series.Count < 2 || Stopwatch.Frequency <= 0) return;
+                List<double> intervals = new List<double>(series.Count - 1);
+                for (int i = 1; i < series.Count; i++)
+                {
+                    long delta = series[i] - series[i - 1];
+                    if (delta <= 0) continue;
+                    double ms = delta * 1000.0 / Stopwatch.Frequency;
+                    if (ms > 0.05 && ms <= 5000.0)
+                    {
+                        intervals.Add(ms);
+                    }
+                }
+                if (intervals.Count > 0)
+                {
+                    SessionTelemetryRecorder.RecordFrameIntervals(Sample.Pid, Sample.Birth, intervals);
+                }
+            }
 
             private void ApplyKernelPresent(long time, int tid, ushort id, byte opcode)
             {
@@ -163,6 +218,7 @@ namespace PaviseApp
                 if (evidence == null) kernelPresents[source] = evidence = new KernelPresentEvidence { Tid = tid };
                 if (tid != evidence.Tid || !AcceptPresentThread(tid)) evidence.Ambiguous = true;
                 if (time < Half) evidence.First++; else evidence.Second++;
+                RecordPresentTimestamp(kernelPresentTimestamps, tid, time);
             }
 
             internal void SelectPresentSource()
@@ -645,6 +701,7 @@ namespace PaviseApp
                         int presentCount;
                         Presents[windowHalf].TryGetValue(threadId, out presentCount);
                         Presents[windowHalf][threadId] = presentCount + 1;
+                        RecordPresentTimestamp(runtimePresentTimestamps, threadId, timeStamp);
                         if (Sample.LayoutObservation)
                         {
                             ulong stream;
@@ -1164,6 +1221,7 @@ namespace PaviseApp
                     if (!ResourceBudgetIssue(frameCaptureIssue))
                         evidence2.CompletePresentDiagnostics(presentTidValue, dominantResult, frameCaptureIssue);
                     else frameCoordinationSample2.PresentSelectionReason = Logger.Text("采集触发应急保护：", "capture triggered emergency protection: ") + frameCaptureIssue;
+                    evidence2.PublishTelemetryTimestamps(presentTidValue, dominantResult, frameCaptureIssue);
                 }
 #if PAVISE_SELFTEST
                 if (evidence2.Relation != null)

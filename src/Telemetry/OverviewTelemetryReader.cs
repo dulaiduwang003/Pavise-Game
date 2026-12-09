@@ -168,6 +168,8 @@ namespace PaviseApp
 
         private readonly Dictionary<string, double> gpuEngineTotals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
+        private readonly OverviewThermalProbe thermalProbe = new OverviewThermalProbe();
+
         internal OverviewTelemetryReader() : this(OverviewGpuSamplingBudget.Shared) { }
 
         internal OverviewTelemetryReader(OverviewGpuSamplingBudget gpuBudget)
@@ -236,6 +238,7 @@ namespace PaviseApp
                 overviewResourceSnapshot2.GpuPercent = SampleGpu();
                 overviewResourceSnapshot2.GpuUsageStatus = gpuUsageStatus;
                 if (!string.IsNullOrEmpty(gpuUsageDetail)) overviewResourceSnapshot2.GpuUsageDescription += "\r\n" + gpuUsageDetail;
+                overviewResourceSnapshot2.Thermal = thermalProbe.Sample();
                 return overviewResourceSnapshot2;
             }
         }
@@ -247,6 +250,7 @@ namespace PaviseApp
                 ThrowIfDisposed();
                 cpuPrimed = false;
                 gpuPrimed = false;
+                thermalProbe.Reset();
             }
         }
 
@@ -784,6 +788,7 @@ namespace PaviseApp
                     }
                     gpuBuffer = IntPtr.Zero;
                     gpuBufferCapacity = 0u;
+                    thermalProbe.Dispose();
                 }
             }
         }

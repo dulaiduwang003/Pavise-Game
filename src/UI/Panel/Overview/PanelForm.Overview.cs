@@ -323,6 +323,47 @@ namespace PaviseApp
             }
             return value.Value.ToString("0", CultureInfo.InvariantCulture) + "%";
         }
+        private static string FormatCpuThermalDetail(ThermalPowerSnapshot thermal)
+        {
+            if (thermal == null)
+            {
+                return "";
+            }
+            string parts = "";
+            if (thermal.CpuTemperatureCelsius.HasValue)
+            {
+                parts = Math.Round(thermal.CpuTemperatureCelsius.Value, 0).ToString("0", CultureInfo.InvariantCulture) + "°C";
+            }
+            if (thermal.CpuPackagePowerWatts.HasValue)
+            {
+                string watts = Math.Round(thermal.CpuPackagePowerWatts.Value, 0).ToString("0", CultureInfo.InvariantCulture) + "W";
+                parts = parts.Length == 0 ? watts : (parts + " · " + watts);
+            }
+            return parts;
+        }
+        private static string FormatGpuThermalDetail(ThermalPowerSnapshot thermal)
+        {
+            if (thermal == null)
+            {
+                return "";
+            }
+            string parts = "";
+            if (thermal.GpuTemperatureCelsius.HasValue)
+            {
+                parts = Math.Round(thermal.GpuTemperatureCelsius.Value, 0).ToString("0", CultureInfo.InvariantCulture) + "°C";
+            }
+            if (thermal.GpuBoardPowerWatts.HasValue)
+            {
+                string watts = Math.Round(thermal.GpuBoardPowerWatts.Value, 0).ToString("0", CultureInfo.InvariantCulture) + "W";
+                parts = parts.Length == 0 ? watts : (parts + " · " + watts);
+            }
+            if (thermal.GpuThrottled)
+            {
+                string throttled = PerformancePolicy.Text("已降频", "Throttled");
+                parts = parts.Length == 0 ? throttled : (parts + " · " + throttled);
+            }
+            return parts;
+        }
         private void PresentOverviewResources(OverviewResourceSnapshot resources)
         {
             overviewResources = resources;
@@ -336,11 +377,24 @@ namespace PaviseApp
                 }
                 double? overviewPercentResult = OverviewPercent(resources.CpuPercent);
                 double? overviewPercentResult2 = OverviewPercent(resources.GpuPercent);
-                overviewUsage[0].SetReading(PerformancePolicy.Text("CPU 占用", "CPU usage"), OverviewPercentText(overviewPercentResult), "", overviewPercentResult);
-                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), OverviewPercentText(overviewPercentResult2), overviewPercentResult2.HasValue ? "" : resources.GpuUsageStatus, overviewPercentResult2);
-                if (!string.IsNullOrEmpty(resources.GpuUsageDescription))
+                ThermalPowerSnapshot thermal = resources.Thermal;
+                string cpuThermalDetail = FormatCpuThermalDetail(thermal);
+                string gpuThermalDetail = FormatGpuThermalDetail(thermal);
+                overviewUsage[0].SetReading(PerformancePolicy.Text("CPU 占用", "CPU usage"), OverviewPercentText(overviewPercentResult), cpuThermalDetail, overviewPercentResult);
+                if (cpuThermalDetail.Length != 0)
                 {
-                    overviewUsage[1].AccessibleDescription = overviewUsage[1].Value + "\r\n" + resources.GpuUsageDescription;
+                    overviewUsage[0].AccessibleDescription = overviewUsage[0].Value + "\r\n" + cpuThermalDetail;
+                }
+                string gpuDetail = overviewPercentResult2.HasValue ? gpuThermalDetail : (resources.GpuUsageStatus ?? "");
+                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), OverviewPercentText(overviewPercentResult2), gpuDetail, overviewPercentResult2);
+                if (!string.IsNullOrEmpty(resources.GpuUsageDescription) || gpuThermalDetail.Length != 0)
+                {
+                    string extra = gpuThermalDetail;
+                    if (!string.IsNullOrEmpty(resources.GpuUsageDescription))
+                    {
+                        extra = extra.Length == 0 ? resources.GpuUsageDescription : (extra + "\r\n" + resources.GpuUsageDescription);
+                    }
+                    overviewUsage[1].AccessibleDescription = overviewUsage[1].Value + "\r\n" + extra;
                 }
                 double? nullable = ((resources.TotalMemoryBytes != 0 && resources.UsedMemoryBytes <= resources.TotalMemoryBytes) ? new double?((double)resources.UsedMemoryBytes * 100.0 / (double)resources.TotalMemoryBytes) : null);
                 string value = (nullable.HasValue ? (OverviewCapacity(resources.UsedMemoryBytes, "0.0") + " / " + OverviewCapacity(resources.TotalMemoryBytes, "0.#") + " GB") : "--");

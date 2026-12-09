@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Serialization;
@@ -47,6 +48,157 @@ namespace PaviseApp
             Check(McpClientPrompt.Selected == McpClient.Agent && McpClientPrompt.Select(McpClient.Web) && McpClientPrompt.Selected == McpClient.Web, "client choice is not remembered");
         }
 
+        private static void TelemetryResourcesAndCheckpoints()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "Pavise-TelTest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string prevSessions = SessionTelemetryStore.PathForTest;
+            string prevCheckpoints = TuningCheckpointStore.PathForTest;
+            try
+            {
+                SessionTelemetryStore.PathForTest = Path.Combine(tempDir, SessionTelemetryStore.FileName);
+                TuningCheckpointStore.PathForTest = Path.Combine(tempDir, TuningCheckpointStore.FileName);
+
+                var form = (PanelForm)FormatterServices.GetUninitializedObject(typeof(PanelForm));
+                McpProtocol liveProtocol = form.CreateMcpProtocol();
+                string initJson = liveProtocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+                var initResult = (Dictionary<string, object>)((Dictionary<string, object>)McpJson.Parse(initJson))["result"];
+                var caps = (Dictionary<string, object>)initResult["capabilities"];
+                Check(caps.ContainsKey("resources"), "CreateMcpProtocol must advertise resources capability");
+
+                string listJson = liveProtocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/list\"}");
+                Check(listJson.Contains("pavise://sessions/latest") && listJson.Contains("pavise://sessions/history"),
+                    "CreateMcpProtocol resources/list missing session URIs");
+
+                string emptyLatest = liveProtocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"pavise://sessions/latest\"}}");
+                Check(emptyLatest.Contains("\\\"available\\\":false"), "empty latest session resource should report available=false");
+
+                // 验证被动采样统计、热量叠加、20 条环形缓冲区上限与 A/B 对比
+                var settingsA = new Dictionary<string, string>(StringComparer.Ordinal) { { "policy.NvMaxPerf", "0" }, { "game.GameNvLowLatencyV1", "0" } };
+                string hashA = SessionTelemetryStore.ComputeHash(settingsA);
+                SessionTelemetryRecorder.BeginSession("GameAlpha", "p1", 1234, 999L, "smart", false, settingsA, hashA);
+                var intervalsA = new List<double>(1000);
+                for (int i = 0; i < 990; i++) intervalsA.Add(10.0);
+                for (int i = 0; i < 9; i++) intervalsA.Add(20.0);
+                intervalsA.Add(100.0);
+                SessionTelemetryRecorder.RecordFrameIntervals(1234, 999L, intervalsA);
+                SessionTelemetryRecorder.RecordPausedServices(new[] { "wuauserv", "DoSvc" });
+                SessionTelemetryRecorder.RecordPausedServices(new[] { "DoSvc", "bits" });
+                SessionTelemetryRecorder.RecordThermal(new ThermalPowerSnapshot
+                {
+                    GpuTemperatureCelsius = 66.0,
+                    GpuBoardPowerWatts = 190.0,
+                    CpuPackagePowerWatts = 55.0,
+                    CpuTemperatureCelsius = 62.0,
+                    GpuThrottled = true,
+                    GpuThermalThrottled = true,
+                    GpuThrottleReasons = "thermal,power"
+                });
+                SessionTelemetryRecorder.RecordThermal(new ThermalPowerSnapshot
+                {
+                    GpuTemperatureCelsius = 74.0,
+                    GpuBoardPowerWatts = 210.0,
+                    CpuPackagePowerWatts = 65.0
+                });
+                SessionTelemetryEntry baseline = SessionTelemetryRecorder.CompleteAndSave("GameAlpha", 95.0, 4, settingsA, hashA);
+                Check(baseline != null && baseline.FrameSamples == 1000 && baseline.Stutters == 1
+                    && Math.Abs(baseline.Low1Fps.Value - (10000.0 / 280.0)) < 0.05
+                    && Math.Abs(baseline.Low01Fps.Value - 10.0) < 0.05
+                    && baseline.PausedServiceCount == 3 && baseline.SuppressedCount == 4
+                    && baseline.PeakGpuTempCelsius == 74.0 && baseline.AvgGpuTempCelsius == 70.0
+                    && baseline.GpuThrottled && baseline.GpuThermalThrottled
+                    && baseline.ThrottleFlags.Contains("thermal") && baseline.SettingsHash == hashA,
+                    "session telemetry computation mismatch");
+
+                var settingsB = new Dictionary<string, string>(StringComparer.Ordinal) { { "policy.NvMaxPerf", "1" }, { "game.GameNvLowLatencyV1", "1" } };
+                string hashB = SessionTelemetryStore.ComputeHash(settingsB);
+                SessionTelemetryRecorder.BeginSession("GameAlpha", "p1", 1235, 1001L, "competitive", false, settingsB, hashB);
+                var intervalsB = new List<double>(1000);
+                for (int i = 0; i < 1000; i++) intervalsB.Add(8.0);
+                SessionTelemetryRecorder.RecordFrameIntervals(1235, 1001L, intervalsB);
+                SessionTelemetryEntry candidate = SessionTelemetryRecorder.CompleteAndSave("GameAlpha", 90.0, 2, settingsB, hashB);
+                Check(candidate != null && Math.Abs(candidate.AverageFps.Value - 125.0) < 0.05 && candidate.Stutters == 0,
+                    "candidate session telemetry mismatch");
+
+                Dictionary<string, object> diff = SessionTelemetryStore.Compare(baseline, candidate);
+                Check((bool)diff["settingsChanged"] && ((List<object>)diff["settingsDelta"]).Count == 2
+                    && (double)((Dictionary<string, object>)diff["metrics"])["averageFpsDelta"] > 20.0
+                    && (int)((Dictionary<string, object>)diff["metrics"])["stuttersDelta"] == -1,
+                    "compare_session_telemetry diff mismatch");
+
+                string latestAfter = liveProtocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":\"pavise://sessions/latest\"}}");
+                Check(latestAfter.Contains(candidate.Id) && latestAfter.Contains("\\\"available\\\":true"),
+                    "resources/read latest did not reflect recorded session");
+
+                for (int i = 0; i < 25; i++)
+                {
+                    SessionTelemetryStore.Add(new SessionTelemetryEntry
+                    {
+                        Id = "ring-" + i,
+                        Game = "RingGame",
+                        EndedUtc = DateTime.UtcNow.ToString("o"),
+                        SettingsHash = "h" + i
+                    });
+                }
+                List<SessionTelemetryEntry> ring = SessionTelemetryStore.Load();
+                Check(ring.Count == SessionTelemetryStore.MaxEntries && ring[0].Id == "ring-24" && ring[19].Id == "ring-5",
+                    "session telemetry ring buffer failed bounded 20-entry retention");
+
+                // 验证全局设置与逐游戏覆盖的检查点创建及确定性回滚
+                Settings.UseTransientStoreForCurrentProcess();
+                Settings.Save("NvMaxPerf", false);
+                Settings.Save("GmPauseUpdate", false);
+                Settings.Save("GameDvrOff", true);
+                Settings.SaveStr(LaboratoryPower.IdleKey, "default");
+
+                GameMode gm = new GameMode(tempDir, null);
+                var profile = new GameProfile { Id = "cp-game-1", Name = "CheckpointGame", ExecutablePath = "C:\\Games\\TestGame.exe", ForceTrigger = false };
+                profile.Overrides[PolicyCatalog.KeyGameLowLatency] = "0";
+                var profilesField = typeof(GameMode).GetField("profiles", BindingFlags.Instance | BindingFlags.NonPublic);
+                ((List<GameProfile>)profilesField.GetValue(gm)).Add(profile);
+
+                TuningCheckpoint cp = TuningCheckpointStore.Capture(gm, "pre-tune");
+                Check(cp != null && !string.IsNullOrEmpty(cp.Id) && cp.Games.Count == 1 && TuningCheckpointStore.Find(cp.Id) != null,
+                    "checkpoint capture failed");
+
+                Settings.Save("NvMaxPerf", true);
+                Settings.Save("GmPauseUpdate", true);
+                Settings.Save("GameDvrOff", false);
+                Settings.SaveStr(LaboratoryPower.IdleKey, "threshold");
+                Check(gm.SetProfileOverride("cp-game-1", PolicyCatalog.KeyGameLowLatency, "1"), "failed to mutate LowLatency override");
+                Check(gm.SetProfileOverride("cp-game-1", PolicyCatalog.KeyBoost, "0"), "failed to add Boost override");
+
+                TuningCheckpointRollbackResult rolled = TuningCheckpointStore.Rollback(cp.Id, null, gm, null);
+                Check(rolled.RestoredGlobalCount >= 3 && rolled.RestoredGameCount == 1 && rolled.Skipped.Count == 0,
+                    "checkpoint rollback mismatch: global=" + rolled.RestoredGlobalCount + " game=" + rolled.RestoredGameCount + " skipped=" + McpJson.Write(rolled.Skipped));
+                Check(!Settings.Load("NvMaxPerf", true) && !Settings.Load("GmPauseUpdate", true)
+                    && Settings.Load("GameDvrOff", false) && Settings.LoadStr(LaboratoryPower.IdleKey, "") == "default",
+                    "global settings were not restored deterministically: NvMaxPerf=" + Settings.Load("NvMaxPerf", true)
+                    + " GmPauseUpdate=" + Settings.Load("GmPauseUpdate", true)
+                    + " GameDvrOff=" + Settings.Load("GameDvrOff", false)
+                    + " Idle=" + Settings.LoadStr(LaboratoryPower.IdleKey, ""));
+                GameProfile restoredProfile = gm.GetProfiles().FirstOrDefault(p => p.Id == "cp-game-1");
+                Check(restoredProfile != null && restoredProfile.Overrides[PolicyCatalog.KeyGameLowLatency] == "0"
+                    && !restoredProfile.Overrides.ContainsKey(PolicyCatalog.KeyBoost),
+                    "per-game overrides were not rolled back deterministically");
+
+                using (var thermalProbe = new OverviewThermalProbe())
+                {
+                    ThermalPowerSnapshot snap = thermalProbe.Sample();
+                    Check(snap != null, "OverviewThermalProbe.Sample returned null");
+                    thermalProbe.Reset();
+                }
+            }
+            finally
+            {
+                SessionTelemetryRecorder.DiscardSession();
+                SessionTelemetryStore.PathForTest = prevSessions;
+                TuningCheckpointStore.PathForTest = prevCheckpoints;
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
+                catch { }
+            }
+        }
+
         private static int Main()
         {
             try
@@ -83,6 +235,7 @@ namespace PaviseApp
                 string listed = protocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
                 Check(listed.Contains("\"set_game_setting\"") && listed.Contains("\"list_running_processes\""), "tools/list misses core tools");
                 ClientPrompts();
+                TelemetryResourcesAndCheckpoints();
                 Console.WriteLine("PASS MCP coverage features=" + keys.Count + " tools=" + tools.Count + " excluded=" + McpCoverage.Excluded.Count + " checks=" + checks);
                 return 0;
             }

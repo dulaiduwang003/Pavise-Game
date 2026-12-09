@@ -535,6 +535,10 @@ namespace PaviseApp
 
         private string repProfileId;
 
+        private OverviewThermalProbe sessionThermalProbe;
+
+        private long nextSessionThermalTicks;
+
         private volatile bool standbyCleanerOn;
 
         private volatile bool standbyCleanerOptionsValid;

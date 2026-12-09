@@ -37,6 +37,9 @@ namespace PaviseApp
         private delegate int FnOutInt(IntPtr self, out int value);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int FnOutDouble(IntPtr self, out double value);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int FnInInt(IntPtr self, int value);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
@@ -82,6 +85,16 @@ namespace PaviseApp
         private const int Gpu3SlotMicroArchitecture = 35;
 
         private const int SysSlotGetTuningServices = 8;
+
+        private const int SysSlotGetPerformanceMonitoringServices = 9;
+
+        private const int PerfSlotGetCurrentGpuMetrics = 18;
+
+        private const int MetricsSlotGpuTemperature = 7;
+
+        private const int MetricsSlotGpuPower = 9;
+
+        private const int MetricsSlotGpuTotalBoardPower = 10;
 
         private const int SvcSlotRsr = 14;
 
@@ -766,6 +779,85 @@ namespace PaviseApp
             finally
             {
                 Release(manualPowerTuning);
+            }
+        }
+
+        public static bool TryGetGpuMetrics(out double? temperatureCelsius, out double? boardPowerWatts)
+        {
+            temperatureCelsius = null;
+            boardPowerWatts = null;
+            if (!Available)
+            {
+                return false;
+            }
+            IntPtr perfServices = IntPtr.Zero;
+            IntPtr gpuMetrics = IntPtr.Zero;
+            IntPtr[] gpus = null;
+            try
+            {
+                if (!Succeeded(VMethod<FnOutPtr>(system, SysSlotGetPerformanceMonitoringServices)(system, out perfServices))
+                    || perfServices == IntPtr.Zero)
+                {
+                    return false;
+                }
+                gpus = GetGpus();
+                if (gpus == null || gpus.Length == 0)
+                {
+                    return false;
+                }
+                IntPtr selected = IntPtr.Zero;
+                for (int i = 0; i < gpus.Length; i++)
+                {
+                    if (GpuType(gpus[i]) == GpuTypeDiscrete)
+                    {
+                        selected = gpus[i];
+                        break;
+                    }
+                }
+                if (selected == IntPtr.Zero)
+                {
+                    selected = gpus[0];
+                }
+                if (selected == IntPtr.Zero)
+                {
+                    return false;
+                }
+                if (!Succeeded(VMethod<FnGpuOutPtr>(perfServices, PerfSlotGetCurrentGpuMetrics)(perfServices, selected, out gpuMetrics))
+                    || gpuMetrics == IntPtr.Zero)
+                {
+                    return false;
+                }
+                double tempValue;
+                if (Succeeded(VMethod<FnOutDouble>(gpuMetrics, MetricsSlotGpuTemperature)(gpuMetrics, out tempValue))
+                    && !double.IsNaN(tempValue) && !double.IsInfinity(tempValue)
+                    && tempValue >= -20.0 && tempValue <= 150.0)
+                {
+                    temperatureCelsius = tempValue;
+                }
+                double powerValue;
+                if (Succeeded(VMethod<FnOutDouble>(gpuMetrics, MetricsSlotGpuTotalBoardPower)(gpuMetrics, out powerValue))
+                    && !double.IsNaN(powerValue) && !double.IsInfinity(powerValue)
+                    && powerValue >= 0.0 && powerValue <= 2000.0)
+                {
+                    boardPowerWatts = powerValue;
+                }
+                else if (Succeeded(VMethod<FnOutDouble>(gpuMetrics, MetricsSlotGpuPower)(gpuMetrics, out powerValue))
+                    && !double.IsNaN(powerValue) && !double.IsInfinity(powerValue)
+                    && powerValue >= 0.0 && powerValue <= 2000.0)
+                {
+                    boardPowerWatts = powerValue;
+                }
+                return temperatureCelsius.HasValue || boardPowerWatts.HasValue;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                Release(gpuMetrics);
+                Release(perfServices);
+                ReleaseAll(gpus);
             }
         }
 

@@ -408,6 +408,10 @@ namespace PaviseApp
                     Logger.Warn(Logger.Format("中断 {0}", "IRQ {0}", errorValue));
                 }
                 interruptAttributionResult.Ok = HasMappedEvents(dpcTotal, isrTotal, interruptAttributionResult.Drivers.Count) && !interruptAttributionResult.Incomplete && !interruptAttributionResult.Lossy;
+                if (interruptAttributionResult.Ok)
+                {
+                    SessionTelemetryRecorder.RecordDpcAttribution(interruptAttributionResult);
+                }
                 if (interruptAttributionResult.Lossy)
                 {
                     Logger.Warn(() => string.Format(Lang.T("log.interruptattribution.lossy"), interruptAttributionResult.EventsLost, interruptAttributionResult.BuffersLost));

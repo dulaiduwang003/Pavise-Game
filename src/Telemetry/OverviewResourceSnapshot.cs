@@ -13,5 +13,7 @@ namespace PaviseApp
         internal string GpuUsageDescription;
 
         internal string GpuUsageStatus;
+
+        internal ThermalPowerSnapshot Thermal;
     }
 }

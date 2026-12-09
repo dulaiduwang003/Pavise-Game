@@ -114,6 +114,96 @@ namespace PaviseApp
             Check(duplicate, "duplicate tool names rejected");
         }
 
+        private static void ResourcesAndCheckpoints()
+        {
+            var latestSession = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "id", "sess-1" },
+                { "game", "FixtureGame" },
+                { "averageFps", 120.5 },
+                { "low1Fps", 88.2 },
+                { "low01Fps", 62.0 },
+                { "stutters", 1 },
+                { "dpcOver1MsCount", 0 },
+                { "suppressedCount", 3 },
+                { "pausedServiceCount", 2 },
+                { "settingsHash", "abc123" }
+            };
+            var history = new List<object> { latestSession };
+            var state = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "nvMaxPerf", "off" },
+                { "gameLowLatency", "off" }
+            };
+            var checkpoints = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            int cpSeq = 0;
+
+            var tools = new[]
+            {
+                new McpTool("create_tuning_checkpoint", "Capture reversible checkpoint for tuning.",
+                    new McpSchema().Str("label", "Optional label.", false), false, args =>
+                    {
+                        string cpId = "cp-" + (++cpSeq);
+                        var snap = new Dictionary<string, object>(state, StringComparer.Ordinal);
+                        checkpoints[cpId] = snap;
+                        return new Dictionary<string, object>(StringComparer.Ordinal)
+                        {
+                            { "checkpoint", new Dictionary<string, object>(StringComparer.Ordinal) { { "id", cpId }, { "label", args.StrOr("label", cpId) } } }
+                        };
+                    }),
+                new McpTool("rollback_tuning_checkpoint", "Deterministically rollback to a tuning checkpoint.",
+                    new McpSchema().Str("checkpoint_id", "Checkpoint id.", false), false, args =>
+                    {
+                        string cpId = args.StrOr("checkpoint_id", "cp-" + cpSeq);
+                        Dictionary<string, object> snap;
+                        if (!checkpoints.TryGetValue(cpId, out snap)) throw new McpToolException("Unknown checkpoint");
+                        foreach (KeyValuePair<string, object> pair in snap) state[pair.Key] = pair.Value;
+                        return new Dictionary<string, object>(StringComparer.Ordinal) { { "checkpointId", cpId }, { "complete", true } };
+                    })
+            };
+            var resources = new[]
+            {
+                new McpResource("pavise://sessions/latest", "Latest Session Telemetry", "Latest game session telemetry JSON.", "application/json",
+                    () => new Dictionary<string, object>(StringComparer.Ordinal) { { "available", true }, { "session", latestSession } }),
+                new McpResource("pavise://sessions/history", "Session Telemetry History", "Bounded history of session telemetry JSON records.", "application/json",
+                    () => new Dictionary<string, object>(StringComparer.Ordinal) { { "maxEntries", 20 }, { "count", history.Count }, { "sessions", history } })
+            };
+            var protocol = new McpProtocol("9.9", "hello", tools, resources);
+
+            var init = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":101,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}")["result"]);
+            var caps = Map(init["capabilities"]);
+            Check(caps.ContainsKey("resources") && (bool)Map(caps["resources"])["listChanged"] == false, "resources capability advertised when registered");
+
+            var listed = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":102,\"method\":\"resources/list\"}")["result"]);
+            var resList = (List<object>)listed["resources"];
+            Check(resList.Count == 2 && (string)Map(resList[0])["uri"] == "pavise://sessions/latest"
+                && (string)Map(resList[1])["uri"] == "pavise://sessions/history"
+                && (string)Map(resList[0])["mimeType"] == "application/json", "resources/list returns registered resources");
+
+            var readLatest = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":103,\"method\":\"resources/read\",\"params\":{\"uri\":\"pavise://sessions/latest\"}}")["result"]);
+            var latestContents = (List<object>)readLatest["contents"];
+            var parsedLatest = Map(McpJson.Parse((string)Map(latestContents[0])["text"]));
+            Check((bool)parsedLatest["available"] && (double)Map(parsedLatest["session"])["low1Fps"] == 88.2, "resources/read latest");
+
+            var readHistory = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":104,\"method\":\"resources/read\",\"params\":{\"uri\":\"pavise://sessions/history\"}}")["result"]);
+            var parsedHistory = Map(McpJson.Parse((string)Map(((List<object>)readHistory["contents"])[0])["text"]));
+            Check((double)parsedHistory["maxEntries"] == 20 && ((List<object>)parsedHistory["sessions"]).Count == 1, "resources/read history");
+
+            Check((double)Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":105,\"method\":\"resources/read\",\"params\":{\"uri\":\"pavise://sessions/missing\"}}")["error"])["code"] == McpProtocol.InvalidParams, "unknown resource rejected");
+
+            bool duplicateRes = false;
+            try { new McpProtocol("1", "", tools, new[] { resources[0], resources[0] }); }
+            catch (ArgumentException) { duplicateRes = true; }
+            Check(duplicateRes, "duplicate resource URIs rejected");
+
+            var created = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":106,\"method\":\"tools/call\",\"params\":{\"name\":\"create_tuning_checkpoint\",\"arguments\":{\"label\":\"baseline\"}}}")["result"]);
+            Check(!(bool)created["isError"], "create_tuning_checkpoint via protocol");
+            state["nvMaxPerf"] = "on";
+            state["gameLowLatency"] = "on";
+            var rolled = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":107,\"method\":\"tools/call\",\"params\":{\"name\":\"rollback_tuning_checkpoint\",\"arguments\":{\"checkpoint_id\":\"cp-1\"}}}")["result"]);
+            Check(!(bool)rolled["isError"] && (string)state["nvMaxPerf"] == "off" && (string)state["gameLowLatency"] == "off", "rollback_tuning_checkpoint round-trip");
+        }
+
         private static void Admission()
         {
             const string token = "0123456789abcdef0123456789abcdef";
@@ -206,7 +296,7 @@ namespace PaviseApp
         {
             try
             {
-                Json(); Protocol(); Admission(); Http();
+                Json(); Protocol(); ResourcesAndCheckpoints(); Admission(); Http();
                 Console.WriteLine("PASS MCP protocol checks=" + checks + "; loopback HTTP only; Pavise not started");
                 return 0;
             }

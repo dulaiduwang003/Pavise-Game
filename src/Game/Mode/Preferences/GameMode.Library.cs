@@ -600,6 +600,177 @@ namespace PaviseApp
             }
             return clearProfileOverridesResult;
         }
+        internal bool RestoreProfileCheckpoint(string profileId, IDictionary<string, string> targetOverrides, bool targetForceTrigger, out string failure)
+        {
+            failure = null;
+            if (string.IsNullOrEmpty(profileId))
+            {
+                failure = "Missing profile id";
+                return false;
+            }
+            Dictionary<string, string> desired = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (targetOverrides != null)
+            {
+                foreach (KeyValuePair<string, string> pair in targetOverrides)
+                {
+                    if (!string.IsNullOrEmpty(pair.Key) && pair.Value != null)
+                    {
+                        desired[pair.Key] = pair.Value;
+                    }
+                }
+            }
+            bool changed = false;
+            bool forceChanged = false;
+            bool forceDisabledWhileActive = false;
+            bool hadServiceOverride = false;
+            bool hadMemoryOverride = false;
+            bool clearCriticalSession = false;
+            HashSet<string> affectedKeys = new HashSet<string>(StringComparer.Ordinal);
+            Dictionary<string, string> restoredBoolStates = new Dictionary<string, string>(StringComparer.Ordinal);
+            string profileName = null;
+            lock (familyPolicyGate)
+            {
+                lock (sync)
+                {
+                    if (stopping || ProfileStoreSaveFailed)
+                    {
+                        failure = stopping ? "GameMode is stopping" : "Profile store save failed";
+                        return false;
+                    }
+                    GameProfile current = FindProfileLocked(profileId);
+                    if (current == null || current.Transient)
+                    {
+                        failure = "Game profile not found";
+                        return false;
+                    }
+                    profileName = current.Name;
+                    GameProfile next = current.Clone();
+                    foreach (string key in current.Overrides.Keys)
+                    {
+                        string nextVal;
+                        if (!desired.TryGetValue(key, out nextVal) || !string.Equals(current.Overrides[key], nextVal, StringComparison.Ordinal))
+                        {
+                            affectedKeys.Add(key);
+                            changed = true;
+                        }
+                    }
+                    foreach (string key in desired.Keys)
+                    {
+                        string curVal;
+                        if (!current.Overrides.TryGetValue(key, out curVal) || !string.Equals(curVal, desired[key], StringComparison.Ordinal))
+                        {
+                            affectedKeys.Add(key);
+                            changed = true;
+                        }
+                    }
+                    next.Overrides.Clear();
+                    foreach (KeyValuePair<string, string> pair in desired)
+                    {
+                        next.Overrides[pair.Key] = pair.Value;
+                    }
+                    string validationConflict = ValidateCriticalPreference(next);
+                    if (validationConflict != null)
+                    {
+                        failure = validationConflict;
+                        return false;
+                    }
+                    if (next.ForceTrigger != targetForceTrigger)
+                    {
+                        if (targetForceTrigger && string.IsNullOrEmpty(next.ExecutablePath))
+                        {
+                            failure = "Missing executable for force trigger";
+                            return false;
+                        }
+                        next.ForceTrigger = targetForceTrigger;
+                        forceChanged = true;
+                    }
+                    if (changed)
+                    {
+                        foreach (string key in affectedKeys)
+                        {
+                            InvalidateOverrideWorkLocked(key);
+                            string val;
+                            restoredBoolStates[key] = next.Overrides.TryGetValue(key, out val) ? val : PolicyResolver.RawGlobalValue(key);
+                        }
+                        List<GameProfile> list = new List<GameProfile>(profiles);
+                        int index = profiles.IndexOf(current);
+                        if (index < 0)
+                        {
+                            failure = "Game profile not found in library";
+                            return false;
+                        }
+                        list[index] = next;
+                        bool committed = forceChanged ? SaveProfileSnapshotAndLibraryLocked(list) : SaveProfileSnapshotLocked(list);
+                        if (!committed)
+                        {
+                            failure = "Saving profile checkpoint failed";
+                            return false;
+                        }
+                        profiles[index] = next;
+                        if (affectedKeys.Contains(PolicyCatalog.KeyGameScheduling) && PolicyResolver.For(next).GameSchedulingOn == false)
+                        {
+                            clearCriticalSession = true;
+                        }
+                        hadServiceOverride = affectedKeys.Contains("GmPauseServices");
+                        hadMemoryOverride = affectedKeys.Contains("GmStandbyCleanerV2");
+                        InvalidateFamilyPolicy();
+                    }
+                    if (forceChanged && !targetForceTrigger)
+                    {
+                        forceDisabledWhileActive = activeDetection != null && activeDetection.Profile != null
+                            && string.Equals(activeDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+            }
+            if (forceChanged && !changed)
+            {
+                if (!SetProfileForceTrigger(profileId, targetForceTrigger))
+                {
+                    failure = "Saving force trigger failed";
+                    return false;
+                }
+            }
+            if (!changed)
+            {
+                return true;
+            }
+            if (clearCriticalSession)
+            {
+                lock (sync)
+                {
+                    DisableSessionCriticalPreferenceLocked(profileId);
+                }
+                RevokeCriticalThreadIntent(Logger.Text("检查点恢复游戏设置", "checkpoint restored game setting"));
+            }
+            if (forceDisabledWhileActive)
+            {
+                panicReq = true;
+            }
+            SyncFrameGeneration();
+            SyncFrameCaptureReservation();
+            foreach (KeyValuePair<string, string> pair in restoredBoolStates)
+            {
+                NotifyOverridePolicyChanged(pair.Key, PolicyCatalog.Canonical(pair.Key, pair.Value) == "1");
+            }
+            if (affectedKeys.Contains(AntiCheatSuppressionPolicy.Key)) NotifyAntiCheatSession();
+            if (hadServiceOverride) PauseServicesPolicyChanged(pauseServicesOn);
+            if (hadMemoryOverride) StandbyCleanerPolicyChanged(standbyCleanerOn);
+            if (!hadServiceOverride && !hadMemoryOverride) RequestPolicyApply("RestoreProfileCheckpoint");
+            RaiseLibraryChanged();
+            return true;
+        }
+        private bool SaveProfileSnapshotAndLibraryLocked(List<GameProfile> next)
+        {
+            if (!SaveProfileSnapshotLocked(next))
+            {
+                return false;
+            }
+            if (!PersistLibraryLocked())
+            {
+                return false;
+            }
+            return true;
+        }
         public bool RenameProfile(string profileId, string name)
         {
             string nameValue = (name ?? "").Trim();

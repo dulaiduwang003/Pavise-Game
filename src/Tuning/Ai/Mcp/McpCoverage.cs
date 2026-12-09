@@ -49,6 +49,7 @@ namespace PaviseApp
             { "GmPauseDl", new[] { "set_background_governance" } },
             { "GmPauseMaintenanceV1", new[] { "set_background_governance" } },
             { "OverviewTelemetry", new[] { "get_hardware_telemetry" } },
+            { "SessionTelemetry", new[] { "get_session_telemetry", "compare_session_telemetry", "create_tuning_checkpoint", "rollback_tuning_checkpoint" } },
             { "ModeSmart", new[] { "set_scene_mode" } },
             { "ModeCompetitive", new[] { "set_scene_mode" } },
             { "ManagedPower2223", new[] { "set_power_plan" } },

@@ -13,6 +13,8 @@ namespace PaviseApp
 
         private readonly Dictionary<string, McpTool> tools = new Dictionary<string, McpTool>(StringComparer.Ordinal);
         private readonly List<McpTool> order = new List<McpTool>();
+        private readonly Dictionary<string, McpResource> resources = new Dictionary<string, McpResource>(StringComparer.Ordinal);
+        private readonly List<McpResource> resourceOrder = new List<McpResource>();
         private readonly string serverVersion;
         private readonly string instructions;
 
@@ -20,18 +22,37 @@ namespace PaviseApp
         internal Action<McpTool, bool> Called;
 
         internal McpProtocol(string serverVersion, string instructions, IEnumerable<McpTool> toolList)
+            : this(serverVersion, instructions, toolList, null)
+        {
+        }
+
+        internal McpProtocol(string serverVersion, string instructions, IEnumerable<McpTool> toolList, IEnumerable<McpResource> resourceList)
         {
             this.serverVersion = serverVersion ?? "";
             this.instructions = instructions ?? "";
-            foreach (McpTool tool in toolList)
+            if (toolList != null)
             {
-                if (tools.ContainsKey(tool.Name)) throw new ArgumentException("Duplicate MCP tool " + tool.Name);
-                tools.Add(tool.Name, tool);
-                order.Add(tool);
+                foreach (McpTool tool in toolList)
+                {
+                    if (tools.ContainsKey(tool.Name)) throw new ArgumentException("Duplicate MCP tool " + tool.Name);
+                    tools.Add(tool.Name, tool);
+                    order.Add(tool);
+                }
+            }
+            if (resourceList != null)
+            {
+                foreach (McpResource resource in resourceList)
+                {
+                    if (resources.ContainsKey(resource.Uri)) throw new ArgumentException("Duplicate MCP resource " + resource.Uri);
+                    resources.Add(resource.Uri, resource);
+                    resourceOrder.Add(resource);
+                }
             }
         }
 
         internal IList<McpTool> Tools { get { return order.AsReadOnly(); } }
+
+        internal IList<McpResource> Resources { get { return resourceOrder.AsReadOnly(); } }
 
         internal string Handle(string body)
         {
@@ -72,6 +93,8 @@ namespace PaviseApp
                 case "ping": return Result(id, new Dictionary<string, object>(StringComparer.Ordinal));
                 case "tools/list": return Result(id, ListTools());
                 case "tools/call": return CallTool(id, parameters);
+                case "resources/list": return resourceOrder.Count == 0 ? Error(id, MethodNotFound, "Method not found: " + method) : Result(id, ListResources());
+                case "resources/read": return resourceOrder.Count == 0 ? Error(id, MethodNotFound, "Method not found: " + method) : ReadResource(id, parameters);
                 default: return Error(id, MethodNotFound, "Method not found: " + method);
                 }
             }
@@ -85,11 +108,22 @@ namespace PaviseApp
         {
             var requested = Get(parameters, "protocolVersion") as string;
             string version = Array.IndexOf(SupportedVersions, requested) >= 0 ? requested : LatestVersion;
+            var capabilities = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "tools", new Dictionary<string, object>(StringComparer.Ordinal) { { "listChanged", false } } }
+            };
+            if (resourceOrder.Count > 0)
+            {
+                capabilities["resources"] = new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    { "subscribe", false },
+                    { "listChanged", false }
+                };
+            }
             return new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 { "protocolVersion", version },
-                { "capabilities", new Dictionary<string, object>(StringComparer.Ordinal)
-                    { { "tools", new Dictionary<string, object>(StringComparer.Ordinal) { { "listChanged", false } } } } },
+                { "capabilities", capabilities },
                 { "serverInfo", new Dictionary<string, object>(StringComparer.Ordinal)
                     { { "name", "pavise" }, { "title", "Pavise" }, { "version", serverVersion } } },
                 { "instructions", instructions }
@@ -101,6 +135,29 @@ namespace PaviseApp
             var list = new List<object>(order.Count);
             foreach (McpTool tool in order) list.Add(tool.Describe());
             return new Dictionary<string, object>(StringComparer.Ordinal) { { "tools", list } };
+        }
+
+        private Dictionary<string, object> ListResources()
+        {
+            var list = new List<object>(resourceOrder.Count);
+            foreach (McpResource resource in resourceOrder) list.Add(resource.Describe());
+            return new Dictionary<string, object>(StringComparer.Ordinal) { { "resources", list } };
+        }
+
+        private object ReadResource(object id, Dictionary<string, object> parameters)
+        {
+            var uri = Get(parameters, "uri") as string;
+            McpResource resource;
+            if (string.IsNullOrEmpty(uri) || !resources.TryGetValue(uri, out resource))
+            {
+                return Error(id, InvalidParams, "Unknown resource: " + (uri ?? ""));
+            }
+            object value = resource.Read();
+            string text = value as string ?? McpJson.Write(value);
+            return Result(id, new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "contents", new object[] { new Dictionary<string, object>(StringComparer.Ordinal) { { "uri", resource.Uri }, { "mimeType", resource.MimeType }, { "text", text } } } }
+            });
         }
 
         private object CallTool(object id, Dictionary<string, object> parameters)
