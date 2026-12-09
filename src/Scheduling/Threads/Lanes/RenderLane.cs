@@ -455,6 +455,8 @@ namespace PaviseApp
         {
             if (!RecoveryAdmissionAllowed(gen)) return PinOutcome.Canceled;
             if (ThreadPriorityReservation.Contains(pid, creation, best.Tid, best.ThreadCreation)) return PinOutcome.Canceled;
+            // 渲染亲和性的固定线程提优还持有这条线程时先归还原值 归还不了就下轮再试
+            if (!RenderPinPriority.ReleaseFor(pid, creation, best.Tid, best.ThreadCreation)) return PinOutcome.Retryable;
             int readPriorityResult = readPriority();
             if (readPriorityResult == int.MaxValue)
             {

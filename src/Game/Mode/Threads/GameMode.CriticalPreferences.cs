@@ -99,6 +99,8 @@ namespace PaviseApp
                 // 资源草案与调度策略均下局生效 继承全局时也冻结本局解析值
                 criticalSessionPreference.Overrides[PolicyCatalog.KeyBoost] = policy.ValueOf(PolicyCatalog.KeyBoost);
             }
+            // 提优范围也在开局解析一次 整局不变
+            CaptureSessionBoostScopeLocked(profile);
         }
 
         private GameProfile CriticalPreferenceProfileLocked(string profileId)

@@ -153,7 +153,6 @@ namespace PaviseApp
             messages.Add("log.gamemodeboost.24", new string[3] { " 下一轮重试", " will retry next round", " 次回に再試行します" });
             messages.Add("log.gamemodeboost.27", new string[3] { "游戏优先级已生效 ", "Game priorities in effect ", "ゲーム優先度適用済み " });
             messages.Add("log.gamemodeboost.28", new string[2] { "高优先级", "high priority" });
-            messages.Add("log.gamemodeboost.realtime", new string[2] { "实时优先级", "realtime priority" });
             messages.Add("log.gamemodeboost.29", new string[2] { "普通优先级 智能保帧降档", "normal priority, smart frame guard downshift" });
             messages.Add("log.gamemodeboost.30", new string[2] { " 高读写优先级", " high I/O priority" });
             messages.Add("log.gamemodeboost.31", new string[2] { " 显卡高优先级", " high GPU priority" });

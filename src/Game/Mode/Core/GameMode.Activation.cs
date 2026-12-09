@@ -124,6 +124,8 @@ namespace PaviseApp
                 coreSessionPolicy = null;
                 criticalSessionPreference = null;
             }
+            EndBoostScopeSession();
+            RunSessionRecoveryRoute("render-pin-priority", RenderPinPriority.Release);
             bool runSessionRecoveryRouteSucceeded2 = RunSessionRecoveryRoute("guard", delegate
             {
                 if (enabled && !stopping && !ProfileStoreSaveFailed) { SyncGameDvr(); return !GuardSchedulingRecoveryPending; }

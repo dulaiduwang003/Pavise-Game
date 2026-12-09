@@ -30,6 +30,9 @@ namespace PaviseApp
         internal bool NoChangeNeeded;
         internal int? ObservedPresentPriority, ObservedWorkerPriority;
 
+        // 这次写入用的线程档位 由本局提优范围决定 0 表示按当前配置
+        internal int PresentTarget, WorkerTarget;
+
         internal bool PriorityReserved;
 
         internal bool LayoutObservation;

@@ -48,6 +48,7 @@ namespace PaviseApp
             hashSet.Add("AppGpuAutoHandledV1");
             hashSet.Add("GmEnglishInputV1");
             hashSet.Add("GmLaptopPerfV1");
+            hashSet.Add("GameCpuPriorityClassV1");
             hashSet.Add("AutoLaptopPerformanceV1");
             hashSet.Add(LaptopPerfMode.PreferenceKey);
             hashSet.Add("AutoBackgroundCoreLayoutV1");
@@ -163,7 +164,7 @@ namespace PaviseApp
             {
                 return true;
             }
-            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix, "WlGroupOff_" };
+            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix, "WlGroupOff_", BoostScope.GameChoicePrefix, BoostScopeJudgment.KeyPrefix };
             foreach (string entryText in textEntries)
             {
                 if (name.Length > entryText.Length && name.StartsWith(entryText, StringComparison.OrdinalIgnoreCase))

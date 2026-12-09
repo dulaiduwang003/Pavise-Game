@@ -13,6 +13,8 @@ namespace PaviseApp
         {
             "keyboard", "mouse", "hotkey", "keymap", "macro", "pinyin",
             "qqpy", "sogou", "sgtool", "wetype", "iflyime", "wubi", "audio", "sound", "voice", "headset",
+            // 输入法 系统自带的在 Windows 目录下本来就不碰 这里补第三方的 不通配 ime 三个字母 runtime 之类的名字里也有
+            "baiduime", "unispim", "freeime", "wnwb", "shouxin", "googleime", "mozc", "atok", "keyman", "unikey", "openkey", "evkey",
             "headphone", "bluetooth", "nahimic", "realtek", "rtkaud", "dolby", "equalizer",
             "eartrumpet", "wavelink", "goxlr", "lghub", "razer", "synapse", "corsair",
             "steelseries", "armoury", "wooting", "keychron", "dareu", "rapoo", "hyperx", "ngenuity", "sennheiser",
@@ -56,7 +58,7 @@ namespace PaviseApp
             "microphone", "bluetooth", "dolby", "equalizer", "input method", "hotkey", "macro", "peripheral", "gamepad",
             "joystick", "controller", "hid", "键盘", "鼠标", "耳机", "耳麦", "音频", "声卡", "音箱",
             "扬声器", "蓝牙", "降噪", "音效", "麦克", "输入法", "按键", "外设", "手柄", "灯效",
-            "搜狗", "讯飞输入", "漫步者",
+            "搜狗", "讯飞输入", "漫步者", "日本語入力", "입력기", "bộ gõ",
             // 外设厂商的公司名或产品名 exe 改名或只叫 xx空间站 xx驱动 时也能认出来
             "flydigi", "飞智", "logitech", "罗技", "razer", "雷蛇", "corsair", "海盗船", "steelseries", "赛睿",
             "hyperx", "glorious", "wooting", "keychron", "8bitdo", "八位堂", "gamesir", "盖世小鸡", "betop", "北通",

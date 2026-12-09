@@ -15,6 +15,8 @@ namespace PaviseApp
             "AsusOSD", "LegionGoQuickSettings", "AYASpace", "AYASpaceII", "OneXConsole", "OneXPlayerManager", "GPDWinControls", "MSI Center M", "ClawCenter", "ArmouryCrateService",
             "ArmouryCrateSE", "ArmouryCrate.Service", "ArmourySocketServer", "LegionSpace", "LegionSpace.Service", "HandheldCompanion", "PowerControl", "SteamController", "PerformanceOverlay", "RTSS",
             "RTSSHooksLoader64", "MSIAfterburner",
+            // 同方模具笔记本（机械革命 雷神等）控制中心 管 Fn 热键 键盘灯 性能模式和触控板提示
+            "GCUService", "GCUBridge", "OSDTpDetect",
             // 平台功耗与温控基础组件按驱动包声明的进程名保护 不扩展为厂商或 Power PMF 泛词
             "amdpmfservice", "amdpmfserviceuser", "AmdPpkgSvc", "amd3dvcacheSvc", "amd3dvcacheuser",
             "esif_uf", "ipf_uf", "ipf_helper", "ipfsvc"

@@ -71,8 +71,8 @@ namespace PaviseApp
             benchHero.Host(btnBenchStart);
             benchPanel.Controls.Add(benchHero);
             benchHero.Desc = Lang.Text(
-                "用一段第一人称竞技场枪战（敌人跑动开火、曳光和手雷爆炸）测试，比较 Pavise 接管与不接管时的帧率、1% Low、卡顿和输入延迟。测试时全屏运行，期间请不要操作鼠标键盘；切走窗口这一次结果作废，连按两次 Esc 可以退出。",
-                "Runs a first-person arena shootout (moving, shooting enemies, tracers and grenades) and compares frame rate, 1% low, stutter and input latency with and without Pavise. It runs full screen; do not touch the mouse or keyboard meanwhile, or the run is discarded. Press Esc twice to quit.");
+                "用一场第一人称城市战（60 人交火、坦克、直升机、空袭和爆炸）测试，比较 Pavise 接管与不接管时的帧率、1% Low、卡顿和输入延迟。测试时全屏运行，期间只要切走窗口、按了键盘或鼠标，这次测试就作废；按 Esc 可以取消。",
+                "Runs a first-person urban battle (60 soldiers, tanks, helicopters, air raids and explosions) and compares frame rate, 1% low, stutter and input latency with and without Pavise. It runs full screen; switching windows or pressing any key or mouse button discards the run. Press Esc to cancel.");
 
             benchLengthPicker = new TierPicker { Name = "BenchLength", Labels = new[] { Lang.Text("快速 30 秒", "Quick 30 s"), Lang.Text("标准 60 秒", "Standard 60 s") }, Index = 0, Size = new Size(Theme.S(240), Theme.S(38)) };
             benchModePicker = new TierPicker { Name = "BenchMode", Labels = new[] { Lang.Text("开关对比", "On/off compare"), Lang.Text("只测当前", "Current only") }, Index = 0, Size = new Size(Theme.S(240), Theme.S(38)) };
@@ -227,7 +227,7 @@ namespace PaviseApp
             benchOptions.SetSummary(BenchOptionLoad, benchLoadPicker.Index == 1
                 ? Lang.Text("测试时旁边再跑一个普通优先级的占用程序，每个逻辑处理器约一半时间被占用，模拟开着浏览器、直播软件的情况。测试期间电脑会变卡，结果不能和后台空闲的记录直接比。", "Runs a normal-priority CPU load beside the bench, keeping every logical processor busy about half the time, like a browser and streaming software in the background. The PC is sluggish meanwhile, and results are not comparable with idle-background records.")
                 : Lang.Text("只跑测试程序本身。后台越干净，接管与不接管的差距越小。", "Runs the bench alone. The cleaner the background, the smaller the gap between Pavise on and off."));
-            benchOptions.SetSummary(BenchOptionMode, benchModePicker.Index != 1 ? Lang.Text("按 不接管、接管、接管、不接管 各跑一次，抵消机器越跑越热的偏差。不接管时撤掉 Pavise 运行中的全部功能。", "Runs off, on, on, off to cancel out the machine warming up. Off runs undo every running Pavise feature.")
+            benchOptions.SetSummary(BenchOptionMode, benchModePicker.Index != 1 ? Lang.Text("先预热一轮不计入结果，再按 不接管、接管、接管、不接管 各跑一次，抵消机器越跑越热的偏差。不接管时撤掉 Pavise 运行中的全部功能；每轮都先让测试程序满负荷跑 3 分钟再计时，接管和不接管的起跑条件一样；接管时还要等 Pavise 全部定下来，其中线程提优要识别、复核并追加主逻辑线程。", "Warms up once without counting, then runs off, on, on, off to cancel out the machine warming up. Off runs undo every running Pavise feature; every run first runs the bench under full load for 3 minutes so on and off start from the same state; on runs also wait for Pavise to fully settle, including thread boost identifying, rechecking and adding the main thread.")
                 : Lang.Text("按当前守护状态只跑一次。", "Runs once in the current guard state."));
             string estimate = Lang.Text("预计用时 ", "Estimated ") + Clock(BenchRunner.EstimateSeconds(BenchPlanFromUi()));
             benchOptions.SetSummary(BenchOptionLength, estimate);
@@ -238,9 +238,13 @@ namespace PaviseApp
             {
                 bool takeover = Equals(state["takeover"], true);
                 int elapsed = (int)state["elapsedSeconds"], estimated = (int)state["estimatedSeconds"];
-                benchHero.Status = Lang.Text("正在测试 第 ", "Running ") + state["step"] + "/" + state["steps"] + " · "
-                    + (takeover ? Lang.Text("Pavise 接管", "Pavise on") : Lang.Text("不接管", "Pavise off")) + " · "
-                    + Clock(elapsed) + " / " + Lang.Text("约 ", "about ") + Clock(estimated);
+                string head = Equals(state["stage"], "prewarm")
+                    ? Lang.Text("正在预热，不计入结果", "Warming up, not counted")
+                    : Lang.Text("正在测试 第 ", "Running ") + state["step"] + "/" + state["steps"] + " · "
+                        + (takeover ? Lang.Text("Pavise 接管", "Pavise on") : Lang.Text("不接管", "Pavise off"))
+                        + (Equals(state["stage"], "settle") ? Lang.Text(" · 等待全部生效", " · waiting to settle")
+                            : Equals(state["stage"], "soak") ? Lang.Text(" · 满负荷预载", " · preloading") : "");
+                benchHero.Status = head + " · " + Clock(elapsed) + " / " + Lang.Text("约 ", "about ") + Clock(estimated);
                 benchHero.Progress = estimated > 0 ? Math.Min(1.0, elapsed / (double)estimated) : 0;
             }
             else if (Equals(state["state"], "failed") && reason != null)
@@ -275,7 +279,8 @@ namespace PaviseApp
             case "game-running": return Lang.Text("有游戏正在运行，请先退出游戏再测试。", "A game is running. Exit it before running the bench.");
             case "checkup-running": return Lang.Text("体检正在进行，请等体检结束。", "A checkup is running. Wait for it to finish.");
             case "already-running": return Lang.Text("台架正在运行。", "The bench is already running.");
-            case "lost-foreground": return Lang.Text("测试窗口被切走，这次结果作废。", "The bench window lost focus, so this run was discarded.");
+            case "lost-foreground": return Lang.Text("测试窗口被切走，这次结果作废。测试时请不要切换窗口。", "The bench window lost focus, so this run was discarded. Do not switch windows during the bench.");
+            case "user-input": return Lang.Text("测试期间按了键盘或鼠标，这次结果作废。测试时请不要操作电脑，按 Esc 可以取消。", "A key or mouse button was pressed during the bench, so this run was discarded. Leave the PC alone during the bench; press Esc to cancel.");
             case "takeover-failed": return Lang.Text("Pavise 没有接管测试程序，结果不能用于对比。", "Pavise did not take over the bench, so the comparison is not valid.");
             case "device-failed": case "shader-failed": return Lang.Text("显卡初始化失败，请更新显卡驱动后再试。", "Graphics initialization failed. Update the graphics driver and try again.");
             case "window-failed": case "load-failed": case "native": return Lang.Text("测试程序无法启动。", "The bench program could not start.");
@@ -329,10 +334,25 @@ namespace PaviseApp
                     if (changed.Expanded) benchExpanded.Add(changed.Key); else benchExpanded.Remove(changed.Key);
                     LayoutBenchContent();
                 };
+                row.DeleteRequested = DeleteBenchRecord;
                 benchRecordRows.Add(row);
             }
             foreach (BenchRecordRow row in benchRecordRows) benchPanel.Controls.Add(row);
             benchPanel.ResumeLayout();
+        }
+
+        private void DeleteBenchRecord(BenchRecordRow row)
+        {
+            string body = Lang.Text("删除这条测试记录？删除后无法恢复。", "Delete this bench record? This cannot be undone.") + "\n\n" + row.Eyebrow + "\n" + row.Title;
+            if (!PaviseDialog.Confirm(this, "PAVISE BENCH", body, DlgKind.Warn, Lang.Text("删除", "Delete"), Lang.Text("取消", "Cancel"))) return;
+            if (!BenchHistory.Delete(row.Key))
+            {
+                PaviseDialog.Warn(this, "PAVISE BENCH", Lang.Text("记录删除失败，请稍后再试。", "The record could not be deleted. Try again later."));
+                return;
+            }
+            benchExpanded.Remove(row.Key);
+            RenderBenchRecords();
+            LayoutBenchContent();
         }
 
         private static string BenchRecordLoad(Dictionary<string, object> record)
@@ -386,7 +406,53 @@ namespace PaviseApp
                 parts.Add(string.Format(Lang.Text("基线仍含 {0} 项需重启才能撤销的系统增强", "Baseline still has {0} system enhancement(s) that need a restart to undo"), persistent.Count));
             if (context != null && Equals(BenchRecord.Get(context, "baselineDirty"), true) && Equals(BenchRecord.Get(record, "compare"), true))
                 parts.Add(Lang.Text("基线未能完全撤掉运行中的功能，对比偏保守", "Baseline could not fully undo running features; the comparison is conservative"));
+            // 接管那几次从启动到功能全部生效用了多久 取最长的一次 没等到或没生效的写出是哪几项
+            double settleMs = -1;
+            string issue = null;
+            var runs = BenchRecord.Get(record, "runs") as List<object>;
+            if (runs != null)
+                foreach (object item in runs)
+                {
+                    var run = item as Dictionary<string, object>;
+                    double ms;
+                    if (run == null || !BenchRecord.TryNumber(BenchRecord.Get(run, "settleMs"), out ms)) continue;
+                    if (Equals(BenchRecord.Get(run, "settled"), false)) issue = issue ?? (BenchRecord.Get(run, "settleIssue") as string ?? "");
+                    else settleMs = Math.Max(settleMs, ms);
+                }
+            if (issue != null) parts.Add(BenchSettleIssueText(issue));
+            else if (settleMs >= 0) parts.Add(string.Format(Lang.Text("接管功能生效用时 {0} 秒，之后再预热", "Pavise features took {0} s to take effect before warmup"), (settleMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture)));
             return string.Join(" · ", parts.ToArray());
+        }
+
+        // settleIssue 是 timeout:项目,项目 或 failed:项目 项目名和 GameMode.ReadSessionSettle 一致
+        internal static string BenchSettleIssueText(string issue)
+        {
+            bool failed = issue.StartsWith("failed:", StringComparison.Ordinal);
+            int colon = issue.IndexOf(':');
+            string list = colon >= 0 ? issue.Substring(colon + 1) : "";
+            var names = new List<string>();
+            foreach (string key in list.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) names.Add(BenchSettleName(key));
+            string joined = names.Count > 0 ? string.Join(Lang.Text("、", ", "), names.ToArray()) : Lang.Text("未知", "unknown");
+            return failed
+                ? string.Format(Lang.Text("有一次接管时{0}没能生效，接管成绩偏保守", "In one Pavise-on run, {0} did not take effect; its result is conservative"), joined)
+                : string.Format(Lang.Text("有一次接管等功能生效超时（{0}），接管成绩偏保守", "One Pavise-on run timed out waiting for {0}; its result is conservative"), joined);
+        }
+
+        private static string BenchSettleName(string key)
+        {
+            switch (key)
+            {
+            case "session": case "first-pass": return Lang.Text("接管启动", "takeover start");
+            case "priority": return Lang.Text("进程优先级", "process priority");
+            case "thread-boost": return Lang.Text("线程提优", "thread boost");
+            case "render-affinity": return Lang.Text("渲染亲和性", "render affinity");
+            case "auto-cores": return Lang.Text("核心调度", "core scheduling");
+            case "background": return Lang.Text("后台压制", "background governance");
+            case "power-plan": return Lang.Text("电源计划", "power plan");
+            case "laptop-mode": return Lang.Text("笔记本性能档", "laptop performance mode");
+            case "slow-env": return Lang.Text("下载和更新暂停", "download and update pause");
+            default: return key;
+            }
         }
 
         private static string BenchRecordTitle(Dictionary<string, object> record)

@@ -42,7 +42,7 @@ namespace PaviseApp
 
         internal McpProtocol CreateMcpProtocol()
         {
-            var protocol = new McpProtocol(App.Version, McpInstructions, McpTools());
+            var protocol = new McpProtocol(App.Version, McpInstructions, McpTools(), McpPromptPreset.Prompts);
             protocol.Called = (tool, succeeded) =>
             {
                 mcpLastCallName = tool.Name;
@@ -69,6 +69,15 @@ namespace PaviseApp
             + "- Results say when a restart is needed (for example system enhancements). Per-game settings usually apply from the next game session.\n"
             + "- Add only real games to the library; use list_running_processes to pick the process that actually renders, and remove anything you added only for testing.\n"
             + "- To measure the effect of a change, run start_bench before and after it (it takes several minutes and the user must not touch the PC meanwhile).\n"
+            + "- Talk to the user in plain words with the names shown in Pavise (performance bench, status, whitelist, game library, power plan). Never show tool names such as start_bench or get_status to the user.\n"
+            + "Tuning checklist - always give a recommendation for each of these, even when the user's goal is narrow:\n"
+            + "- Run mode (set_scene_mode): smart if the user alt-tabs or keeps a browser or voice chat open; competitive for heavy background contention while staying in the game.\n"
+            + "- Power plan (set_power_plan): managed is Pavise's software-scheduled plan matched to this CPU and is the recommended choice.\n"
+            + "- Background governance (set_background_governance).\n"
+            + "- If League of Legends is in the library (get_lol_status): turn on shell_launch_cleanup and headless_in_match; turn on family process suppression "
+            + "(set_game_setting key GameFamilyBackground) - a real, effective optimization that only acts during matches and restores afterwards; turn it off only if lobby chat or loading misbehaves; "
+            + "and recommend the add-on cleanup, which removes add-on layers such as the AI coach and recording and is one of the most effective League of Legends gains. "
+            + "The tools cannot delete files, so when get_lol_status reports add-ons tell the user to run the cleanup from the League of Legends card after fully exiting the game and WeGame.\n"
             + "Start with get_tuning_context: it returns this PC's hardware, every feature with its key and purpose, and the current global and per-game settings.";
 
         internal bool StartMcp()

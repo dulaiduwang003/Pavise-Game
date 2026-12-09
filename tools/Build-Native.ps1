@@ -110,10 +110,12 @@ function Set-Reproducible([byte[]]$pe) {
     }
 }
 
+# 每行 120 个字符 镜像太大时加长每行 拼接的段数太多 csc 会报表达式过于复杂（CS1647）
 function Add-Base64Lines($lines, [string]$text) {
-    for ($i = 0; $i -lt $text.Length; $i += 120) {
-        $piece = $text.Substring($i, [Math]::Min(120, $text.Length - $i))
-        $suffix = if ($i + 120 -ge $text.Length) { ';' } else { ' +' }
+    $width = if ($text.Length -gt 300000) { 1000 } else { 120 }
+    for ($i = 0; $i -lt $text.Length; $i += $width) {
+        $piece = $text.Substring($i, [Math]::Min($width, $text.Length - $i))
+        $suffix = if ($i + $width -ge $text.Length) { ';' } else { ' +' }
         $lines.Add('            "' + $piece + '"' + $suffix)
     }
 }

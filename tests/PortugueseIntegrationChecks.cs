@@ -60,16 +60,16 @@ namespace PaviseApp {
             Check(threadBoost.Contains("reserva uma sessão de rastreamento do sistema ao iniciar")
                 && threadBoost.Contains("coleta leve em primeiro plano"),
                 "Portuguese thread boost catalog must describe reserved lightweight foreground sampling");
-            string[] currentNotes = { "AI 可以通过 MCP 启动台架、读取测试记录，用调优前后的数据说明效果。", "AI tools can start the bench and read its records over MCP, so they can show the effect of tuning with before-and-after data.", "Ferramentas de IA podem iniciar a bancada e ler os registros pelo MCP, mostrando o efeito do ajuste com dados de antes e depois." };
+            string[] currentNotes = { "AI 可以通过 MCP 自己跑台架验证调优效果，还能帮你检查外设驱动有没有被压制、游戏库和白名单有没有设错。", "AI tools can run the bench over MCP to verify their tuning, and can check whether peripheral drivers are being governed or the library and whitelist are set up wrong.", "Ferramentas de IA podem rodar a bancada pelo MCP para confirmar o ajuste e verificar se drivers de periféricos estão sendo controlados ou se a biblioteca e a lista de permissões estão configuradas errado." };
             int[] noteLanguages = { Lang.Chinese, Lang.English, Lang.Portuguese };
             string[] newEnglishNotes;
             using (Lang.Override(Lang.English))
-                newEnglishNotes = Enumerable.Range(0, 8).Select(ReleaseNotes.Current.Item).ToArray();
+                newEnglishNotes = Enumerable.Range(0, 7).Select(ReleaseNotes.Current.Item).ToArray();
             for (int i = 0; i < noteLanguages.Length; i++)
                 using (Lang.Override(noteLanguages[i]))
                 {
                     ReleaseNote current = ReleaseNotes.Current;
-                    Check(current.Count == 8, "The current release must show all eight notes");
+                    Check(current.Count == 7, "The current release must show all seven notes");
                     Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The bench MCP note is missing a translation");
                     if (noteLanguages[i] == Lang.Portuguese)
                         for (int item = 0; item < newEnglishNotes.Length; item++)

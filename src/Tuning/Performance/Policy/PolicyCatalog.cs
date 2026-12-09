@@ -21,7 +21,6 @@ namespace PaviseApp
         public const string KeyGameControlFlowGuard = "GameDisableCfgV1";
 
         public const string KeyBoost = "GmBoost";
-        public const string KeyGameCpuPriorityClass = "GameCpuPriorityClassV1";
 
         public const string KeyBoostCpu = "GmBoostCpuV1";
 
@@ -34,6 +33,8 @@ namespace PaviseApp
         public const string KeyRenderLane = "GmRenderLane";
 
         public const string KeyThreadBoost = "GmThreadBoostStrategyV1";
+
+        public const string KeyBoostScope = BoostScope.Key;
 
         public const string KeyGameScheduling = "GmGameSchedulingV1";
 
@@ -100,6 +101,8 @@ namespace PaviseApp
             new PolicyItem("PerformancePreset", PolicyValueKind.Enum, "0", "cfg.mode", "cfg.group.mode", new string[2] { "0", "1" }),
             new PolicyItem("GmSuppress", PolicyValueKind.Bool, "1", "v14.bg.master", "cfg.group.bg", null),
             new PolicyItem("GmThreadBoostStrategyV1", PolicyValueKind.Choice, "on", "auto.threadboost", "cfg.group.bg", ThreadBoostSelection.Choices),
+            // 提优范围 全局值是所有游戏的默认 逐游戏的选择存在软件设置里 不进游戏库文件
+            new PolicyItem(BoostScope.Key, PolicyValueKind.Choice, BoostScope.Auto, "boostscope.title", "cfg.group.bg", BoostScope.Choices),
             new PolicyItem(KeyGameScheduling, PolicyValueKind.Bool, "1", "gm.scheduling.title", "cfg.group.bg", null),
             new PolicyItem("GameFamilyBackground", PolicyValueKind.Bool, "0", "lib.family.suppress", "cfg.group.bg", null),
             new PolicyItem("GameDisableFullscreenOptimizationsV1", PolicyValueKind.Bool, "0", "auto.fso", "cfg.group.gpu", null),
@@ -112,7 +115,6 @@ namespace PaviseApp
             new PolicyItem(KeyGameFrameMultiplier, PolicyValueKind.Enum, "2", "lib.framegen.multiplier", "cfg.group.gpu", new[] { "2", "3" }),
             new PolicyItem(AntiCheatSuppressionPolicy.Key, PolicyValueKind.Bool, "0", "lib.ace", "cfg.group.bg", null),
             new PolicyItem("GmBoost", PolicyValueKind.Bool, "1", "gm.boost", "cfg.group.bg", null),
-            new PolicyItem(KeyGameCpuPriorityClass, PolicyValueKind.Choice, "high", "lib.priority.cpu.class", "cfg.group.bg", new[] { "high", "realtime" }),
             new PolicyItem("PowerPlanOn", PolicyValueKind.Bool, "1", "plan.pick.title", "cfg.group.mempower", null),
             new PolicyItem("GmStandbyCleanerV2", PolicyValueKind.Bool, "0", "gm.standbycleaner", "cfg.group.env", null),
             new PolicyItem("AutoTimerTick", PolicyValueKind.Bool, "0", "set.timertick", "cfg.group.env", null),

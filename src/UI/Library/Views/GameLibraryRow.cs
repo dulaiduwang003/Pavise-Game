@@ -273,7 +273,9 @@ namespace PaviseApp
         {
             if (profile != null)
             {
-                return profile.Overrides.Count - (profile.Overrides.ContainsKey("GameFamilyBackground") ? 1 : 0);
+                // 提优范围的逐游戏选择存在软件设置里 也算一项独配
+                return profile.Overrides.Count - (profile.Overrides.ContainsKey("GameFamilyBackground") ? 1 : 0)
+                    + (BoostScope.HasGameChoice(profile.Id) ? 1 : 0);
             }
             return 0;
         }

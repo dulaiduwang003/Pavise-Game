@@ -148,6 +148,7 @@ namespace PaviseApp
             Add(dictionary, Kind.Gpu, "GmBoostGpuV1");
             Add(dictionary, Kind.Core, "GmAutoCoresV2");
             Add(dictionary, Kind.Thread, "GmThreadBoostStrategyV1");
+            Add(dictionary, Kind.Cpu, BoostScope.Key);
             Add(dictionary, Kind.Awake, "GmAwake");
             Add(dictionary, Kind.Background, "GmSuppress");
             Add(dictionary, Kind.Family, "GameFamilyBackground");

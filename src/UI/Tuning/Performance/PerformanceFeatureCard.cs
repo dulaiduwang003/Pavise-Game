@@ -760,6 +760,8 @@ namespace PaviseApp
                 bottom = lockBounds.Bottom;
             }
             int height = Math.Max(Theme.S(72), bottom + pad);
+            // 右侧的控件比文字高时 例如两行按钮 行高按控件算 否则会被裁掉
+            if (inlineHost) height = Math.Max(height, hostHeight + pad * 2);
             cachedPresentation = new Presentation
             {
                 Width = width, Scale = Dpi.Scale, Host = base.Hosted, CompactRow = true, FullWidthPicker = FullWidthPicker,

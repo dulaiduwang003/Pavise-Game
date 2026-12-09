@@ -114,6 +114,37 @@ namespace PaviseApp
             Check(duplicate, "duplicate tool names rejected");
         }
 
+        private static void Prompts()
+        {
+            McpProtocol plain = Protocol(new List<string>());
+            var init = Map(Call(plain, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")["result"]);
+            Check(!Map(init["capabilities"]).ContainsKey("prompts"), "prompts capability advertised without prompts");
+            Check(((List<object>)Map(Call(plain, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"prompts/list\"}")["result"])["prompts"]).Count == 0, "empty prompt list");
+
+            int reads = 0;
+            var presets = new[]
+            {
+                new McpPrompt("first_task", () => "First", () => "First task", () => { reads++; return "Do the first thing."; }),
+                new McpPrompt("second_task", () => "Second", () => "Second task", () => "Do the second thing.")
+            };
+            var protocol = new McpProtocol("9.9", "hello", new McpTool[0], presets);
+            init = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\",\"params\":{}}")["result"]);
+            Check(Map(Map(init["capabilities"])["prompts"]).ContainsKey("listChanged"), "prompts capability");
+            var list = (List<object>)Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"prompts/list\"}")["result"])["prompts"];
+            Check(list.Count == 2 && (string)Map(list[0])["name"] == "first_task"
+                && (string)Map(list[0])["title"] == "First" && (string)Map(list[0])["description"] == "First task" && reads == 0, "prompt list order and fields, text read lazily");
+            var got = Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"prompts/get\",\"params\":{\"name\":\"first_task\",\"arguments\":{}}}")["result"]);
+            var message = Map(((List<object>)got["messages"])[0]);
+            Check((string)got["description"] == "First task" && (string)message["role"] == "user"
+                && (string)Map(message["content"])["type"] == "text" && (string)Map(message["content"])["text"] == "Do the first thing." && reads == 1, "prompt content");
+            Check((double)Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"prompts/get\",\"params\":{\"name\":\"nope\"}}")["error"])["code"] == McpProtocol.InvalidParams, "unknown prompt is invalid params");
+            Check((double)Map(Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"prompts/get\"}")["error"])["code"] == McpProtocol.InvalidParams, "missing prompt name is invalid params");
+            bool duplicate = false;
+            try { new McpProtocol("1", "", new McpTool[0], new[] { presets[0], presets[0] }); }
+            catch (ArgumentException) { duplicate = true; }
+            Check(duplicate, "duplicate prompt names rejected");
+        }
+
         private static void Admission()
         {
             const string token = "0123456789abcdef0123456789abcdef";
@@ -206,7 +237,7 @@ namespace PaviseApp
         {
             try
             {
-                Json(); Protocol(); Admission(); Http();
+                Json(); Protocol(); Prompts(); Admission(); Http();
                 Console.WriteLine("PASS MCP protocol checks=" + checks + "; loopback HTTP only; Pavise not started");
                 return 0;
             }

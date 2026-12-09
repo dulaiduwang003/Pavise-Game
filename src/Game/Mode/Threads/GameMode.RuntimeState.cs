@@ -57,11 +57,12 @@ namespace PaviseApp
             public bool LaneRestorationReady = true;
 
             public uint PriorityTarget = Native.HIGH_PRIORITY_CLASS;
-            public uint VerifiedCpuPriority;
-            public int CpuPriorityError;
 
-            // 这款游戏的游戏线程提优对本局生效 线程交给线程协同（呈现线程 TIME_CRITICAL 配合线程 +1 识别用尽后备用提优）
+            // 这款游戏的游戏线程提优对本局生效 线程交给线程协同 档位按提优范围 识别用尽后备用提优
             public bool ClassicThreadBoost;
+
+            // 本局提优范围 开局解析 整局不变
+            public BoostScopeKind Scope = BoostScopeKind.Threads;
 
             // 这款游戏开着渲染线程亲和性 需要采集角色后做核心放置
             public bool PlacementConfigured;

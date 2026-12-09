@@ -31,6 +31,8 @@ namespace PaviseApp
         private static readonly HashSet<string> failedCompletions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> recoveredIntents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> unconfirmedIntentClears = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 本进程已经从注册表读过一次的执行意图 之后只看内存 避免每轮循环都读注册表
+        private static readonly HashSet<string> probedIntents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private static bool migrated;
 
@@ -40,7 +42,7 @@ namespace PaviseApp
         internal static Func<DateTime> ClockForTest;
         internal static int RecordKeyCacheCountForTest { get { lock (gate) return recordKeys.Count; } }
         internal static void ReloadForTest()
-        { lock (gate) { volatileFailures.Clear(); admissions.Clear(); failedCompletions.Clear(); recordKeys.Clear(); recordKeyOrder.Clear(); migrated = false; SaveForTest = null; ClockForTest = null; } }
+        { lock (gate) { volatileFailures.Clear(); admissions.Clear(); failedCompletions.Clear(); recordKeys.Clear(); recordKeyOrder.Clear(); probedIntents.Clear(); migrated = false; SaveForTest = null; ClockForTest = null; } }
 #endif
 
         private sealed class AutomaticPhase
@@ -371,6 +373,21 @@ namespace PaviseApp
         }
 
         // Blocked() 同时拦截已准入但尚未完成的操作 调用方需区分进行中与已停用
+
+        // 上个进程中断后留下 还没结清的执行意图 调用方确认系统已回到中性状态后用 CancelApply 结清
+        // 只有恢复成功才会结清 没有残留可恢复时调用方也要走一次恢复确认 否则这项操作会被永久封锁
+        internal static bool HasRecoveredIntent(string action, string target)
+        {
+            if (string.IsNullOrEmpty(action) || string.IsNullOrEmpty(target)) return false;
+            lock (gate)
+            {
+                MigrateLegacy();
+                string key = RecordKey(action, target);
+                if (admissions.ContainsKey(key)) return false;
+                if (probedIntents.Add(key)) RecoverIntent(IntentKey(action, target), action, target);
+                return recoveredIntents.Contains(key);
+            }
+        }
 
         internal static bool IsRunning(string action, string target)
         {

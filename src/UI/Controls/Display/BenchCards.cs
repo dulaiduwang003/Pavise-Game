@@ -86,6 +86,13 @@ namespace PaviseApp
             BackColor = Theme.Bg;
         }
 
+        // 切角和标签之间露出的地方要和所在面板一样 开了自定义背景时画同一张背景 不能用纯色盖住
+        protected void PaintBackdrop(Graphics g)
+        {
+            g.Clear(BackColor);
+            if (Backdrop.AppliesTo(this)) Backdrop.Paint(g, this, ClientRectangle);
+        }
+
         protected static int TextHeight(string text, Font font, int width, TextFormatFlags flags)
         {
             if (string.IsNullOrEmpty(text) || width <= 0) return 0;
@@ -133,7 +140,7 @@ namespace PaviseApp
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(BackColor);
+            PaintBackdrop(g);
             BenchRog.Paint(g, ClientRectangle, Theme.S(18), true, false);
             int x = Pad, y = Pad, text = Math.Max(1, Width - Pad * 2 - ActionWidth);
             TextRenderer.DrawText(g, Eyebrow, Theme.UI(7.6f, true), new Rectangle(x, y, text, Theme.S(16)), Theme.Accent, BenchRog.Line);
@@ -221,7 +228,7 @@ namespace PaviseApp
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(BackColor);
+            PaintBackdrop(g);
             PerformLayout();
             BenchRog.Paint(g, ClientRectangle, Theme.S(14), false, false);
             int x = Pad, inner = Math.Max(1, Width - Pad * 2);
@@ -325,7 +332,7 @@ namespace PaviseApp
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(BackColor);
+            PaintBackdrop(g);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             for (int i = 0; i < Labels.Length; i++)
             {
@@ -386,7 +393,9 @@ namespace PaviseApp
         internal readonly List<BenchMetric> Metrics = new List<BenchMetric>();
         internal bool Expanded, Warning;
         internal Action<BenchRecordRow> Toggled;
-        private bool hover;
+        // 有删除回调时标题栏右侧显示删除按钮 Delete 键同样触发
+        internal Action<BenchRecordRow> DeleteRequested;
+        private bool hover, deleteHover;
 
         internal bool Expandable { get { return Metrics.Count > 0; } }
         private bool BodyVisible { get { return Expanded || !Expandable; } }
@@ -424,6 +433,23 @@ namespace PaviseApp
 
         internal int PreferredHeightFor(int width) { return HeaderHeight + (BodyVisible ? BodyHeight(width) : 0); }
 
+        internal bool Deletable { get { return DeleteRequested != null && !string.IsNullOrEmpty(Key); } }
+
+        internal Rectangle DeleteBounds
+        {
+            get
+            {
+                if (!Deletable) return Rectangle.Empty;
+                int size = Theme.S(30);
+                return new Rectangle(Width - Pad - size, (HeaderHeight - size) / 2, size, size);
+            }
+        }
+
+        private void RequestDelete()
+        {
+            if (Deletable) DeleteRequested(this);
+        }
+
         private void Toggle()
         {
             if (!Expandable) return;
@@ -436,29 +462,33 @@ namespace PaviseApp
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            bool over = Expandable && e.Y < HeaderHeight;
-            Cursor = over ? Cursors.Hand : Cursors.Default;
-            if (over != hover) { hover = over; Invalidate(); }
+            bool overDelete = DeleteBounds.Contains(e.Location);
+            bool over = Expandable && e.Y < HeaderHeight && !overDelete;
+            Cursor = over || overDelete ? Cursors.Hand : Cursors.Default;
+            if (over != hover || overDelete != deleteHover) { hover = over; deleteHover = overDelete; Invalidate(); }
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (hover) { hover = false; Invalidate(); }
+            if (hover || deleteHover) { hover = false; deleteHover = false; Invalidate(); }
         }
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button == MouseButtons.Left && e.Y < HeaderHeight) { Focus(); Toggle(); }
+            if (e.Button != MouseButtons.Left || e.Y >= HeaderHeight) return;
+            if (DeleteBounds.Contains(e.Location)) { RequestDelete(); return; }
+            Focus(); Toggle();
         }
 
-        protected override bool IsInputKey(Keys keyData) { return keyData == Keys.Enter || keyData == Keys.Space || base.IsInputKey(keyData); }
+        protected override bool IsInputKey(Keys keyData) { return keyData == Keys.Enter || keyData == Keys.Space || keyData == Keys.Delete || base.IsInputKey(keyData); }
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
             if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { Toggle(); e.Handled = true; }
+            else if (e.KeyCode == Keys.Delete && Deletable) { RequestDelete(); e.Handled = true; }
         }
 
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
@@ -475,9 +505,11 @@ namespace PaviseApp
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(BackColor);
+            PaintBackdrop(g);
             BenchRog.Paint(g, ClientRectangle, Theme.S(14), Expanded, hover || Focused);
             int x = Pad, right = Width - Pad;
+            Rectangle delete = DeleteBounds;
+            if (!delete.IsEmpty) { PaintDelete(g, delete); right = delete.Left - Theme.S(8); }
             if (Expandable)
             {
                 int cx = x + Theme.S(6), cy = HeaderHeight / 2, a = Theme.S(5);
@@ -521,6 +553,27 @@ namespace PaviseApp
             {
                 y += Theme.S(12);
                 TextRenderer.DrawText(g, Note, Theme.UI(7.6f, false), new Rectangle(Pad, y, inner, TextHeight(Note, Theme.UI(7.6f, false), inner, BenchRog.Wrap)), Theme.Faint, BenchRog.Wrap);
+            }
+        }
+
+        // 切角小按钮里画垃圾桶 悬停时变成危险色
+        private void PaintDelete(Graphics g, Rectangle box)
+        {
+            Color tone = deleteHover ? Theme.Danger : Theme.Dim;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var frame = new Rectangle(box.X, box.Y, box.Width - 1, box.Height - 1);
+            using (GraphicsPath shape = Theme.TechPath(frame, Theme.S(6)))
+            {
+                if (deleteHover) using (var fill = new SolidBrush(Col.Alpha(Theme.Danger, 40))) g.FillPath(fill, shape);
+                using (var border = new Pen(deleteHover ? Col.Alpha(Theme.Danger, 200) : Col.Alpha(Theme.StrokeHi, 90))) g.DrawPath(border, shape);
+            }
+            int cx = box.X + box.Width / 2, top = box.Y + Theme.S(8), w = Theme.S(10), h = Theme.S(11);
+            using (var pen = new Pen(tone, Math.Max(1.4f, Theme.S(3) / 2f)))
+            {
+                g.DrawLine(pen, cx - w / 2 - Theme.S(2), top + Theme.S(2), cx + w / 2 + Theme.S(2), top + Theme.S(2));
+                g.DrawLine(pen, cx - Theme.S(2), top, cx + Theme.S(2), top);
+                g.DrawLines(pen, new[] { new Point(cx - w / 2, top + Theme.S(4)), new Point(cx - w / 2 + Theme.S(1), top + Theme.S(4) + h), new Point(cx + w / 2 - Theme.S(1), top + Theme.S(4) + h), new Point(cx + w / 2, top + Theme.S(4)) });
+                g.DrawLine(pen, cx, top + Theme.S(7), cx, top + Theme.S(1) + h);
             }
         }
 

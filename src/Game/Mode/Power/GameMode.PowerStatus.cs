@@ -28,8 +28,9 @@ namespace PaviseApp
                 ActionFailureStore.ExecutionSnapshot execution = ActionFailureStore.ReadExecutionSnapshot("PowerPlanOn", "system");
                 string state;
                 if (envRestorePending.Contains("powerplan")) state = "restore-failed";
-                else if (execution.Stopped) state = "stopped";
+                // 选了不切换时什么都不会应用 封锁状态不影响用户 显示不改动
                 else if (!planSwitch || PowerPlan.NoSwitchSelected) state = "unchanged";
+                else if (execution.Stopped) state = "stopped";
                 else if (!enabled || !active || stopping || panicReq || powerSessionEnding || gameGoneSinceTicks != 0) state = "";
                 else state = !execution.Running && planActive && Volatile.Read(ref powerApplyInFlight) == 0
                         && !PowerMaintenance.NotificationPending

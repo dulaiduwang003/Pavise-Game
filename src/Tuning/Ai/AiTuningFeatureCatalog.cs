@@ -21,6 +21,12 @@ namespace PaviseApp
 
         private static string CatalogText(string key) { return Lang.T(key, IsPortuguese ? Lang.Portuguese : Lang.Chinese); }
 
+        // 目录文字和界面语言无关 中文或葡语 运行状态文案按同一语言取
+        private static string CatalogLanguage(Func<string> text)
+        {
+            using (Lang.Override(IsPortuguese ? Lang.Portuguese : Lang.Chinese)) return text();
+        }
+
         // 目录里全部功能的键 与 Describe 的条目一一对应 MCP 覆盖检查按它核对
         internal static List<string> Keys()
         {
@@ -80,8 +86,8 @@ namespace PaviseApp
                 case "GmAwake": return T("内置自动行为，无独立开关");
                 case BackgroundFocusItem.SettingKey: return CatalogText("background.focus.ai.operation");
                 case PolicyCatalog.KeyGameScheduling: return T("游戏卡片深度调优逐游戏开关，「调整」窗口选模式");
+                case BoostScope.Key: return T("游戏卡片深度调优逐游戏选择，全局默认在策略页；判定过程写在日志里，可用 reset_game_boost_scope 清空");
                 case "GmBoost": case ThreadBoostSelection.Key: return T("游戏卡片深度调优逐游戏开关，默认开");
-                case PolicyCatalog.KeyGameCpuPriorityClass: return T("深度调优中，在「性能优先级」旁选择档位");
                 case PolicyCatalog.KeyStandbyCleaner: return T("环境页全局开关，「设置参数」调整阈值与轮询间隔");
                 case "GmPauseDl": case "GmPauseMaintenanceV1": return T("随「后台治理」，无独立开关");
                 case "ModeSmart": case "ModeCompetitive": return T("模式行为说明，选运行模式");
@@ -132,16 +138,16 @@ namespace PaviseApp
                 case "PerformancePreset": return F(key, T("运行模式"), T("选择智能/竞技，改变后台治理；托管参数相同"), T("按切屏需求和后台争用选择，不会自动打开所有功能"));
                 case "GmSuppress": return F(key, T("后台治理"), CatalogText("background.governance.ai.purpose"), CatalogText("background.governance.ai.scene"));
                 case PolicyCatalog.KeyGameScheduling: return F(key, T("渲染线程亲和性"), T("逐游戏开关，默认关。自动双核和手动通过预留的系统采样会话完整识别渲染线程，名额被占用时等待预留恢复后重新采集。自动双核将渲染线程固定在两颗物理核上，按性能核、系统首选核（X3D 优先大三级缓存组）的顺序选核，同等条件避开 CPU 0，再按编号选核；可用物理核不足三颗时不固定。自动双核不开整核避让时，先测一段渲染线程占游戏 CPU 的比例，达到 35% 才固定；负载分散在很多线程上的游戏只识别、不固定，之后每隔一段复测。手动固定在所选的一到四个逻辑 CPU 上，拓扑变化后需重选。两种模式都可开启整核避让。优先级由深度调优的独立开关管理。"), T("CPU瓶颈、1% low偏低时对照；整核避让可能拖慢极度依赖多线程的游戏；保存下局生效，关闭立即撤回，关闭/退局/程序退出恢复本方修改并保留外部后续改动；效果因游戏而异"));
-                case "GameFamilyBackground": return F(key, CatalogText("lib.family.suppress"), T("仅在英雄联盟对局中生效。符合条件的关联后台和本局启动链纳入普通后台治理，不收核，退局恢复。游戏渲染进程及其子进程、白名单和 Steam 平台保护仍生效。"), T("游戏库入口须为 League of Legends.exe，且已观测渲染。开启前需确认，可能影响加载、聊天或大厅。"));
+                case "GameFamilyBackground": return F(key, CatalogText("lib.family.suppress"), T("仅在英雄联盟对局中生效。符合条件的关联后台和本局启动链纳入普通后台治理，不收核，退局恢复。游戏渲染进程及其子进程、白名单和 Steam 平台保护仍生效。"), T("推荐英雄联盟玩家开启，对局中把WeGame、客户端附属等关联后台压下去，退局自动恢复。游戏库入口须为 League of Legends.exe，且已观测渲染；开启前需确认，极少数情况下影响加载、聊天或大厅，遇到再关。"));
                 case "GameDisableFullscreenOptimizationsV1": return F(key, T("逐游戏禁用全屏优化"), T("设置所选游戏的Windows全屏优化兼容标志"), T("排查显示或切屏问题；可能回退，下次启动游戏生效"));
                 case PolicyCatalog.KeyGameControlFlowGuard: return F(key, T("逐游戏关闭CFG"), T("按完整路径为所选游戏关闭Windows控制流防护（CFG）"), T("CPU瓶颈时可能略降开销；降低该游戏的漏洞防护，部分反作弊可能拒绝启动；下次启动游戏生效"));
                 case "GmAutoCoresV2": return F(key, T("逐游戏核心范围"), T("在选核页手动保存逻辑CPU范围，下次启动游戏生效；全选且不隔离视为不限制；隔离时后台避让并自动硬亲和性，范围外至少留两颗完整物理核；优先用Job锁定进程范围防止自行改绑，Job不可用且清理完成时回退进程硬亲和性，原因写入诊断日志；各系列CPU按Windows拓扑/CPU Sets及受支持的逐核CPUID确认性能核/能效核，不按型号、编号或SMT猜测，证据不足显示未确认"), T("减少跨缓存域/SMT争用；范围太窄会限并行；游戏已有自定义线程掩码或显式线程CPU Set ID、线程集合不稳定或读取不明时跳过整进程绑核且禁止亲和性回退；写入前锁占用或线程变动每进程最多试3次；权限拒绝或身份不符停止；退局先清Job限制再恢复原范围，Pavise异常退出后下次启动按回执恢复；不能保证还原游戏运行期自行改的线程分配"));
                 case "GameNvRebarV1": return F(key, T("逐游戏NVIDIA ReBAR强开"), T("设置游戏驱动ReBAR偏好"), T("支持ReBAR的NVIDIA平台；可能掉帧，逐游戏测试，重启游戏；关闭或退局恢复"));
                 case PolicyCatalog.KeyGameLowLatency: return F(key, T("逐游戏NVIDIA低延迟"), T("把所选游戏的NVIDIA预渲染帧限制为1"), T("仅DX9/DX11；DX12/Vulkan自管，Reflex优先；帧率可能略降，需重启游戏；关闭或退局恢复"));
                 case AntiCheatSuppressionPolicy.Key: return F(key, T("逐游戏 ACE 反作弊压制"), T("默认关闭，按游戏开启。只在本游戏对局中压制装在正式位置的 ACE 进程。使用最低 CPU 和 I/O 优先级、内存优先级 1、EcoQoS，并忽略计时器精度请求。使用每进程 Job 锁定 Idle 优先级和选中的辅助核池，无法入 Job 时退回逐进程设置。EasyAntiCheat、BattlEye、Vanguard 和游戏目录自带的组件仅保护。tp、EA、GameGuard、FACEIT、NEAC 仅记录"), T("ACE 服务占用明显时可开。厂商可能将干预反作弊进程视为违规。退局、游戏退出或关闭开关即恢复"));
-                case "GmBoost": return F(key, T("性能优先级"), T("逐游戏开关，默认开，没有全局开关。游戏进程 CPU 优先级默认高，可选实时。另请求磁盘I/O高、GPU调度类高，并锁定高性能QoS（不被节流到能效核，Win11计时器请求照常）"), T("游戏与后台争用CPU/磁盘/GPU；需权限与驱动支持并读回；改动下局生效，退局按归属恢复"));
-                case PolicyCatalog.KeyGameCpuPriorityClass: return F(key, CatalogText("lib.priority.cpu.class"), CatalogText("lib.priority.cpu.detail"), T("实时优先级可能延迟鼠标和键盘输入"));
-                case ThreadBoostSelection.Key: return F(key, T("游戏线程提优"), T("逐游戏开关，默认开，没有全局开关。有游戏可用时启动预留一个系统采样会话。游戏在前台时轻量采样，识别画面提交线程并设为 TIME_CRITICAL，识别额度用尽改提最忙线程，不固定核心。"), T("渲染线程排队等CPU时；与亲和性叠加时亲和性只决定在哪些核上跑；退局恢复"));
+                case "GmBoost": return F(key, T("性能优先级"), T("逐游戏开关，默认开，没有全局开关。游戏进程 CPU 优先级固定为高，不提供实时。另请求磁盘I/O高、GPU调度类高，并锁定高性能QoS（不被节流到能效核，Win11计时器请求照常）") + T("提优范围为关键线程时不改进程CPU优先级，只请求磁盘、GPU调度与高性能QoS。"), T("游戏与后台争用CPU/磁盘/GPU；需权限与驱动支持并读回；改动下局生效，退局按归属恢复"));
+                case BoostScope.Key: return F(key, CatalogText("boostscope.title"), T("三档：自动（推荐）/关键线程/整个游戏，全局默认自动，可逐游戏改，下一局生效。关键线程：只提画面提交线程（最高）和主逻辑线程（高于正常），不改游戏进程CPU优先级，CPU吃满时其他程序也能运行；整个游戏：进程提到高，关键线程提到TIME_CRITICAL。自动：开局2到5分钟只读全系统逐核忙闲（不碰游戏进程），所选核心平均忙碌≥80%算高负载秒，高负载秒≥30%判为CPU瓶颈，有效秒不足120丢弃；插电和电池各取最近3局多数，CPU瓶颈用关键线程、有余量用整个游戏，没有结论用关键线程；最近3局一致后每10局复测，换CPU或改绑核清空判定"), T("笔记本、中低端CPU和CPU吃满的游戏用关键线程；CPU有余量的高端台式机可用整个游戏；通常保持自动"));
+                case ThreadBoostSelection.Key: return F(key, T("游戏线程提优"), T("逐游戏开关，默认开，没有全局开关。有游戏可用时启动预留一个系统采样会话。游戏在前台时轻量采样，识别画面提交线程并设为 TIME_CRITICAL，识别额度用尽改提最忙线程，不固定核心。") + T("档位按提优范围：关键线程时提交线程最高、主逻辑线程高于正常，整个游戏时都为TIME_CRITICAL；渲染亲和性固定的其他线程按同一范围提一档，不叠加。"), T("渲染线程排队等CPU时；与亲和性叠加时亲和性只决定在哪些核上跑；退局恢复"));
                 case "PowerPlanOn": return F(key, T("对局电源计划"), T("选择不切换、由软件调度或指定已有计划，退局返回原计划；推荐托管：实测表现优秀；托管时新建Pavise自己的独立计划，参数按本机CPU匹配预置（台式机如Intel K系列，笔记本沿用旧策略）逐项写入与回读；系统卓越性能或高性能计划只作新建模板，托管计划不等于Windows卓越性能；模板均缺失时核验后复制原计划（可为平衡）作独立候选，不改原计划；组策略锁定项跳过并记录；隐藏模板按GUID核验，权限或系统拒绝则停止"), T("减轻省电约束；对局中电源计划守护监视计划存储，外部切走或改托管参数即写回，不设累计上限、不自动改成不切换，对方反复改回时放慢到最多15秒；首次应用失败每项最多3次；指定计划只切换不改参数；读取失败不视为核验成功"));
                 case PolicyCatalog.KeyStandbyCleaner: return F(key, T("待机内存清理"), T("对局中仅在待机列表达到阈值且可用内存低于阈值时清理；可选默认/保守/激进/自定义"), T("特定内存压力；频繁清理会丢缓存并增加卡顿"));
                 case "AutoGlobalTimer": return F(key, T("全局计时器分辨率"), T("对局按本机实测选档：先找略高于0.5ms的最细一档并读回、实测Sleep(1)；本机没有就实测0.5ms本身，不理想再往上找到1ms为止，避开正好0.5ms时多等一跳；系统精度不足时显示受限；故障后停止本阶段请求，有限次数恢复旧请求及自身豁免状态，耗尽保留恢复记录；全局配置重启后核验"), T("短等待敏感场景；Win10 2004至22H2只对自己请求精度的游戏生效，全局配置需build20348+并重启，运行故障不被环境就绪遮蔽；可能增耗"));
@@ -214,7 +220,7 @@ namespace PaviseApp
                 F("LolColumnEnabled", T("英雄联盟专属卡片"), T("游戏库有LoL时卡片自动启用，提供借壳启动与对局真无头两个开关"), T("需核验LOL/客户端身份；受客户端版本影响")),
                 F("LolColumnCleanupEnabled", T("LoL借壳启动"), T("正常登录后LCU确认大厅可用，精确结束WeGame、Cross及腾讯附加进程；不注入、不改内存、不碰游戏文件；立即净化可手动执行（需LCU就绪）"), T("平台附属持续占用；WeGame社交/助手暂不可用")),
                 F("LolColumnHeadlessEnabled", T("LoL对局真无头"), T("进入对局后用LCU原生接口关闭大厅界面，对局结束由守护链拉起；大厅反复重生达上限本局熔断恢复；恢复界面可手动拉起"), T("大厅占CPU/GPU；需可靠客户端接口")),
-                F("LolAddonCleanup", T("LOL插件检查/删除"), T("游戏卡片后台检查并提示可清理附加层，点击进入专属优化，用户确认后删除"), T("排查AI教练、录制等附加层；须先完全退出LoL与WeGame，删除不可恢复，客户端更新或修复会重新下载")),
+                F("LolAddonCleanup", T("LOL插件检查/删除"), T("游戏卡片后台检查并提示可清理附加层，点击进入专属优化，用户确认后删除"), T("英雄联盟实打实的减负项：清掉AI教练、录制等附加层；须先完全退出LoL与WeGame，删除不可恢复，客户端更新或修复会重新下载")),
                 F("ManualMemoryCleanup", T("手动极限清理"), T("概览内存卡手动执行，需管理员；游戏中仅回收Pavise自身内存；非游戏时合并页面、工作集、文件缓存、注册表缓存、修改页、待机列表"), T("手动释放内存；清空缓存可能增加后续重载/卡顿")),
                 F("Checkup", T("体检"), T("约120秒只读采样，可取消/重新体检；按结果提供下列修复入口"), T("系统排障；不测FPS、1% low、帧时间或输入延迟")),
                 F("SettingsStartup", T("开机启动"), T("管理Pavise管理员登录启动任务，后台启动进托盘"), T("需要自动守护")),
@@ -273,7 +279,7 @@ namespace PaviseApp
                     // 渲染线程调度的全局值只是总闸 逐游戏开关和方案见下文
                     if (key == PolicyCatalog.KeyGameScheduling) return value == "1" ? T("总闸开；逐游戏见下文") : T("总闸关（逐游戏开关不生效）");
                     if (key == "GmBoost" || key == ThreadBoostSelection.Key) return T("逐游戏见下文，默认开");
-                    if (key == PolicyCatalog.KeyGameCpuPriorityClass) return CatalogText("lib.priority.cpu.high");
+                    if (key == BoostScope.Key) return T("全局默认=") + CatalogLanguage(() => BoostScope.ChoiceLabel(value)) + T("；逐游戏见下文");
                     if (key == "GameFamilyBackground") return T("仅英雄联盟条目，默认关");
                     if (key == PolicyCatalog.KeyGameFrameGeneration) return T("逐游戏见下文，默认关");
                     if (key == PolicyCatalog.KeyGameFrameMultiplier) return T("逐游戏保存，默认2×");
@@ -374,9 +380,10 @@ namespace PaviseApp
                     text.AppendLine(T("  [GmGameSchedulingV1] 渲染线程亲和性=") + GameSchedulingState(profile) + T("；是否实际已放置未核验。"));
                     PolicySnapshot game = PolicyResolver.For(profile);
                     text.AppendLine(T("  [GmBoost] 性能优先级=") + OnOff(game.BoostGame) + (profile.Overrides.ContainsKey("GmBoost") ? T("（逐游戏保存）") : T("（默认）")));
-                    text.AppendLine("  [" + PolicyCatalog.KeyGameCpuPriorityClass + "] " + CatalogText("lib.priority.cpu.class") + "="
-                        + CatalogText(game.GameCpuPriorityClass == Native.REALTIME_PRIORITY_CLASS ? "lib.priority.cpu.realtime" : "lib.priority.cpu.high"));
                     text.AppendLine(T("  [GmThreadBoostStrategyV1] 游戏线程提优=") + OnOff(game.ThreadBoostOn) + (profile.Overrides.ContainsKey(ThreadBoostSelection.Key) ? T("（逐游戏保存）") : T("（默认）")));
+                    string scopeStatus = CatalogLanguage(() => mode.BoostScopeStatus(profile));
+                    text.AppendLine(T("  [GmBoostScopeV1] 提优范围=") + CatalogLanguage(() => BoostScope.ChoiceLabel(BoostScope.Choice(profile))) + (BoostScope.HasGameChoice(profile.Id) ? T("（逐游戏保存）") : T("（默认）"))
+                        + (scopeStatus.Length == 0 ? "" : T("；") + scopeStatus));
                     text.AppendLine("  [" + FrameGenerationService.PreferenceKey + "] " + CatalogText("lib.framegen") + "=" + OnOff(FrameGenerationService.IsEnabled(profile)));
                     text.AppendLine("  [" + FrameGenerationService.MultiplierKey + "] " + CatalogText("lib.framegen.multiplier") + "=" + FrameGenerationService.MultiplierFor(profile) + "×");
                     if (FamilyBoundary.SupportsLolOptimization(profile.ExecutablePath))

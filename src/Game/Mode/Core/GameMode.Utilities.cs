@@ -71,12 +71,6 @@ namespace PaviseApp
                     wasAdded = boostHandleStripped.Add(pid);
                 }
                 pass.WriteDenied = true;
-                if (pass.CpuBoost && pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS)
-                {
-                    long? actual = ReadBoostAction(GamePriorityAction, h);
-                    if (actual == Native.REALTIME_PRIORITY_CLASS || RealtimePriorityIsReadOnly(pass))
-                        pass.VerifiedCpuPriority = (uint)actual.GetValueOrDefault();
-                }
                 if (wasAdded)
                 {
                     OnGameHandleStripped(pid, pass.RendererName, granted);
@@ -456,8 +450,7 @@ namespace PaviseApp
         // 关闭时这两条写入器只归还自己的旧记录 亲和性的角色观察走独立的只读入口
         private void SyncFrameCoordination(BoostPass pass)
         {
-            // 实时优先级的进程里再把呈现线程提到最高（31）只会压住音频、输入和系统线程 不会更快 所以实时档不叠加线程提优和备用通道
-            if (!pass.ClassicThreadBoost || pass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS)
+            if (!pass.ClassicThreadBoost)
             {
                 bool laneClean = RenderLane.Release();
                 bool frameClean = FrameCoordination.ReleaseBoost(pass.RendererPid, pass.RendererCreation);
@@ -506,6 +499,8 @@ namespace PaviseApp
             };
             if (frameOn && pid > 0 && birth > 0 && admitted())
             {
+                // 线程档位按本局提优范围 开局定下后整局不变
+                FrameCoordination.ConfigureTargets(BoostScope.PresentPriority(pass.Scope), BoostScope.WorkerPriority(pass.Scope));
                 FrameCoordination.SyncAutomaticPhase(session, pid, birth, FrameAutomaticConfiguration());
                 FrameCoordination.Ensure(pid, birth, pass.RendererName, admitted, out pass.ThreadBoostStopped,
                     owner => ThreadCaptureForegroundOwner(owner, pid, birth, session, epoch, profileId));
@@ -788,19 +783,22 @@ namespace PaviseApp
             // 进程 CPU 类 磁盘 显卡优先级和高性能 QoS 归性能优先级 线程提优归游戏线程提优 两项都只有逐游戏开关
             // 渲染线程亲和性不参与这里的写入
             // 这款游戏关掉时不写 已有的本方收据在本轮按原归属恢复
+            // 进程 CPU 类只在提优范围为整个游戏时写 关键线程范围不碰进程类别 磁盘 显卡和 QoS 两种范围都照常
             pass.CpuBoost = pass.IoBoost = pass.GpuBoost = pass.QosBoost = false;
-            pass.PriorityTarget = Native.HIGH_PRIORITY_CLASS;
+            pass.PriorityTarget = BoostPriorityTarget();
             pass.ClassicThreadBoost = false;
             pass.PlacementConfigured = false;
+            pass.Scope = BoostScopeKind.Threads;
             lock (sync)
             {
                 if (activeDetection != null && activeDetection.Profile != null)
                 {
                     GameProfile sessionProfile = CriticalPreferenceProfileLocked(activeDetection.Profile.Id);
                     PolicySnapshot game = PolicyResolver.For(sessionProfile);
-                    pass.PriorityTarget = BoostPriorityTarget(game);
                     bool performance = game.BoostGame;
-                    pass.CpuBoost = pass.IoBoost = pass.GpuBoost = performance;
+                    pass.Scope = SessionBoostScopeLocked(activeDetection.Profile.Id).Scope;
+                    pass.IoBoost = pass.GpuBoost = performance;
+                    pass.CpuBoost = performance && pass.Scope == BoostScopeKind.Process;
                     // 高性能 QoS 跟随性能优先级 游戏没焦点或被遮挡时不被系统降到能效核 Win11 上它的计时器请求照常生效
                     pass.QosBoost = performance;
                     pass.ClassicThreadBoost = game.ThreadBoostOn;
@@ -809,6 +807,7 @@ namespace PaviseApp
             }
             // 线程协同的工作线程每 200 毫秒复核一次准入 这里只发布本轮结论 不让它去拿会话锁
             Volatile.Write(ref classicThreadBoostOn, pass.ClassicThreadBoost);
+            classicThreadScope = (int)pass.Scope;
             int combinedMask = (pass.CpuBoost ? 1 : 0) | (pass.ClassicThreadBoost ? 2 : 0) | (pass.IoBoost ? 4 : 0) | (pass.GpuBoost ? 8 : 0) | (pass.QosBoost ? 16 : 0);
             lock (sync)
             {

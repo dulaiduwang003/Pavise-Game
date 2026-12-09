@@ -151,8 +151,6 @@ namespace PaviseApp
             {
             case PolicyCatalog.KeyGameFrameMultiplier:
                 return "2";
-            case PolicyCatalog.KeyGameCpuPriorityClass:
-                return "high";
             case "GameFamilyBackground":
             case AntiCheatSuppressionPolicy.Key:
             case "GmAutoCoresV2":

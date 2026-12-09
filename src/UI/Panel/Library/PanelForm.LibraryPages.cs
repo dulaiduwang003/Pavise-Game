@@ -172,20 +172,21 @@ namespace PaviseApp
                 "lib.framegen", "lib.framegen.save.failed");
         }
 
-        private static string[] GameCpuPriorityLabels()
+        private static string[] BoostScopeLabels()
         {
-            return new[] { Lang.T("lib.priority.cpu.high"), Lang.T("lib.priority.cpu.realtime") };
+            return new[] { Lang.T("boostscope.auto"), Lang.T("boostscope.threads"), Lang.T("boostscope.process") };
         }
 
-        private static int GameCpuPriorityIndex(PolicySnapshot policy)
+        private static int BoostScopeIndex(GameProfile profile)
         {
-            return policy.GameCpuPriorityClass == Native.REALTIME_PRIORITY_CLASS ? 1 : 0;
+            return Math.Max(0, Array.IndexOf(BoostScope.Choices, BoostScope.Choice(profile)));
         }
 
-        private void SetGameCpuPriority(string profileId, int index)
+        // 提优范围逐游戏保存 选自动也存成显式值 不跟随全局 下一局生效
+        private void SetGameBoostScope(string profileId, int index)
         {
-            SaveGameSetting(profileId, PolicyCatalog.KeyGameCpuPriorityClass, index == 1 ? "realtime" : "high",
-                "lib.priority.cpu.class", "lib.family.save.failed");
+            if (index < 0 || index >= BoostScope.Choices.Length) return;
+            SaveGameSetting(profileId, BoostScope.Key, BoostScope.Choices[index], "boostscope.title", "lib.family.save.failed");
         }
 
         private void SaveGameSetting(string profileId, string key, string value, string titleKey, string failureKey)
@@ -211,6 +212,11 @@ namespace PaviseApp
                 saved = gameMode.SetProfileFamilySuppression(profileId, on, expectedExecutablePath);
                 GameProfile current = saved || expectedExecutablePath == null ? null : FindLibraryProfile(profileId);
                 if (current != null && !GameMode.SameLibraryPath(current.ExecutablePath, expectedExecutablePath)) return "lib.family.changed";
+            }
+            else if (key == BoostScope.Key)
+            {
+                // 提优范围的逐游戏选择存在软件设置里 不写游戏库文件
+                saved = gameMode.SetGameBoostScope(profileId, value);
             }
             else
             {
@@ -628,12 +634,7 @@ namespace PaviseApp
             var multiplierMenu = GameSettingMenu(contextMenuStrip2, "libraryFrameGenerationMultiplierMenu", Lang.T("lib.framegen.multiplier"),
                 new[] { "2×", "3×" }, new[] { "libraryFrameGeneration2x", "libraryFrameGeneration3x" }, FrameGenerationService.MultiplierFor(selected.Profile) - 2,
                 index => invoke(() => SetGameFrameGenerationMultiplier(id, index + 2)));
-            var priorityMenu = GameSettingMenu(contextMenuStrip2, "libraryPerformancePriorityMenu", Lang.T("lib.priority.cpu.class"),
-                GameCpuPriorityLabels(), new[] { "libraryPerformanceHigh", "libraryPerformanceRealtime" }, GameCpuPriorityIndex(PolicyResolver.For(selected.Profile)),
-                index => invoke(() => SetGameCpuPriority(id, index)));
-            priorityMenu.ToolTipText = Lang.T("gm.scheduling.resources.detail");
-            int labelWidth = Math.Max(TextRenderer.MeasureText(multiplierMenu.Text, contextMenuStrip2.Font).Width,
-                TextRenderer.MeasureText(priorityMenu.Text, contextMenuStrip2.Font).Width);
+            int labelWidth = TextRenderer.MeasureText(multiplierMenu.Text, contextMenuStrip2.Font).Width;
             int scaledDimension = Math.Max(Theme.S(230), Theme.S(54) + labelWidth);
             if (frameGenerationEnabled)
                 scaledDimension = Math.Max(scaledDimension, Theme.S(54) + TextRenderer.MeasureText(

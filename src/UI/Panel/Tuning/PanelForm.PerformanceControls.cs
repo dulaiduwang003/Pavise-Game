@@ -38,6 +38,7 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameScheduling:
             case "GmBoost":
             case "GmThreadBoostStrategyV1":
+            case BoostScope.Key:
             case "GmPauseUpdate":
             case "GmPauseDl":
             case PolicyCatalog.KeyStandbyCleaner:
@@ -137,7 +138,8 @@ namespace PaviseApp
             string[] textEntries = new string[choices.Length];
             for (int i = 0; i < choices.Length; i++)
             {
-                textEntries[i] = ((choices[i] == "off") ? AutoText("关闭", "Off") : ((choices[i] == "on") ? AutoText("开启", "On") : choices[i]));
+                textEntries[i] = key == BoostScope.Key ? BoostScope.ChoiceLabel(choices[i])
+                    : ((choices[i] == "off") ? AutoText("关闭", "Off") : ((choices[i] == "on") ? AutoText("开启", "On") : choices[i]));
             }
             TierPicker picker = new TierPicker
             {
@@ -263,6 +265,8 @@ namespace PaviseApp
                 return AutoText("请求游戏磁盘 I/O 高优先级，需权限及读回确认。失败不影响其他优先级。", "Requests High game disk I/O priority after privilege and readback checks. Failure leaves other priorities unchanged.");
             case "GmBoostGpuV1":
                 return AutoText("提高游戏 GPU 调度优先级，需驱动支持及读回确认。退局恢复原值。", "Raises game GPU scheduling priority with driver support and readback checks. Restores on exit.");
+            case BoostScope.Key:
+                return Lang.T("boostscope.global.detail");
             case "GmThreadBoostStrategyV1":
                 return AutoText("手动开启后优先照顾渲染关键线程，无法识别时改选最忙线程，退局恢复。可叠加逐游戏绑核，组合效果待实测。", "When manually enabled, prioritizes render-critical threads or the busiest thread if unrecognized. Restores on game exit. Can combine with per-game affinity; combined effects are untested.");
             case "PowerPlanOn":
@@ -327,6 +331,9 @@ namespace PaviseApp
                 break;
             case "GmThreadBoostStrategyV1":
                 card.Summary = AutoText("按游戏自动提优渲染或最忙线程", "Boosts the render or busiest thread per game");
+                break;
+            case BoostScope.Key:
+                card.Summary = AutoText("按 CPU 余量只提关键线程或提整个游戏", "Boost key threads or the whole game based on CPU headroom");
                 break;
             case LaptopPerfMode.PreferenceKey:
                 card.Summary = AutoText("插电对局切换厂商性能档，退局恢复原档", "Use the vendor performance profile on AC; restore after matches");

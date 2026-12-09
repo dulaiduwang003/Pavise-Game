@@ -9,6 +9,8 @@ namespace PaviseApp
     // 固定 60 帧的界面动画节拍 窗口计时器只能按系统时钟 15.6 毫秒一跳 给不出 60 帧
     // 后台线程用高精度可等待计时器按绝对时刻排帧 再投递到界面线程 上一帧没画完就不再叠加
     // 只影响本进程的等待精度 不调系统计时器精度 系统不支持高精度计时器时退回窗口计时器 约 64 帧
+    // 投递的消息比重绘和窗口计时器优先 一帧画得比间隔还久时会一直插队 页面切换渐隐等靠计时器的动画就停住
+    // 所以一帧处理完后要等界面线程空闲一次 重绘和计时器都处理过了 才排下一帧
     internal sealed class FramePacer : IDisposable
     {
         internal const int FramesPerSecond = 60;
@@ -31,6 +33,8 @@ namespace PaviseApp
         private Thread worker;
         private volatile bool running, disposed;
         private int pending;
+        private bool awaitingIdle, idleHooked;
+        private long postedAt;
 
         internal event EventHandler Tick;
 
@@ -54,6 +58,10 @@ namespace PaviseApp
         {
             if (disposed || running) return;
             running = true;
+            // 句柄重建时投递的消息会丢失 重新开始时清掉挂起状态
+            awaitingIdle = false;
+            Interlocked.Exchange(ref pending, 0);
+            if (!idleHooked) { Application.Idle += OnIdle; idleHooked = true; }
             if (fallback != null) { fallback.Start(); return; }
             if (worker == null)
             {
@@ -93,7 +101,14 @@ namespace PaviseApp
 
         private void Post()
         {
-            if (!running || disposed || Interlocked.CompareExchange(ref pending, 1, 0) != 0) return;
+            if (!running || disposed) return;
+            long now = Stopwatch.GetTimestamp();
+            if (Interlocked.CompareExchange(ref pending, 1, 0) != 0)
+            {
+                // 空闲通知迟迟不来时 例如界面线程的消息循环被重建 最多每 250 毫秒放行一帧 动画不会永久停住
+                if (now - Interlocked.Read(ref postedAt) < Stopwatch.Frequency / 4) return;
+            }
+            Interlocked.Exchange(ref postedAt, now);
             try
             {
                 if (owner.IsHandleCreated && !owner.IsDisposed) owner.BeginInvoke(raise);
@@ -104,10 +119,18 @@ namespace PaviseApp
 
         private void Raise()
         {
-            Interlocked.Exchange(ref pending, 0);
-            if (!running || disposed) return;
+            if (!running || disposed) { Interlocked.Exchange(ref pending, 0); return; }
+            awaitingIdle = true;
             EventHandler handler = Tick;
             if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        // 消息队列清空 重绘和计时器都已处理 才允许下一帧投递
+        private void OnIdle(object sender, EventArgs e)
+        {
+            if (!awaitingIdle) return;
+            awaitingIdle = false;
+            Interlocked.Exchange(ref pending, 0);
         }
 
         public void Dispose()
@@ -115,6 +138,7 @@ namespace PaviseApp
             if (disposed) return;
             disposed = true;
             running = false;
+            if (idleHooked) { Application.Idle -= OnIdle; idleHooked = false; }
             if (fallback != null) fallback.Dispose();
             wake.Set();
             Thread thread = worker;

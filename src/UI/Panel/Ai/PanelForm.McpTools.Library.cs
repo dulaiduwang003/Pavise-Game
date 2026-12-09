@@ -45,11 +45,12 @@ namespace PaviseApp
                 {
                 new McpGameSetting(PolicyCatalog.KeyBoost, "performance priority (CPU/IO/GPU priority for the game), default on",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).BoostGame)),
-                new McpGameSetting(PolicyCatalog.KeyGameCpuPriorityClass, "CPU priority class used by performance priority, default high",
-                    new[] { "high", "realtime" }, new[] { "high", "realtime" },
-                    p => PolicyResolver.For(p).GameCpuPriorityClass == Native.REALTIME_PRIORITY_CLASS ? "realtime" : "high"),
-                new McpGameSetting(ThreadBoostSelection.Key, "game thread boost (frame-submitting thread to TIME_CRITICAL), default on",
+                new McpGameSetting(ThreadBoostSelection.Key, "game thread boost (frame-submitting and main logic threads; levels follow the boost scope), default on",
                     McpOnOff, new[] { ThreadBoostSelection.On, ThreadBoostSelection.Off }, p => McpOn(PolicyResolver.For(p).ThreadBoostOn)),
+                new McpGameSetting(BoostScope.Key, "boost scope: auto (recommended; picks by whether the game is CPU-bound on this PC, next session), "
+                    + "threads (only key threads: present HIGHEST, main ABOVE_NORMAL; process class untouched; other programs stay responsive when the CPU is maxed), "
+                    + "process (whole game High, key threads TIME_CRITICAL; for PCs with CPU headroom); default follows the global policy (auto)",
+                    BoostScope.Choices, BoostScope.Choices, p => BoostScope.Choice(p)),
                 new McpGameSetting(AntiCheatSuppressionPolicy.Key, "ACE anti-cheat suppression during this game's matches, default off",
                     McpOnOff, new[] { AntiCheatSuppressionPolicy.On, AntiCheatSuppressionPolicy.Off }, p => McpOn(AntiCheatSuppressionPolicy.Enabled(p))),
                 new McpGameSetting(PolicyCatalog.KeySuppressFamily, "League of Legends family process suppression; only for League of Legends.exe after its renderer was observed, default off",
@@ -185,6 +186,17 @@ namespace PaviseApp
                     .Str("value", "New value, see the key list."), false,
                 args => McpSetGameSetting(args.Str("game_id"), args.Str("key"), args.Str("value").Trim().ToLowerInvariant()));
 
+            yield return new McpTool("reset_game_boost_scope",
+                "Clear a game's stored boost scope verdicts. With boost scope auto the next sessions measure again; "
+                + "until two verdicts agree the game uses key threads.",
+                new McpSchema().Str("game_id", "Game id from list_games."), false,
+                args => OnUi(() =>
+                {
+                    GameProfile profile = McpRequireGame(args.Str("game_id"));
+                    if (!gameMode.ResetBoostScopeJudgment(profile.Id)) throw new McpToolException(McpLibrarySaveFailure());
+                    return McpMap("game_id", profile.Id, "boostScope", McpBoostScope(FindLibraryProfile(profile.Id)));
+                }));
+
             yield return new McpTool("set_game_core_range",
                 "Save a game's CPU range (logical CPU indexes from get_cpu_layout) and whether background processes avoid those cores (isolation). "
                 + "Selecting every CPU without isolation means unrestricted. The range switch keeps its state unless enabled is given. Applies from the next game session.",
@@ -302,7 +314,7 @@ namespace PaviseApp
             foreach (McpGameSetting setting in McpGameSettings)
             {
                 settings.Add(McpMap("key", setting.Key, "value", setting.Current(profile), "choices", setting.Choices,
-                    "default", !profile.Overrides.ContainsKey(setting.Key)));
+                    "default", setting.Key == BoostScope.Key ? !BoostScope.HasGameChoice(profile.Id) : !profile.Overrides.ContainsKey(setting.Key)));
             }
             PolicySnapshot policy = PolicyResolver.For(profile);
             ManualCorePlan plan = policy.ManualCores;
@@ -328,9 +340,49 @@ namespace PaviseApp
                     "cpus", mode == "manual" ? McpCpus(stored.ManualMask) : new List<int>(),
                     "wholeCoreAvoidance", stored != null && stored.ClearCore,
                     "globalSwitchOn", PolicyResolver.RawGlobalValue(PolicyCatalog.KeyGameScheduling) == "1",
-                    "allowedCpus", McpCpus(allowed.Mask), "unavailableReason", allowed.Error == null ? null : McpLibraryText(allowed.Error)));
+                    "allowedCpus", McpCpus(allowed.Mask), "unavailableReason", allowed.Error == null ? null : McpLibraryText(allowed.Error)),
+                "boostScope", McpBoostScope(profile));
             if (running != null) game["running"] = RunningIn(running, profile.ExecutablePath);
             return game;
+        }
+
+        // 提优范围的判定 当前供电的最近判定 本局或下一局用哪种范围 判定记录按插电和电池分开
+        private Dictionary<string, object> McpBoostScope(GameProfile profile)
+        {
+            if (profile == null) return null;
+            PolicySnapshot policy = PolicyResolver.For(profile);
+            string choice = BoostScope.Choice(profile);
+            bool ac = Native.OnAcPower();
+            string fingerprint = BoostScope.Fingerprint();
+            ulong cores = BoostScope.CoreSet(policy);
+            BoostScopeJudgment stored = BoostScopeJudgment.Of(profile);
+            BoostScopeDecision next = BoostScope.Resolve(choice, stored, fingerprint, cores, ac);
+            BoostScopeDecision running = gameMode.RunningBoostScope(profile.Id);
+            bool matches = stored != null && stored.Matches(fingerprint, cores);
+            Func<string, List<object>> verdicts = text =>
+            {
+                var list = new List<object>();
+                if (!string.IsNullOrEmpty(text))
+                    foreach (string part in text.Split('.'))
+                        list.Add(McpMap("verdict", part[0] == 'B' ? "cpu_bound" : "headroom", "highLoadPercent", int.Parse(part.Substring(1), CultureInfo.InvariantCulture)));
+                return list;
+            };
+            string status;
+            int language = Lang.Cur;
+            try { Lang.Cur = Lang.English; status = gameMode.BoostScopeStatus(profile); }
+            finally { Lang.Cur = language; }
+            return McpMap(
+                "choice", choice,
+                "powerSource", ac ? "ac" : "battery",
+                "thisSession", running == null ? null : (running.Scope == BoostScopeKind.Process ? BoostScope.Process : BoostScope.Threads),
+                "nextSession", next.Scope == BoostScopeKind.Process ? BoostScope.Process : BoostScope.Threads,
+                "reason", next.Source == BoostScopeSource.Locked ? "locked" : next.Source == BoostScopeSource.Majority ? (next.CpuBound ? "cpu_bound" : "headroom")
+                    : next.Source == BoostScopeSource.Reset ? "hardware_or_binding_changed" : "no_verdict",
+                "measuringThisSession", gameMode.BoostScopeSampling(profile.Id),
+                "verdictsAc", matches ? verdicts(stored.Ac) : new List<object>(),
+                "verdictsBattery", matches ? verdicts(stored.Dc) : new List<object>(),
+                "hardwareOrBindingChanged", stored != null && !matches,
+                "status", status);
         }
 
         private static Dictionary<string, object> McpCpuLayout()

@@ -4,15 +4,8 @@ namespace PaviseApp
 {
     internal partial class GameMode
     {
-        private struct GamePriorityWrite
+        private int WriteOwnedGamePriority(IntPtr handle, int pid, BoostPass pass, Func<int> write)
         {
-            public uint PreviousClass;
-            public bool RealtimeReadBackAsHigh;
-        }
-
-        private int WriteOwnedGamePriority(IntPtr handle, int pid, BoostPass pass, Func<int> write, out GamePriorityWrite accepted)
-        {
-            accepted = new GamePriorityWrite();
             const int WriteFault = 29;
             const int Canceled = 995;
             const int Retry = 1237;
@@ -26,13 +19,7 @@ namespace PaviseApp
             try
             {
                 // 写入前保存意图 读回核验后保存所有权 当前值已匹配时两者都不创建
-                bool releasedRealtime;
-                bool prepared = CrashGuard.PrepareBoostPriorityWrite(pid, pass.RendererCreation, previous, applied, out releasedRealtime);
-                if (releasedRealtime)
-                {
-                    accepted.RealtimeReadBackAsHigh = true;
-                    return prepared ? Retry : WriteFault;
-                }
+                bool prepared = CrashGuard.PrepareBoostPriorityWrite(pid, pass.RendererCreation, previous, applied);
                 if (!prepared)
                     return FinishUnwrittenGamePriority(pid, pass, previous, applied, WriteFault);
                 if (pass.WriteDenied || stopping || panicReq || pass.IdentityGeneration != boostIdentityGeneration
@@ -49,12 +36,10 @@ namespace PaviseApp
 
                 if (status != 0)
                     return CrashGuard.ReleaseBoostPriorityWithoutRestore(pid, pass.RendererCreation, previous, applied) ? status : WriteFault;
-                accepted.PreviousClass = previous;
                 long? actual = ReadBoostAction("GamePriority", handle);
                 if (actual.HasValue && actual.Value == applied)
                     return CrashGuard.CompleteBoostPriorityWrite(pid, pass.RendererCreation, previous, applied) ? 0 : WriteFault;
-                accepted.RealtimeReadBackAsHigh = applied == Native.REALTIME_PRIORITY_CLASS && actual == Native.HIGH_PRIORITY_CLASS;
-                if (actual == previous || accepted.RealtimeReadBackAsHigh)
+                if (actual == previous)
                 {
                     if (!CrashGuard.ReleaseBoostPriorityWithoutRestore(pid, pass.RendererCreation, previous, applied)) return WriteFault;
                 }

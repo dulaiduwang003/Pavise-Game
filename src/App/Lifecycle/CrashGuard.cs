@@ -331,9 +331,8 @@ namespace PaviseApp
             }
         }
 
-        internal static bool PrepareBoostPriorityWrite(int pid, long creation, uint previous, uint applied, out bool releasedRealtime)
+        internal static bool PrepareBoostPriorityWrite(int pid, long creation, uint previous, uint applied)
         {
-            releasedRealtime = false;
             if (!ValidPriority(previous) || !ValidPriority(applied) || previous == applied) return false;
             lock (sync)
             {
@@ -345,13 +344,6 @@ namespace PaviseApp
                 if (entry == null) return false;
                 if (PrioritySettledInMemory(entry) && !SettleBoostPriority(entry)) return false;
                 if (entry.PriorityPhase == BoostPriorityPhase.Intent) return false;
-                if (entry.PriorityPhase == BoostPriorityPhase.Owned && entry.LastAppliedPriority == Native.REALTIME_PRIORITY_CLASS
-                    && applied == Native.REALTIME_PRIORITY_CLASS && previous == Native.HIGH_PRIORITY_CLASS)
-                {
-                    // 上一轮已核验实时，这一轮才看到高。交还已有记录，不再重写进程。
-                    releasedRealtime = true;
-                    return SettleBoostPriority(entry);
-                }
                 // 尚未恢复的租约若仍匹配本方最近写入 不能替换 观测到不同值时 才将其作为新写入的直接前值
 
                 if (entry.PriorityPhase != BoostPriorityPhase.None && previous == entry.LastAppliedPriority) return false;
@@ -380,7 +372,7 @@ namespace PaviseApp
             }
         }
 
-        internal static bool ReleaseBoostPriorityWithoutRestore(int pid, long creation, uint previous, uint applied, bool includeOwned = false)
+        internal static bool ReleaseBoostPriorityWithoutRestore(int pid, long creation, uint previous, uint applied)
         {
             lock (sync)
             {
@@ -398,7 +390,7 @@ namespace PaviseApp
                     return true;
                 }
                 if (!PriorityWriteMatches(entry, previous, applied)) return false;
-                if (entry.PriorityPhase != BoostPriorityPhase.Intent && !(includeOwned && entry.PriorityPhase == BoostPriorityPhase.Owned)) return false;
+                if (entry.PriorityPhase != BoostPriorityPhase.Intent) return false;
                 return SettleBoostPriority(entry);
             }
         }

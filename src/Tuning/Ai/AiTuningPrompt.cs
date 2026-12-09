@@ -12,6 +12,7 @@ namespace PaviseApp
             var stringBuilder = new StringBuilder();
             stringBuilder.AppendLine("按本机配置/需求逐项建议Pavise开/关/保留/按需并给短理由；模式/电源指定选项。");
             stringBuilder.AppendLine("据目录列条件/代价；缺信息保留并列待补项。不猜实测、不审实现、不写泛泛保证/免责/自行测试建议。");
+            stringBuilder.AppendLine("必给运行模式、电源计划（推荐由软件调度）、后台治理的建议；有英雄联盟时按目录建议借壳启动、对局真无头、压制家族进程与插件清理。");
             // 正文是交给 AI 读的材料 中英文界面均使用中文正文 英文界面请 AI 以英文回答
             if (Lang.Effective != Lang.Chinese) stringBuilder.AppendLine(Lang.Text("", "Answer in English."));
             stringBuilder.AppendLine();
@@ -31,6 +32,7 @@ namespace PaviseApp
             var text = new StringBuilder();
             text.AppendLine("Para cada recurso do Pavise, recomende ativar, desativar, manter ou usar conforme a necessidade, com uma breve justificativa baseada neste computador e nos objetivos informados. Indique opções para modo e energia. Responda em português do Brasil.");
             text.AppendLine("Informe as condições e os custos descritos no catálogo. Se faltarem dados, mantenha a configuração e diga quais informações faltam. Não invente medições, não revise a implementação e não inclua garantias, avisos ou sugestões genéricas para testar por conta própria.");
+            text.AppendLine("Sempre recomende o modo de execução, o plano de energia (o agendado pelo software é o recomendado) e o controle de segundo plano; se houver League of Legends, recomende conforme o catálogo a inicialização emprestada, o modo sem interface na partida, a supressão dos processos da família e a limpeza de complementos.");
             text.AppendLine();
             text.AppendLine("Pavise " + App.Version + " · instantâneo em " + DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm 'UTC'"));
             if (!string.IsNullOrWhiteSpace(goals)) text.AppendLine("Objetivos informados: " + goals.Trim());

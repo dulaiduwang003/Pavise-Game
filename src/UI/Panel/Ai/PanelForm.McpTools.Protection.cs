@@ -352,7 +352,23 @@ namespace PaviseApp
                 "canCleanNow", s.Enabled && !s.Discovering && LolCardPanel.CanCleanNow(s),
                 "canRestoreLobby", s.Enabled && !s.Discovering && LolCardPanel.CanRestoreNow(s),
                 "lastAction", s.LastAction,
-                "lastError", string.IsNullOrEmpty(s.LastError) ? null : s.LastError);
+                "lastError", string.IsNullOrEmpty(s.LastError) ? null : s.LastError,
+                "addonCleanup", McpLolAddons(s.LolRoot));
+        }
+
+        // 只读检查能清理的附加层 删除不开放给 MCP 由用户在英雄联盟卡片里确认后执行
+        private static Dictionary<string, object> McpLolAddons(string root)
+        {
+            if (string.IsNullOrEmpty(root)) return McpMap("checked", false);
+            LolAddonCleaner.Inspection inspection;
+            try { inspection = LolAddonCleaner.InspectAvailability(root); }
+            catch (Exception error) { return McpMap("checked", false, "error", error.GetType().Name); }
+            return McpMap(
+                "checked", string.IsNullOrEmpty(inspection.Error),
+                "addonsFound", inspection.Candidates.Count,
+                "canDelete", inspection.CanDelete,
+                "error", string.IsNullOrEmpty(inspection.Error) ? null : inspection.Error,
+                "howTo", "Deleting files is not available over MCP. Ask the user to open the League of Legends card in Pavise and run the add-on cleanup after fully exiting League of Legends and WeGame.");
         }
 
         private Dictionary<string, object> McpSetLolOption(string option, bool enabled)

@@ -14,7 +14,7 @@ namespace PaviseApp
         internal const string Argument = "--bench";
         // 模拟后台负载的子进程 普通优先级 每条线程忙一阵歇一阵 用来模拟开着浏览器 直播软件时的 CPU 争抢
         internal const string LoadArgument = "--bench-load";
-        internal const int MaxLoadSeconds = 300, MaxLoadThreads = 256, LoadPeriodMs = 8;
+        internal const int MaxLoadSeconds = 900, MaxLoadThreads = 256, LoadPeriodMs = 8;
         internal const string TokenVariable = "PAVISE_BENCH_TOKEN";
         internal const int MaxSeconds = 600, MaxWarmupMs = 60000, LatencyCapacity = 4096;
 
@@ -192,6 +192,7 @@ namespace PaviseApp
             case NativeBench.StatusLostForeground: return "lost-foreground";
             case NativeBench.StatusMemory: return "out-of-memory";
             case NativeBench.StatusClosed: return "closed";
+            case NativeBench.StatusUserInput: return "user-input";
             default: return "unknown";
             }
         }

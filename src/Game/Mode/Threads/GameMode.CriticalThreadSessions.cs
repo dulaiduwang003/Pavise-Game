@@ -18,6 +18,9 @@ namespace PaviseApp
                 // 返回前台后允许重新核验角色
                 if (Interlocked.Exchange(ref criticalForegroundAuditPending, 0) != 0) unifiedNextRoleCheck = 0;
                 StepUnifiedThreadRuntimeLocked(source, missing);
+                // 固定线程提优出错只记日志 不让异常撤回整套线程调度
+                try { SyncRenderPinPriorityLocked(); }
+                catch (Exception error) { Logger.RepeatedInfo("render-pin-priority-error", Logger.Format("渲染亲和性固定线程 提优核对未完成 {0}: {1}", "Render affinity pinned thread check did not complete {0}: {1}", error.GetType().Name, error.Message)); }
             }
             finally
             {

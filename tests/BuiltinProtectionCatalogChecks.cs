@@ -157,6 +157,29 @@ namespace PaviseApp
                 || VoiceChatCatalog.IsVoiceChatProcess(name, path);
         }
 
+        // 国内外常见输入法的进程都认作输入链 名字里带 ime 的普通程序不能误认
+        private static void CheckInputMethods()
+        {
+            string[] imes = new string[] {
+                "SogouCloud.exe", "QQPYUserCenter.exe", "QQWubi.exe", "WeType.exe", "iFlyIME.exe", "BaiduPinyinService.exe", "BaiduIME.exe",
+                "BingPinyin.exe", "2345PinyinSvc.exe", "GooglePinyin.exe", "unispim6.exe", "FreeIME.exe", "WeaselServer.exe",
+                "GoogleIMEJaConverter.exe", "GoogleIMEJaRenderer.exe", "mozc_server.exe", "ATOK32TIP.exe", "keyman.exe", "UniKeyNT.exe", "OpenKey64.exe", "EVKey64.exe" };
+            foreach (string name in imes)
+                Check(PeripheralCatalog.IsInputAudioLike(name), "输入法未进入输入链：" + name);
+            foreach (string name in new[] { "RuntimeBroker.exe", "Anime4K.exe", "TimeTracker.exe", "sogouexplorer.exe" })
+                Check(!PeripheralCatalog.IsInputAudioLike(name), "不是输入法却被认作输入链：" + name);
+        }
+
+        // 笔记本控制中心管 Fn 热键和键盘灯 不能被当成普通后台压到空闲优先级
+        private static void CheckLaptopControlCenters()
+        {
+            foreach (string name in new[] { "GCUService", "GCUBridge", "OSDTpDetect", "LenovoVantageService", "ImController", "AsusOptimization", "AsusOSD",
+                "OmenCommandCenter", "AWCC", "PredatorSense", "MSICenter" })
+                Check(HardwareControlCatalog.IsHardwareControlProcess(name) && BuiltinProtectionCatalog.IsRuntimeProtected(name, null), "笔记本控制中心未受保护：" + name);
+            foreach (string name in new[] { "GCU", "OSD", "Widgets", "WidgetService", "TranslucentTB", "wallpaper32", "SystrayComponent" })
+                Check(!HardwareControlCatalog.IsHardwareControlProcess(name), "不是控制中心却被认作硬件控制：" + name);
+        }
+
         private static void CheckRuntime()
         {
             string[] ids = new string[] { "anticheat", "voice", "streaming", "peripheral", "hardware", "security", "accelerator" };
@@ -386,6 +409,8 @@ namespace PaviseApp
                     CheckFocus();
                     CheckPlatformClients();
                     CheckRuntime();
+                    CheckInputMethods();
+                    CheckLaptopControlCenters();
                     CheckRoster();
                     CheckLangKeys();
                     CheckProtecting();

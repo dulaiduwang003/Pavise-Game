@@ -488,6 +488,7 @@ namespace PaviseApp
             doActive = EnvStep("do", want, doActive, DoTweak.Activate, DoTweak.Restore);
             wuActive = EnvStep("wu", want2, wuActive, UpdatePause.Activate, UpdatePause.Restore);
             maintActive = EnvStep("maint", want3, maintActive, MaintenancePause.Activate, MaintenancePause.Restore);
+            if (slowActionsDue && active) MarkSlowEnvDone();
             RestoreRetiredOptionalServices();
             pqosActive = EnvStep("pqos", true, pqosActive, PresenceQos.Activate, PresenceQos.Restore);
             StepDisplayAwake(awake);
@@ -600,6 +601,10 @@ namespace PaviseApp
                 return true;
             }
             if (FrameCoordination.HasResidue)
+            {
+                return true;
+            }
+            if (RenderPinPriority.HasResidue)
             {
                 return true;
             }

@@ -115,6 +115,8 @@ namespace PaviseApp
                     criticalSource = source;
                 }
                 phase = UnifiedPhase(source);
+                renderPinPhase = phase;
+                renderPinPhaseSource = source;
                 // 撤权后的承载只做收尾 不参与维护或重新获得首次接管额度
                 if (criticalOriginalTarget != null && criticalOriginalTarget.Revoked
                     || criticalSession == null && (criticalThreadResidue || criticalPriorityReservation != null))

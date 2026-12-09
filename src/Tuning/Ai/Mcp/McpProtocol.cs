@@ -3,6 +3,23 @@ using System.Collections.Generic;
 
 namespace PaviseApp
 {
+    // 一条 MCP prompt 文字在每次读取时生成 跟随当前界面语言
+    internal sealed class McpPrompt
+    {
+        internal readonly string Name;
+        private readonly Func<string> title, description, text;
+
+        internal McpPrompt(string name, Func<string> title, Func<string> description, Func<string> text)
+        {
+            if (string.IsNullOrEmpty(name)) throw new ArgumentException("MCP prompt name is required");
+            Name = name; this.title = title; this.description = description; this.text = text;
+        }
+
+        internal string Title { get { return title(); } }
+        internal string Description { get { return description(); } }
+        internal string Text { get { return text(); } }
+    }
+
     // MCP 的 JSON-RPC 处理 与传输方式无关 输入一条请求文本 输出响应文本 通知没有响应时返回 null
     internal sealed class McpProtocol
     {
@@ -13,13 +30,14 @@ namespace PaviseApp
 
         private readonly Dictionary<string, McpTool> tools = new Dictionary<string, McpTool>(StringComparer.Ordinal);
         private readonly List<McpTool> order = new List<McpTool>();
+        private readonly List<McpPrompt> prompts = new List<McpPrompt>();
         private readonly string serverVersion;
         private readonly string instructions;
 
         // 每次调用工具后通知外部 用于写日志和显示最近调用
         internal Action<McpTool, bool> Called;
 
-        internal McpProtocol(string serverVersion, string instructions, IEnumerable<McpTool> toolList)
+        internal McpProtocol(string serverVersion, string instructions, IEnumerable<McpTool> toolList, IEnumerable<McpPrompt> promptList = null)
         {
             this.serverVersion = serverVersion ?? "";
             this.instructions = instructions ?? "";
@@ -28,6 +46,12 @@ namespace PaviseApp
                 if (tools.ContainsKey(tool.Name)) throw new ArgumentException("Duplicate MCP tool " + tool.Name);
                 tools.Add(tool.Name, tool);
                 order.Add(tool);
+            }
+            if (promptList == null) return;
+            foreach (McpPrompt prompt in promptList)
+            {
+                if (prompts.Exists(item => item.Name == prompt.Name)) throw new ArgumentException("Duplicate MCP prompt " + prompt.Name);
+                prompts.Add(prompt);
             }
         }
 
@@ -72,6 +96,8 @@ namespace PaviseApp
                 case "ping": return Result(id, new Dictionary<string, object>(StringComparer.Ordinal));
                 case "tools/list": return Result(id, ListTools());
                 case "tools/call": return CallTool(id, parameters);
+                case "prompts/list": return Result(id, ListPrompts());
+                case "prompts/get": return GetPrompt(id, parameters);
                 default: return Error(id, MethodNotFound, "Method not found: " + method);
                 }
             }
@@ -85,11 +111,13 @@ namespace PaviseApp
         {
             var requested = Get(parameters, "protocolVersion") as string;
             string version = Array.IndexOf(SupportedVersions, requested) >= 0 ? requested : LatestVersion;
+            var capabilities = new Dictionary<string, object>(StringComparer.Ordinal)
+                { { "tools", new Dictionary<string, object>(StringComparer.Ordinal) { { "listChanged", false } } } };
+            if (prompts.Count > 0) capabilities["prompts"] = new Dictionary<string, object>(StringComparer.Ordinal) { { "listChanged", false } };
             return new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 { "protocolVersion", version },
-                { "capabilities", new Dictionary<string, object>(StringComparer.Ordinal)
-                    { { "tools", new Dictionary<string, object>(StringComparer.Ordinal) { { "listChanged", false } } } } },
+                { "capabilities", capabilities },
                 { "serverInfo", new Dictionary<string, object>(StringComparer.Ordinal)
                     { { "name", "pavise" }, { "title", "Pavise" }, { "version", serverVersion } } },
                 { "instructions", instructions }
@@ -101,6 +129,32 @@ namespace PaviseApp
             var list = new List<object>(order.Count);
             foreach (McpTool tool in order) list.Add(tool.Describe());
             return new Dictionary<string, object>(StringComparer.Ordinal) { { "tools", list } };
+        }
+
+        // 常用任务 支持 prompts 的客户端可以直接选用 文字跟随 Pavise 当前的界面语言
+        private Dictionary<string, object> ListPrompts()
+        {
+            var list = new List<object>(prompts.Count);
+            foreach (McpPrompt prompt in prompts)
+                list.Add(new Dictionary<string, object>(StringComparer.Ordinal)
+                    { { "name", prompt.Name }, { "title", prompt.Title }, { "description", prompt.Description } });
+            return new Dictionary<string, object>(StringComparer.Ordinal) { { "prompts", list } };
+        }
+
+        private object GetPrompt(object id, Dictionary<string, object> parameters)
+        {
+            var name = Get(parameters, "name") as string;
+            McpPrompt prompt = name == null ? null : prompts.Find(item => item.Name == name);
+            if (prompt == null) return Error(id, InvalidParams, "Unknown prompt: " + (name ?? ""));
+            return Result(id, new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "description", prompt.Description },
+                { "messages", new object[] { new Dictionary<string, object>(StringComparer.Ordinal)
+                    {
+                        { "role", "user" },
+                        { "content", new Dictionary<string, object>(StringComparer.Ordinal) { { "type", "text" }, { "text", prompt.Text } } }
+                    } } }
+            });
         }
 
         private object CallTool(object id, Dictionary<string, object> parameters)

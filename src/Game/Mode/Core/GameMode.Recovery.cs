@@ -596,7 +596,9 @@ namespace PaviseApp
                     return false;
                 }
             }
-            if (isInEnvRestorePending || (!planActive && PowerResidueNeedsRestore(PowerPlan.HasPlanResidue, PowerPlan.LaboratoryResidue, Laboratory.SessionUnrestored)))
+            // 上次中断留下的执行意图只有恢复确认后才结清 没有残留也要确认一次 否则电源计划会被永久封锁
+            if (isInEnvRestorePending || (!planActive && (PowerResidueNeedsRestore(PowerPlan.HasPlanResidue, PowerPlan.LaboratoryResidue, Laboratory.SessionUnrestored)
+                || ActionFailureStore.HasRecoveredIntent("PowerPlanOn", "system"))))
             {
                 lock (powerApplyGate)
                 {

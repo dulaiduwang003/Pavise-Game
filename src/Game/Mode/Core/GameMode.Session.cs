@@ -143,6 +143,7 @@ namespace PaviseApp
             long ticks = DateTime.UtcNow.Ticks;
             bool returning = sessionForeground.State == SessionForegroundState.SwitchedOut;
             bool observeSucceeded = sessionForeground.Observe(gameForeground, hasRendererForeground, ticks);
+            sessionGameForeground = gameForeground;
             if (hasRendererForeground && !gameForeground)
             {
                 switchedOutForegroundPid = rendererForegroundPidResult;
@@ -682,6 +683,7 @@ namespace PaviseApp
                 }
                 SyncFrameGeneration();
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
+                StepBoostScopeSample(rendererPid, birth);
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
                 Laboratory.Sync(laboratoryReads);
@@ -700,6 +702,7 @@ namespace PaviseApp
                 ApplyGameProcessActions(processSnapshot);
                 StepCriticalThreadRuntime();
                 ReconcileBackgroundCoreReservation(processSnapshot, gamePids, smartSceneSwitchedOut);
+                MarkPassDone();
             }
             else if (active)
             {
@@ -1061,6 +1064,7 @@ namespace PaviseApp
                 sessionRenderCoreForecast = renderForecast;
             }
             FrameCaptureReservation.OnGameStarted();
+            BeginBoostScopeSession(gameProfile == null ? null : gameProfile.Name);
             SyncAutomationPolicy();
             BeginAutomationEvidence();
             if (!policySnapshot.IsGlobal)

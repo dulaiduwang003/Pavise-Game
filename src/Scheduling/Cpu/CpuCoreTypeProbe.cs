@@ -58,6 +58,9 @@ namespace PaviseApp
                 });
                 worker.IsBackground = true;
                 worker.Name = "Pavise CPU type inspection";
+                // 开机自启时系统很忙 普通优先级的线程绑到忙碌的核心上可能排不上队 两秒内跑不完所有核心就判未确认
+                // 每个核心只执行一次 CPUID 整个探测通常不到一毫秒 短暂提到最高不会影响别的程序
+                worker.Priority = ThreadPriority.Highest;
                 worker.Start();
                 // 返回前等待有界工作线程结束 确保亲和性恢复不会超出其生命周期
                 while (true)

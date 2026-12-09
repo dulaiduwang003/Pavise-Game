@@ -84,9 +84,14 @@ namespace PaviseApp
             {
                 Logger.Log(() => Lang.T("log.gamemode.5") + CpuTopology.DescribeMask(strictBoostMask) + Lang.T("log.gamemodesettings.7") + CpuTopology.DescribeMask(throttleMask));
             }
-            else
+            else if (CpuTopology.CoreTypesConfirmed)
             {
                 Logger.Log(() => Lang.T("log.gamemode.6"));
+            }
+            else
+            {
+                // 没认出核心类型时不能说是单一架构 写明原因 以后有人反馈时能直接看出是哪一步没认出来
+                Logger.Log(() => Logger.Format("处理器 核心类型未确认 按单一架构处理 游戏不限核 证据={0}", "CPU core types unconfirmed; treated as uniform, no core restriction for the game; evidence={0}", CpuTopology.CoreTypeDetail));
             }
             if (CpuTopology.FavoredMask != 0)
             {

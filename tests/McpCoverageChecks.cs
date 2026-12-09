@@ -47,6 +47,40 @@ namespace PaviseApp
             Check(McpClientPrompt.Selected == McpClient.Agent && McpClientPrompt.Select(McpClient.Web) && McpClientPrompt.Selected == McpClient.Web, "client choice is not remembered");
         }
 
+        // 常用任务里点名的工具必须真实存在 三种语言都要翻译 通用提示词里提到的工具同样要存在
+        private static void PromptPresets(HashSet<string> tools)
+        {
+            var arguments = new HashSet<string>(StringComparer.Ordinal) { "background_load" };
+            McpPromptPreset[] presets = McpPromptPreset.All;
+            Check(presets.Length == 2 && presets.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() == presets.Length, "prompt presets are missing or repeat ids");
+            foreach (string id in new[] { "protect_peripherals", "audit_library_whitelist" })
+                Check(McpPromptPreset.Find(id) != null, "prompt preset missing: " + id);
+            var protocol = new McpProtocol(App.Version, "", Enumerable.Empty<McpTool>(), McpPromptPreset.Prompts);
+            foreach (int language in new[] { Lang.Chinese, Lang.English, Lang.Portuguese })
+                using (Lang.Override(language))
+                    foreach (McpPromptPreset preset in presets)
+                    {
+                        Check(System.Text.RegularExpressions.Regex.IsMatch(preset.Id, "^[a-z][a-z0-9_]{2,63}$"), "prompt name is not snake_case: " + preset.Id);
+                        Check(preset.Title.Length > 1 && preset.Summary.Length > 10 && preset.Task.Length > 100, "prompt preset text missing: " + preset.Id);
+                        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(preset.PromptText, @"\b[a-z]+(?:_[a-z0-9]+)+\b"))
+                            Check(tools.Contains(match.Value) || arguments.Contains(match.Value), "prompt preset names an unknown MCP tool: " + preset.Id + " -> " + match.Value);
+                        if (language != Lang.Chinese)
+                            foreach (string shown in new[] { preset.Title, preset.Summary, preset.PromptText })
+                                Check(!shown.Any(c => c >= '一' && c <= '鿿'), "prompt preset is not translated: " + preset.Id + " " + language);
+                        string got = protocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"prompts/get\",\"params\":{\"name\":\"" + preset.Id + "\"}}");
+                        var message = (Dictionary<string, object>)((List<object>)((Dictionary<string, object>)((Dictionary<string, object>)McpJson.Parse(got))["result"])["messages"])[0];
+                        Check((string)message["role"] == "user" && (string)((Dictionary<string, object>)message["content"])["text"] == preset.PromptText, "prompts/get text differs from the preset: " + preset.Id);
+                    }
+            foreach (int language in new[] { Lang.Chinese, Lang.English, Lang.Portuguese })
+                using (Lang.Override(language))
+                {
+                    string copied = McpClientPrompt.Build(McpClient.Agent, "http://127.0.0.1:47863/mcp", "fixture-token-0123456789abcdef0123", "");
+                    Check(copied.Contains("start_bench"), "copied text does not mention the bench: " + language);
+                    foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(copied, @"\b[a-z]+(?:_[a-z0-9]+)+\b"))
+                        Check(tools.Contains(match.Value), "copied text names an unknown MCP tool: " + match.Value);
+                }
+        }
+
         private static int Main()
         {
             try
@@ -83,6 +117,7 @@ namespace PaviseApp
                 string listed = protocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
                 Check(listed.Contains("\"set_game_setting\"") && listed.Contains("\"list_running_processes\""), "tools/list misses core tools");
                 ClientPrompts();
+                PromptPresets(names);
                 Console.WriteLine("PASS MCP coverage features=" + keys.Count + " tools=" + tools.Count + " excluded=" + McpCoverage.Excluded.Count + " checks=" + checks);
                 return 0;
             }

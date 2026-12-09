@@ -571,6 +571,16 @@ namespace PaviseApp
                         name = gameProfile.Name;
                         InvalidateFamilyPolicy();
                     }
+                    // 提优范围的逐游戏选择存在软件设置里 清除独配时一并清掉 下一局起跟随全局
+                    if (gameProfile != null && !gameProfile.Transient && BoostScope.HasGameChoice(profileId))
+                    {
+                        BoostScope.ClearGameChoice(profileId);
+                        if (!BoostScope.HasGameChoice(profileId))
+                        {
+                            clearProfileOverridesResult++;
+                            if (name == null) name = gameProfile.Name;
+                        }
+                    }
                 }
             }
             if (clearProfileOverridesResult > 0)

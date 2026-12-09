@@ -16,6 +16,56 @@ namespace PaviseApp
         // TimeCritical 相对于进程优先级类别计算 High 类进程中的该值仍对应基础优先级 15
         internal const int PresentThreadPriority = (int)ThreadPriorityLevel.TimeCritical;
 
+        // 本局的线程目标档位 由提优范围决定 整个游戏时提交线程和主逻辑线程都是 TimeCritical
+        // 关键线程时提交线程最高 +2 主逻辑线程 +1 每个提优线程开工时取一次 整个租约不变
+        private static int configuredPresent = PresentThreadPriority;
+        private static int configuredWorker = PresentThreadPriority;
+        private static int runPresent, runWorker;
+
+        internal static int PresentTarget { get { lock (sync) return configuredPresent; } }
+
+        internal static int WorkerTarget { get { lock (sync) return configuredWorker; } }
+
+        // 回执和配置只接受这三档
+        internal static bool ValidTarget(int priority)
+        {
+            return priority == 1 || priority == 2 || priority == PresentThreadPriority;
+        }
+
+        // 档位和正在持有的提优不同时让它结束 恢复原值后按新档位重新识别
+        internal static void ConfigureTargets(int present, int workerPriority)
+        {
+            if (!ValidTarget(present) || !ValidTarget(workerPriority)) throw new ArgumentOutOfRangeException("present", "Unsupported thread boost target");
+            // 每轮提优都会调用 档位没变时不拿锁
+            if (Volatile.Read(ref configuredPresent) == present && Volatile.Read(ref configuredWorker) == workerPriority) return;
+            lock (sync)
+            {
+                configuredPresent = present;
+                configuredWorker = workerPriority;
+                if (worker != null && worker.IsAlive && !observing && (runPresent != present || runWorker != workerPriority))
+                {
+                    Interlocked.Increment(ref generation);
+                }
+            }
+        }
+
+        private static void StampTargets(FrameCoordinationSample sample, int present, int workerPriority)
+        {
+            if (sample == null) return;
+            sample.PresentTarget = present;
+            sample.WorkerTarget = workerPriority;
+        }
+
+        private static int SamplePresentTarget(FrameCoordinationSample sample)
+        {
+            return sample != null && ValidTarget(sample.PresentTarget) ? sample.PresentTarget : PresentTarget;
+        }
+
+        private static int SampleWorkerTarget(FrameCoordinationSample sample)
+        {
+            return sample != null && ValidTarget(sample.WorkerTarget) ? sample.WorkerTarget : WorkerTarget;
+        }
+
         internal const int LeaseCheckMs = 5000;
 
         internal const int ObserveGapMs = 30000;
@@ -155,9 +205,12 @@ namespace PaviseApp
                 birth = created;
                 observing = false;
                 int epoch = Interlocked.Increment(ref generation);
+                int present = configuredPresent, workerPriority = configuredWorker;
+                runPresent = present;
+                runWorker = workerPriority;
                 worker = new Thread((ThreadStart)delegate
                 {
-                    Run(target, created, name, epoch, admitted, session, foregroundOwner);
+                    Run(target, created, name, epoch, admitted, session, foregroundOwner, present, workerPriority);
                 });
                 worker.IsBackground = true;
                 worker.Name = "Pavise.FrameCoordination";
@@ -289,19 +342,20 @@ namespace PaviseApp
 
         private static string UnchangedPriorityLine(FrameCoordinationSample sample)
         {
-            bool reached = sample.ObservedPresentPriority >= PresentThreadPriority &&
-                (!sample.ObservedWorkerPriority.HasValue || sample.ObservedWorkerPriority >= 1);
+            int present = SamplePresentTarget(sample), workerPriority = SampleWorkerTarget(sample);
+            bool reached = sample.ObservedPresentPriority >= present &&
+                (!sample.ObservedWorkerPriority.HasValue || sample.ObservedWorkerPriority >= workerPriority);
             string detail = reached ? PerformancePolicy.Text("目标线程优先级已达到设定值", "Target threads already meet their priority targets")
                 : PerformancePolicy.Text("按提优规则保留线程原优先级", "Existing thread priorities retained by the boost policy");
             if (sample.ObservedPresentPriority.HasValue)
-                detail += " presentTid=" + sample.PresentTid + " presentPriority=" + sample.ObservedPresentPriority.Value + " target=" + PresentThreadPriority;
+                detail += " presentTid=" + sample.PresentTid + " presentPriority=" + sample.ObservedPresentPriority.Value + " target=" + present;
             if (sample.ObservedWorkerPriority.HasValue)
-                detail += " workerTid=" + sample.WorkerTid + " workerPriority=" + sample.ObservedWorkerPriority.Value + " target=1";
+                detail += " workerTid=" + sample.WorkerTid + " workerPriority=" + sample.ObservedWorkerPriority.Value + " target=" + workerPriority;
             return detail;
         }
 
         private static void Run(int target, long created, string name, int epoch, Func<bool> admitted,
-            FrameCaptureSession session, Func<int, bool> foregroundOwner)
+            FrameCaptureSession session, Func<int, bool> foregroundOwner, int presentPriority, int workerPriority)
         {
             Func<bool> func = () => Current(epoch, admitted);
             try
@@ -328,6 +382,7 @@ namespace PaviseApp
                     if (session.Stopped) break;
                     state = 1;
                     FrameCoordinationSample frameCoordinationSample = TakeCapture(target, created, func, foregroundOwner);
+                    StampTargets(frameCoordinationSample, presentPriority, workerPriority);
                     if (frameCoordinationSample != null && frameCoordinationSample.Issue == FrameCaptureIssue.ForegroundInterrupted)
                     {
                         if (func()) ObserveForegroundInterruption(session, frameCoordinationSample, name);
@@ -401,8 +456,9 @@ namespace PaviseApp
                         break;
                     }
                     SetPendingCaptureFailure(session, null);
+                    PublishSettled(0, 0);
                     state = 2;
-                    Logger.SuccessFormat("线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7}", "FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents);
+                    Logger.SuccessFormat("线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7} 目标档位={8}/{9}", "FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7} targets={8}/{9}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents, presentPriority, workerPriority);
                     int verifyIn = VerifyLeaseMs, changedTid = 0;
                     // 定期复查开着时由它负责 不再另做开局确认
                     int confirmIn = VerifyLeaseMs > 0 ? 0 : EarlyConfirmDelayMs(created), confirmInconclusive = 0;
@@ -410,8 +466,10 @@ namespace PaviseApp
                     int workerIn = VerifyLeaseMs > 0 || frameCoordinationSample.WorkerTid > 0 || session.WorkerProbeDone ? 0 : Math.Max(0, WorkerProbeDelayMs);
                     long presenterBirth = frameCoordinationSample.Threads[frameCoordinationSample.PresentTid];
                     long changedBirth = 0;
-                    while (Wait(LeaseCheckMs, func))
+                    while (true)
                     {
+                        if (confirmIn <= 0 && workerIn <= 0) PublishSettled(target, created);
+                        if (!Wait(LeaseCheckMs, func)) break;
                         bool healthy;
                         bool priorityReleased;
                         int leaseState;
@@ -574,6 +632,7 @@ namespace PaviseApp
                 {
                     return false;
                 }
+                int presentTarget = SamplePresentTarget(sample), workerTarget = SampleWorkerTarget(sample);
                 long workerBirth = 0;
                 bool hasWorker = sample.WorkerTid > 0 && sample.WorkerTid != sample.PresentTid &&
                     sample.Threads.TryGetValue(sample.WorkerTid, out workerBirth);
@@ -581,6 +640,9 @@ namespace PaviseApp
                 bool workerReserved = hasWorker && ThreadPriorityReservation.Contains(sample.Pid, sample.Birth, sample.WorkerTid, workerBirth);
                 sample.PriorityReserved = presentReserved || workerReserved;
                 if (presentReserved && (!hasWorker || workerBirth <= 0 || workerReserved)) return false;
+                // 渲染亲和性的固定线程提优先归还原值 同一条线程只按线程协同的档位 不叠加
+                if (!RenderPinPriority.ReleaseFor(sample.Pid, sample.Birth, sample.PresentTid, presentBirth)
+                    || (hasWorker && workerBirth > 0 && !RenderPinPriority.ReleaseFor(sample.Pid, sample.Birth, sample.WorkerTid, workerBirth))) return false;
                 if (!RestoreLocked()) return false;
                 List<FrameThreadReceipt> list = new List<FrameThreadReceipt>(2);
                 for (int role = 0; role < 2; role++)
@@ -589,7 +651,7 @@ namespace PaviseApp
                     if (present ? presentReserved : !hasWorker || workerReserved) continue;
                     var receipt = new FrameThreadReceipt {
                         Pid = sample.Pid, ProcessBirth = sample.Birth, Tid = present ? sample.PresentTid : sample.WorkerTid,
-                        ThreadBirth = present ? presentBirth : workerBirth, Applied = present ? PresentThreadPriority : 1
+                        ThreadBirth = present ? presentBirth : workerBirth, Applied = present ? presentTarget : workerTarget
                     };
                     int priority;
                     int readResult = platform.Read(receipt, out priority);
@@ -749,7 +811,7 @@ namespace PaviseApp
             {
                 string[] parts2 = parts[i].Split('|');
                 FrameThreadReceipt frameThreadReceipt = new FrameThreadReceipt();
-                if (parts2.Length != (legacy ? 5 : 6) || !int.TryParse(parts2[0], out frameThreadReceipt.Pid) || !long.TryParse(parts2[1], out frameThreadReceipt.ProcessBirth) || !int.TryParse(parts2[2], out frameThreadReceipt.Tid) || !long.TryParse(parts2[3], out frameThreadReceipt.ThreadBirth) || !int.TryParse(parts2[4], out frameThreadReceipt.Original) || (!legacy && (!int.TryParse(parts2[5], out frameThreadReceipt.Applied) || (frameThreadReceipt.Applied != 1 && frameThreadReceipt.Applied != PresentThreadPriority))) || frameThreadReceipt.Pid <= 0 || frameThreadReceipt.Tid <= 0 || frameThreadReceipt.ProcessBirth <= 0 || frameThreadReceipt.ThreadBirth <= 0 || frameThreadReceipt.Original < -2 || frameThreadReceipt.Original > 0 || !hashSet.Add(frameThreadReceipt.Tid))
+                if (parts2.Length != (legacy ? 5 : 6) || !int.TryParse(parts2[0], out frameThreadReceipt.Pid) || !long.TryParse(parts2[1], out frameThreadReceipt.ProcessBirth) || !int.TryParse(parts2[2], out frameThreadReceipt.Tid) || !long.TryParse(parts2[3], out frameThreadReceipt.ThreadBirth) || !int.TryParse(parts2[4], out frameThreadReceipt.Original) || (!legacy && (!int.TryParse(parts2[5], out frameThreadReceipt.Applied) || (frameThreadReceipt.Applied != 1 && frameThreadReceipt.Applied != 2 && frameThreadReceipt.Applied != PresentThreadPriority))) || frameThreadReceipt.Pid <= 0 || frameThreadReceipt.Tid <= 0 || frameThreadReceipt.ProcessBirth <= 0 || frameThreadReceipt.ThreadBirth <= 0 || frameThreadReceipt.Original < -2 || frameThreadReceipt.Original > 0 || !hashSet.Add(frameThreadReceipt.Tid))
                 {
                     return false;
                 }
@@ -817,6 +879,8 @@ namespace PaviseApp
             upgraded = null;
             lock (captureSessionGate) session.WorkerProbeDone = true;
             FrameCoordinationSample full = TakeWorkerCapture(target, created, alive, foregroundOwner);
+            // 补充的主逻辑线程沿用本次租约的档位
+            StampTargets(full, SamplePresentTarget(current), SampleWorkerTarget(current));
             if (!alive()) return 0;
             if (full == null || !full.Valid || full.WorkerTid <= 0 || full.PresentTid != current.PresentTid
                 || PresenterBirth(full, target, created) != current.Threads[current.PresentTid])
@@ -1085,7 +1149,7 @@ namespace PaviseApp
 
         internal static bool HealFromCrash(bool recoverReservation)
         {
-            return FrameCoordinationTrace.Heal() & (!recoverReservation || FrameCaptureReservation.Recover()) & Restore();
+            return FrameCoordinationTrace.Heal() & (!recoverReservation || FrameCaptureReservation.Recover()) & Restore() & RenderPinPriority.Heal();
         }
 
         internal static void EnsureObserver(int target, long created, string name, Func<bool> admitted)
@@ -1481,6 +1545,43 @@ namespace PaviseApp
                     SaveCaptureSessions();
                 }
             }
+        }
+
+        // 某个进程的线程提优走到哪一步 只读 不新建采集记录 两把锁先后取 不嵌套
+        // Confirming 是已经提优 但开局复查或主逻辑线程追加还没做完 Settled 是这些都做完了
+        internal enum Phase { Pending, Confirming, Settled, NoChange, Exhausted, Blocked, Unavailable }
+
+        // 提优已生效且开局复查 主逻辑线程追加都已做完的进程 每次重新提优时先清掉
+        private static int settledPid;
+        private static long settledBirth;
+
+        private static void PublishSettled(int target, long created)
+        {
+            lock (sync) { settledPid = target; settledBirth = created; }
+        }
+
+        internal static bool SettledFor(int target, long created)
+        {
+            lock (sync) return target > 0 && settledPid == target && settledBirth == created;
+        }
+
+        internal static Phase PhaseFor(int target, long created, string name)
+        {
+            if (target <= 0 || created <= 0 || string.IsNullOrEmpty(name)) return Phase.Pending;
+            if (ActionFailureStore.IsBlocked(ActionKey, name)) return Phase.Blocked;
+            lock (sync)
+            {
+                if (worker != null && worker.IsAlive && !observing && pid == target && birth == created && state == 2)
+                    return SettledFor(target, created) ? Phase.Settled : Phase.Confirming;
+            }
+            lock (captureSessionGate)
+            {
+                if (captureSessionStoreFailed) return Phase.Unavailable;
+                FrameCaptureSession session;
+                if (captureSessions.TryGetValue(target, out session) && session.Birth == created && session.Stopped)
+                    return session.NoChangeNeeded ? Phase.NoChange : session.NeedsForegroundStability ? Phase.Pending : Phase.Exhausted;
+            }
+            return Phase.Pending;
         }
 
         internal static string FinalFailureKey(int target, long created)

@@ -11,12 +11,16 @@ namespace PaviseApp
     internal static class NativeBench
     {
         internal const string FileName = "PaviseBench.dll";
-        internal const int Abi = 1;
+        internal const int Abi = 3;
 
         internal const int FlagHidden = 1, FlagWarp = 2, FlagInjectInput = 4, FlagPostInput = 8, FlagUncapped = 16;
+        // 预热等启动方放行再计时 放行事件名见 BenchRunner.ReleaseEventName
+        internal const int FlagWaitRelease = 32;
+        // 被测程序等放行的上限 和 PaviseBench.cpp 的 ReleaseWaitLimitSeconds 一致 必须比启动方的等待上限长
+        internal const int ReleaseWaitLimitSeconds = 420;
 
         internal const int StatusOk = 0, StatusBadConfig = 1, StatusLoad = 2, StatusWindow = 3, StatusDevice = 4,
-            StatusShader = 5, StatusLostForeground = 6, StatusMemory = 7, StatusClosed = 8;
+            StatusShader = 5, StatusLostForeground = 6, StatusMemory = 7, StatusClosed = 8, StatusUserInput = 9;
 
         // 以下结构和 PaviseBench.cpp 逐字段一致 大小由原生侧 static_assert 和 SizeChecks 锁定
         [StructLayout(LayoutKind.Sequential)]

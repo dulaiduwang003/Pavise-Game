@@ -100,7 +100,6 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameLowLatency:
             case PolicyCatalog.KeyGameFrameGeneration:
             case PolicyCatalog.KeyGameFrameMultiplier:
-            case PolicyCatalog.KeyGameCpuPriorityClass:
             case AntiCheatSuppressionPolicy.Key:
                 return true;
             }
