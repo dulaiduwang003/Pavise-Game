@@ -132,10 +132,28 @@ namespace PaviseApp
             if (BlockedStateForTest == null) throw new InvalidOperationException("Unmocked VBS policy query");
             return BlockedStateForTest(parts);
 #else
-            bool changesVbs = (parts & (VbsParts.VirtualizationSecurity | VbsParts.Hypervisor)) != 0;
-            if (changesVbs && ReadDword("SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard", VbsValue) == 1) return "policy-forced";
-            return (changesVbs && ReadDword(DgKey, "Locked") == 1) || ReadDword(HvciKey, "Locked") == 1 ? "uefi-locked" : null;
+            const string PolicyDgKey = "SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard";
+            return ClassifyBlockedState(
+                parts,
+                ReadDword(PolicyDgKey, VbsValue),
+                ReadDword(PolicyDgKey, "HypervisorEnforcedCodeIntegrity"),
+                ReadDword(PolicyDgKey, "RequirePlatformSecurityFeatures"),
+                ReadDword(DgKey, "Locked"),
+                ReadDword(HvciKey, "Locked"));
 #endif
+        }
+
+        internal static string ClassifyBlockedState(VbsParts parts, int vbsPolicy, int hvciPolicy, int reqSec, int dgLocked, int hvciLocked)
+        {
+            bool changesVbs = (parts & (VbsParts.VirtualizationSecurity | VbsParts.Hypervisor)) != 0;
+            bool changesHvci = (parts & VbsParts.MemoryIntegrity) != 0;
+            if (changesVbs && vbsPolicy == 1) return "policy-forced";
+            if (vbsPolicy != 0)
+            {
+                if (changesVbs && reqSec > 0) return "policy-forced";
+                if ((changesHvci || changesVbs) && (hvciPolicy == 1 || hvciPolicy == 2)) return "policy-forced";
+            }
+            return (changesVbs && dgLocked == 1) || hvciLocked == 1 ? "uefi-locked" : null;
         }
 
         private static int ReadDword(string path, string name)
@@ -353,7 +371,7 @@ namespace PaviseApp
             return false;
         }
 
-        private static string ReadHvLaunch(out bool ok)
+        internal static string ReadHvLaunch(out bool ok)
         {
             int code;
             string runBcdResult = RunBcd("/enum {current}", out code);

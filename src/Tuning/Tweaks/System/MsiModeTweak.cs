@@ -34,6 +34,76 @@ namespace PaviseApp
             }
         }
 
+        internal static int? ParseMsiSupportedValue(object raw)
+        {
+            if (raw == null)
+            {
+                return null;
+            }
+            if (raw is int)
+            {
+                return new int?((int)raw);
+            }
+            if (raw is uint)
+            {
+                uint unsigned = (uint)raw;
+                return unsigned <= (uint)int.MaxValue ? new int?((int)unsigned) : null;
+            }
+            if (raw is long)
+            {
+                long wide = (long)raw;
+                return (wide >= int.MinValue && wide <= int.MaxValue) ? new int?((int)wide) : null;
+            }
+            return null;
+        }
+
+        internal static string CleanDescription(string deviceDesc, string friendlyName, string instanceId)
+        {
+            string raw = !string.IsNullOrEmpty(friendlyName) ? friendlyName : deviceDesc;
+            if (!string.IsNullOrEmpty(raw))
+            {
+                raw = raw.Trim().TrimEnd(';').Trim();
+                int matchIndex = raw.LastIndexOf(';');
+                if (matchIndex >= 0 && matchIndex + 1 < raw.Length)
+                {
+                    raw = raw.Substring(matchIndex + 1).Trim();
+                }
+            }
+            return string.IsNullOrEmpty(raw) ? instanceId : raw;
+        }
+
+        internal static Candidate BuildCandidate(string instanceId, string deviceDesc, string friendlyName, bool hasMsiKey, object msiSupportedRaw)
+        {
+            Candidate candidate = default(Candidate);
+            candidate.InstanceId = instanceId;
+            candidate.Description = CleanDescription(deviceDesc, friendlyName, instanceId);
+            candidate.HasKey = hasMsiKey;
+            candidate.Value = ParseMsiSupportedValue(msiSupportedRaw);
+            return candidate;
+        }
+
+        internal static bool IsDisabledCandidate(Candidate candidate)
+        {
+            return candidate.HasKey && candidate.Value.HasValue && candidate.Value.Value == 0;
+        }
+
+        internal static List<Candidate> DisabledFrom(IEnumerable<Candidate> candidates)
+        {
+            List<Candidate> list = new List<Candidate>();
+            if (candidates == null)
+            {
+                return list;
+            }
+            foreach (Candidate item in candidates)
+            {
+                if (IsDisabledCandidate(item))
+                {
+                    list.Add(item);
+                }
+            }
+            return list;
+        }
+
         public static List<Candidate> Scan()
         {
             List<Candidate> list = new List<Candidate>();
@@ -68,48 +138,66 @@ namespace PaviseApp
                     string[] subKeyNames = registryKey.GetSubKeyNames();
                     foreach (string entryKey in subKeyNames)
                     {
-                        using (RegistryKey registryKey2 = registryKey.OpenSubKey(entryKey))
+                        try
                         {
-                            if (registryKey2 == null)
+                            using (RegistryKey registryKey2 = registryKey.OpenSubKey(entryKey))
                             {
-                                continue;
-                            }
-                            string[] subKeyNames2 = registryKey2.GetSubKeyNames();
-                            foreach (string entryKey2 in subKeyNames2)
-                            {
-                                using (RegistryKey registryKey3 = registryKey2.OpenSubKey(entryKey2))
+                                if (registryKey2 == null)
                                 {
-                                    if (registryKey3 == null)
+                                    continue;
+                                }
+                                string[] subKeyNames2 = registryKey2.GetSubKeyNames();
+                                foreach (string entryKey2 in subKeyNames2)
+                                {
+                                    try
                                     {
-                                        continue;
-                                    }
-                                    string a = registryKey3.GetValue("Class") as string;
-                                    if (!string.Equals(a, "Display", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        continue;
-                                    }
-                                    string instanceIdValue = "PCI\\" + entryKey + "\\" + entryKey2;
-                                    if (hashSet.Contains(instanceIdValue))
-                                    {
-                                        Candidate candidate = default(Candidate);
-                                        candidate.InstanceId = instanceIdValue;
-                                        candidate.Description = (registryKey3.GetValue("DeviceDesc") as string) ?? instanceIdValue;
-                                        Candidate item = candidate;
-                                        int matchIndex = item.Description.LastIndexOf(';');
-                                        if (matchIndex >= 0)
+                                        using (RegistryKey registryKey3 = registryKey2.OpenSubKey(entryKey2))
                                         {
-                                            item.Description = item.Description.Substring(matchIndex + 1);
+                                            if (registryKey3 == null)
+                                            {
+                                                continue;
+                                            }
+                                            string deviceClass = registryKey3.GetValue("Class") as string;
+                                            string classGuid = registryKey3.GetValue("ClassGUID") as string;
+                                            if (!string.Equals(deviceClass, "Display", StringComparison.OrdinalIgnoreCase)
+                                                && !string.Equals(classGuid, "{4d36e968-e325-11ce-bfc1-08002be10318}", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                continue;
+                                            }
+                                            string instanceIdValue = "PCI\\" + entryKey + "\\" + entryKey2;
+                                            if (!hashSet.Contains(instanceIdValue))
+                                            {
+                                                continue;
+                                            }
+                                            string deviceDesc = registryKey3.GetValue("DeviceDesc") as string;
+                                            string friendlyName = registryKey3.GetValue("FriendlyName") as string;
+                                            bool hasMsiKey = false;
+                                            object msiValue = null;
+                                            try
+                                            {
+                                                using (RegistryKey registryKey4 = registryKey3.OpenSubKey(MsiLeaf))
+                                                {
+                                                    if (registryKey4 != null)
+                                                    {
+                                                        hasMsiKey = true;
+                                                        msiValue = registryKey4.GetValue("MSISupported");
+                                                    }
+                                                }
+                                            }
+                                            catch
+                                            {
+                                            }
+                                            list.Add(BuildCandidate(instanceIdValue, deviceDesc, friendlyName, hasMsiKey, msiValue));
                                         }
-                                        using (RegistryKey registryKey4 = registryKey3.OpenSubKey(MsiLeaf))
-                                        {
-                                            item.HasKey = registryKey4 != null;
-                                            object value = ((registryKey4 == null) ? null : registryKey4.GetValue("MSISupported"));
-                                            item.Value = ((value is int) ? new int?((int)value) : null);
-                                        }
-                                        list.Add(item);
+                                    }
+                                    catch
+                                    {
                                     }
                                 }
                             }
+                        }
+                        catch
+                        {
                         }
                     }
                 }
@@ -122,24 +210,7 @@ namespace PaviseApp
 
         public static List<Candidate> Disabled()
         {
-            List<Candidate> list = new List<Candidate>();
-            foreach (Candidate item in Scan())
-            {
-                if (!item.HasKey)
-                {
-                    continue;
-                }
-                int? value = item.Value;
-                if (value.HasValue)
-                {
-                    int? value2 = item.Value;
-                    if (value2.Value == 0)
-                    {
-                        list.Add(item);
-                    }
-                }
-            }
-            return list;
+            return DisabledFrom(Scan());
         }
 
         public static bool Enable()

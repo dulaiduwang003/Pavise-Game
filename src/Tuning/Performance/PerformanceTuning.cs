@@ -394,6 +394,7 @@ namespace PaviseApp
                         {
                             throw new InvalidOperationException("CPU mitigation boot journal persistence failed");
                         }
+                        SaveEnvironmentWake("EnvCpuMitigationsV1");
                         settingsChanged = true;
                     }
                     if (!PerformanceActionBackend.Apply("EnvCpuMitigationsV1", entryText, wantedRegistryResult))

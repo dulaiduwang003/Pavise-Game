@@ -10,6 +10,8 @@ namespace PaviseApp
 
         public ulong StandbyBytes;
 
+        public ulong LowPriorityStandbyBytes;
+
         public ulong ListBytes;
     }
 }

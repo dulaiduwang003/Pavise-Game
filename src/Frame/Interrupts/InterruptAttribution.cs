@@ -22,6 +22,8 @@ namespace PaviseApp
 
             public bool CpuMaskTruncated;
 
+            public ulong[] CpuMasks;
+
             public readonly long[] Buckets = new long[13];
         }
 
@@ -453,6 +455,7 @@ namespace PaviseApp
                 {
                     value.CpuMask |= value2.CpuMask;
                     value.CpuMaskTruncated |= value2.CpuMaskTruncated;
+                    MergeCpuMasks(value, value2.CpuMasks, value2.CpuMask);
                 }
                 value.BadDuration += value2.BadDuration;
                 double dpcTotalUsValue = (double)value2.TotalTicks * usPerTick;
@@ -480,6 +483,71 @@ namespace PaviseApp
                     value.Isr += value2.Count;
                 }
             }
+        }
+
+        private static void MergeCpuMasks(DriverInterrupt target, ulong[] sourceMasks, ulong fallbackLowMask)
+        {
+            if (sourceMasks != null && sourceMasks.Length > 0)
+            {
+                if (target.CpuMasks == null)
+                {
+                    target.CpuMasks = new ulong[sourceMasks.Length];
+                }
+                else if (target.CpuMasks.Length < sourceMasks.Length)
+                {
+                    Array.Resize(ref target.CpuMasks, sourceMasks.Length);
+                }
+                for (int i = 0; i < sourceMasks.Length; i++)
+                {
+                    target.CpuMasks[i] |= sourceMasks[i];
+                }
+                target.CpuMask |= target.CpuMasks[0];
+                return;
+            }
+            if (fallbackLowMask != 0)
+            {
+                if (target.CpuMasks == null)
+                {
+                    target.CpuMasks = new ulong[1];
+                }
+                target.CpuMasks[0] |= fallbackLowMask;
+            }
+        }
+
+        internal static int ProcessorIndex(ref Native.EventRecord record)
+        {
+            return (int)(record.BufferContext & ((record.EventHeader.Flags & 0x0200) != 0 ? 0xFFFFu : 0xFFu));
+        }
+
+        private static void RecordCpu(RoutineStat stat, int processorIndex)
+        {
+            if (processorIndex < 0)
+            {
+                return;
+            }
+            int word = processorIndex >> 6;
+            int bit = processorIndex & 63;
+            if (word == 0)
+            {
+                stat.CpuMask |= (1UL << bit);
+            }
+            else
+            {
+                stat.CpuMaskTruncated = true;
+            }
+            if (word >= 1024)
+            {
+                return;
+            }
+            if (stat.CpuMasks == null)
+            {
+                stat.CpuMasks = new ulong[word + 1];
+            }
+            else if (stat.CpuMasks.Length <= word)
+            {
+                Array.Resize(ref stat.CpuMasks, word + 1);
+            }
+            stat.CpuMasks[word] |= (1UL << bit);
         }
 
         internal static long SumFrom(long[] b, int startIndex)
@@ -529,15 +597,7 @@ namespace PaviseApp
                 value = (dictionary[key] = new RoutineStat());
             }
             value.Count++;
-            ushort processorIndex = (ushort)record.BufferContext;
-            if (processorIndex < 64)
-            {
-                value.CpuMask |= (ulong)(1L << (int)processorIndex);
-            }
-            else
-            {
-                value.CpuMaskTruncated = true;
-            }
+            RecordCpu(value, ProcessorIndex(ref record));
             if (!validDuration)
             {
                 value.BadDuration++;
@@ -803,8 +863,10 @@ namespace PaviseApp
             structure.WnodeGuid = SessionGuid;
             structure.WnodeClientContext = 1u;
             structure.BufferSize = 128u;
-            structure.MinimumBuffers = 64u;
-            structure.MaximumBuffers = 256u;
+            uint minBuffers = Math.Max(64u, (uint)Math.Min(512, Math.Max(1, Environment.ProcessorCount) * 2));
+            uint maxBuffers = Math.Max(256u, minBuffers * 2u);
+            structure.MinimumBuffers = minBuffers;
+            structure.MaximumBuffers = maxBuffers;
             structure.LogFileMode = 167772416u;
             structure.FlushTimer = 1u;
             structure.EnableFlags = enableFlags;
@@ -836,5 +898,31 @@ namespace PaviseApp
                 catch { recovery.BeginCleanupLocked(); }
             }
         }
+#if PAVISE_SELFTEST
+        internal void AddModuleForTest(ulong baseAddress, ulong endAddress, string name)
+        {
+            modules.Add(new Module { Base = baseAddress, End = endAddress, Name = name });
+        }
+
+        internal void SetTimingForTest(double usPerTickValue, long sanityMaxTicksValue)
+        {
+            usPerTick = usPerTickValue;
+            sanityMaxTicks = sanityMaxTicksValue;
+        }
+
+        internal void RecordEventForTest(ref Native.EventRecord record)
+        {
+            OnEvent(ref record);
+        }
+
+        internal List<DriverInterrupt> FoldDriversForTest()
+        {
+            Dictionary<string, DriverInterrupt> byMod = new Dictionary<string, DriverInterrupt>();
+            Dictionary<string, long[]> buckets = new Dictionary<string, long[]>();
+            Fold(byMod, buckets, dpcHits, true);
+            Fold(byMod, buckets, isrHits, false);
+            return new List<DriverInterrupt>(byMod.Values);
+        }
+#endif
     }
 }

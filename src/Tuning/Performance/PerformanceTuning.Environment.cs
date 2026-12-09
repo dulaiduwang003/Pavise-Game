@@ -147,7 +147,14 @@ namespace PaviseApp
             if (!BootSessionIdentity.Valid(boot)) return false;
             if (!Settings.SaveStrDurable(id + "Boot", boot))
                 throw new InvalidOperationException("Boot journal persistence failed");
+            SaveEnvironmentWake(id);
             return true;
+        }
+
+        private static void SaveEnvironmentWake(string id)
+        {
+            string wake = SystemEnhancementLiveState.ReadTransitionStamp() ?? "";
+            Settings.SaveStrDurable(id + "Wake", wake);
         }
 
         private static bool RestoreEnvironmentTarget(string id, string target)
@@ -185,7 +192,9 @@ namespace PaviseApp
                     if (!RestorePerformanceReceipt(receipt, delegate
                     {
                         string boot = Boot();
-                        return BootSessionIdentity.Valid(boot) && Settings.SaveStrDurable(id + "Boot", boot);
+                        if (!BootSessionIdentity.Valid(boot) || !Settings.SaveStrDurable(id + "Boot", boot)) return false;
+                        SaveEnvironmentWake(id);
+                        return true;
                     })) result.Succeeded = false;
                 }
                 catch (Exception error)

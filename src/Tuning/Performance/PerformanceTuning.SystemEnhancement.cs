@@ -118,6 +118,7 @@ namespace PaviseApp
             var result = new SystemEnhancementObservation[SystemEnhancementParts.Length];
             bool expansionSupported = CpuMitigationsExpansionSupported();
             string boot = Boot();
+            string currentWake = SystemEnhancementLiveState.ReadTransitionStamp();
             int vbs = ReadEnhancementMask(EnvironmentVbsPartsKey, EnvironmentVbsKey, (int)VbsParts.All);
             int multimedia = ReadEnhancementMask(EnvironmentMultimediaPartsKey, PerformanceActionCatalog.MultimediaProfile, (int)MultimediaParts.All);
             bool cpu = LegacyEnhancementRequested(PerformanceActionCatalog.CpuMitigations);
@@ -141,17 +142,20 @@ namespace PaviseApp
                         working = enhancementWork.TryGetValue(paired, out applying);
                     }
 
+                    bool fromGroup = false;
                     string state = ReadStateLocked(key, () => boot);
                     if (string.IsNullOrEmpty(state) && (requested || part == SystemEnhancementPart.AudioIdle))
                     {
                         state = ReadStateLocked(group, () => boot);
+                        fromGroup = true;
                         // 旧版整组停止只说明当时没应用上 失败隔离不跨进程 迁移后按可重试的失败显示
                         if (state == "stopped" && part != SystemEnhancementPart.AudioIdle) state = "failed";
                     }
+                    bool postApplyTransition = HasPostApplyTransitionLocked(part, key, group, fromGroup, boot, currentWake);
                     if (string.IsNullOrEmpty(state)) state = requested ? "unverified" : "off";
-                    if (!requested && (state == "pending-reboot" || state == "ready")) state = "restore-failed";
                     if (requested && (state == "off" || state == "restored" || state == "restore-pending-reboot")) state = "unverified";
-                    if (requested && supported && !working) state = LiveEnhancementState(part, state);
+                    if (supported && !working) state = LiveEnhancementState(part, state, requested, postApplyTransition);
+                    if (!requested && (state == "pending-reboot" || state == "ready")) state = "restore-failed";
                     if (working) state = applying ? "working" : "restoring";
                     else if (!supported) state = "unsupported";
                     result[(int)part] = new SystemEnhancementObservation
@@ -161,14 +165,54 @@ namespace PaviseApp
             return result;
         }
 
-        // 快速启动和还原软件会让启动标识停在旧值 读得到实际状态的项以实际状态为准
-        // 实际已生效就算生效 启动标识显示重启过却仍未生效 说明被还原或被系统强制
-        private static string LiveEnhancementState(SystemEnhancementPart part, string state)
+        private static bool HasPostApplyTransitionLocked(SystemEnhancementPart part, string key, string group, bool fromGroup, string boot, string currentWake)
         {
-            if (state != "pending-reboot" && state != "ready" && state != "unverified") return state;
-            EnhancementLiveEffect live = SystemEnhancementLiveState.Read(part);
-            if (live == EnhancementLiveEffect.Active) return "ready";
-            if (live == EnhancementLiveEffect.Inactive && state == "ready") return "not-effective";
+            string prefix = fromGroup ? group : key;
+            string savedBoot = Settings.LoadStr(prefix + "Boot", "");
+            if (savedBoot.Length == 0 && (part == SystemEnhancementPart.AudioIdle || group == PerformanceActionCatalog.CpuMitigations))
+            {
+                prefix = group;
+                savedBoot = Settings.LoadStr(prefix + "Boot", "");
+            }
+            IrqRebootState compare = BootSessionIdentity.Compare(savedBoot, boot);
+            if (compare == IrqRebootState.Rebooted) return true;
+            if (compare != IrqRebootState.AwaitingReboot) return false;
+            string savedWake = Settings.LoadStr(prefix + "Wake", "");
+            return SystemEnhancementLiveState.HasWakeTransition(savedWake, currentWake);
+        }
+
+        private static bool IsKernelLivePart(SystemEnhancementPart part)
+        {
+            return part <= SystemEnhancementPart.CpuExpanded;
+        }
+
+        // 快速启动和还原软件会让启动标识停在旧值 读得到实际状态的项以实际状态为准
+        // 实际已生效就算生效 启动标识或唤醒过渡显示已重启/唤醒却仍未生效 说明被还原或未生效
+        private static string LiveEnhancementState(SystemEnhancementPart part, string state, bool requested, bool postApplyTransition)
+        {
+            if (requested)
+            {
+                if (state != "pending-reboot" && state != "ready" && state != "unverified") return state;
+                EnhancementLiveEffect live = SystemEnhancementLiveState.Read(part);
+                if (live == EnhancementLiveEffect.Active)
+                {
+                    if (state == "pending-reboot" && !IsKernelLivePart(part) && !postApplyTransition) return state;
+                    return "ready";
+                }
+                if (live == EnhancementLiveEffect.Inactive && (state == "ready" || (state == "pending-reboot" && postApplyTransition)))
+                    return "not-effective";
+                return state;
+            }
+            if (state != "restore-pending-reboot" && state != "restored" && state != "unverified" && state != "pending-reboot" && state != "ready")
+                return state;
+            EnhancementLiveEffect restoreLive = SystemEnhancementLiveState.Read(part);
+            if (restoreLive == EnhancementLiveEffect.Inactive)
+            {
+                if (state == "restore-pending-reboot")
+                    return IsKernelLivePart(part) || postApplyTransition ? "restored" : state;
+                if (state == "restored") return "restored";
+                if (state == "unverified" || state == "pending-reboot" || state == "ready") return "off";
+            }
             return state;
         }
 
@@ -505,6 +549,8 @@ namespace PaviseApp
         {
             if ((state == "configured" || state == "restored") && !Settings.SaveStrDurable(key + "Boot", boot))
                 state = "unverified";
+            else if (state == "configured" || state == "restored")
+                Settings.SaveStrDurable(key + "Wake", Settings.LoadStr(PerformanceActionCatalog.CpuMitigations + "Wake", ""));
             SetState(key, state);
         }
     }

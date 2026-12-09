@@ -57,7 +57,7 @@ namespace PaviseApp
             public int SetSystemInformation(int informationClass, ref int command, int length)
             {
                 RefuseNativeInTests();
-                if (informationClass != 80 || command != 4 || length != 4)
+                if (informationClass != MemoryListInformationClass || (command != PurgeStandbyCommand && command != PurgeLowPriorityStandbyCommand) || length != 4)
                 {
                     return -1073741811;
                 }
@@ -91,6 +91,8 @@ namespace PaviseApp
         internal const int MemoryListInformationClass = 80;
 
         internal const int PurgeStandbyCommand = 4;
+
+        internal const int PurgeLowPriorityStandbyCommand = 5;
 
         private const int StatusPrivilegeNotHeld = -1073741727;
 
@@ -147,20 +149,28 @@ namespace PaviseApp
                     return false;
                 }
                 ulong numericValue = 0uL;
+                ulong lowPriorityPages = 0uL;
                 UIntPtr[] pageCountByPriority = information2.PageCountByPriority;
                 checked
                 {
-                    foreach (UIntPtr uIntPtr in pageCountByPriority)
+                    for (int i = 0; i < pageCountByPriority.Length; i++)
                     {
-                        numericValue += uIntPtr.ToUInt64();
+                        ulong pages = pageCountByPriority[i].ToUInt64();
+                        numericValue += pages;
+                        if (i <= 4)
+                        {
+                            lowPriorityPages += pages;
+                        }
                     }
+                    ulong standbyBytes = numericValue * toUInt64Result;
                     snapshot = new StandbyMemorySnapshot
                     {
                         TotalBytes = information.PhysicalTotal.ToUInt64() * toUInt64Result,
                         AvailableBytes = information.PhysicalAvailable.ToUInt64() * toUInt64Result,
                         FreeBytes = (information2.ZeroPageCount.ToUInt64() + information2.FreePageCount.ToUInt64()) * toUInt64Result,
-                        StandbyBytes = numericValue * toUInt64Result,
-                        ListBytes = information.SystemCache.ToUInt64() * toUInt64Result
+                        StandbyBytes = standbyBytes,
+                        LowPriorityStandbyBytes = lowPriorityPages * toUInt64Result,
+                        ListBytes = standbyBytes
                     };
                     if (StandbyCleanerEngine.ValidSnapshot(snapshot))
                     {
@@ -177,6 +187,11 @@ namespace PaviseApp
 
         public bool TryPurge(Func<bool> mayContinue, out int nativeStatus)
         {
+            return TryPurge(mayContinue, null, out nativeStatus);
+        }
+
+        internal bool TryPurge(Func<bool> mayContinue, StandbyCleanerOptions options, out int nativeStatus)
+        {
             nativeStatus = -1073741536;
             if (Volatile.Read(ref ManualCleanupActive) != 0)
             {
@@ -188,11 +203,35 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                return TryPurgeCore(mayContinue, out nativeStatus);
+                return TryPurgeCore(mayContinue, options, out nativeStatus);
             }
         }
 
-        private bool TryPurgeCore(Func<bool> mayContinue, out int nativeStatus)
+        internal static bool IsUnsupportedPurgeStatus(int status)
+        {
+            return status == -1073741822 || status == -1073741821 || status == -1073741811 || status == -1073741637;
+        }
+
+        internal static bool NeedsFullStandbyFallback(StandbyMemorySnapshot before, StandbyMemorySnapshot after, StandbyCleanerOptions options)
+        {
+            if (after == null || after.StandbyBytes == 0)
+            {
+                return false;
+            }
+            if (options != null && options.IsValid)
+            {
+                ulong scaledListBytes = (ulong)options.ListMegabytes * 1048576uL;
+                ulong scaledFreeBytes = (ulong)options.FreeMegabytes * 1048576uL;
+                return after.ListBytes >= scaledListBytes && after.FreeBytes < scaledFreeBytes;
+            }
+            if (before != null)
+            {
+                return after.StandbyBytes >= before.StandbyBytes && after.FreeBytes <= before.FreeBytes;
+            }
+            return false;
+        }
+
+        private bool TryPurgeCore(Func<bool> mayContinue, StandbyCleanerOptions options, out int nativeStatus)
         {
             if (unhealthy)
             {
@@ -218,9 +257,37 @@ namespace PaviseApp
                     nativeStatus = -1073741536;
                     return false;
                 }
-                int command = 4;
-                nativeStatus = native.SetSystemInformation(80, ref command, 4);
-                result = nativeStatus == 0;
+                StandbyMemorySnapshot before;
+                TryQuery(out before);
+                // 后台自动清理先只清低优先级待机页（0..4），保留 5..7 级活跃游戏页
+                int command = PurgeLowPriorityStandbyCommand;
+                nativeStatus = native.SetSystemInformation(MemoryListInformationClass, ref command, 4);
+                if (nativeStatus == 0)
+                {
+                    result = true;
+                    StandbyMemorySnapshot after;
+                    if (TryQuery(out after) && NeedsFullStandbyFallback(before, after, options))
+                    {
+                        if (!StandbyCleanerEngine.MayContinue(mayContinue))
+                        {
+                            return true;
+                        }
+                        command = PurgeStandbyCommand;
+                        nativeStatus = native.SetSystemInformation(MemoryListInformationClass, ref command, 4);
+                        result = nativeStatus == 0;
+                    }
+                }
+                else if (IsUnsupportedPurgeStatus(nativeStatus))
+                {
+                    if (!StandbyCleanerEngine.MayContinue(mayContinue))
+                    {
+                        nativeStatus = -1073741536;
+                        return false;
+                    }
+                    command = PurgeStandbyCommand;
+                    nativeStatus = native.SetSystemInformation(MemoryListInformationClass, ref command, 4);
+                    result = nativeStatus == 0;
+                }
             }
             catch
             {

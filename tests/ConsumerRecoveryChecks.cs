@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Threading;
 
@@ -396,11 +397,347 @@ namespace PaviseApp
                 "Reset restore did not finish after the fault cleared");
         }
 
+        private sealed class FakeStandbyMemoryNative : IStandbyMemoryNative
+        {
+            private sealed class FakeLease : IDisposable
+            {
+                public void Dispose() { }
+            }
+
+            internal const ulong PageSize = 4096UL;
+            internal ulong TotalPages = (16UL << 30) / PageSize;
+            internal ulong ZeroPages;
+            internal ulong FreePages;
+            internal ulong SystemCachePages;
+            internal ulong[] PriorityPages = new ulong[8];
+            internal bool UnsupportedLowPriority;
+            internal readonly List<int> Commands = new List<int>();
+
+            internal void SetMb(ulong freeMb, ulong lowStandbyMb, ulong highStandbyMb, ulong systemCacheMb)
+            {
+                ZeroPages = 0;
+                FreePages = (freeMb << 20) / PageSize;
+                SystemCachePages = (systemCacheMb << 20) / PageSize;
+                PriorityPages = new ulong[8];
+                PriorityPages[1] = (lowStandbyMb << 20) / PageSize;
+                PriorityPages[5] = (highStandbyMb << 20) / PageSize;
+            }
+
+            public bool TryGetPerformanceInfo(out StandbyPerformanceInformation information)
+            {
+                ulong standbyPages = 0;
+                for (int i = 0; i < PriorityPages.Length; i++) standbyPages += PriorityPages[i];
+                information = new StandbyPerformanceInformation
+                {
+                    Size = (uint)Marshal.SizeOf(typeof(StandbyPerformanceInformation)),
+                    PhysicalTotal = new UIntPtr(TotalPages),
+                    PhysicalAvailable = new UIntPtr(ZeroPages + FreePages + standbyPages),
+                    SystemCache = new UIntPtr(SystemCachePages),
+                    PageSize = new UIntPtr(PageSize)
+                };
+                return true;
+            }
+
+            public int QueryMemoryList(out StandbyMemoryListInformation information, out int returnedBytes)
+            {
+                information = new StandbyMemoryListInformation
+                {
+                    ZeroPageCount = new UIntPtr(ZeroPages),
+                    FreePageCount = new UIntPtr(FreePages),
+                    PageCountByPriority = new UIntPtr[8],
+                    RepurposedPagesByPriority = new UIntPtr[8]
+                };
+                for (int i = 0; i < 8; i++)
+                {
+                    information.PageCountByPriority[i] = new UIntPtr(PriorityPages[i]);
+                }
+                returnedBytes = Marshal.SizeOf(typeof(StandbyMemoryListInformation));
+                return 0;
+            }
+
+            public bool TryAcquirePurgePrivilege(out IDisposable lease)
+            {
+                lease = new FakeLease();
+                return true;
+            }
+
+            public int SetSystemInformation(int informationClass, ref int command, int length)
+            {
+                Commands.Add(command);
+                if (informationClass != StandbyMemoryControl.MemoryListInformationClass || length != 4)
+                    return -1073741811;
+                if (command == StandbyMemoryControl.PurgeLowPriorityStandbyCommand)
+                {
+                    if (UnsupportedLowPriority) return -1073741822;
+                    for (int i = 0; i <= 4; i++)
+                    {
+                        FreePages += PriorityPages[i];
+                        PriorityPages[i] = 0;
+                    }
+                    return 0;
+                }
+                if (command == StandbyMemoryControl.PurgeStandbyCommand)
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        FreePages += PriorityPages[i];
+                        PriorityPages[i] = 0;
+                    }
+                    return 0;
+                }
+                return -1073741811;
+            }
+        }
+
+        private static void StandbyMemoryControlContracts()
+        {
+            var native = new FakeStandbyMemoryNative();
+            var control = new StandbyMemoryControl(native);
+            var engine = new StandbyCleanerEngine(control);
+            var options = new StandbyCleanerOptions(1024, 1024, 250);
+
+            // SystemCache 很大但真实 Standby 低于阈值时，ListBytes 必须等于 StandbyBytes，不能误清理抖动
+            native.SetMb(100, 150, 50, 6144);
+            StandbyMemorySnapshot snapshot;
+            Check(control.TryQuery(out snapshot) && snapshot != null, "Standby query failed");
+            Check(snapshot.StandbyBytes == (200UL << 20), "StandbyBytes mismatch");
+            Check(snapshot.LowPriorityStandbyBytes == (150UL << 20), "LowPriorityStandbyBytes mismatch");
+            Check(snapshot.ListBytes == snapshot.StandbyBytes, "ListBytes must equal StandbyBytes rather than SystemCache");
+            int status;
+            Check(engine.Poll(options, () => true, out snapshot, out status) == StandbyCleanerResult.BelowThreshold
+                && native.Commands.Count == 0, "Large SystemCache falsely triggered standby purge");
+
+            // 低优先级待机页足以解除内存压力时只发 command=5，保留 5..7 级游戏页
+            native.Commands.Clear();
+            native.SetMb(200, 1200, 600, 2000);
+            Check(engine.Poll(options, () => true, out snapshot, out status) == StandbyCleanerResult.Purged && status == 0,
+                "Low-priority standby purge failed");
+            Check(native.Commands.Count == 1 && native.Commands[0] == StandbyMemoryControl.PurgeLowPriorityStandbyCommand,
+                "Background purge did not prefer command=5 or unnecessarily fell back to command=4");
+            Check(native.PriorityPages[5] == ((600UL << 20) / FakeStandbyMemoryNative.PageSize),
+                "Priority 5-7 standby pages were not preserved");
+
+            // 低优先级待机页不足以解除压力时，先试 command=5 再回退 command=4
+            native.Commands.Clear();
+            native.SetMb(100, 100, 1500, 2000);
+            Check(engine.Poll(options, () => true, out snapshot, out status) == StandbyCleanerResult.Purged && status == 0,
+                "Fallback standby purge failed");
+            Check(native.Commands.Count == 2
+                && native.Commands[0] == StandbyMemoryControl.PurgeLowPriorityStandbyCommand
+                && native.Commands[1] == StandbyMemoryControl.PurgeStandbyCommand,
+                "Insufficient low-priority purge did not fall back from command=5 to command=4");
+
+            // command=5 不被系统支持时自动回退 command=4
+            native.Commands.Clear();
+            native.UnsupportedLowPriority = true;
+            native.SetMb(100, 1200, 300, 2000);
+            Check(control.TryPurge(() => true, out status) && status == 0
+                && native.Commands.Count == 2
+                && native.Commands[0] == StandbyMemoryControl.PurgeLowPriorityStandbyCommand
+                && native.Commands[1] == StandbyMemoryControl.PurgeStandbyCommand,
+                "Unsupported command=5 did not fall back cleanly to command=4");
+
+            // 直接调用 TryPurge（无 options）时：低优先级可释放则保留高优先级；低优先级为 0 时回退全量清理
+            native.UnsupportedLowPriority = false;
+            native.Commands.Clear();
+            native.SetMb(100, 400, 600, 1000);
+            Check(control.TryPurge(() => true, out status) && status == 0
+                && native.Commands.Count == 1 && native.Commands[0] == StandbyMemoryControl.PurgeLowPriorityStandbyCommand,
+                "Direct TryPurge did not preserve priority 5-7 pages when low-priority pages were reclaimed");
+            native.Commands.Clear();
+            native.SetMb(100, 0, 600, 1000);
+            Check(control.TryPurge(() => true, out status) && status == 0
+                && native.Commands.Count == 2
+                && native.Commands[0] == StandbyMemoryControl.PurgeLowPriorityStandbyCommand
+                && native.Commands[1] == StandbyMemoryControl.PurgeStandbyCommand,
+                "Direct TryPurge with zero low-priority standby did not fall back to command=4");
+        }
+
+        private static void SystemEnhancementLiveResolution()
+        {
+            Func<string> prevBoot = PerformanceTuning.BootForTest;
+            Func<bool> prevCpuSup = PerformanceTuning.CpuMitigationsSupportedForTest;
+            Func<SystemEnhancementPart, EnhancementLiveEffect> prevLive = SystemEnhancementLiveState.ReadForTest;
+            Func<string> prevWake = SystemEnhancementLiveState.TransitionStampForTest;
+            try
+            {
+                Settings.UseTransientStoreForCurrentProcess();
+                PerformanceTuning.ResetForTest();
+                string boot1 = BootSessionIdentity.Create(new Guid("12345678-1234-1234-1234-1234567890ab"), 10);
+                string wakeBefore = SystemEnhancementLiveState.FormatTransitionStamp(0UL, 0UL);
+                string wakeAfter = SystemEnhancementLiveState.FormatTransitionStamp(5000000UL, 123456UL);
+
+                PerformanceTuning.BootForTest = () => boot1;
+                PerformanceTuning.CpuMitigationsSupportedForTest = () => true;
+                SystemEnhancementLiveState.TransitionStampForTest = () => wakeBefore;
+                SystemEnhancementLiveState.ReadForTest = part => EnhancementLiveEffect.Inactive;
+
+                Settings.SaveStr("EnvVbsPartsV1", "7");
+                Settings.SaveStr("EnvMultimediaPartsV1", "1");
+                Settings.Save("EnvCpuMitigationsV1", false);
+                Settings.Save("EnvAudioIdleV1", true);
+
+                foreach (string prefix in new[] { "EnvEnhancementV1.MemoryIntegrity", "EnvEnhancementV1.Hypervisor", "EnvEnhancementV1.NetworkThrottling", "EnvAudioIdleV1" })
+                {
+                    Settings.SaveStr(prefix + "State", "configured");
+                    Settings.SaveStr(prefix + "Boot", boot1);
+                    Settings.SaveStr(prefix + "Wake", wakeBefore);
+                }
+
+                // 1) 同一次开机且尚未唤醒：保持 pending-reboot；即使注册表先写入，AudioIdle/Multimedia 在唤醒前也不能抢跳 ready
+                var obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.MemoryIntegrity].State == "pending-reboot", "MemoryIntegrity did not stay pending-reboot before wake");
+                Check(obs[(int)SystemEnhancementPart.Hypervisor].State == "pending-reboot", "Hypervisor did not stay pending-reboot before wake");
+                Check(obs[(int)SystemEnhancementPart.AudioIdle].State == "pending-reboot", "AudioIdle did not stay pending-reboot before wake");
+                Check(obs[(int)SystemEnhancementPart.NetworkThrottling].State == "pending-reboot", "NetworkThrottling did not stay pending-reboot before wake");
+
+                SystemEnhancementLiveState.ReadForTest = part => EnhancementLiveEffect.Active;
+                obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.MemoryIntegrity].State == "ready", "Kernel-live MemoryIntegrity did not resolve ready when active");
+                Check(obs[(int)SystemEnhancementPart.AudioIdle].State == "pending-reboot", "AudioIdle jumped to ready before boot/wake transition");
+                Check(obs[(int)SystemEnhancementPart.NetworkThrottling].State == "pending-reboot", "NetworkThrottling jumped to ready before boot/wake transition");
+
+                // 2) 模拟快速启动（BootId 不变，但 BootTimeBias/LastWakeTime 变化）：Inactive 转 not-effective，Active 转 ready
+                SystemEnhancementLiveState.TransitionStampForTest = () => wakeAfter;
+                SystemEnhancementLiveState.ReadForTest = part => EnhancementLiveEffect.Inactive;
+                obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.MemoryIntegrity].State == "not-effective", "MemoryIntegrity stayed pending-reboot after Fast Startup");
+                Check(obs[(int)SystemEnhancementPart.Hypervisor].State == "not-effective", "Hypervisor stayed pending-reboot after Fast Startup");
+                Check(obs[(int)SystemEnhancementPart.AudioIdle].State == "not-effective", "AudioIdle stayed pending-reboot after Fast Startup");
+                Check(obs[(int)SystemEnhancementPart.NetworkThrottling].State == "not-effective", "NetworkThrottling stayed pending-reboot after Fast Startup");
+
+                SystemEnhancementLiveState.ReadForTest = part => EnhancementLiveEffect.Active;
+                obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.AudioIdle].State == "ready", "AudioIdle did not resolve ready after Fast Startup");
+                Check(obs[(int)SystemEnhancementPart.NetworkThrottling].State == "ready", "NetworkThrottling did not resolve ready after Fast Startup");
+
+                // 3) !requested 恢复路径：restore-pending-reboot 在未生效时保持等待且不误变成 restore-failed，确认 Inactive 后转为 restored
+                Settings.SaveStr("EnvVbsPartsV1", "0");
+                Settings.SaveStr("EnvMultimediaPartsV1", "0");
+                Settings.Save("EnvAudioIdleV1", false);
+                SystemEnhancementLiveState.TransitionStampForTest = () => wakeAfter;
+                foreach (string prefix in new[] { "EnvEnhancementV1.MemoryIntegrity", "EnvEnhancementV1.NetworkThrottling", "EnvAudioIdleV1" })
+                {
+                    Settings.SaveStr(prefix + "State", "restored");
+                    Settings.SaveStr(prefix + "Boot", boot1);
+                    Settings.SaveStr(prefix + "Wake", wakeAfter);
+                }
+                SystemEnhancementLiveState.ReadForTest = part => EnhancementLiveEffect.Active;
+                obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.MemoryIntegrity].State == "restore-pending-reboot", "Disabled MemoryIntegrity falsely left restore-pending-reboot while still active");
+                Check(obs[(int)SystemEnhancementPart.NetworkThrottling].State == "restore-pending-reboot", "Disabled NetworkThrottling falsely left restore-pending-reboot");
+                Check(obs[(int)SystemEnhancementPart.AudioIdle].State == "restore-pending-reboot", "Disabled AudioIdle falsely left restore-pending-reboot");
+
+                SystemEnhancementLiveState.ReadForTest = part => EnhancementLiveEffect.Inactive;
+                obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.MemoryIntegrity].State == "restored", "Disabled MemoryIntegrity did not resolve restored when kernel Inactive");
+                Check(obs[(int)SystemEnhancementPart.NetworkThrottling].State == "restore-pending-reboot", "Registry restore jumped to restored before boot/wake transition");
+
+                string wakeAfterRestore = SystemEnhancementLiveState.FormatTransitionStamp(9000000UL, 222222UL);
+                SystemEnhancementLiveState.TransitionStampForTest = () => wakeAfterRestore;
+                obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.NetworkThrottling].State == "restored", "Disabled NetworkThrottling stuck in restore-pending-reboot after Fast Startup");
+                Check(obs[(int)SystemEnhancementPart.AudioIdle].State == "restored", "Disabled AudioIdle stuck in restore-pending-reboot after Fast Startup");
+                var bundle = PerformanceTuning.ReadEnvironmentBundle(obs);
+                Check(!bundle.RestartRequired && bundle.State == "off", "Environment bundle still reported pending restart or restore-failed after restore confirmation");
+
+                // 4) 行 152 保护：!requested 但 state 残留 configured 时，若实际已 Inactive 不应误报 restore-failed
+                Settings.SaveStr("EnvEnhancementV1.HypervisorState", "configured");
+                Settings.SaveStr("EnvEnhancementV1.HypervisorBoot", boot1);
+                Settings.SaveStr("EnvEnhancementV1.HypervisorWake", wakeAfterRestore);
+                obs = PerformanceTuning.ReadSystemEnhancements();
+                Check(obs[(int)SystemEnhancementPart.Hypervisor].State == "off", "Inactive unrequested part falsely turned into restore-failed");
+
+                // 5) 纯判定函数验证：Hypervisor / AudioIdle / Multimedia / VBS 策略锁定
+                Check(SystemEnhancementLiveState.ResolveHypervisorEffect(new byte[] { 1, 0, 0 }, true, "off", false) == EnhancementLiveEffect.Active, "Absent hypervisor must be Active");
+                Check(SystemEnhancementLiveState.ResolveHypervisorEffect(new byte[] { 1, 0, 1 }, true, "off", false) == EnhancementLiveEffect.Inactive, "Real host with active hypervisor must resolve Inactive");
+                Check(SystemEnhancementLiveState.ResolveHypervisorEffect(new byte[] { 1, 0, 1 }, true, "off", true) == EnhancementLiveEffect.Unknown, "VM guest with BCD off must preserve Unknown safety");
+                Check(SystemEnhancementLiveState.ResolveHypervisorEffect(new byte[] { 1, 0, 1 }, true, "auto", true) == EnhancementLiveEffect.Inactive, "Active hypervisor with BCD auto must resolve Inactive");
+
+                Check(SystemEnhancementLiveState.EvaluateAudioIdle(new[] { "b:AAAAAA==" }, 4) == EnhancementLiveEffect.Active, "Zeroed AudioIdle with running Audiosrv must be Active");
+                Check(SystemEnhancementLiveState.EvaluateAudioIdle(new[] { "b:AQAAAA==" }, 4) == EnhancementLiveEffect.Inactive, "Non-zero AudioIdle must be Inactive");
+                Check(SystemEnhancementLiveState.EvaluateMultimediaTargets(new[] { "s:High", "d:6" }, new[] { "s:High", "d:6" }, 4) == EnhancementLiveEffect.Active, "Matching MMCSS targets must be Active");
+                Check(SystemEnhancementLiveState.EvaluateMultimediaTargets(new[] { "s:High", "d:2" }, new[] { "s:High", "d:6" }, 4) == EnhancementLiveEffect.Inactive, "Mismatched MMCSS target must be Inactive");
+                Check(SystemEnhancementLiveState.EvaluateMultimediaTargets(new[] { "s:High", "d:6" }, new[] { "s:High", "d:6" }, 1) == EnhancementLiveEffect.Inactive, "Stopped MMCSS service must be Inactive");
+
+                Check(VbsTweak.ClassifyBlockedState(VbsParts.MemoryIntegrity, -1, 1, -1, 0, 0) == "policy-forced", "HVCI policy==1 must report policy-forced");
+                Check(VbsTweak.ClassifyBlockedState(VbsParts.MemoryIntegrity, -1, 3, -1, 0, 0) == null, "HVCI policy==3 (NotConfigured) must not block");
+                Check(VbsTweak.ClassifyBlockedState(VbsParts.VirtualizationSecurity, -1, -1, 1, 0, 0) == "policy-forced", "RequirePlatformSecurityFeatures > 0 must report policy-forced");
+            }
+            finally
+            {
+                PerformanceTuning.BootForTest = prevBoot;
+                PerformanceTuning.CpuMitigationsSupportedForTest = prevCpuSup;
+                SystemEnhancementLiveState.ReadForTest = prevLive;
+                SystemEnhancementLiveState.TransitionStampForTest = prevWake;
+                PerformanceTuning.ResetForTest();
+            }
+        }
+
+        private static void IrqAndMsiRobustness()
+        {
+            var ia = new InterruptAttribution();
+            ia.SetTimingForTest(1.0, 1000000L);
+            ia.AddModuleForTest(0x1000UL, 0x2000UL, "nvlddmkm.sys");
+            IntPtr userData = Marshal.AllocHGlobal(16);
+            try
+            {
+                Marshal.WriteInt64(userData, 0, 100L);
+                Marshal.WriteInt64(userData, 8, 0x1100L);
+                var rec = new Native.EventRecord();
+                rec.EventHeader.ProviderId = new Guid("ce1dbfb4-137e-4da6-87b0-3f59aa102cbc");
+                rec.EventHeader.EventDescriptor.Opcode = 68;
+                rec.EventHeader.Flags = 0x0240; // 64-bit + EVENT_HEADER_FLAG_PROCESSOR_INDEX (0x0200)
+                rec.EventHeader.TimeStamp = 150L;
+                rec.UserDataLength = 16;
+                rec.UserData = userData;
+
+                rec.BufferContext = 3u;
+                ia.RecordEventForTest(ref rec);
+                rec.BufferContext = 64u;
+                ia.RecordEventForTest(ref rec);
+                rec.BufferContext = 65u;
+                ia.RecordEventForTest(ref rec);
+                rec.BufferContext = 128u;
+                ia.RecordEventForTest(ref rec);
+
+                // 未设 0x0200 时仅低 8 位是 ProcessorNumber，高位 Alignment 不得污染核心编号
+                rec.EventHeader.Flags = 0x0040;
+                rec.BufferContext = (0x08u << 8) | 5u;
+                Check(InterruptAttribution.ProcessorIndex(ref rec) == 5, "Legacy BufferContext alignment polluted ProcessorIndex");
+                ia.RecordEventForTest(ref rec);
+
+                List<DriverInterrupt> folded = ia.FoldDriversForTest();
+                Check(folded.Count == 1, "Folded driver count mismatch");
+                DriverInterrupt drv = folded[0];
+                Check(drv.Dpc == 5 && drv.CpuMask == ((1UL << 3) | (1UL << 5)) && drv.CpuMaskTruncated,
+                    "Low 64-bit mask or truncation flag mismatch");
+                Check(drv.HasProcessor(3) && drv.HasProcessor(5) && drv.HasProcessor(64) && drv.HasProcessor(65) && drv.HasProcessor(128) && !drv.HasProcessor(66),
+                    "Processors >= 64 lost attribution bits");
+                Check(drv.CpuMaskText() == "3,5,64-65,128", "Multi-word CpuMaskText mismatch: " + drv.CpuMaskText());
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(userData);
+            }
+
+            // MsiModeTweak 缺失 MSISupported 或缺失键时应安全跳过且不误判为已禁用
+            var missingValue = MsiModeTweak.BuildCandidate("PCI\\VEN_10DE&DEV_2860\\0", "oem.inf;GPU A;", null, true, null);
+            var missingKey = MsiModeTweak.BuildCandidate("PCI\\VEN_1002&DEV_150E\\0", "oem.inf;GPU B", "Friendly B", false, null);
+            var enabled = MsiModeTweak.BuildCandidate("PCI\\VEN_8086&DEV_56A0\\0", "GPU C", null, true, 1);
+            var disabled = MsiModeTweak.BuildCandidate("PCI\\VEN_10DE&DEV_2684\\0", "oem.inf;GPU D", null, true, 0);
+            Check(missingValue.HasKey && !missingValue.Value.HasValue && missingValue.Description == "GPU A", "Missing MSISupported candidate malformed");
+            Check(!missingKey.HasKey && !missingKey.Value.HasValue && missingKey.Description == "Friendly B", "Missing MSI key candidate malformed");
+            List<MsiModeTweak.Candidate> foundDisabled = MsiModeTweak.DisabledFrom(new[] { missingValue, missingKey, enabled, disabled });
+            Check(foundDisabled.Count == 1 && foundDisabled[0].InstanceId == disabled.InstanceId,
+                "DisabledFrom must only include explicit MSISupported=0");
+        }
+
         private static int Main()
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
                 SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
-                UserRestoreBudget();
+                UserRestoreBudget(); StandbyMemoryControlContracts(); SystemEnhancementLiveResolution(); IrqAndMsiRobustness();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }

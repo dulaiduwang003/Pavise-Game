@@ -106,7 +106,10 @@ namespace PaviseApp
             int nativeStatus2 = -1073741536;
             try
             {
-                purged = control.TryPurge(mayContinue, out nativeStatus2);
+                StandbyMemoryControl standbyControl = control as StandbyMemoryControl;
+                purged = standbyControl != null
+                    ? standbyControl.TryPurge(mayContinue, options, out nativeStatus2)
+                    : control.TryPurge(mayContinue, out nativeStatus2);
             }
             catch
             {
