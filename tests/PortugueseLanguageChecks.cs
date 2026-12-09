@@ -63,6 +63,13 @@ namespace PaviseApp {
             Check(Lang.TranslateChinese("竞技") == "Competitivo", "Competitive mode must be correctly named");
             Check(Lang.TranslateChinese("关闭") == "Desativado", "Disabled state must be correctly named");
             Check(Lang.TranslateEnglish("Close") == "Fechar", "Direct text must be translated");
+            Check(Lang.TranslateEnglish(" on") == " ativado", "Clear-core on suffix must be translated as ativado");
+            Check(Lang.TranslateEnglish("Copied ✓ ") == "Copiado ✓ ", "Copied feedback must be translated with trailing space");
+            Check(Lang.TranslateEnglish("Update checks are off") == "A verificação de atualizações está desativada", "Update checks status must be translated");
+            Check(Lang.TranslateEnglish("Adjust boot clock and tick parameters") == "Ajustar parâmetros de clock e tick de inicialização", "Boot clock label must use clock terminology");
+            Check(Lang.T("white.badge.family") == "Com subprocessos", "Child-process badge must use subprocessos instead of crianças");
+            Check(Lang.T("preset.competitive") == "Competitivo", "Competitive mode preset must be named Competitivo");
+            Check(Lang.T("v15.library.running") == "Em execução", "Running status must be Em execução");
             Check(Lang.TranslateEnglish("__unknown__") == "__unknown__", "Unknown direct text should fall back to English");
             Check(Lang.T("notes.sub").Contains("{0}"), "format placeholders must be preserved");
             Check(Lang.T("auto.log.started", Lang.Portuguese) == Lang.T("auto.log.started", Lang.Chinese), "Chinese log invariant must remain unchanged");
