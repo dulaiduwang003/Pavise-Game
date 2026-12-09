@@ -69,6 +69,7 @@ namespace PaviseApp
         internal string PowerPlanId;
         internal bool LaptopPerformance;
         internal bool GameDvrOff;
+        internal bool GlobalTimerEnabled;
         internal bool StandbyCleanerEnabled;
         internal string StandbyCleanerOptionsEncoded;
         internal readonly Dictionary<string, string> Laboratory = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -94,6 +95,7 @@ namespace PaviseApp
                 { "powerPlan", PowerPlanId },
                 { "laptopPerformance", LaptopPerformance },
                 { "gameDvrOff", GameDvrOff },
+                { "globalTimerEnabled", GlobalTimerEnabled },
                 { "standbyCleanerEnabled", StandbyCleanerEnabled },
                 { "standbyCleanerOptions", StandbyCleanerOptionsEncoded },
                 { "laboratory", labObj },
@@ -132,6 +134,7 @@ namespace PaviseApp
             cp.PowerPlanId = Str(map, "powerPlan") ?? "managed";
             cp.LaptopPerformance = Bool(map, "laptopPerformance", false);
             cp.GameDvrOff = Bool(map, "gameDvrOff", true);
+            cp.GlobalTimerEnabled = Bool(map, "globalTimerEnabled", false);
             cp.StandbyCleanerEnabled = Bool(map, "standbyCleanerEnabled", false);
             cp.StandbyCleanerOptionsEncoded = Str(map, "standbyCleanerOptions") ?? StandbyCleanerOptions.Default.Serialize();
             cp.SettingsHash = Str(map, "settingsHash") ?? "";
@@ -188,6 +191,7 @@ namespace PaviseApp
         internal Func<string, string> SetPowerPlan;
         internal Func<bool, string> SetLaptopPerformance;
         internal Func<bool, bool> SetGameDvrOff;
+        internal Func<bool, string> SetGlobalTimer;
         internal Func<StandbyCleanerOptions, bool> SetStandbyCleanerOptions;
         internal Func<bool, bool> SetStandbyCleanerEnabled;
         internal Func<string, string, bool> SetLaboratory;
@@ -306,6 +310,7 @@ namespace PaviseApp
             cp.PowerPlanId = PowerPlan.EffectivePlanId ?? "managed";
             cp.LaptopPerformance = mode != null ? mode.LaptopPerformance.Enabled : Settings.Load(LaptopPerfMode.PreferenceKey, false);
             cp.GameDvrOff = mode != null ? mode.KillGameDvr : Settings.Load("GameDvrOff", true);
+            cp.GlobalTimerEnabled = PerformancePolicy.EnvironmentPreference(PolicyCatalog.KeyGlobalTimer);
             cp.StandbyCleanerEnabled = mode != null ? mode.StandbyCleanerEnabled : Settings.Load(PolicyCatalog.KeyStandbyCleaner, false);
             StandbyCleanerOptions opts = mode != null ? mode.StandbyCleaningOptions : null;
             if (opts == null && !StandbyCleanerOptions.TryParse(Settings.LoadStr("GmStandbyCleanerOptionsV1", ""), out opts))
@@ -445,6 +450,28 @@ namespace PaviseApp
                     : Settings.Save("GameDvrOff", cp.GameDvrOff);
                 if (ok) result.RestoredGlobalCount++;
                 else AddSkipped(result, "GameDvrOff", "Failed to restore Game DVR setting");
+            }
+
+            bool curGlobalTimer = PerformancePolicy.EnvironmentPreference(PolicyCatalog.KeyGlobalTimer);
+            if (curGlobalTimer != cp.GlobalTimerEnabled)
+            {
+                string timerErr;
+                if (host != null && host.SetGlobalTimer != null)
+                {
+                    timerErr = host.SetGlobalTimer(cp.GlobalTimerEnabled);
+                }
+                else if (mode != null)
+                {
+                    timerErr = mode.SetEnvironmentPreference(PolicyCatalog.KeyGlobalTimer, cp.GlobalTimerEnabled)
+                        ? null : "Failed to restore global timer setting";
+                }
+                else
+                {
+                    timerErr = Settings.Save(PolicyCatalog.KeyGlobalTimer, cp.GlobalTimerEnabled)
+                        ? null : "Failed to restore global timer setting";
+                }
+                if (timerErr == null) result.RestoredGlobalCount++;
+                else AddSkipped(result, PolicyCatalog.KeyGlobalTimer, timerErr);
             }
 
             bool curLaptop = mode != null ? mode.LaptopPerformance.Enabled : Settings.Load(LaptopPerfMode.PreferenceKey, false);

@@ -149,6 +149,7 @@ namespace PaviseApp
                 Settings.Save("NvMaxPerf", false);
                 Settings.Save("GmPauseUpdate", false);
                 Settings.Save("GameDvrOff", true);
+                Settings.Save(PolicyCatalog.KeyGlobalTimer, false);
                 Settings.SaveStr(LaboratoryPower.IdleKey, "default");
 
                 GameMode gm = new GameMode(tempDir, null);
@@ -158,24 +159,31 @@ namespace PaviseApp
                 ((List<GameProfile>)profilesField.GetValue(gm)).Add(profile);
 
                 TuningCheckpoint cp = TuningCheckpointStore.Capture(gm, "pre-tune");
-                Check(cp != null && !string.IsNullOrEmpty(cp.Id) && cp.Games.Count == 1 && TuningCheckpointStore.Find(cp.Id) != null,
+                Check(cp != null && !string.IsNullOrEmpty(cp.Id) && !cp.GlobalTimerEnabled && cp.Games.Count == 1 && TuningCheckpointStore.Find(cp.Id) != null,
                     "checkpoint capture failed");
 
                 Settings.Save("NvMaxPerf", true);
                 Settings.Save("GmPauseUpdate", true);
                 Settings.Save("GameDvrOff", false);
+                Check(gm.SetEnvironmentPreference(PolicyCatalog.KeyGlobalTimer, true), "failed to mutate AutoGlobalTimer");
                 Settings.SaveStr(LaboratoryPower.IdleKey, "threshold");
                 Check(gm.SetProfileOverride("cp-game-1", PolicyCatalog.KeyGameLowLatency, "1"), "failed to mutate LowLatency override");
                 Check(gm.SetProfileOverride("cp-game-1", PolicyCatalog.KeyBoost, "0"), "failed to add Boost override");
 
                 TuningCheckpointRollbackResult rolled = TuningCheckpointStore.Rollback(cp.Id, null, gm, null);
-                Check(rolled.RestoredGlobalCount >= 3 && rolled.RestoredGameCount == 1 && rolled.Skipped.Count == 0,
-                    "checkpoint rollback mismatch: global=" + rolled.RestoredGlobalCount + " game=" + rolled.RestoredGameCount + " skipped=" + McpJson.Write(rolled.Skipped));
+                Check(rolled.RestoredGlobalCount >= 4 && rolled.RestoredGameCount == 1 && rolled.Skipped.Count == 0
+                    && string.Equals(rolled.SettingsHash, cp.SettingsHash, StringComparison.Ordinal),
+                    "checkpoint rollback mismatch: global=" + rolled.RestoredGlobalCount + " game=" + rolled.RestoredGameCount
+                    + " hashMatch=" + string.Equals(rolled.SettingsHash, cp.SettingsHash, StringComparison.Ordinal)
+                    + " skipped=" + McpJson.Write(rolled.Skipped));
                 Check(!Settings.Load("NvMaxPerf", true) && !Settings.Load("GmPauseUpdate", true)
-                    && Settings.Load("GameDvrOff", false) && Settings.LoadStr(LaboratoryPower.IdleKey, "") == "default",
+                    && Settings.Load("GameDvrOff", false)
+                    && !PerformancePolicy.EnvironmentPreference(PolicyCatalog.KeyGlobalTimer)
+                    && Settings.LoadStr(LaboratoryPower.IdleKey, "") == "default",
                     "global settings were not restored deterministically: NvMaxPerf=" + Settings.Load("NvMaxPerf", true)
                     + " GmPauseUpdate=" + Settings.Load("GmPauseUpdate", true)
                     + " GameDvrOff=" + Settings.Load("GameDvrOff", false)
+                    + " GlobalTimer=" + PerformancePolicy.EnvironmentPreference(PolicyCatalog.KeyGlobalTimer)
                     + " Idle=" + Settings.LoadStr(LaboratoryPower.IdleKey, ""));
                 GameProfile restoredProfile = gm.GetProfiles().FirstOrDefault(p => p.Id == "cp-game-1");
                 Check(restoredProfile != null && restoredProfile.Overrides[PolicyCatalog.KeyGameLowLatency] == "0"

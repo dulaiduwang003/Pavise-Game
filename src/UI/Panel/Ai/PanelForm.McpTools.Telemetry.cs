@@ -147,6 +147,12 @@ namespace PaviseApp
                         return ApplyLaptopPerformance(on) ? null : "Saving laptop performance preference failed";
                     },
                     SetGameDvrOff = on => ApplyGameDvrSuppression(on),
+                    SetGlobalTimer = on =>
+                    {
+                        if (!elevated) return "Requires Pavise to run as administrator";
+                        return ApplyEnvironmentPerformanceOption(PolicyCatalog.KeyGlobalTimer, on)
+                            ? null : "Failed to restore global timer setting";
+                    },
                     SetStandbyCleanerOptions = options => ApplyStandbyCleanerOptions(options),
                     SetStandbyCleanerEnabled = on => ApplyStandbyCleanerEnabled(on),
                     SetLaboratory = (key, val) => SaveLaboratoryPreference(key, val),
