@@ -222,7 +222,6 @@ namespace PaviseApp
             // 后台资源 Job 的系统调用在这里注入 崩溃恢复要按名字解除上次留下的限制
             SuppressionCore.ResourceJobPlatform = new BackgroundResourceJobPlatform();
             SuppressionCore.AntiCheatJobs = new AntiCheatJobPlatform();
-            AntiCheatAffinityLease.BeforeConstraintRestore = SuppressionCore.ClearRecordedAntiCheatJob;
             // 释放时按进程快照找出继承了压制值的子孙
             SuppressionCore.InheritanceCandidates = InheritedDescendants.Find;
             NativeEtw.RetireExtractedFiles();
@@ -231,7 +230,7 @@ namespace PaviseApp
                 int suppressionRestored = SuppressionCore.HealFromCrash(Path.Combine(dir, "Pavise.suppression.state"));
                 if (suppressionRestored > 0) Logger.Log(() => Lang.T("log.program.2") + suppressionRestored + Lang.T("log.program.3"));
             }
-            if (jobAffinityRecovered && !new AntiCheatAffinityLease().Recover()) Logger.Warn(Logger.Text("反作弊亲和性等待恢复", "AC AFFINITY recovery pending"));
+            if (jobAffinityRecovered) RetiredAntiCheatAffinity.Recover();
             if (jobAffinityRecovered && !HardThreadFileStore.CanonicalRootHasRecoveryDebt(Path.Combine(dir, HardThreadStorageDomain.StoreDirectory)))
             {
                 CrashGuard.HealFromCrash();
@@ -268,18 +267,11 @@ namespace PaviseApp
             SuppressionCore core3 = new SuppressionCore(Path.Combine(dir, "Pavise.suppression.state"));
             PeripheralUserKeywords.Load();
             GameMode gameMode = new GameMode(dir, core3);
-            Tamer tamer = new Tamer(core3);
-            tamer.AffinityGameContext = gameMode.GetAntiCheatAffinityContext;
-            tamer.SessionChoice = gameMode.GetAntiCheatSessionChoice;
-            gameMode.AntiCheatSessionChanged = tamer.Poke;
-            gameMode.ReadVerifiedAceAffinity = tamer.ReadVerifiedAceCoreMask;
-            tamer.AceCoreMarkersChanged = gameMode.NotifyCorePlacementChanged;
             gameMode.InitializeAutomation();
             gameMode.Enabled = Settings.Load("GameModeOn", true);
             if (gameMode.ProfileStoreReadUnavailable)
             {
                 // 只是暂时读不到 不清用户数据 停下已启动的部分后退出
-                tamer.Stop();
                 gameMode.Stop();
                 PaviseDialog.Error(null, Lang.T("store.savefatal.title"), Lang.F("store.readbusy.body", dir));
                 return;
@@ -287,11 +279,10 @@ namespace PaviseApp
             if (gameMode.ProfileStoreSaveFailed)
             {
                 // 写失败时磁盘上的旧库还在 任何情况都不删用户数据
-                bool tamerStopped = tamer.Stop();
                 bool gameStopped = gameMode.Stop();
                 if (!gameMode.ProfileStoreUnreadable)
                 {
-                    PaviseDialog.Error(null, Lang.T("store.savefatal.title"), Lang.F(tamerStopped && gameStopped ? "store.savefatal.body" : "store.savefatal.stopfail", dir));
+                    PaviseDialog.Error(null, Lang.T("store.savefatal.title"), Lang.F(gameStopped ? "store.savefatal.body" : "store.savefatal.stopfail", dir));
                 }
                 else if (PaviseDialog.Confirm(null, Lang.T("store.savefatal.title"), Lang.F("store.unreadable.body", dir), DlgKind.Warn,
                     Lang.T("store.unreadable.aside"), Lang.T("store.unreadable.exit")))
@@ -333,7 +324,6 @@ namespace PaviseApp
                         return;
                     }
                     LegacyMonitoringCleanup.Start();
-                    tamer.Start();
                     gameMode.StartFrameCaptureReservation();
                     gameMode.Start();
                     GameExtension.Start();
@@ -358,7 +348,6 @@ namespace PaviseApp
             procNotify.BatchChanged += delegate(ProcessChangeBatch batch)
             {
                 gameMode.NotifyProcessChanges(batch);
-                tamer.NotifyProcessChanges(batch);
                 GameExtension.NotifyProcessChanges(batch);
             };
             SystemAudit.LibraryPaths = gameMode.LibraryExecutablePaths;
@@ -368,7 +357,6 @@ namespace PaviseApp
             procNotify.AvailabilityChanged += delegate(bool available)
             {
                 gameMode.ProcessEventsAvailable = available;
-                tamer.ProcessEventsAvailable = available;
             };
             procNotify.Start();
             gameMode.SuspendProcessEvents = delegate(bool suspend)
@@ -500,17 +488,6 @@ namespace PaviseApp
                 try
                 {
                     procNotify.Stop();
-                }
-                catch
-                {
-                    succeeded = false;
-                }
-                try
-                {
-                    if (!tamer.Stop())
-                    {
-                        succeeded = false;
-                    }
                 }
                 catch
                 {
@@ -914,7 +891,6 @@ namespace PaviseApp
                 lock (startGate) exiting = true;
                 FrameCaptureReservation.RequestStopRuntime();
                 try { gameMode.Enabled = false; } catch { }
-                try { tamer.PanicRestore(); } catch { }
                 bool labClosed = false;
                 try { labClosed = gameMode.Laboratory.Close(8000); } catch { }
                 try

@@ -11,17 +11,7 @@ namespace PaviseApp
         // 产品启动时注入 空着表示不用资源 Job
         internal static IResourceJobPlatform ResourceJobPlatform;
 
-        private sealed class FocusIndividualAnchor
-        {
-            internal string Name;
-            internal IntPtr Handle;
-            internal long Creation;
-        }
-
-        // 单进程重点压制解除后仍留在 Job，同一实例可复用。进程退出后关闭句柄。
-        private readonly Dictionary<int, FocusIndividualAnchor> focusIndividualAnchors = new Dictionary<int, FocusIndividualAnchor>();
         private readonly HashSet<string> resourceJobReasonsLogged = new HashSet<string>(StringComparer.Ordinal);
-        private int resourceJobJoined, resourceJobFallbacks, resourceJobPruneCounter;
 
         internal static bool ValidResourceJobName(string name)
         {
@@ -50,7 +40,6 @@ namespace PaviseApp
         private bool ResourceJobMatches(Entry entry, int pid)
         {
             if (entry.ResourceJobName != null || entry.ResourceJobOnlyIo || entry.ResourceJobRestoringProcess) return false;
-            if (ResourceJobPlatform != null && IsFocusTarget(entry, pid)) return FocusResourceJobMatches(entry, pid);
             return entry.FocusJob == null;
         }
 
@@ -59,18 +48,10 @@ namespace PaviseApp
             lock (sync)
             {
                 if (entry.ResourceJobOnlyIo || entry.ResourceJobRestoringProcess) return false;
-                // 退出重点名单时先解开 Idle 锁，再交回普通优先级策略。
-                if (!IsFocusTarget(entry, pid) && !ReleaseFocusForEntry(entry, pid)) return false;
+                if (!ReleaseFocusForEntry(entry, pid)) return false;
                 if (entry.ResourceJobName == null) return true;
                 return ReleaseLegacyResourceJobLocked(entry, pid, false) && SaveBackgroundResourceCleanup();
             }
-        }
-
-        private void EnsureResourceJob(Entry entry, int pid)
-        {
-            IResourceJobPlatform platform = ResourceJobPlatform;
-            if (platform == null || pid <= 4 || entry.Creation <= 0 || !Monitor.IsEntered(sync)) return;
-            if (IsFocusTarget(entry, pid)) EnsureFocusResourceJob(platform, entry, pid);
         }
 
         private bool ReleaseResourceJob(Entry entry, int pid)
@@ -143,46 +124,5 @@ namespace PaviseApp
             Logger.Info(Logger.Format("后台资源 Job 退回逐进程写入：原因={0} 进程={1}", "Background resource Job fell back to per-process writes: reason={0} process={1}", key, (e != null ? e.Name : "?")));
         }
 
-        private void PruneFocusIndividualAnchors(IResourceJobPlatform platform)
-        {
-            if (focusIndividualAnchors.Count == 0) return;
-            if (++resourceJobPruneCounter < 64 && focusIndividualAnchors.Count < 512) return;
-            resourceJobPruneCounter = 0;
-            var gone = new List<int>();
-            foreach (KeyValuePair<int, FocusIndividualAnchor> item in focusIndividualAnchors)
-            {
-                if (focusIndividualJobs.ContainsKey(item.Key)) continue;
-                Entry entry;
-                bool governed = map.TryGetValue(item.Key, out entry) && entry.Creation == item.Value.Creation;
-                if (!governed && platform.Probe(item.Key, item.Value.Creation) == 1) gone.Add(item.Key);
-            }
-            foreach (int pid in gone)
-            {
-                platform.Close(focusIndividualAnchors[pid].Handle);
-                focusIndividualAnchors.Remove(pid);
-            }
-        }
-
-        // 对局摘要用 加入 Job 的进程数和退回逐进程的次数
-        internal string ResourceJobSummary()
-        {
-            lock (sync)
-            {
-                if (ResourceJobPlatform == null || (resourceJobJoined == 0 && resourceJobFallbacks == 0)) return "";
-                int active = 0, diskAccepted = 0, diskSkipped = 0;
-                foreach (IEnumerable<FocusResourceJob> jobs in new IEnumerable<FocusResourceJob>[] { focusResourceJobs.Values, focusIndividualJobs.Values })
-                {
-                    foreach (FocusResourceJob job in jobs)
-                    {
-                        if (!job.Active) continue;
-                        active++;
-                        if (job.DiskOwned) diskAccepted++;
-                        if (job.SkipDisk) diskSkipped++;
-                    }
-                }
-                return Logger.Text(" 资源Job 生效=", " resourceJob active=") + active + Logger.Text(" 累计加入=", " joined=") + resourceJobJoined + Logger.Text(" 退回逐进程=", " perProcessFallbacks=") + resourceJobFallbacks
-                    + Logger.Text(" 磁盘限速请求已接受=", " diskCapAccepted=") + diskAccepted + Logger.Text(" 磁盘限速已跳过=", " diskCapSkipped=") + diskSkipped;
-            }
-        }
     }
 }

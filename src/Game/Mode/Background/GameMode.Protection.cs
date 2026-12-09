@@ -156,10 +156,6 @@ namespace PaviseApp
         internal void ApplyBuiltinExemptionChange(string reason)
         {
             FamilyBoundary.ClearCatalogVerdicts();
-            lock (sync)
-            {
-                focusBlockedThisGame.Clear();
-            }
             InvalidateFamilyPolicy();
             RequestPolicyApply(reason);
         }
@@ -720,7 +716,6 @@ namespace PaviseApp
             {
                 ProcessSnapshot all = ProcessSnapshotSource.Capture(selfSession);
                 WhitelistEvaluation whitelistEvaluation = EvaluateWhitelist(all);
-                ReleaseFocusWhitelistMatches(whitelistEvaluation);
                 matched = whitelistEvaluation.Protected.Count;
                 int processedCount = 0;
                 foreach (int item in whitelistEvaluation.Protected)

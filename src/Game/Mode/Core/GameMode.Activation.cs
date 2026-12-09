@@ -115,7 +115,6 @@ namespace PaviseApp
                 firstSweep = true;
             }
             FrameCaptureReservation.OnGameEnded();
-            NotifyAntiCheatSession();
             if (ended) NotifyCorePlacementChanged();
             Laboratory.Sync();
             sessionPolicy = null;
@@ -153,7 +152,7 @@ namespace PaviseApp
                     bool restored = false;
                     try
                     {
-                        core.SetFocusedResourceJobs(false, null);
+                        core.ReleaseRetiredResourceJobs();
                         List<int> list = core.PidsWith(SuppressReason.Background);
                         deactivateCoreValue += core.ReleaseReason(SuppressReason.Background);
                         foreach (int item in list) if (core.IsThrottled(item)) return false;

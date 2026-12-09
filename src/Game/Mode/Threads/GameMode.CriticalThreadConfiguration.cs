@@ -354,13 +354,10 @@ namespace PaviseApp
                     CriticalThreadRule stored = CriticalThreadRule.Parse(expectedRule);
                     if (enabledValue && stored != null && stored.IsComparison)
                         return PerformancePolicy.Text("优先级对照已移除，请先选择一种正式策略", "Priority comparison was removed; choose a scheduling strategy first");
+                    // 自动双核已移除 没有手动选核时不能开
+                    if (enabledValue && (stored == null || !stored.IsManualPin))
+                        return PerformancePolicy.Text("请先在「调整」里选择渲染线程使用的 CPU", "Choose the CPUs for the render thread in Adjust first");
                     GameProfile next = current.Clone();
-                    if (enabledValue)
-                    {
-                        CriticalThreadRule runtime = CriticalThreadRule.ParseForRuntime(expectedRule);
-                        if (runtime == null || runtime.IsOff)
-                            next.Overrides[CriticalThreadRule.Key] = CriticalThreadRule.UnifiedDefault().Encode();
-                    }
                     string desired = enabledValue ? "1" : "0";
                     next.Overrides[PolicyCatalog.KeyGameScheduling] = desired;
                     changed = currentEnabled != desired || CriticalThreadRule.Raw(next) != expectedRule;

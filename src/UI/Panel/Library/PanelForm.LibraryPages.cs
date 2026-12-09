@@ -174,15 +174,15 @@ namespace PaviseApp
 
         private static string[] BoostScopeLabels()
         {
-            return new[] { Lang.T("boostscope.auto"), Lang.T("boostscope.threads"), Lang.T("boostscope.process") };
+            return new[] { Lang.T("boostscope.threads"), Lang.T("boostscope.process") };
         }
 
         private static int BoostScopeIndex(GameProfile profile)
         {
-            return Math.Max(0, Array.IndexOf(BoostScope.Choices, BoostScope.Choice(profile)));
+            return Math.Max(0, Array.IndexOf(BoostScope.Choices, BoostScope.Normalize(BoostScope.Choice(profile))));
         }
 
-        // 提优范围逐游戏保存 选自动也存成显式值 不跟随全局 下一局生效
+        // 提优范围逐游戏保存 存成显式值 不跟随全局 下一局生效
         private void SetGameBoostScope(string profileId, int index)
         {
             if (index < 0 || index >= BoostScope.Choices.Length) return;
@@ -265,43 +265,6 @@ namespace PaviseApp
             finally
             {
                 cfgChangeBusy = false;
-                if (!base.IsDisposed && !base.Disposing)
-                {
-                    RefreshGames();
-                    SelectProfile(id);
-                }
-            }
-        }
-        // 开启前确认风险 关闭直接保存 对局中改动由反作弊引擎立即撤销并按回执恢复
-        private void ToggleGameAntiCheatSuppression(GameLibraryItem item)
-        {
-            if (antiCheatChangeBusy || item == null || item.Profile == null)
-            {
-                return;
-            }
-            string id = item.Profile.Id;
-            GameProfile current = FindLibraryProfile(id);
-            if (current == null)
-            {
-                RefreshGames();
-                return;
-            }
-            bool enable = !AntiCheatSuppressionPolicy.Enabled(current);
-            if (enable && !PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.ace"), Lang.T("lib.ace.confirm"), DlgKind.Warn))
-            {
-                return;
-            }
-            antiCheatChangeBusy = true;
-            try
-            {
-                if (ApplyGameSetting(id, AntiCheatSuppressionPolicy.Key, enable ? AntiCheatSuppressionPolicy.On : AntiCheatSuppressionPolicy.Off) != null && !gameMode.ProfileStoreSaveFailed)
-                {
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.ace"), Lang.T("lib.ace.failed"));
-                }
-            }
-            finally
-            {
-                antiCheatChangeBusy = false;
                 if (!base.IsDisposed && !base.Disposing)
                 {
                     RefreshGames();
@@ -1365,7 +1328,6 @@ namespace PaviseApp
             whiteContent.Controls.AddRange(new Control[] { whiteSearchPanel, whiteFilters, whiteMoreButton,
                 whitePanel, whiteCount, lblWhiteHint, btnRemoveWhitelist });
             pageWhitelist.Controls.AddRange(new Control[] { processRulesTabs, whitePick, whiteAddMenuButton, whiteContent });
-            BuildFocusSuppressionSection();
             pageWhitelist.SizeChanged += delegate
             {
                 LayoutWhitelistViewport();

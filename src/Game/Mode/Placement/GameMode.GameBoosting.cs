@@ -10,80 +10,6 @@ namespace PaviseApp
     {
         private BoostPass priorityFailureOwner, threadBoostFailureOwner;
         private string priorityFailureKey;
-        private int focusRendererPid;
-        private long focusRendererCreation;
-
-        private bool PrepareFocusedBackground(ProcEntry process)
-        {
-            Snap snapshot;
-            lock (sync)
-            {
-                if (activeDetection != null && activeDetection.RendererCandidateSelected
-                    && activeDetection.RendererPid == process.Pid && activeDetection.RendererCreation == process.Creation)
-                {
-                    focusRendererPid = process.Pid;
-                    focusRendererCreation = process.Creation;
-                }
-                if (!gameBoost.TryGetValue(process.Pid, out snapshot) || snapshot.Creation != process.Creation
-                    || snapshot.ResourcesYielded) return true;
-            }
-            if (!RunBoostRecovery(process.Pid, snapshot.Creation, "focus-resources",
-                () => RestoreBoostProcess(process.Pid, snapshot, true))) return false;
-            lock (sync)
-            {
-                Snap current;
-                if (!gameBoost.TryGetValue(process.Pid, out current) || current.Creation != snapshot.Creation) return false;
-                current.ResourcesYielded = true;
-                gameBoost[process.Pid] = current;
-                boostResourceSelections.Remove(process.Pid);
-                boostStateVerified.Remove(process.Pid);
-                gameBoostNextAudit.Remove(process.Pid);
-            }
-            return true;
-        }
-
-        private void SyncFocusResourceOwnership(BoostPass pass)
-        {
-            int pid = pass.RendererPid;
-            long creation = pass.RendererCreation;
-            if (pid <= 0 || creation <= 0) return;
-            string path;
-            bool transferring, yielded;
-            lock (sync)
-            {
-                Snap snapshot;
-                transferring = focusRendererPid == pid && focusRendererCreation == creation;
-                yielded = gameBoost.TryGetValue(pid, out snapshot) && snapshot.Creation == creation && snapshot.ResourcesYielded;
-                path = activeDetection != null && activeDetection.RendererPid == pid && activeDetection.RendererCreation == creation
-                    ? activeDetection.RendererPath : null;
-            }
-            bool focused = core.FocusedBackgroundOwnsResources(pid, creation, pass.RendererName, path);
-            if (!transferring && !yielded && !focused) return;
-            pass.FocusOwnsResources = focused || core.BackgroundResourcesPending(pid, creation)
-                || transferring && core.FocusTargetSelected(pid, pass.RendererName, path);
-            if (pass.FocusOwnsResources)
-            {
-                pass.CpuBoost = pass.IoBoost = pass.GpuBoost = pass.QosBoost = false;
-                return;
-            }
-            lock (sync)
-            {
-                Snap snapshot;
-                if (gameBoost.TryGetValue(pid, out snapshot) && snapshot.Creation == creation && snapshot.ResourcesYielded)
-                {
-                    snapshot.ResourcesYielded = false;
-                    gameBoost[pid] = snapshot;
-                    gameBoostNextAudit.Remove(pid);
-                }
-                if (focusRendererPid == pid && focusRendererCreation == creation)
-                {
-                    focusRendererPid = 0;
-                    focusRendererCreation = 0;
-                    gameBoostNextAudit.Remove(pid);
-                    boostStateVerified.Remove(pid);
-                }
-            }
-        }
 
         private void PublishPriorityFailure(BoostPass pass)
         {
@@ -274,7 +200,6 @@ namespace PaviseApp
             }
             // 名单只保留历史观测 本次进程能力由当前句柄核验 各动作仍使用原有有限失败预算
             boostPass.WriteDenied = false;
-            SyncFocusResourceOwnership(boostPass);
             RenderLane.SyncAutomaticPhase(Interlocked.Read(ref gameSessionStarts), boostPass.RendererPid, boostPass.RendererCreation, "lane:" + boostPass.ClassicThreadBoost);
             StepAutoCores(boostPass);
             AutoCorePlan autoCorePlan = corePlan;

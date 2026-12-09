@@ -1041,7 +1041,6 @@ namespace PaviseApp
             int version = Interlocked.Increment(ref whiteVersion);
             List<WhitelistRuleView> views = QueryWhitelistState(false);
             FillWhitelist(views);
-            RefreshFocusEntries();
             if (!deep || !UiActive)
             {
                 return;

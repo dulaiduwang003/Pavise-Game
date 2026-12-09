@@ -530,7 +530,6 @@ namespace PaviseApp
             {
                 if (key == ThreadBoostSelection.Key || key == PolicyCatalog.KeyGameScheduling) SyncFrameCaptureReservation();
                 NotifyOverridePolicyChanged(key, PolicyCatalog.Canonical(key, value) == "1");
-                if (key == AntiCheatSuppressionPolicy.Key) NotifyAntiCheatSession();
             }
             return setProfileOverrideSucceeded;
         }

@@ -333,7 +333,7 @@ namespace PaviseApp
                 card.Summary = AutoText("按游戏自动提优渲染或最忙线程", "Boosts the render or busiest thread per game");
                 break;
             case BoostScope.Key:
-                card.Summary = AutoText("按 CPU 余量只提关键线程或提整个游戏", "Boost key threads or the whole game based on CPU headroom");
+                card.Summary = AutoText("提整个游戏或只提关键线程", "Boost the whole game or only key threads");
                 break;
             case LaptopPerfMode.PreferenceKey:
                 card.Summary = AutoText("插电对局切换厂商性能档，退局恢复原档", "Use the vendor performance profile on AC; restore after matches");

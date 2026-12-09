@@ -5,7 +5,7 @@ using System.Threading;
 
 namespace PaviseApp
 {
-    // 白名单 内置保护组 访问受限历史 重点压制 英雄联盟卡片
+    // 白名单 内置保护组 访问受限历史 英雄联盟卡片
     internal partial class PanelForm
     {
         private const string McpKeywordPrefix = "keyword:";
@@ -22,7 +22,7 @@ namespace PaviseApp
             yield return new McpTool("list_whitelist_candidates",
                 "Running programs that can be added to the whitelist, the same list as Pavise's 'add from running' picker (system and anti-cheat processes are excluded, "
                 + "already whitelisted paths are left out). Programs currently governed as background come first.",
-                null, true, args => McpPickerCandidates(false));
+                null, true, args => McpPickerCandidates());
 
             yield return new McpTool("add_whitelist_program",
                 "Add a program to the whitelist by full path to its .exe (or a .lnk shortcut to one). Pavise protects the whole application family when the exe is a safe "
@@ -71,27 +71,6 @@ namespace PaviseApp
                     if (!OnUi(() => ApplyAccessHistoryClear())) throw new McpToolException("Clearing the history failed");
                     return McpOk("History cleared");
                 });
-
-            yield return new McpTool("list_focused_suppression",
-                "Focused suppression list: background programs Pavise suppresses harder during games. Each entry shows whether it is active and why not.",
-                null, true, args => McpListFocus());
-
-            yield return new McpTool("list_focused_suppression_candidates",
-                "Running programs that can be added to focused suppression, the same list as Pavise's picker, with current CPU use. "
-                + "Use processName and path from here for add_focused_suppression.",
-                null, true, args => McpPickerCandidates(true));
-
-            yield return new McpTool("add_focused_suppression",
-                "Add a program to focused suppression. Whitelisted, protected, game and system programs are refused with the reason. Applies from the next policy pass.",
-                new McpSchema().Str("path", "Full path of the program's .exe.")
-                    .Str("process_name", "Process name; defaults to the exe file name without extension.", false), false,
-                args => McpChangeFocus(args.Str("path"), args.StrOr("process_name", null), true));
-
-            yield return new McpTool("remove_focused_suppression",
-                "Remove a program from focused suppression.",
-                new McpSchema().Str("path", "Full path of the program's .exe as listed by list_focused_suppression.")
-                    .Str("process_name", "Process name, only needed when the same path is listed under several names.", false), false,
-                args => McpChangeFocus(args.Str("path"), args.StrOr("process_name", null), false));
 
             yield return new McpTool("get_lol_status",
                 "League of Legends card state (requires League of Legends in the game library): installation, client and LCU readiness, game phase, "
@@ -180,22 +159,16 @@ namespace PaviseApp
                 "accessRestrictionHistory", ProtectedGameRoster.Names());
         }
 
-        private object McpPickerCandidates(bool focus)
+        private object McpPickerCandidates()
         {
-            HashSet<string> exclude;
-            if (focus)
-            {
-                exclude = new HashSet<string>(StringComparer.Ordinal);
-                foreach (BackgroundFocusItem entry in gameMode.BackgroundFocusEntries()) exclude.Add(entry.Key);
-            }
-            else exclude = WhitelistExecutablePaths(gameMode.GetWhitelistRulesFast());
-            List<RunningPickerDialog.Entry> entries = RunningPickerDialog.Scan(exclude, new HashSet<int>(gameMode.GovernedBackgroundPids()), focus, () => IsDisposed);
+            HashSet<string> exclude = WhitelistExecutablePaths(gameMode.GetWhitelistRulesFast());
+            List<RunningPickerDialog.Entry> entries = RunningPickerDialog.Scan(exclude, new HashSet<int>(gameMode.GovernedBackgroundPids()), () => IsDisposed);
             var list = new List<object>();
             if (entries == null) return list;
             foreach (RunningPickerDialog.Entry entry in entries)
             {
                 list.Add(McpMap("path", entry.Path, "processName", entry.ProcessName, "title", entry.Title,
-                    "memoryMB", entry.Memory / 1048576, "cpuPercent", entry.Cpu.HasValue ? (object)Math.Round(entry.Cpu.Value, 1) : null,
+                    "memoryMB", entry.Memory / 1048576,
                     "processCount", entry.Count, "governedNow", entry.Governed, "backgroundOnly", entry.Background));
             }
             return list;
@@ -241,69 +214,6 @@ namespace PaviseApp
                 RefreshWhitelist(true);
                 return McpMap("ok", true, "group", groupId, "enabled", BuiltinProtectionCatalog.IsGroupEnabled(groupId));
             });
-        }
-
-        private object McpListFocus()
-        {
-            var list = new List<object>();
-            foreach (BackgroundFocusItem entry in gameMode.BackgroundFocusEntries())
-            {
-                list.Add(McpMap("processName", entry.Name, "path", entry.Path, "active", string.IsNullOrEmpty(entry.BlockReason),
-                    "inactiveReason", string.IsNullOrEmpty(entry.BlockReason) ? null : Lang.T(entry.BlockReason),
-                    "perProcessLimits", entry.UsesPerProcessLimits));
-            }
-            return list;
-        }
-
-        private Dictionary<string, object> McpChangeFocus(string path, string processName, bool add)
-        {
-            string name = processName;
-            if (add)
-            {
-                if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) throw new McpToolException("Path must point to an .exe");
-                if (string.IsNullOrWhiteSpace(name))
-                {
-                    try { name = Path.GetFileNameWithoutExtension(path); }
-                    catch (ArgumentException) { throw new McpToolException("Invalid path"); }
-                }
-            }
-            else
-            {
-                BackgroundFocusItem match = null;
-                foreach (BackgroundFocusItem entry in gameMode.BackgroundFocusEntries())
-                {
-                    if (!string.Equals(entry.Path, WhitelistRule.NormalizeImagePath(path), StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!string.IsNullOrWhiteSpace(processName) && !string.Equals(entry.Name, WhitelistRule.NormalizeName(processName), StringComparison.OrdinalIgnoreCase)) continue;
-                    match = entry;
-                    break;
-                }
-                if (match == null) throw new McpToolException("Not in the focused suppression list");
-                path = match.Path;
-                name = match.Name;
-            }
-            OnUi(() =>
-            {
-                if (!FocusActionsAvailable || Interlocked.CompareExchange(ref focusOpPending, 1, 0) != 0)
-                    throw new McpToolException("Another focused suppression change is in progress");
-                focusEntriesVersion++;
-                SyncFocusActions();
-            });
-            bool succeeded;
-            string reason;
-            try
-            {
-                succeeded = ApplyFocusSuppression(name, path, add, out reason);
-            }
-            finally
-            {
-                OnUi(() =>
-                {
-                    Interlocked.Exchange(ref focusOpPending, 0);
-                    ReloadFocusEntries();
-                });
-            }
-            if (!succeeded) throw new McpToolException(Lang.T(reason ?? "background.focus.reason.save"));
-            return McpOk(add ? "Added " + name : "Removed " + name);
         }
 
         private LolOptimizationService McpLolService()

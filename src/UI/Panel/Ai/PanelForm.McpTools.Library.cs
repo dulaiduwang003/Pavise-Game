@@ -47,12 +47,10 @@ namespace PaviseApp
                     McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).BoostGame)),
                 new McpGameSetting(ThreadBoostSelection.Key, "game thread boost (frame-submitting and main logic threads; levels follow the boost scope), default on",
                     McpOnOff, new[] { ThreadBoostSelection.On, ThreadBoostSelection.Off }, p => McpOn(PolicyResolver.For(p).ThreadBoostOn)),
-                new McpGameSetting(BoostScope.Key, "boost scope: auto (recommended; picks by whether the game is CPU-bound on this PC, next session), "
+                new McpGameSetting(BoostScope.Key, "boost scope: "
                     + "threads (only key threads: present HIGHEST, main ABOVE_NORMAL; process class untouched; other programs stay responsive when the CPU is maxed), "
-                    + "process (whole game High, key threads TIME_CRITICAL; for PCs with CPU headroom); default follows the global policy (auto)",
+                    + "process (whole game High, key threads TIME_CRITICAL; for PCs with CPU headroom); default follows the global policy (process)",
                     BoostScope.Choices, BoostScope.Choices, p => BoostScope.Choice(p)),
-                new McpGameSetting(AntiCheatSuppressionPolicy.Key, "ACE anti-cheat suppression during this game's matches, default off",
-                    McpOnOff, new[] { AntiCheatSuppressionPolicy.On, AntiCheatSuppressionPolicy.Off }, p => McpOn(AntiCheatSuppressionPolicy.Enabled(p))),
                 new McpGameSetting(PolicyCatalog.KeySuppressFamily, "League of Legends family process suppression; only for League of Legends.exe after its renderer was observed, default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.SuppressFamilyBackground)),
                 new McpGameSetting(PolicyCatalog.KeyGameRebar, "NVIDIA ReBAR force-on with aperture size, NVIDIA only, default off",
@@ -70,7 +68,7 @@ namespace PaviseApp
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.DisableControlFlowGuard)),
                 new McpGameSetting(PolicyCatalog.KeyAutoCores, "CPU range switch; turning on needs a saved range (set_game_core_range), default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).AutoCoresAllowed)),
-                new McpGameSetting(PolicyCatalog.KeyGameScheduling, "render thread affinity switch; uses the saved mode (set_game_render_affinity) or auto dual core, default off",
+                new McpGameSetting(PolicyCatalog.KeyGameScheduling, "render thread affinity switch; needs CPUs saved with set_game_render_affinity first, default off",
                     McpOnOff, new[] { "1", "0" }, p => { CriticalThreadRule rule = PolicyResolver.GameSchedulingRule(p); return McpOn(rule != null && !rule.IsOff); }),
             };
         }
@@ -186,17 +184,6 @@ namespace PaviseApp
                     .Str("value", "New value, see the key list."), false,
                 args => McpSetGameSetting(args.Str("game_id"), args.Str("key"), args.Str("value").Trim().ToLowerInvariant()));
 
-            yield return new McpTool("reset_game_boost_scope",
-                "Clear a game's stored boost scope verdicts. With boost scope auto the next sessions measure again; "
-                + "until two verdicts agree the game uses key threads.",
-                new McpSchema().Str("game_id", "Game id from list_games."), false,
-                args => OnUi(() =>
-                {
-                    GameProfile profile = McpRequireGame(args.Str("game_id"));
-                    if (!gameMode.ResetBoostScopeJudgment(profile.Id)) throw new McpToolException(McpLibrarySaveFailure());
-                    return McpMap("game_id", profile.Id, "boostScope", McpBoostScope(FindLibraryProfile(profile.Id)));
-                }));
-
             yield return new McpTool("set_game_core_range",
                 "Save a game's CPU range (logical CPU indexes from get_cpu_layout) and whether background processes avoid those cores (isolation). "
                 + "Selecting every CPU without isolation means unrestricted. The range switch keeps its state unless enabled is given. Applies from the next game session.",
@@ -206,10 +193,10 @@ namespace PaviseApp
                 args => McpSetCoreRange(args));
 
             yield return new McpTool("set_game_render_affinity",
-                "Save a game's render thread affinity mode: auto (auto dual core, picks two physical cores) or manual (pin to 1-4 chosen logical CPUs inside the game's CPU range). "
+                "Save a game's render thread affinity: pin the render thread to 1-4 chosen logical CPUs inside the game's CPU range. "
                 + "whole_core_avoidance keeps the game's other threads off the chosen cores. Saving a mode does not turn the switch on unless enabled is true. Applies from the next game session.",
-                new McpSchema().Str("game_id", "Game id from list_games.").Str("mode", "auto or manual.", true, new[] { "auto", "manual" })
-                    .IntList("cpus", "Manual mode: 1-4 logical CPU indexes.", false)
+                new McpSchema().Str("game_id", "Game id from list_games.")
+                    .IntList("cpus", "1-4 logical CPU indexes.")
                     .Bool("whole_core_avoidance", "Keep other game threads off the chosen cores (default false).", false)
                     .Bool("enabled", "Also turn the render thread affinity switch on or off.", false), false,
                 args => McpSetRenderAffinity(args));
@@ -320,7 +307,7 @@ namespace PaviseApp
             ManualCorePlan plan = policy.ManualCores;
             CriticalThreadRule stored = PolicyResolver.StoredSchedulingRule(profile);
             CriticalThreadRule effective = PolicyResolver.GameSchedulingRule(profile);
-            string mode = stored == null || stored.IsOff ? "none" : stored.IsManualPin ? "manual" : stored.PinsRenderThread ? "auto" : "none";
+            string mode = stored != null && stored.IsManualPin ? "manual" : "none";
             CriticalThreadAllowedRange allowed = CriticalThreadAllowedRange.For(profile);
             bool supportsLol = FamilyBoundary.SupportsLolOptimization(profile.ExecutablePath);
             var game = McpMap(
@@ -346,43 +333,11 @@ namespace PaviseApp
             return game;
         }
 
-        // 提优范围的判定 当前供电的最近判定 本局或下一局用哪种范围 判定记录按插电和电池分开
+        // 提优范围 选择和本局实际用的范围
         private Dictionary<string, object> McpBoostScope(GameProfile profile)
         {
             if (profile == null) return null;
-            PolicySnapshot policy = PolicyResolver.For(profile);
-            string choice = BoostScope.Choice(profile);
-            bool ac = Native.OnAcPower();
-            string fingerprint = BoostScope.Fingerprint();
-            ulong cores = BoostScope.CoreSet(policy);
-            BoostScopeJudgment stored = BoostScopeJudgment.Of(profile);
-            BoostScopeDecision next = BoostScope.Resolve(choice, stored, fingerprint, cores, ac);
-            BoostScopeDecision running = gameMode.RunningBoostScope(profile.Id);
-            bool matches = stored != null && stored.Matches(fingerprint, cores);
-            Func<string, List<object>> verdicts = text =>
-            {
-                var list = new List<object>();
-                if (!string.IsNullOrEmpty(text))
-                    foreach (string part in text.Split('.'))
-                        list.Add(McpMap("verdict", part[0] == 'B' ? "cpu_bound" : "headroom", "highLoadPercent", int.Parse(part.Substring(1), CultureInfo.InvariantCulture)));
-                return list;
-            };
-            string status;
-            int language = Lang.Cur;
-            try { Lang.Cur = Lang.English; status = gameMode.BoostScopeStatus(profile); }
-            finally { Lang.Cur = language; }
-            return McpMap(
-                "choice", choice,
-                "powerSource", ac ? "ac" : "battery",
-                "thisSession", running == null ? null : (running.Scope == BoostScopeKind.Process ? BoostScope.Process : BoostScope.Threads),
-                "nextSession", next.Scope == BoostScopeKind.Process ? BoostScope.Process : BoostScope.Threads,
-                "reason", next.Source == BoostScopeSource.Locked ? "locked" : next.Source == BoostScopeSource.Majority ? (next.CpuBound ? "cpu_bound" : "headroom")
-                    : next.Source == BoostScopeSource.Reset ? "hardware_or_binding_changed" : "no_verdict",
-                "measuringThisSession", gameMode.BoostScopeSampling(profile.Id),
-                "verdictsAc", matches ? verdicts(stored.Ac) : new List<object>(),
-                "verdictsBattery", matches ? verdicts(stored.Dc) : new List<object>(),
-                "hardwareOrBindingChanged", stored != null && !matches,
-                "status", status);
+            return McpMap("choice", BoostScope.Normalize(BoostScope.Choice(profile)), "default", !BoostScope.HasGameChoice(profile.Id));
         }
 
         private static Dictionary<string, object> McpCpuLayout()
@@ -653,10 +608,8 @@ namespace PaviseApp
         private object McpSetRenderAffinity(McpArgs args)
         {
             string id = args.Str("game_id");
-            bool manual = args.Str("mode") == "manual";
-            List<int> cpus = args.Has("cpus") ? args.IntList("cpus") : new List<int>();
-            if (manual && cpus.Count == 0) throw new McpToolException("Manual mode needs cpus");
-            if (!manual && cpus.Count > 0) throw new McpToolException("cpus is only used in manual mode");
+            List<int> cpus = args.IntList("cpus");
+            if (cpus.Count == 0) throw new McpToolException("Choose at least one CPU");
             if (cpus.Count > CriticalThreadRule.MaximumIsolated) throw new McpToolException("Choose at most " + CriticalThreadRule.MaximumIsolated + " CPUs");
             bool avoid = args.Has("whole_core_avoidance") && args.Bool("whole_core_avoidance");
             bool? enabled = args.Has("enabled") ? args.Bool("enabled") : (bool?)null;
@@ -664,7 +617,7 @@ namespace PaviseApp
             {
                 GameProfile profile = McpRequireGame(id);
                 string failure;
-                CriticalThreadRule rule = RenderAffinityDialog.DraftRule(profile, manual, manual ? McpCpuMask(cpus) : 0, avoid, out failure);
+                CriticalThreadRule rule = RenderAffinityDialog.DraftRule(profile, McpCpuMask(cpus), avoid, out failure);
                 if (failure != null) throw new McpToolException(McpLibraryText(failure));
                 string expectedResource;
                 profile.Overrides.TryGetValue(PolicyCatalog.KeyBoost, out expectedResource);

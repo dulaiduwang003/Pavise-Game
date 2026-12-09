@@ -339,13 +339,12 @@ namespace PaviseApp
                     Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 64u), "Game one audit changed CPU priority");
                 }
 
-                core.SetFocusedResourceJobs(false, null);
+                core.ReleaseRetiredResourceJobs();
                 Check(core.Release(worker.Pid, SuppressReason.Background) && !core.BackgroundReleasePending,
                     "Disabling governance did not settle the background release");
                 Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 128u), "Disabling governance restored the wrong CPU value");
                 if (timerSupported) worker.CheckPower(timerChanged ? 4 : 0, 0, "Disabling governance restored the wrong timer value");
 
-                core.SetFocusedResourceJobs(true, null);
                 Acquire(core, worker);
                 Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 64u), "Re-enabling governance rearmed the wrong CPU attempt");
                 if (timerSupported) worker.CheckPower(5, timerChanged ? 1 : 5, "Re-enabling governance rearmed the wrong timer attempt");
@@ -579,7 +578,7 @@ namespace PaviseApp
                         core.BeginBackgroundJournalRound();
                         try
                         {
-                            core.SetFocusedResourceJobs(false, null);
+                            core.ReleaseRetiredResourceJobs();
                             Check(core.ReleaseReason(SuppressReason.Background) == 1, exit + " session release failed");
                         }
                         finally { core.EndBackgroundJournalRound(false); }
@@ -721,9 +720,6 @@ namespace PaviseApp
                 Settings.UseTransientStoreForCurrentProcess();
                 if (args.Length == 4 && args[0] == "--restart-controller") return RestartedController(args);
                 GlobalMigration(); GameProfileMigration();
-                Check(BackgroundGovernancePolicy.FocusCpuRate == 1u,
-                    "Focused CPU rate must be 0.01% of total CPU capacity regardless of logical processor count");
-                Check(BackgroundGovernancePolicy.FocusIoBandwidth == 10L * 1024 * 1024, "Focused disk limit changed");
                 Check(RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.ReceiptKey) && RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.LegacyReceiptKey),
                     "Retired CPU cap receipts must still be swept by reset and settings archival");
                 NativeOrdinaryValues(); NativeOrdinarySessionsAndRelease();

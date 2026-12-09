@@ -6,11 +6,12 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    // 每个游戏单独保存自动双核或手动选核
+    // 每个游戏单独保存手动选核
     // 优先级在深度调优里逐游戏设置 这里没有资源或提优开关
     internal sealed class RenderAffinityDialog : Form
     {
-        private const int SingleCoreMode = 0, ManualMode = 1, ModeCount = 2;
+        // 自动双核已移除 只剩手动
+        private const int ManualMode = 0, ModeCount = 1;
 
         private readonly Func<CriticalThreadRule, bool?, string> save;
         private readonly Func<CriticalThreadRule, ulong, CorePlacementMarkers> placements;
@@ -20,7 +21,7 @@ namespace PaviseApp
         private readonly string scopeError;
         private readonly PillButton[] modes;
         private readonly Label title, game, statusHint, placementHint, conflictHint, observationHint, preview, sessionHint, error;
-        private readonly string singleCoreReading, manualReading;
+        private readonly string manualReading;
         private readonly Label choicesTitle, choicesHint, cpuTitle, cpuCount, cpuHelp;
         private readonly StrategyDetails details;
         private readonly LibraryDialogButton apply, cancel, close;
@@ -48,7 +49,7 @@ namespace PaviseApp
         }
 
         internal RenderAffinityDialog(GameProfile profile, CriticalThreadRule initial, Func<CriticalThreadRule, bool?, string> saveRule,
-            string conflict = null, string status = null, RenderAffinityObservation singleCoreObservation = null,
+            string conflict = null, string status = null,
             RenderAffinityObservation manualObservation = null, Func<CriticalThreadRule, ulong, CorePlacementMarkers> readPlacements = null)
         {
             if (profile == null || saveRule == null) throw new ArgumentNullException();
@@ -76,11 +77,14 @@ namespace PaviseApp
             CriticalThreadRule source = initial ?? stored;
             bool priorityOnly = source != null && source.IsUnified && !source.IsOff && !source.IsComparison
                 && (source.IsGamePriority || source.IsDependencyBoost || source.IsRenderStrategy && !source.PinsRenderThread);
+            // 旧的自动双核规则 有放置但已移除 单独提示
+            bool retiredDual = priorityOnly && source.IsRenderStrategy && !source.IsGamePriority && !source.IsDependencyBoost && source.IsRenderCoreStrategy;
+            if (retiredDual) priorityOnly = false;
             if (initial != null) initial = CriticalThreadRule.ParseForRuntime(initial.Encode());
-            // 缺省选中自动双核 已存手动规则在拓扑未变时预选原来的 CPU
+            // 已存手动规则在拓扑未变时预选原来的 CPU
             string stamp = ManualCorePlan.Stamp(all, physical);
             if (initial != null && initial.IsManualPin && initial.Topology == stamp) manualSelection = initial.ManualMask & allowed;
-            mode = initial != null && initial.IsManualPin ? ManualMode : SingleCoreMode;
+            mode = ManualMode;
 
             title = LabelOf(Text, Theme.UI(17f, true), Theme.Fg);
             title.Name = "RenderAffinityTitle";
@@ -126,6 +130,9 @@ namespace PaviseApp
             if (priorityOnly) conflictHint.Text += (conflictHint.Text.Length == 0 ? "" : "\n") + T(
                 "原方案只调优先级，已交给深度调优的逐游戏开关；选一种模式保存后生效。",
                 "The old strategy only adjusted priority, which now comes from the per-game switches in Advanced tuning; choose a mode and save.");
+            if (retiredDual) conflictHint.Text += (conflictHint.Text.Length == 0 ? "" : "\n") + T(
+                "原自动双核已移除，选好 CPU 保存后生效。",
+                "Auto dual core was removed; choose CPUs and save.");
             if (retiredComparison) conflictHint.Text += (conflictHint.Text.Length == 0 ? "" : "\n") + T(
                 "旧对照已停用，保存模式后用外层开关开启。",
                 "Old comparison is off. Save a mode, then enable the outer switch.");
@@ -137,7 +144,6 @@ namespace PaviseApp
                 "The processor topology changed, so the previously chosen CPUs no longer apply. Choose again.");
             observationHint = LabelOf("", Theme.UI(9f, false), Theme.Dim);
             observationHint.Name = "RenderAffinityObservation";
-            singleCoreReading = FormatObservation(singleCoreObservation);
             manualReading = FormatObservation(manualObservation);
             clearCoreRequested = initial != null && initial.ClearCore;
             clearCore = new FamilySuppressionSwitch
@@ -182,6 +188,8 @@ namespace PaviseApp
                 UpdateAccessibleDescription();
                 LayoutChoice();
             };
+            // 只剩手动一种方式 没存过就先填推荐的一颗核 不用再点一次卡片才能保存
+            if (manualSelection == 0) manualSelection = SuggestedCore();
             cpuMatrix.ShowSelectionImmediately(manualSelection);
             cpuMatrix.SelectionChanged += OnCpuSelection;
             cpuLegend = new CoreLegend(new[] { T("已选", "Selected"), T("可选", "Available"), T("不可选", "Unavailable") });
@@ -219,18 +227,17 @@ namespace PaviseApp
 
         private static string ModeCaption(int index)
         {
-            return index == ManualMode ? T("手动", "Manual") : ThreadLayoutDescriptions.SingleCoreName();
+            return T("手动", "Manual");
         }
 
         private static string ChoiceSummary(bool manual)
         {
-            return manual ? T("渲染线程固定到你选的 CPU 上", "Pin the render thread to the CPUs you choose")
-                : T("渲染线程固定到最合适的两颗核", "Pin the render thread to the two best cores");
+            return T("渲染线程固定到你选的 CPU 上", "Pin the render thread to the CPUs you choose");
         }
 
         private static string CompactStrategyHint(bool manual)
         {
-            return manual ? ThreadLayoutDescriptions.ManualHint() : ThreadLayoutDescriptions.SingleCoreHint();
+            return ThreadLayoutDescriptions.ManualHint();
         }
 
         // 逻辑 CPU 的核型说明 大小核标性能核/能效核 缓存不对称时标大缓存组
@@ -242,7 +249,7 @@ namespace PaviseApp
             return T("可选", "Available");
         }
 
-        // 推荐一颗核 和自动双核同样的偏好 先首选范围（X3D 取大缓存组）和性能核 再避开 CPU 0 所在核
+        // 推荐一颗核 先首选范围（X3D 取大缓存组）和性能核 再避开 CPU 0 所在核
         // 只在可用范围里挑 选中这颗核里可用的全部逻辑 CPU 核心调度去掉了超线程时就只选剩下的那个线程
         private ulong SuggestedCore()
         {
@@ -536,14 +543,10 @@ namespace PaviseApp
 
             private static string[] Facts(int choice)
             {
-                if (choice == ManualMode) return new string[] {
+                return new string[] {
                     T("适用情况", "Use case"), T("你已知道哪颗核最适合渲染", "You know which core suits rendering best"),
                     T("调整内容", "Changes"), T("渲染线程只在所选 CPU 上运行", "The render thread runs only on the chosen CPUs"),
                     T("使用限制", "Limits"), T("换处理器或改游戏核心范围后需重选", "Choose again after changing the CPU or the game's range") };
-                return new string[] {
-                    T("适用情况", "Use case"), T("渲染线程频繁换核", "The render thread migrates frequently"),
-                    T("调整内容", "Changes"), T("固定到最合适的两颗物理核", "Pins it to the two most suitable physical cores"),
-                    T("使用限制", "Limits"), T("可开启整核避让", "Supports whole-core avoidance") };
             }
 
             internal void SetChoice(int choice)
@@ -752,7 +755,7 @@ namespace PaviseApp
         private CriticalThreadRule Draft(out string failure)
         {
             bool avoid = clearCoreRequested;
-            return DraftRule(Manual, manualSelection, avoid, all, physical, allowed, reserved, trusted, scopeError, out failure);
+            return DraftRule(manualSelection, avoid, all, physical, allowed, reserved, trusted, scopeError, out failure);
         }
 
         private static void ReadScope(GameProfile profile, out ulong all, out ulong[] physical, out ulong allocated, out ulong reserved,
@@ -769,32 +772,25 @@ namespace PaviseApp
         }
 
         // 不开窗口保存规则时用 范围和容量按当前拓扑与其他功能占用重新读取 MCP 走这里
-        internal static CriticalThreadRule DraftRule(GameProfile profile, bool manualMode, ulong manualSelection, bool avoid, out string failure)
+        internal static CriticalThreadRule DraftRule(GameProfile profile, ulong manualSelection, bool avoid, out string failure)
         {
             ulong all, allocated, reserved, allowed;
             ulong[] physical;
             bool trusted;
             string scopeError;
             ReadScope(profile, out all, out physical, out allocated, out reserved, out trusted, out allowed, out scopeError);
-            return DraftRule(manualMode, manualSelection, avoid, all, physical, allowed, reserved, trusted, scopeError, out failure);
+            return DraftRule(manualSelection, avoid, all, physical, allowed, reserved, trusted, scopeError, out failure);
         }
 
-        private static CriticalThreadRule DraftRule(bool manualMode, ulong manualSelection, bool avoid, ulong all, ulong[] physical,
+        private static CriticalThreadRule DraftRule(ulong manualSelection, bool avoid, ulong all, ulong[] physical,
             ulong allowed, ulong reserved, bool trusted, string scopeError, out string failure)
         {
             failure = null;
-            if (manualMode)
-            {
-                if (!trusted) { failure = T("处理器拓扑不可验证，暂不能手动选核", "CPU topology could not be verified; manual selection is unavailable"); return null; }
-                if (manualSelection == 0) { failure = T("请至少选择一个逻辑 CPU。", "Choose at least one logical CPU."); return null; }
-                CriticalThreadRule manual = CriticalThreadRule.UnifiedManualSet(ManualCorePlan.Stamp(all, physical), manualSelection, avoid);
-                failure = scopeError ?? manual.Validate(all, physical, allowed, reserved, trusted);
-                return manual;
-            }
-            CriticalThreadRule rule = CriticalThreadRule.UnifiedStrategy(SchedulingStrategy.RenderCore, avoid);
-            // 自动双核开启整核避让时先核对容量
-            if (rule.ClearCore) failure = scopeError ?? rule.ClearCoreCapacityError(all, physical, allowed, reserved, trusted);
-            return rule;
+            if (!trusted) { failure = T("处理器拓扑不可验证，暂不能手动选核", "CPU topology could not be verified; manual selection is unavailable"); return null; }
+            if (manualSelection == 0) { failure = T("请至少选择一个逻辑 CPU。", "Choose at least one logical CPU."); return null; }
+            CriticalThreadRule manual = CriticalThreadRule.UnifiedManualSet(ManualCorePlan.Stamp(all, physical), manualSelection, avoid);
+            failure = scopeError ?? manual.Validate(all, physical, allowed, reserved, trusted);
+            return manual;
         }
         private void SelectMode(int index, bool moveFocus)
         {
@@ -837,7 +833,7 @@ namespace PaviseApp
             error.Text = failure == null ? "" : Lang.T(failure);
             apply.Enabled = failure == null;
             placementHint.Text = CompactStrategyHint(Manual);
-            observationHint.Text = Manual ? manualReading : singleCoreReading;
+            observationHint.Text = manualReading;
             details.SetChoice(mode);
             preview.Text = Manual ? T("整核避让可能影响非常依赖多线程的游戏；系统任务仍可使用这些核心。", "Whole-core avoidance may slow heavily threaded games; system tasks can still use these cores.")
                 : T("整核避让可能影响非常依赖多线程的游戏；系统任务仍可使用这颗核。", "Whole-core avoidance may slow heavily threaded games; system tasks can still use the core.");
@@ -859,7 +855,7 @@ namespace PaviseApp
         {
             if (placements == null) return;
             CorePlacementMarkers markers = placements(rule, allocated);
-            cpuMatrix.SetPlacementMarkers(markers.AceMask, markers.RenderMask, markers.Running, markers.AceMismatchKey, markers.RenderMismatchKey);
+            cpuMatrix.SetPlacementMarkers(markers.RenderMask, markers.Running, markers.RenderMismatchKey);
         }
 
         // 只重摆选核卡片标题行的计数 摆法与 LayoutBody 一致 标题高度变了返回 false 交给完整重排

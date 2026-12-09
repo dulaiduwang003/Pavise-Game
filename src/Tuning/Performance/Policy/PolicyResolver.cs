@@ -152,7 +152,6 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameFrameMultiplier:
                 return "2";
             case "GameFamilyBackground":
-            case AntiCheatSuppressionPolicy.Key:
             case "GmAutoCoresV2":
             case "GameNvRebarV1":
             case PolicyCatalog.KeyGameLowLatency:

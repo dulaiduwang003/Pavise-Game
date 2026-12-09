@@ -7,7 +7,7 @@ namespace PaviseApp
         private static void AddPowerMessages(Dictionary<string, string[]> messages)
         {
             messages.Add("gm.scheduling.title", new string[3] { "渲染线程亲和性", "Render thread affinity", "Render thread affinity" });
-            messages.Add("gm.scheduling.detail", new string[2] { "自动双核把渲染线程固定到最合适的两颗物理核，手动固定到你选的一到四个逻辑 CPU。两种模式都可以启用整核避让，线程和进程优先级由独立开关管理。保存后下局生效，关闭或退局时恢复本方修改。", "Auto dual core pins the render thread to the two most suitable physical cores. Manual pins it to the one to four logical CPUs you choose. Both modes offer whole-core avoidance. Separate switches control thread and process priority. Saved changes apply next session. Turning the feature off or ending the game restores owned changes." });
+            messages.Add("gm.scheduling.detail", new string[2] { "把渲染线程固定到你选的一到四个逻辑 CPU，可以启用整核避让，线程和进程优先级由独立开关管理。保存后下局生效，关闭或退局时恢复本方修改。", "Pins the render thread to the one to four logical CPUs you choose, with optional whole-core avoidance. Separate switches control thread and process priority. Saved changes apply next session. Turning the feature off or ending the game restores owned changes." });
             messages.Add("gm.scheduling.masteroff", new string[2] { "全局渲染线程亲和性已关闭，仍可保存配置。请在深度调优中开启。", "Global render thread affinity is off. You can save settings; enable it in Advanced tuning." });
             messages.Add("gm.scheduling.gameoff", new string[2] { "此游戏的渲染线程亲和性已关闭，仍可保存配置。请在深度调优中开启。", "Render thread affinity is off for this game. You can save settings; enable it in Advanced tuning." });
             messages.Add("lib.threads.observation.time", new string[2] { "放置前读数 · 采样时间 {0}", "Pre-placement readings · Sampled at {0}" });
@@ -15,7 +15,6 @@ namespace PaviseApp
             messages.Add("lib.threads.observation.streams", new string[2] { "呈现来源 {0}", "Presentation sources {0}" });
             messages.Add("lib.threads.title", new string[2] { "渲染线程亲和性", "Render thread affinity" });
             messages.Add("lib.threads.save.modefirst", new string[2] { "请先在渲染线程亲和性窗口保存模式，再保存游戏核心范围。", "Save the mode in the Render thread affinity dialog, then save the game core range." });
-            messages.Add("lib.threads.enable.default", new string[2] { "开启时使用自动双核。", "Enabling selects Auto dual core." });
             messages.Add("lib.threads.enable.warn", new string[2] { "为本游戏开启渲染线程亲和性？\n\n它会把渲染线程固定到指定的 CPU 上，效果因游戏和硬件而异。请在相同游戏场景下对照开启前后的 1% low 和流畅度，变差时关闭。", "Enable render thread affinity for this game?\n\nIt pins the render thread to selected CPUs, and results vary by game and hardware. Compare 1% lows and smoothness in the same scene with it on and off, and turn it off if it gets worse." });
             messages.Add("lib.cores.range", new string[2] { "游戏核心范围", "Game core range" });
             messages.Add("gm.scheduling.resources.title", new string[2] { "性能优先级", "Performance priority" });

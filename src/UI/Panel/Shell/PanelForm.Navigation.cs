@@ -93,7 +93,7 @@ namespace PaviseApp
                 {
                     RefreshWhitelist(true);
                 }
-            }, RefreshFocusEntries);
+            }, null);
             pageHooks[2] = new PageHook(pagePolicy, delegate(bool active)
             {
                 if (gpuSpoofCard != null) gpuSpoofCard.SetPageActive(active);

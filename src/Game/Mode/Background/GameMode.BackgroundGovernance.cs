@@ -22,7 +22,7 @@ namespace PaviseApp
                     && Settings.TryLoadStoredBool(PolicyCatalog.KeySuppress, out confirmed) && confirmed == next;
                 backgroundGovernanceSaveUnverified = !saved;
                 InvalidateFamilyPolicy();
-                if (!saved || !next) core.SetFocusedResourceJobs(false, null);
+                if (!saved || !next) core.ReleaseRetiredResourceJobs();
                 SyncAutomationPolicy();
                 lock (sync) firstSweep = true;
             }

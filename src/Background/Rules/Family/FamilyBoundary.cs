@@ -151,7 +151,7 @@ namespace PaviseApp
                     }
                 }
             }
-            // 反作弊一律受保护 不进家族治理 可压制的由反作弊引擎按游戏开关接管
+            // 反作弊一律受保护 不进家族治理
             bool protectedRuntime = BuiltinProtectionCatalog.IsRuntimeProtected(name, path);
             if (creation > 0)
             {

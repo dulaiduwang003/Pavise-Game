@@ -93,9 +93,9 @@ namespace PaviseApp
 
         private ToolTip cpuTips;
 
-        private ulong acePlacementMask, renderPlacementMask, placementOverlapMask;
+        private ulong renderPlacementMask;
         private bool placementRunning;
-        private string aceMismatchKey, renderMismatchKey;
+        private string renderMismatchKey;
 
         private int CellWpx
         {
@@ -145,53 +145,27 @@ namespace PaviseApp
             }
         }
 
-        internal static Color AceMarkerColor { get { return Theme.Fg; } }
-
         internal static Color RenderMarkerColor { get { return Theme.Green; } }
 
-        internal void SetPlacementMarkers(ulong aceMask, ulong renderMask, bool running, string aceMismatchKey, string renderMismatchKey)
+        internal void SetPlacementMarkers(ulong renderMask, bool running, string renderMismatchKey)
         {
-            if (acePlacementMask == aceMask && renderPlacementMask == renderMask && placementRunning == running
-                && this.aceMismatchKey == aceMismatchKey && this.renderMismatchKey == renderMismatchKey) return;
-            acePlacementMask = aceMask;
+            if (renderPlacementMask == renderMask && placementRunning == running && this.renderMismatchKey == renderMismatchKey) return;
             renderPlacementMask = renderMask;
             placementRunning = running;
-            this.aceMismatchKey = aceMismatchKey;
             this.renderMismatchKey = renderMismatchKey;
-            UpdatePlacementOverlap();
             if (hoveredCpu >= 0) RefreshCpuTip();
             Invalidate();
-        }
-
-        private void UpdatePlacementOverlap()
-        {
-            ulong ace = acePlacementMask & allMask, render = renderPlacementMask & allMask;
-            placementOverlapMask = ace & render;
-            if (ace == 0 || render == 0 || !TopologyCountsConfirmed) return;
-            foreach (ulong core in CpuTopology.PhysicalCoreMasks())
-                if ((core & ace) != 0 && (core & render) != 0) placementOverlapMask |= core & allMask;
         }
 
         internal string PlacementHint(int cpu)
         {
             if ((uint)cpu >= 64) return null;
             ulong bit = 1UL << cpu;
-            bool ace = (acePlacementMask & allMask & bit) != 0, render = (renderPlacementMask & allMask & bit) != 0;
-            if (!ace && !render) return null;
-            var lines = new List<string>(4);
-            if (ace)
-            {
-                lines.Add(Lang.T(placementRunning ? "core.marker.ace.actual" : "core.marker.ace.planned"));
-                if (placementRunning && !string.IsNullOrEmpty(aceMismatchKey))
-                    lines.Add(Lang.F("core.marker.actual.differs", Lang.T(aceMismatchKey)));
-            }
-            if (render)
-            {
-                lines.Add(Lang.T(placementRunning ? "core.marker.render.actual" : "core.marker.render.planned"));
-                if (placementRunning && !string.IsNullOrEmpty(renderMismatchKey))
-                    lines.Add(Lang.F("core.marker.actual.differs", Lang.T(renderMismatchKey)));
-            }
-            if ((placementOverlapMask & bit) != 0) lines.Add(Lang.T("core.marker.conflict"));
+            if ((renderPlacementMask & allMask & bit) == 0) return null;
+            var lines = new List<string>(2);
+            lines.Add(Lang.T(placementRunning ? "core.marker.render.actual" : "core.marker.render.planned"));
+            if (placementRunning && !string.IsNullOrEmpty(renderMismatchKey))
+                lines.Add(Lang.F("core.marker.actual.differs", Lang.T(renderMismatchKey)));
             return string.Join(Environment.NewLine, lines);
         }
 
@@ -415,7 +389,7 @@ namespace PaviseApp
         {
             base.OnMouseMove(e);
             int cpu = -1;
-            if (CpuHint != null || (acePlacementMask | renderPlacementMask) != 0)
+            if (CpuHint != null || renderPlacementMask != 0)
             {
                 foreach (Band band in bands)
                     foreach (Group group in band.Groups)
@@ -538,7 +512,6 @@ namespace PaviseApp
         private int LayoutBands(int width)
         {
             allMask = CpuTopology.AllMask;
-            UpdatePlacementOverlap();
             bands.Clear();
             laidOutFor = width;
             if (CpuTopology.MultiGroup)
@@ -794,10 +767,9 @@ namespace PaviseApp
                 {
                     g.FillPath(brush, path);
                 }
-                bool placementOverlap = (grp.Mask & placementOverlapMask) != 0;
-                Color color = placementOverlap ? Theme.Warning : exclusiveSibling ? Col.Alpha(Theme.Accent, 200)
+                Color color = exclusiveSibling ? Col.Alpha(Theme.Accent, 200)
                     : hasSelectedThreads ? Theme.StrokeHi : Theme.Stroke;
-                float lowerBound = (exclusiveSibling || placementOverlap) ? Math.Max(1f, Theme.S(2) * 0.75f) : 1f;
+                float lowerBound = exclusiveSibling ? Math.Max(1f, Theme.S(2) * 0.75f) : 1f;
                 using (Pen pen = new Pen(color, lowerBound))
                 {
                     g.DrawPath(pen, path);
@@ -852,8 +824,7 @@ namespace PaviseApp
             Rectangle rect = c.Rect;
             rect.Inflate(-Theme.S(2), -Theme.S(2));
             ulong cpuBit = 1UL << c.Cpu;
-            bool ace = (acePlacementMask & cpuBit) != 0, render = (renderPlacementMask & cpuBit) != 0;
-            bool marked = ace || render;
+            bool marked = (renderPlacementMask & cpuBit) != 0;
             int stripeHeight = Theme.S(11);
             Rectangle stripe = new Rectangle(rect.Left, rect.Bottom - stripeHeight, rect.Width, stripeHeight);
             Rectangle number = marked
@@ -892,7 +863,7 @@ namespace PaviseApp
                 {
                     GraphicsState clip = g.Save();
                     g.SetClip(path, CombineMode.Intersect);
-                    DrawPlacementBadges(g, stripe, ace, render);
+                    DrawPlacementBadge(g, stripe, Lang.T("core.marker.render"), RenderMarkerColor);
                     g.Restore(clip);
                 }
                 Color color3 = Col.Lerp(Theme.Stroke, Col.Alpha(color, 235), value);
@@ -919,20 +890,6 @@ namespace PaviseApp
 
         private const TextFormatFlags CellTextFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
             | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
-
-        private static void DrawPlacementBadges(Graphics g, Rectangle stripe, bool ace, bool render)
-        {
-            Rectangle renderBounds = stripe;
-            if (ace && render)
-            {
-                int gap = Theme.S(1);
-                int split = stripe.Left + (stripe.Width - gap) / 2;
-                renderBounds = Rectangle.FromLTRB(split + gap, stripe.Top, stripe.Right, stripe.Bottom);
-                stripe.Width = split - stripe.Left;
-            }
-            if (ace) DrawPlacementBadge(g, stripe, Lang.T("core.marker.ace"), AceMarkerColor);
-            if (render) DrawPlacementBadge(g, renderBounds, Lang.T("core.marker.render"), RenderMarkerColor);
-        }
 
         private static void DrawPlacementBadge(Graphics g, Rectangle bounds, string label, Color color)
         {

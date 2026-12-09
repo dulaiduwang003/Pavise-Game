@@ -133,12 +133,6 @@ namespace PaviseApp
             return false;
         }
 
-        public bool MatchesFocusProgram(IntPtr process, string key)
-        {
-            return string.Equals(BackgroundFocusItem.Identity(Native.ImageName(process), Native.ImagePath(process)),
-                key, StringComparison.OrdinalIgnoreCase);
-        }
-
         public uint ReadPriority(IntPtr process) { return Native.GetPriorityClass(process); }
 
         public bool RestoreIdlePriority(int pid, long creation, uint priority, out bool restored)

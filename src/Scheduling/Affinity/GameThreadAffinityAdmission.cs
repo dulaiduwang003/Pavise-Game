@@ -27,13 +27,6 @@ namespace PaviseApp
             internal IntPtr Handle;
         }
         private enum ThreadRead { Known, Gone, Unconfirmed }
-        // 线程自设范围的原值 只给反作弊引擎的 SGuard64 用 进程范围写入会把它覆盖成进程范围 恢复进程范围后按这里写回
-        internal struct ThreadMaskPin
-        {
-            internal uint Tid;
-            internal long Birth;
-            internal ulong Mask;
-        }
         [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool Thread32First(IntPtr snapshot, ref ThreadEntry entry);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool Thread32Next(IntPtr snapshot, ref ThreadEntry entry);
@@ -100,8 +93,8 @@ namespace PaviseApp
             }
             finally { Native.CloseHandle(snapshot); }
         }
-        // capture 为空时自设掩码的线程直接拒绝 不为空时记下原掩码并继续检查 CPU Sets 等其余条件
-        private static ThreadRead InspectThread(HeldThread thread, int pid, ulong processMask, Dictionary<uint, ThreadMaskPin> capture, out string reason)
+        // 自设掩码的线程直接拒绝
+        private static ThreadRead InspectThread(HeldThread thread, int pid, ulong processMask, out string reason)
         {
             reason = null; long birth, exit, kernel, user; GroupAffinity affinity;
             uint processPid = GetProcessIdOfThread(thread.Handle);
@@ -133,10 +126,7 @@ namespace PaviseApp
             if (affinity.Group != 0 || affinity.Mask == UIntPtr.Zero)
             { reason = RefusalPrefix + "group-unsupported:" + thread.Tid; return ThreadRead.Unconfirmed; }
             if (affinity.Mask.ToUInt64() != processMask)
-            {
-                if (capture == null) { reason = RefusalPrefix + "custom-mask:" + thread.Tid; return ThreadRead.Unconfirmed; }
-                capture[thread.Tid] = new ThreadMaskPin { Tid = thread.Tid, Birth = birth, Mask = affinity.Mask.ToUInt64() };
-            }
+            { reason = RefusalPrefix + "custom-mask:" + thread.Tid; return ThreadRead.Unconfirmed; }
             uint required;
             bool queried = GetThreadSelectedCpuSets(thread.Handle, IntPtr.Zero, 0, out required);
             int queryError = Marshal.GetLastWin32Error();
@@ -195,7 +185,7 @@ namespace PaviseApp
                     }
                     try
                     {
-                        ThreadRead read = InspectThread(new HeldThread { Tid = tid, Handle = handle }, pid, processMask, null, out reason);
+                        ThreadRead read = InspectThread(new HeldThread { Tid = tid, Handle = handle }, pid, processMask, out reason);
                         if (read != ThreadRead.Unconfirmed) continue;
                         if (reason != null && (reason.StartsWith(RefusalPrefix + "custom-mask:", StringComparison.Ordinal) || reason.StartsWith(RefusalPrefix + "custom-cpu-sets:", StringComparison.Ordinal))) custom++;
                         else unreadable++;
@@ -218,55 +208,16 @@ namespace PaviseApp
         }
         internal static bool Check(IntPtr process, int pid, long birth, ulong expectedMask, out string reason)
         {
-            try { return CheckCore(process, pid, birth, expectedMask, null, out reason); }
+            try { return CheckCore(process, pid, birth, expectedMask, out reason); }
             catch (Exception error) { reason = RefusalPrefix + "inspection-error:" + error.GetType().Name; return false; }
         }
-        // 与 Check 相同的身份 线程集合稳定性和 CPU Sets 检查 只是自设掩码的线程不拒绝 把原掩码交给调用方
-        // 只给反作弊引擎的 SGuard64 用
-        internal static bool CheckCapturingThreadMasks(IntPtr process, int pid, long birth, ulong expectedMask, List<ThreadMaskPin> pins, out string reason)
-        {
-            var capture = new Dictionary<uint, ThreadMaskPin>();
-            try
-            {
-                if (!CheckCore(process, pid, birth, expectedMask, capture, out reason)) return false;
-                pins.AddRange(capture.Values);
-                return true;
-            }
-            catch (Exception error) { reason = RefusalPrefix + "inspection-error:" + error.GetType().Name; return false; }
-        }
-        // 进程范围已恢复为 processMask 之后 把一个线程写回它自设的原值 每个线程只调用一次 不重试
-        // 线程已退出 身份不符 或进程和线程当前范围不是刚恢复的范围（期间被别人改过）时跳过 保持现值
-        internal static bool RestoreThreadMask(IntPtr process, ThreadMaskPin pin, ulong processMask)
-        {
-            if (pin.Tid == 0 || pin.Birth <= 0 || pin.Mask == 0 || processMask == 0 || (pin.Mask & ~processMask) != 0) return false;
-            IntPtr handle = IntPtr.Zero;
-            try
-            {
-                ulong currentProcess;
-                uint pid = GetProcessId(process);
-                if (pid == 0 || !Native.TryQueryAffinity(process, out currentProcess) || currentProcess != processMask) return false;
-                // 只申请查询 设置和等待权限
-                handle = OpenThread(0x100060, false, pin.Tid);
-                if (handle == IntPtr.Zero) return false;
-                long birth, exit, kernel, user; GroupAffinity affinity;
-                if (GetProcessIdOfThread(handle) != pid || !GetThreadTimes(handle, out birth, out exit, out kernel, out user) || birth != pin.Birth
-                    || Native.WaitForSingleObject(handle, 0) != 258
-                    || !GetThreadGroupAffinity(handle, out affinity) || affinity.Group != 0 || affinity.Mask.ToUInt64() != processMask) return false;
-                if (SetThreadAffinityMask(handle, (UIntPtr)pin.Mask) == UIntPtr.Zero) return false;
-                return GetThreadGroupAffinity(handle, out affinity) && affinity.Group == 0 && affinity.Mask.ToUInt64() == pin.Mask;
-            }
-            catch { return false; }
-            finally { if (handle != IntPtr.Zero) Native.CloseHandle(handle); }
-        }
-        private static bool CheckCore(IntPtr process, int pid, long birth, ulong expectedMask, Dictionary<uint, ThreadMaskPin> capture, out string reason)
+        private static bool CheckCore(IntPtr process, int pid, long birth, ulong expectedMask, out string reason)
         {
             reason = null;
             if (!ProcessMatches(process, pid, birth, expectedMask))
             { reason = RefusalPrefix + "process-unconfirmed"; return false; }
             for (int attempt = 0; attempt < MaxSnapshots; attempt++)
             {
-                // 线程集合不稳定而重读时 上一轮记下的原值作废 只交出最终稳定那一轮的结果
-                if (capture != null) capture.Clear();
                 HashSet<uint> before, after;
                 if (!ThreadIds(pid, out before, out reason)) return false;
                 var held = new List<HeldThread>();
@@ -288,7 +239,7 @@ namespace PaviseApp
                             reason = RefusalPrefix + "thread-access:" + tid; return false;
                         }
                         var thread = new HeldThread { Tid = tid, Handle = handle }; held.Add(thread);
-                        ThreadRead read = InspectThread(thread, pid, expectedMask, capture, out reason);
+                        ThreadRead read = InspectThread(thread, pid, expectedMask, out reason);
                         if (read == ThreadRead.Gone) { unstable = true; break; }
                         if (read != ThreadRead.Known) return false;
                     }
@@ -297,7 +248,7 @@ namespace PaviseApp
                     if (!before.SetEquals(after)) { reason = RefusalPrefix + "thread-set-unstable"; continue; }
                     foreach (HeldThread thread in held)
                     {
-                        ThreadRead read = InspectThread(thread, pid, expectedMask, capture, out reason);
+                        ThreadRead read = InspectThread(thread, pid, expectedMask, out reason);
                         if (read == ThreadRead.Gone) { unstable = true; break; }
                         if (read != ThreadRead.Known) return false;
                     }

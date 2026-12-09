@@ -285,8 +285,7 @@ namespace PaviseApp
                 return !RenderLane.HasResidue();
             }, list);
             if (SuppressionCore.AntiCheatJobs == null) SuppressionCore.AntiCheatJobs = new AntiCheatJobPlatform();
-            AntiCheatAffinityLease.BeforeConstraintRestore = SuppressionCore.ClearRecordedAntiCheatJob;
-            Step("AC hard affinity", () => new AntiCheatAffinityLease().Recover(), list);
+            Step("AC hard affinity", RetiredAntiCheatAffinity.Recover, list);
             StepIf("FSO", FsoTweak.HasResidue, FsoTweak.RestoreAll, list);
             StepIf("CFG", CfgTweak.HasResidue, CfgTweak.RestoreAll, list);
             StepIf("GPU name", GpuSpoof.HasResidue, GpuSpoof.RestoreAll, list);

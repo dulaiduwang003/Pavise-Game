@@ -847,7 +847,7 @@ namespace PaviseApp
         }
         private void LayoutWhitelistViewport()
         {
-            if (whiteArranging || pageWhitelist == null || processRulesTabs == null || focusSection == null
+            if (whiteArranging || pageWhitelist == null || processRulesTabs == null
                 || whiteContent == null || whiteContent.IsDisposed)
             {
                 return;
@@ -870,7 +870,6 @@ namespace PaviseApp
 
                     int contentTop = tabsTop + Math.Max(tabHeight, actionHeight) + 12;
                     int minContentHeight;
-                    if (processRulesTabIndex == 0)
                     {
                         int pickWidth = Math.Max(126, Dpi.U(TextRenderer.MeasureText(whitePick.Text, DsType.Font(DsText.Body, true)).Width) + 20);
                         int actionsLeft = contentWidth - pickWidth - actionGap - menuWidth;
@@ -885,12 +884,6 @@ namespace PaviseApp
                         int whiteHeight = Math.Max(minContentHeight, Dpi.U(pageWhitelist.ClientSize.Height) - contentTop - margin);
                         WhiteBounds(whiteContent, margin, contentTop, contentWidth, whiteHeight);
                         LayoutWhitelistContent(contentWidth, whiteHeight, compact);
-                    }
-                    else
-                    {
-                        minContentHeight = focusEntries.Length == 0 ? 166 : 238;
-                        int focusHeight = Math.Max(minContentHeight, Dpi.U(pageWhitelist.ClientSize.Height) - contentTop - margin);
-                        LayoutFocusSuppressionSection(margin, contentTop, contentWidth, focusHeight);
                     }
 
                     int scrollHeight = Theme.S(contentTop + minContentHeight + margin);

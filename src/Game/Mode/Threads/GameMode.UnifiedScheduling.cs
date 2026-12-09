@@ -27,9 +27,6 @@ namespace PaviseApp
             internal int ClearCoreFailures;
             internal bool RoleExitPending, RoleReviewAllowed;
             internal bool RefreshRenderTarget;
-            // 自动双核不清核时 先量一段渲染线程占游戏 CPU 的比例 够重才固定
-            internal bool LoadPending, LoadNoted;
-            internal long LoadStart, LoadThreadCpu, LoadProcessCpu;
             internal readonly HardThreadWorkerAdmissionBudget WorkerAdmissionBudget = new HardThreadWorkerAdmissionBudget();
         }
 
@@ -41,24 +38,21 @@ namespace PaviseApp
         private string unifiedLastState;
 
         private readonly SchedulingDiagnosticLog unifiedStateLog = new SchedulingDiagnosticLog();
-        // 按游戏和模式保留最近一次已准入的放置前读数
-        private readonly Dictionary<string, RenderAffinityObservation> singleCoreObservations =
-            new Dictionary<string, RenderAffinityObservation>(StringComparer.OrdinalIgnoreCase);
+        // 按游戏保留最近一次已准入的放置前读数
         private readonly Dictionary<string, RenderAffinityObservation> manualObservations =
             new Dictionary<string, RenderAffinityObservation>(StringComparer.OrdinalIgnoreCase);
 
         private void NoteSchedulingEvidence(CriticalRuntimeSource source, UnifiedThreadCaptureEvidence baseline)
         {
-            bool manual = source.Rule.IsManualPin;
-            var observations = manual ? manualObservations : singleCoreObservations;
+            var observations = manualObservations;
             var observation = new RenderAffinityObservation(baseline.SampledAt, baseline.Presenter.Tid, baseline.Streams);
             lock (observations) observations[source.Profile] = observation;
         }
 
-        internal RenderAffinityObservation LastSchedulingEvidence(string profileId, bool manual)
+        internal RenderAffinityObservation LastSchedulingEvidence(string profileId)
         {
             if (string.IsNullOrEmpty(profileId)) return null;
-            var observations = manual ? manualObservations : singleCoreObservations;
+            var observations = manualObservations;
             RenderAffinityObservation observed;
             lock (observations) return observations.TryGetValue(profileId, out observed) ? observed : null;
         }
@@ -269,17 +263,8 @@ namespace PaviseApp
                     }
                     phase.Roles = roles;
                     NoteSchedulingEvidence(source, baseline);
-                    phase.Evidence = reason + Logger.Text("；", "; ") + (source.Rule.IsManualPin
-                        ? Logger.Text("手动亲和性：按所选逻辑 CPU 调整渲染线程的核心范围", "Manual affinity adjusts the render thread's CPU range to the selected logical processors")
-                        : Logger.Text("自动双核：按选出的两颗物理核调整渲染线程的核心范围", "Auto dual core adjusts the render thread's CPU range to the two chosen physical cores"));
-                    phase.LoadPending = RenderLoadGated(source.Rule);
-                    phase.LoadNoted = false;
-                    if (phase.LoadPending)
-                    {
-                        BeginRenderLoadWindow(source, phase, now);
-                        PublishUnifiedStateDetail(source, "observing", RenderLoadMeasuring(), false, false, false);
-                        return true;
-                    }
+                    phase.Evidence = reason + Logger.Text("；", "; ")
+                        + Logger.Text("手动亲和性：按所选逻辑 CPU 调整渲染线程的核心范围", "Manual affinity adjusts the render thread's CPU range to the selected logical processors");
                     AdmitRenderPlacement(source, phase);
                 }
                 else
@@ -295,23 +280,12 @@ namespace PaviseApp
                     {
                         // 接管前线程就没了 重新识别
                         phase.Roles = null;
-                        phase.LoadPending = false;
                         phase.RenderTarget = 0; phase.RenderClear = false; phase.AffinityNote = null;
                         request.RequestRenderRoleReview(now);
                         PublishUnifiedStateDetail(source, "observing", Logger.Text("原渲染线程已退出或身份已变化；重新识别", "The original render thread exited or changed identity; identifying again"), false, false, false);
                         return true;
                     }
-                    if (phase.LoadPending)
-                    {
-                        string waiting;
-                        if (!FinishRenderLoadWindow(source, phase, now, out waiting))
-                        {
-                            PublishUnifiedStateDetail(source, "observing", waiting, false, false, false);
-                            return true;
-                        }
-                        AdmitRenderPlacement(source, phase);
-                    }
-                    else if (phase.RefreshRenderTarget)
+                    if (phase.RefreshRenderTarget)
                     {
                         PrepareRenderAffinity(source, phase);
                         if (phase.RefreshRenderTarget)
@@ -356,60 +330,6 @@ namespace PaviseApp
                 Logger.RepeatedInfo("unified-game-scheduling", Logger.Format("游戏调度核验未完成： {0}", "Game scheduling verification did not complete: {0}", error.Message));
             }
             return true;
-        }
-
-        // 手动选核和开了整核避让的都是用户明确要的 不设门槛 只有自动双核不清核时才先看负载
-        private static bool RenderLoadGated(CriticalThreadRule rule)
-        {
-            return RenderIsolationPlan.DominantSharePercent > 0 && !rule.IsManualPin && !rule.ClearCore;
-        }
-
-        private static string RenderLoadMeasuring()
-        {
-            return Logger.Text("已识别渲染线程；正在测量它占游戏 CPU 的比例，够重才固定核心", "Render thread identified; measuring its share of the game's CPU before pinning");
-        }
-
-        private static void BeginRenderLoadWindow(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now)
-        {
-            phase.LoadStart = UnifiedThreadRuntimeSampling.ReadLoad(source.Pid, source.Birth, phase.Roles[0], out phase.LoadThreadCpu, out phase.LoadProcessCpu) ? now : 0;
-        }
-
-        // 返回 true 表示渲染线程够重 可以继续选核 否则 detail 说明还在等什么
-        private bool FinishRenderLoadWindow(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now, out string detail)
-        {
-            detail = RenderLoadMeasuring();
-            long threadCpu, processCpu;
-            if (phase.LoadStart == 0 || !UnifiedThreadRuntimeSampling.ReadLoad(source.Pid, source.Birth, phase.Roles[0], out threadCpu, out processCpu))
-            {
-                BeginRenderLoadWindow(source, phase, now);
-                return false;
-            }
-            int share;
-            int verdict = RenderIsolationPlan.JudgeLoad(now - phase.LoadStart, threadCpu - phase.LoadThreadCpu, processCpu - phase.LoadProcessCpu, out share);
-            if (verdict < 0)
-            {
-                // 窗口还没满就继续等 其余情况（切出去太久 游戏几乎没在跑）重新开始量
-                if (now - phase.LoadStart >= TimeSpan.FromSeconds(RenderIsolationPlan.LoadWindowSeconds).Ticks) BeginRenderLoadWindow(source, phase, now);
-                return false;
-            }
-            if (verdict > 0)
-            {
-                phase.LoadPending = false;
-                phase.Evidence += Logger.Text("；渲染线程占游戏 CPU ", "; render thread share of game CPU ") + share + "%";
-                return true;
-            }
-            detail = Logger.Format("已识别渲染线程，它只占游戏 CPU 的 {0}%（低于 {1}%），负载分散在其他线程上，暂不固定核心；继续观察",
-                "Render thread identified but it uses only {0}% of the game's CPU (below {1}%); load is spread across other threads, not pinning; still observing",
-                share, RenderIsolationPlan.DominantSharePercent);
-            if (!phase.LoadNoted)
-            {
-                phase.LoadNoted = true;
-                Logger.Info(Logger.Format("游戏调度 {0} PID={1} 角色={2} {3}", "Game scheduling {0} PID={1} role={2} {3}", source.Name, source.Pid, phase.Roles[0].Key, detail));
-            }
-            // 加载界面和对局里的负载差别很大 隔一段再量 变重了再固定
-            phase.NextInitial = now + TimeSpan.FromSeconds(RenderIsolationPlan.LoadRetrySeconds).Ticks;
-            phase.LoadStart = 0;
-            return false;
         }
 
         private void AdmitRenderPlacement(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
@@ -573,22 +493,15 @@ namespace PaviseApp
 
         private static string StrategyName(CriticalThreadRule rule)
         {
-            string name = rule.IsManualPin ? Logger.Text("手动亲和性", "Manual affinity") : Logger.Text("自动双核", "Auto dual core");
-            return name + (rule.ClearCore ? Logger.Text("+整核避让", "+whole-core avoidance") : "");
+            return Logger.Text("手动亲和性", "Manual affinity") + (rule.ClearCore ? Logger.Text("+整核避让", "+whole-core avoidance") : "");
         }
 
-        private static ulong ChooseDualRenderCores(ulong allowed, ulong[] physical, out string reason)
-        { return RenderIsolationPlan.ChooseDual(allowed, physical, CpuTopology.PerfMask, CpuTopology.CriticalPlacementPreferredMask, out reason); }
-
-        // 固定目标的位数 手动是 1 到 4 个逻辑 CPU 自动双核是两颗物理核的 2 到 4 个逻辑 CPU 返回空表示合规
+        // 固定目标的位数 手动是 1 到 4 个逻辑 CPU 返回空表示合规
         private static string RenderTargetShapeError(CriticalThreadRule rule, ulong target)
         {
             int count = AutoCores.CountBits(target);
-            if (rule.IsManualPin)
-                return count >= 1 && count <= CriticalThreadRule.MaximumIsolated ? null
-                    : Logger.Text("手动所选 CPU 有 ", "Manual selection has ") + count + Logger.Text(" 个，只支持 1 到 ", " CPUs; only 1 to ") + CriticalThreadRule.MaximumIsolated + Logger.Text(" 个", " are supported");
-            return count >= 2 && count <= CriticalThreadRule.MaximumIsolated ? null
-                : Logger.Text("自动双核选出的目标不是两颗物理核（0x", "the auto dual core target is not two physical cores (0x") + target.ToString("X") + Logger.Text("）", ")");
+            return count >= 1 && count <= CriticalThreadRule.MaximumIsolated ? null
+                : Logger.Text("手动所选 CPU 有 ", "Manual selection has ") + count + Logger.Text(" 个，只支持 1 到 ", " CPUs; only 1 to ") + CriticalThreadRule.MaximumIsolated + Logger.Text(" 个", " are supported");
         }
 
         // 开始观察前只核验固定条件 实时进程范围和核心占用留到准入时核验
@@ -611,7 +524,7 @@ namespace PaviseApp
                 : null;
         }
 
-        // 自动双核与手动的选核 自动双核选两颗最合适的物理核 手动核验所选 CPU 仍在游戏范围内
+        // 手动选核 核验所选 CPU 仍在游戏范围内
         // 只在准入或重新接管前选核；重新接管可等待当前进程范围和占用变化。
         private void PrepareRenderAffinity(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
         {
@@ -637,41 +550,23 @@ namespace PaviseApp
             ulong[] physical = CpuTopology.PhysicalCoreMasks();
             ulong reserved = AutoCores.WholeCores(AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask, physical);
             ulong allowed = mask & scope.Mask & ~reserved;
-            string reason;
             ulong target;
-            if (source.Rule.IsManualPin)
+            // 手动选核只在保存时的处理器拓扑上有效 所选 CPU 必须都在游戏当前可用 且未被其他调度占用的范围内
+            ulong chosen = source.Rule.ManualMask;
+            if (source.Rule.Topology != ManualCorePlan.Stamp(CpuTopology.AllMask, physical))
+            { phase.AffinityNote = Logger.Text("处理器拓扑已变化，手动选核作废，请重新选择；", "Processor topology changed, manual core selection is void, please choose again; ") + skipped; return; }
+            string shape = RenderTargetShapeError(source.Rule, chosen);
+            if (shape != null) { phase.AffinityNote = shape + Logger.Text("，", ", ") + skipped; return; }
+            if ((chosen & allowed) != chosen)
             {
-                // 手动选核只在保存时的处理器拓扑上有效 所选 CPU 必须都在游戏当前可用 且未被其他调度占用的范围内
-                ulong chosen = source.Rule.ManualMask;
-                if (source.Rule.Topology != ManualCorePlan.Stamp(CpuTopology.AllMask, physical))
-                { phase.AffinityNote = Logger.Text("处理器拓扑已变化，手动选核作废，请重新选择；", "Processor topology changed, manual core selection is void, please choose again; ") + skipped; return; }
-                string shape = RenderTargetShapeError(source.Rule, chosen);
-                if (shape != null) { phase.AffinityNote = shape + Logger.Text("，", ", ") + skipped; return; }
-                if ((chosen & allowed) != chosen)
-                {
-                    bool canReturn = rebuilding && (chosen & scope.Mask) == chosen;
-                    string unavailable = canReturn
-                        ? Logger.Text("所选 CPU 暂不在游戏当前进程范围内，或已被其他调度占用", "Selected CPUs are temporarily outside the game's process range or reserved by other scheduling")
-                        : Logger.Text("所选 CPU 不在游戏当前可用范围内或已被其他调度占用", "Selected CPUs are outside the game's current usable range or taken by other scheduling");
-                    RenderTargetUnavailable(phase, canReturn, skipped, unavailable);
-                    return;
-                }
-                target = chosen;
+                bool canReturn = rebuilding && (chosen & scope.Mask) == chosen;
+                string unavailable = canReturn
+                    ? Logger.Text("所选 CPU 暂不在游戏当前进程范围内，或已被其他调度占用", "Selected CPUs are temporarily outside the game's process range or reserved by other scheduling")
+                    : Logger.Text("所选 CPU 不在游戏当前可用范围内或已被其他调度占用", "Selected CPUs are outside the game's current usable range or taken by other scheduling");
+                RenderTargetUnavailable(phase, canReturn, skipped, unavailable);
+                return;
             }
-            else
-            {
-                target = ChooseDualRenderCores(allowed, physical, out reason);
-                if (target == 0)
-                {
-                    string configuredReason;
-                    bool canReturn = rebuilding && allowed != scope.Mask && ChooseDualRenderCores(scope.Mask, physical, out configuredReason) != 0;
-                    RenderTargetUnavailable(phase, canReturn, skipped,
-                        Logger.Text("未选出可用核心（", "No usable core chosen (") + reason + Logger.Text("）", ")"));
-                    return;
-                }
-                string shape = RenderTargetShapeError(source.Rule, target);
-                if (shape != null) { phase.AffinityNote = shape + Logger.Text("，", ", ") + skipped; return; }
-            }
+            target = chosen;
             // 整核避让以物理核为单位 所选逻辑 CPU 所在的每颗物理核都留给渲染线程
             ulong core = physical.Where(item => (item & target) != 0).Aggregate(0UL, (all, item) => all | item);
             bool room = RenderIsolationPlan.LeavesRoomForOthers(allowed, physical, core);

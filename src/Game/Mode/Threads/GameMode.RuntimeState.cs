@@ -73,7 +73,6 @@ namespace PaviseApp
             public string ProfileId;
             public string PriorityFailureKey;
             public bool ThreadBoostStopped;
-            public bool FocusOwnsResources;
 
             public string PlacementStage;
 
@@ -331,7 +330,6 @@ namespace PaviseApp
 
         private struct Snap
         {
-            public bool ResourcesYielded;
             public uint Pri;
 
             public ulong Aff;

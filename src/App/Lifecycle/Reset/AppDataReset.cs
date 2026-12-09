@@ -57,7 +57,7 @@ namespace PaviseApp
             hashSet.Add("GmAggressive");
             hashSet.Add("GmAdaptiveEscalateV1");
             hashSet.Add("BackgroundGovernanceInsaneVisible");
-            hashSet.Add(BackgroundFocusItem.SettingKey);
+            hashSet.Add(GameMode.RetiredFocusSettingKey);
             hashSet.Add("GmBackgroundInputProgramsV1");
             hashSet.Add("GmRenderLane");
             hashSet.Add("FrameCoordination");
@@ -164,7 +164,7 @@ namespace PaviseApp
             {
                 return true;
             }
-            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix, "WlGroupOff_", BoostScope.GameChoicePrefix, BoostScopeJudgment.KeyPrefix };
+            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix, "WlGroupOff_", BoostScope.GameChoicePrefix, "GmBoostScopeJudgmentV1_" };
             foreach (string entryText in textEntries)
             {
                 if (name.Length > entryText.Length && name.StartsWith(entryText, StringComparison.OrdinalIgnoreCase))

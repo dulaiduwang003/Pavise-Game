@@ -123,12 +123,6 @@ namespace PaviseApp
                     stateMask = -1;
                 }
                 CrashGuard.OriginalBoostState recovered;
-                if (pass.FocusOwnsResources)
-                {
-                    if (!core.ReadFocusOriginals(pid, currentCreation, ref priValue, ref ioValue, ref cls, ref controlMask, ref stateMask))
-                        return false;
-                    gpuPriorityRead = cls >= 0;
-                }
                 if (!CrashGuard.MarkBoostProcess(pid, currentCreation, pass.RendererName, priValue, affValue, ioValue, cls, cpuSetsValue, controlMask, stateMask, out recovered))
                 {
                     Logger.RepeatedInfo("boost-snapshot", Logger.Format("{0}{1} 进程编号 {2}", "{0}{1} pid {2}", Lang.T("log.gamemodeboost.10"), pass.RendererName, pid));
@@ -148,7 +142,6 @@ namespace PaviseApp
                     stateMask = recovered.QoSState;
                 }
                 Snap snap = default(Snap);
-                snap.ResourcesYielded = pass.FocusOwnsResources;
                 snap.Pri = priValue;
                 snap.Aff = affValue;
                 snap.Io = ioValue;
@@ -796,7 +789,7 @@ namespace PaviseApp
                     GameProfile sessionProfile = CriticalPreferenceProfileLocked(activeDetection.Profile.Id);
                     PolicySnapshot game = PolicyResolver.For(sessionProfile);
                     bool performance = game.BoostGame;
-                    pass.Scope = SessionBoostScopeLocked(activeDetection.Profile.Id).Scope;
+                    pass.Scope = SessionBoostScopeLocked(activeDetection.Profile.Id);
                     pass.IoBoost = pass.GpuBoost = performance;
                     pass.CpuBoost = performance && pass.Scope == BoostScopeKind.Process;
                     // 高性能 QoS 跟随性能优先级 游戏没焦点或被遮挡时不被系统降到能效核 Win11 上它的计时器请求照常生效

@@ -348,7 +348,6 @@ namespace PaviseApp
                 coreProfileId = null;
                 return;
             }
-            gameMode.QueueAceCoreTopologyRefresh();
             nav.Select(12);
             coreScrollPanel.AutoScrollPosition = Point.Empty;
             SyncCorePage();

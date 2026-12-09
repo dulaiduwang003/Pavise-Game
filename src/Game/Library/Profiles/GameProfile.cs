@@ -59,11 +59,11 @@ namespace PaviseApp
 
         public readonly Dictionary<string, string> Overrides = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        // GameAceSuppressionV1 和 GameAceGovernanceV1 是旧版反作弊开关 读取时丢弃 不换算成别的设置 逐游戏开关用 GameAntiCheatSuppressionV2
+        // GameAceSuppressionV1 GameAceGovernanceV1 和 GameAntiCheatSuppressionV2 是已移除的反作弊压制开关 读取时丢弃 不换算成别的设置
         // GameCpuPriorityClassV1 是已下线的逐游戏 CPU 优先级档位 读取时丢弃 游戏进程固定按高处理
-        private static readonly string[] RetiredOverrideKeys = new string[42]
+        private static readonly string[] RetiredOverrideKeys = new string[43]
         {
-            "GameAceSuppressionV1", "GameAceGovernanceV1",
+            "GameAceSuppressionV1", "GameAceGovernanceV1", "GameAntiCheatSuppressionV2",
             "GmDisplaySolo", "GmMemShield", "GmGpuClockLockV1", "GmCacheWarm", "GmCacheWarmV2", "GmManualCorePlanV1", "GmCoreMask", "GmStrictCores", "GmCoreDomainAlt", "GmHeavySqueezeV2", "GmHeavyCoreMaskV1",
             "AutoRecording", "AutoInput", "AutoGraphics", "GmEnglishInputV1", "GmStandbyCleanerV2", "GmPauseUpdate", "GmPauseServices", "NvMaxPerf", "NvLowLat", "NvSmoothMotion",
             "NvShaderCache", "NvRebar", "NvDlss", "AmdAntiLag", "AmdAfmf", "GmIntelEnduranceV1", "GmGpuPowerMax", "GmWsTrimV1", "GmIdlePolicyV1", "AutoBackgroundCoreLayoutV1",

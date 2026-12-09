@@ -13,7 +13,7 @@ namespace PaviseApp
             { "PerformancePreset", new[] { "set_scene_mode" } },
             { "GmSuppress", new[] { "set_background_governance", "set_global_policy" } },
             { "GmThreadBoostStrategyV1", new[] { "set_game_setting" } },
-            { BoostScope.Key, new[] { "set_game_setting", "set_global_policy", "reset_game_boost_scope" } },
+            { BoostScope.Key, new[] { "set_game_setting", "set_global_policy" } },
             { PolicyCatalog.KeyGameScheduling, new[] { "set_game_setting", "set_game_render_affinity" } },
             { "GameFamilyBackground", new[] { "set_game_setting" } },
             { "GameDisableFullscreenOptimizationsV1", new[] { "set_game_setting" } },
@@ -23,7 +23,6 @@ namespace PaviseApp
             { PolicyCatalog.KeyGameLowLatency, new[] { "set_game_setting" } },
             { PolicyCatalog.KeyGameFrameGeneration, new[] { "set_game_setting" } },
             { PolicyCatalog.KeyGameFrameMultiplier, new[] { "set_game_setting" } },
-            { AntiCheatSuppressionPolicy.Key, new[] { "set_game_setting" } },
             { "GmBoost", new[] { "set_game_setting" } },
             { "PowerPlanOn", new[] { "set_power_plan" } },
             { "GmStandbyCleanerV2", new[] { "set_standby_cleaner", "set_global_policy" } },
@@ -60,9 +59,8 @@ namespace PaviseApp
             { "LabGpuPowerMaxV1", new[] { "set_laboratory" } },
             { "LabCpuIdleStrategyV1", new[] { "set_laboratory" } },
             { "GpuSpoof", new[] { "get_gpu_spoof", "set_gpu_spoof" } },
-            // 白名单 重点压制 游戏库
+            // 白名单 游戏库
             { "Whitelist", new[] { "list_whitelist", "add_whitelist_program", "add_whitelist_keyword", "remove_whitelist_rule", "set_builtin_protection_group" } },
-            { BackgroundFocusItem.SettingKey, new[] { "list_focused_suppression", "add_focused_suppression", "remove_focused_suppression" } },
             { "GameLibrary", new[] { "list_games", "list_running_processes", "add_game", "set_game_executable", "remove_game", "rename_game", "set_game_cover", "set_auto_add", "unignore_game" } },
             { "GameForceTrigger", new[] { "set_force_takeover" } },
             { "GameCoreIsolation", new[] { "get_cpu_layout", "set_game_core_range" } },

@@ -143,7 +143,6 @@ namespace PaviseApp
             long ticks = DateTime.UtcNow.Ticks;
             bool returning = sessionForeground.State == SessionForegroundState.SwitchedOut;
             bool observeSucceeded = sessionForeground.Observe(gameForeground, hasRendererForeground, ticks);
-            sessionGameForeground = gameForeground;
             if (hasRendererForeground && !gameForeground)
             {
                 switchedOutForegroundPid = rendererForegroundPidResult;
@@ -616,7 +615,6 @@ namespace PaviseApp
                 if (gameGoneSinceTicks != 0)
                 {
                     gameGoneSinceTicks = 0L;
-                    NotifyAntiCheatSession();
                     NotifyCorePlacementChanged();
                     if (active)
                     {
@@ -683,7 +681,6 @@ namespace PaviseApp
                 }
                 SyncFrameGeneration();
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
-                StepBoostScopeSample(rendererPid, birth);
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
                 Laboratory.Sync(laboratoryReads);
@@ -714,7 +711,6 @@ namespace PaviseApp
                     SyncFrameGeneration();
                     Volatile.Write(ref threadCaptureForeground, null);
                     FrameCaptureReservation.OnGameEnded();
-                    NotifyAntiCheatSession();
                     InvalidatePowerPlanSession();
                     RevokeCriticalThreadIntent("session-unconfirmed/exit-grace");
                     StopCriticalThreads(0, "session-unconfirmed/exit-grace");
@@ -1055,7 +1051,6 @@ namespace PaviseApp
                 gameProfile = ((activeDetection != null && activeDetection.Profile != null) ? activeDetection.Profile.Clone() : null);
             }
             ulong renderForecast = PredictRenderCoreMask(gameProfile, PolicyResolver.GameSchedulingRule(gameProfile));
-            CaptureSessionAceCoreForecast(gameProfile);
             PolicySnapshot policySnapshot;
             lock (sync)
             {
@@ -1077,7 +1072,6 @@ namespace PaviseApp
                 lastPowerPolicyKey = -1;
                 powerSessionEnding = false;
             }
-            NotifyAntiCheatSession();
             NotifyCorePlacementChanged();
         }
 #if PAVISE_SELFTEST
@@ -1101,7 +1095,6 @@ namespace PaviseApp
                 repCreation.Clear();
                 repProc.Clear();
                 repSealed.Clear();
-                ResetBackgroundFocusGame();
                 repGame = game;
                 repStart = Stopwatch.GetTimestamp();
                 repPaviseCpuStart = currentProcessCpuTicksResult;
@@ -1186,7 +1179,6 @@ namespace PaviseApp
             {
                 benchSession = IsBenchProfileId(repProfileId);
                 repGameSnapshot = repGame;
-                if (repGameSnapshot != null) ResetBackgroundFocusGame();
                 repStartSnapshot = repStart;
                 dictionary = new Dictionary<int, long>(repCpu);
                 dictionary2 = new Dictionary<int, string>(repProc);

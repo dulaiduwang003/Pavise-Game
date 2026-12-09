@@ -155,15 +155,11 @@ namespace PaviseApp
         public bool SetSqueeze(int pid, long creation, string name, ulong squeezeMask, SuppressReason reason, out bool changed)
         {
             changed = false;
-            if (squeezeMask != 0 && reason == SuppressReason.AntiCheat)
-            {
-                return false;
-            }
             if (squeezeMask != 0 && reason == SuppressReason.Background && (WeGameRuntimeProtection.IsProtectedRuntimeName(name) || PeripheralCatalog.IsInputAudioLike(name)))
             {
                 return false;
             }
-            if (reason != SuppressReason.AntiCheat && reason != SuppressReason.Background && squeezeMask != 0)
+            if (reason != SuppressReason.Background && squeezeMask != 0)
             {
                 return false;
             }
@@ -403,7 +399,7 @@ namespace PaviseApp
                         currentEntry.BackgroundRestorePending = false;
                     }
                     currentEntry.SqueezeAff = squeezeAffValue;
-                    bool applyThrottleSucceeded = ApplyThrottle(processHandle, currentEntry.Level, currentEntry.OrigPri, currentEntry.OrigAff, currentEntry.OrigCpuSets, AntiCheatThrottled(currentEntry), DesiredAffinityOf(currentEntry), false, currentEntry);
+                    bool applyThrottleSucceeded = ApplyThrottle(processHandle, currentEntry.Level, currentEntry.OrigPri, currentEntry.OrigAff, currentEntry.OrigCpuSets, DesiredAffinityOf(currentEntry), false, currentEntry);
                     if (!applyThrottleSucceeded && squeezeAffValue != 0)
                     {
                         currentEntry.SqueezeAff = 0uL;
@@ -557,7 +553,7 @@ namespace PaviseApp
         private void DetectBackgroundPlacementChange(IntPtr handle, Entry e)
         {
             ulong mask;
-            if (!EnforceBackgroundAffinity && !e.BackgroundRestorePending && e.BackgroundPlacementOwned && !e.SqueezeRefused && (e.Reasons & SuppressReason.AntiCheat) == 0 && (!Native.TryQueryAffinity(handle, out mask) || mask != ((e.SqueezeAff == 0) ? e.OrigAff : e.SqueezeAff) || !Native.CpuSetsMatch(handle, e.OrigCpuSets ?? new uint[0])))
+            if (!EnforceBackgroundAffinity && !e.BackgroundRestorePending && e.BackgroundPlacementOwned && !e.SqueezeRefused && (!Native.TryQueryAffinity(handle, out mask) || mask != ((e.SqueezeAff == 0) ? e.OrigAff : e.SqueezeAff) || !Native.CpuSetsMatch(handle, e.OrigCpuSets ?? new uint[0])))
             {
                 e.SqueezeRefused = true;
                 e.SqueezeAff = 0uL;
@@ -567,16 +563,7 @@ namespace PaviseApp
 
         private static bool SqueezeOwnedBy(Entry e, SuppressReason reason)
         {
-            if (e.AntiCheatPlacementExternal || reason == SuppressReason.AntiCheat)
-            {
-                return false;
-            }
-            bool valuesMatch = (e.Reasons & SuppressReason.AntiCheat) != 0;
-            if (!valuesMatch)
-            {
-                return (e.Reasons & SuppressReason.Background) != 0;
-            }
-            return false;
+            return !e.AntiCheatPlacementExternal && (e.Reasons & SuppressReason.Background) != 0;
         }
 
         public int ClearSqueezes(SuppressReason reason)

@@ -7,15 +7,15 @@ namespace PaviseApp
     {
         public static readonly AcGroup[] Groups = new AcGroup[9]
         {
-            new AcGroup("ace", "ac.ace.n", false, new string[10] { "SGuard64", "SGuardSvc64", "ACE-Tray", "ACE-PC", "ACE-Helper", "ACE-Service64", "SGuard", "SGuardSvc", "AntiCheatExpert", "AntiCheatExpert.Service" }),
-            new AcGroup("tp", "ac.tp.n", false, new string[6] { "TenSafe", "TenSafe_1", "TenSafe_2", "TASLogin", "TP3Helper", "TPHelper" }, AcCategory.RecordOnly),
-            new AcGroup("vanguard", "Vanguard (Riot)", false, new string[2] { "vgc", "vgtray" }, AcCategory.ProtectOnly),
-            new AcGroup("eac", "EasyAntiCheat (Epic)", false, new string[2] { "EasyAntiCheat", "EasyAntiCheat_EOS" }, AcCategory.ProtectOnly),
-            new AcGroup("battleye", "BattlEye", false, new string[2] { "BEService", "BEService_x64" }, AcCategory.ProtectOnly),
-            new AcGroup("eaac", "ac.eaac.n", false, new string[2] { "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher" }, AcCategory.RecordOnly),
-            new AcGroup("gameguard", "nProtect GameGuard", false, new string[7] { "GameMon", "GameMon.des", "GameMon64", "GameMon64.des", "npggNT", "npggNT.des", "GameGuard" }, AcCategory.RecordOnly),
-            new AcGroup("faceit", "ac.faceit.n", false, new string[3] { "faceitservice", "faceitclient", "faceit" }, AcCategory.RecordOnly),
-            new AcGroup("neac", "ac.neac.n", false, new string[6] { "NeacSafe64", "NeacSafe", "nac", "NeacClient", "OWNeacClient", "NeacProtect" }, AcCategory.RecordOnly)
+            new AcGroup("ace", "ac.ace.n", new string[10] { "SGuard64", "SGuardSvc64", "ACE-Tray", "ACE-PC", "ACE-Helper", "ACE-Service64", "SGuard", "SGuardSvc", "AntiCheatExpert", "AntiCheatExpert.Service" }),
+            new AcGroup("tp", "ac.tp.n", new string[6] { "TenSafe", "TenSafe_1", "TenSafe_2", "TASLogin", "TP3Helper", "TPHelper" }),
+            new AcGroup("vanguard", "Vanguard (Riot)", new string[2] { "vgc", "vgtray" }),
+            new AcGroup("eac", "EasyAntiCheat (Epic)", new string[2] { "EasyAntiCheat", "EasyAntiCheat_EOS" }),
+            new AcGroup("battleye", "BattlEye", new string[2] { "BEService", "BEService_x64" }),
+            new AcGroup("eaac", "ac.eaac.n", new string[2] { "EAAntiCheat.GameService", "EAAntiCheat.GameServiceLauncher" }),
+            new AcGroup("gameguard", "nProtect GameGuard", new string[7] { "GameMon", "GameMon.des", "GameMon64", "GameMon64.des", "npggNT", "npggNT.des", "GameGuard" }),
+            new AcGroup("faceit", "ac.faceit.n", new string[3] { "faceitservice", "faceitclient", "faceit" }),
+            new AcGroup("neac", "ac.neac.n", new string[6] { "NeacSafe64", "NeacSafe", "nac", "NeacClient", "OWNeacClient", "NeacProtect" })
         };
 
         public static readonly AcProtectionGroup[] ProtectionOnlyGroups = new AcProtectionGroup[6]
@@ -41,18 +41,6 @@ namespace PaviseApp
         public static bool IsKnownProcess(string name)
         {
             return ProcessNames.Contains(NormalizeName(name));
-        }
-
-        internal static AcGroup RecordOnlyGroupOf(string name)
-        {
-            string normalized = NormalizeName(name);
-            foreach (AcGroup group in Groups)
-            {
-                if (!group.RecordOnly) continue;
-                foreach (string proc in group.Procs)
-                    if (string.Equals(proc, normalized, StringComparison.OrdinalIgnoreCase)) return group;
-            }
-            return null;
         }
 
         private static HashSet<string> BuildProcessNames()

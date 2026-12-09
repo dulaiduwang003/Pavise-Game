@@ -14,43 +14,22 @@ namespace PaviseApp
 
         public AcquireResult Acquire(int pid, string name, SuppressReason reason, string group, SuppressionLevel level, long expectedCreation = 0L)
         {
-            CaptureAntiCheatAdmission();
             if (level == SuppressionLevel.None)
             {
                 level = SuppressionLevel.Eco;
             }
-            if (DualWriteRefused(pid, name, reason)) return AcquireResult.AlreadyProtected;
-            if ((reason & SuppressReason.AntiCheat) != 0 && !RegisterAntiCheatRequest(pid, expectedCreation, name, group, level)) return AcquireResult.AlreadyProtected;
-            AntiCheatSnapshotAttempt snapshot = null;
-            if ((reason & SuppressReason.AntiCheat) != 0 && !BeginAntiCheatSnapshot(pid, expectedCreation, name, level, out snapshot)) return AcquireResult.AlreadyProtected;
-            try { return AcquireCore(pid, name, reason, group, level, expectedCreation, snapshot); }
-            finally { CompleteAntiCheatSnapshot(snapshot, pid, expectedCreation, name, level); }
+            // 普通后台不碰反作弊进程
+            if ((reason & SuppressReason.Background) != 0 && AntiCheatCatalog.IsAntiCheatLikeName(name)) return AcquireResult.AlreadyProtected;
+            return AcquireCore(pid, name, reason, group, level, expectedCreation);
         }
 
-        // 同一个进程只能由一方写入 普通后台不碰反作弊进程 反作弊引擎也不接手普通后台还在管的进程
-        private bool DualWriteRefused(int pid, string name, SuppressReason reason)
-        {
-            bool antiCheat = (reason & SuppressReason.AntiCheat) != 0;
-            bool background = (reason & SuppressReason.Background) != 0;
-            if (antiCheat && background) return true;
-            if (background && AntiCheatCatalog.IsAntiCheatLikeName(name)) return true;
-            if (!antiCheat && !background) return false;
-            lock (sync)
-            {
-                Entry entry;
-                if (!map.TryGetValue(pid, out entry)) return false;
-                return antiCheat ? (entry.Reasons & SuppressReason.Background) != 0 : (entry.Reasons & SuppressReason.AntiCheat) != 0;
-            }
-        }
-
-        private AcquireResult AcquireCore(int pid, string name, SuppressReason reason, string group, SuppressionLevel level, long expectedCreation, AntiCheatSnapshotAttempt snapshot)
+        private AcquireResult AcquireCore(int pid, string name, SuppressReason reason, string group, SuppressionLevel level, long expectedCreation)
         {
             IntPtr processHandle = Native.OpenProcess(12800, false, pid);
             if (processHandle == IntPtr.Zero)
             {
                 lock (sync)
                 {
-                    if ((reason & SuppressReason.AntiCheat) != 0 && antiCheatAdmissionEpoch != Interlocked.Read(ref antiCheatForwardEpoch)) return AcquireResult.AlreadyProtected;
                     Entry protectedEntry;
                     if (map.TryGetValue(pid, out protectedEntry) && HasAntiCheatResources(protectedEntry)
                         && !SameName(protectedEntry.Name, name)) return AcquireResult.AlreadyProtected;
@@ -103,17 +82,15 @@ namespace PaviseApp
                         ReleaseBackgroundForRenderer(pid, creation, processName);
                         return AcquireResult.AlreadyProtected;
                     }
-                    if ((reason & SuppressReason.AntiCheat) != 0 && !BindAntiCheatRequest(pid, creation, name, group, level)) return AcquireResult.AlreadyProtected;
                     lock (sync)
                     {
-                        if ((reason & SuppressReason.AntiCheat) != 0 && antiCheatAdmissionEpoch != Interlocked.Read(ref antiCheatForwardEpoch)) return AcquireResult.AlreadyProtected;
                         Entry trackedEntry;
                         bool alreadyTracked = map.TryGetValue(pid, out trackedEntry);
                         if (alreadyTracked && HasAntiCheatResources(trackedEntry)
                             && (trackedEntry.Creation != creation || !SameName(trackedEntry.Name, name)))
                         {
                             if (trackedEntry.Creation <= 0 || trackedEntry.Creation == creation
-                                || !ClearAntiCheatJob(trackedEntry, () => SaveAntiCheatResourceJournal(trackedEntry)))
+                                || !ClearAntiCheatJob(trackedEntry, () => SaveJournalLocked(true, true)))
                                 return AcquireResult.AlreadyProtected;
                         }
                         if (alreadyTracked && DiscardChangedTrackedNameLocked(pid, name, creation, trackedEntry))
@@ -146,14 +123,6 @@ namespace PaviseApp
                             || (trackedEntry.OrdinaryValues && trackedEntry.Reasons == SuppressReason.None)
                             || (trackedEntry.ResourceJobName != null && trackedEntry.RestoreInFlight)))
                             return AcquireResult.AlreadyProtected;
-                        if (alreadyTracked && trackedEntry.OrigPri != uint.MaxValue && (reason & SuppressReason.AntiCheat) != 0
-                            && !HasAntiCheatResources(trackedEntry) && !trackedEntry.GaveUpRestored
-                            && (trackedEntry.LegacyPlacementDebt || ((trackedEntry.Reasons & SuppressReason.Background) != 0 && (trackedEntry.Journaled || trackedEntry.Applied))))
-                        {
-                            // 整档失败也可能已经写入部分字段 旧日志债务先沿稳定恢复预算结清
-                            if (!AttachAntiCheatResourceHistory(pid, trackedEntry)) return AcquireResult.AlreadyProtected;
-                            trackedEntry.AntiCheatResources.Active = false;
-                        }
                         if (alreadyTracked && trackedEntry.OrigPri != uint.MaxValue && trackedEntry.GaveUp)
                         {
                             trackedEntry.SetReasons(trackedEntry.Reasons | reason);
@@ -172,8 +141,6 @@ namespace PaviseApp
                         }
                         if (alreadyTracked && trackedEntry.OrigPri != uint.MaxValue)
                         {
-                            if (snapshot != null) snapshot.Completed = true;
-                            if (trackedEntry.AntiCheatResourceRemovalPending) return AcquireResult.AlreadyProtected;
                             SuppressionLevel level2 = trackedEntry.Level;
                             SuppressReason reasons = trackedEntry.Reasons;
                             string group2 = trackedEntry.Group;
@@ -183,10 +150,6 @@ namespace PaviseApp
                                 trackedEntry.SetGroup(group);
                             }
                             SetReasonLevel(trackedEntry, reason, level);
-                            if ((reason & SuppressReason.AntiCheat) != 0)
-                            {
-                                if (!AttachAntiCheatResourceHistory(pid, trackedEntry)) return AcquireResult.AlreadyProtected;
-                            }
                             bool requestChanged = reasons != trackedEntry.Reasons || level2 != trackedEntry.Level || !SameName(group2, trackedEntry.Group);
                             long ticks = DateTime.UtcNow.Ticks;
                             bool levelChanged = level2 != trackedEntry.Level;
@@ -207,10 +170,6 @@ namespace PaviseApp
                                 {
                                     return AcquireResult.AlreadyProtected;
                                 }
-                                if (!trackedEntry.Applied && GiveUpAntiCheatLocked(processHandle, pid, trackedEntry))
-                                {
-                                    return AcquireResult.AlreadyProtected;
-                                }
                                 return (!trackedEntry.Applied) ? AcquireResult.ApplyFailed : AcquireResult.AlreadyThrottled;
                             }
                             if (!trackedEntry.Applied)
@@ -223,16 +182,11 @@ namespace PaviseApp
                                 RecordBatchApplyResultLocked(pid, true, null);
                                 return AcquireResult.AlreadyThrottled;
                             }
-                            if (!(HasAntiCheatResources(trackedEntry) && AntiCheatThrottled(trackedEntry)) && !GpuPolicyNeedsRelease(trackedEntry) && VerifyBackgroundJob(trackedEntry) && ResourceJobMatches(trackedEntry, pid) && ThrottleMatches(processHandle, trackedEntry.Level, trackedEntry.OrigPri, trackedEntry.OrigAff, trackedEntry.OrigCpuSets, AntiCheatThrottled(trackedEntry), DesiredAffinityOf(trackedEntry), PlacementIsProtected(trackedEntry)))
+                            if (!GpuPolicyNeedsRelease(trackedEntry) && VerifyBackgroundJob(trackedEntry) && ResourceJobMatches(trackedEntry, pid) && ThrottleMatches(processHandle, trackedEntry.Level, trackedEntry.OrigCpuSets, DesiredAffinityOf(trackedEntry), PlacementIsProtected(trackedEntry)))
                             {
                                 ScheduleAfterMatch(trackedEntry, pid);
                                 RecordBatchApplyResultLocked(pid, true, null);
                                 return AcquireResult.AlreadyThrottled;
-                            }
-                            if (!AllowAntiCheatCorrection(processHandle, pid, trackedEntry))
-                            {
-                                RecordBatchApplyResultLocked(pid, false, "anti-cheat-policy-conflict");
-                                return AcquireResult.AlreadyProtected;
                             }
                             if (QueueApplyLocked(pid, name))
                             {
@@ -241,10 +195,6 @@ namespace PaviseApp
                             trackedEntry.SetApplied(ApplyEntryLocked(processHandle, trackedEntry, pid));
                             ScheduleAfterApply(trackedEntry, trackedEntry.Applied, pid);
                             if (!trackedEntry.Applied && TryNeutralizeUnwritableLocked(processHandle, pid, trackedEntry))
-                            {
-                                return AcquireResult.AlreadyProtected;
-                            }
-                            if (!trackedEntry.Applied && GiveUpAntiCheatLocked(processHandle, pid, trackedEntry))
                             {
                                 return AcquireResult.AlreadyProtected;
                             }
@@ -270,7 +220,6 @@ namespace PaviseApp
                             return AcquireResult.ApplyFailed;
                         }
                         AdoptInheritedOriginalsLocked(processHandle, pid, creation, ref priorityClass, ref origIoValue, ref origPgValue);
-                        if (snapshot != null) snapshot.Completed = true;
                         uint[] yieldCpuSets = CpuTopology.BackgroundYieldCpuSetIds();
                         bool inheritedCpuSets = SameCpuSets(origCpuSetsValue, CpuTopology.BackgroundCpuSetIds()) || SameCpuSets(origCpuSetsValue, CpuTopology.InactiveBackgroundCpuSetIds()) || (yieldCpuSets != null && yieldCpuSets.Length > 0 && SameCpuSets(origCpuSetsValue, yieldCpuSets));
                         ulong squeezeMask = (CpuTopology.MultiGroup ? 0 : CpuTopology.BackgroundSqueezeMask());
@@ -305,7 +254,7 @@ namespace PaviseApp
                             controlMask = -1;
                             stateMask = -1;
                         }
-                        int origBoostValue = ordinary || reason == SuppressReason.AntiCheat ? -1 : Native.QueryBoostDisabled(processHandle);
+                        int origBoostValue = ordinary ? -1 : Native.QueryBoostDisabled(processHandle);
                         if (staleThrottle && origBoostValue == 1)
                         {
                             origBoostValue = 0;
@@ -356,15 +305,12 @@ namespace PaviseApp
                             e = newTrackedEntry;
                         }
                         e.OrdinaryValues = ordinary;
-                        if (AntiCheatThrottled(e) && !AttachAntiCheatResourceHistory(pid, e)) return AcquireResult.ApplyFailed;
                         if (!PersistJournalLocked())
                         {
-                            if (HasAntiCheatResources(e)) e.AntiCheatResourceJournalPending = true;
                             return AcquireResult.ApplyFailed;
                         }
                         bool queueApplyLockedSucceeded = QueueApplyLocked(pid, name);
-                        bool applied = queueApplyLockedSucceeded || (AntiCheatThrottled(e) ? ApplyAntiCheatResources(processHandle, e)
-                            : ApplyThrottle(processHandle, level, priorityClassSnapshot, origAffValue, origCpuSetsValue, false, DesiredAffinityOf(e), PlacementIsProtected(e), e));
+                        bool applied = queueApplyLockedSucceeded || ApplyThrottle(processHandle, level, priorityClassSnapshot, origAffValue, origCpuSetsValue, DesiredAffinityOf(e), PlacementIsProtected(e), e);
                         Entry appliedEntry;
                         if (map.TryGetValue(pid, out appliedEntry) && !queueApplyLockedSucceeded)
                         {
@@ -373,10 +319,6 @@ namespace PaviseApp
                             if (!applied && TryNeutralizeUnwritableLocked(processHandle, pid, appliedEntry))
                             {
                                 return AcquireResult.NewlyProtected;
-                            }
-                            if (!applied && GiveUpAntiCheatLocked(processHandle, pid, appliedEntry))
-                            {
-                                return AcquireResult.AlreadyProtected;
                             }
                         }
                         if (!marked)
@@ -416,23 +358,21 @@ namespace PaviseApp
 
         private bool ApplyEntryValues(IntPtr handle, Entry entry)
         {
-            if (AntiCheatThrottled(entry)) return ApplyAntiCheatResources(handle, entry);
             if (!VerifyBackgroundJob(entry)) return false;
             DetectBackgroundPlacementChange(handle, entry);
-            return ApplyThrottle(handle, entry.Level, entry.OrigPri, entry.OrigAff, entry.OrigCpuSets, AntiCheatThrottled(entry), DesiredAffinityOf(entry), PlacementIsProtected(entry), entry);
+            return ApplyThrottle(handle, entry.Level, entry.OrigPri, entry.OrigAff, entry.OrigCpuSets, DesiredAffinityOf(entry), PlacementIsProtected(entry), entry);
         }
 
         private bool BeginSuppressionCycle(IntPtr handle, Entry entry, int pid)
         {
             string signature = PerformanceTuning.RecoveryCycleSerial + "\n" + pid + "/" + entry.Creation + "/"
-                + entry.Level + "/" + entry.BackgroundLevel + "/" + entry.AntiCheatLevel + "/" + EnforceBackgroundAffinity;
+                + entry.Level + "/" + entry.BackgroundLevel + "/" + EnforceBackgroundAffinity;
             return ActionFailureStore.BeginAutomaticCycle("BackgroundSuppression", FailureTargetOf(handle, entry), signature);
         }
 
         private bool ApplyEntryLocked(IntPtr h, Entry e, int pid)
         {
             if (e.ResourceJobOnlyIo || e.ResourceJobRestoringProcess) return false;
-            if (AntiCheatThrottled(e)) return ApplyAntiCheatResources(h, e);
             if (FailureBudgetFor(e, "reconcile").Failures >= 8) return false;
             string target = FailureTargetOf(h, e);
             BeginSuppressionCycle(h, e, pid);
@@ -542,61 +482,11 @@ namespace PaviseApp
             return entry.FailureTarget;
         }
 
-        private bool GiveUpAntiCheatLocked(IntPtr h, int pid, Entry e)
-        {
-            if (HasAntiCheatResources(e) && AntiCheatThrottled(e)) return false;
-            if (e == null || e.GaveUp || e.OrigPri == uint.MaxValue)
-            {
-                return false;
-            }
-            if ((e.Reasons & SuppressReason.AntiCheat) == 0 || (e.Reasons & SuppressReason.Background) != 0)
-            {
-                return false;
-            }
-            string lastApplyErrorSnapshot = LastApplyError;
-            bool gaveUpRestoredValue = RestoreBackgroundPlacement(h, e) && RestoreOrdinaryEntryValues(h, e);
-            e.GaveUp = true;
-            e.GaveUpRestored = gaveUpRestoredValue;
-            e.SetApplied(false);
-            e.SqueezeAff = 0uL;
-            e.NextReconcileTicks = long.MaxValue;
-            Logger.Error(() => Logger.Format("反作弊压制 {0} 进程编号 {1} 写入被拒 本次运行不再尝试 失败环节 {2}{3}", "Anti-cheat suppression {0} pid {1} write refused, no more attempts this run, failed step {2}{3}", e.Name, pid, (string.IsNullOrEmpty(lastApplyErrorSnapshot) ? "" : lastApplyErrorSnapshot), (gaveUpRestoredValue ? Logger.Text(" 已写入的项已退回原值", " written items reverted to original values") : " rollback=pending exitRetry=scheduled")));
-            return true;
-        }
-
-        private bool AllowAntiCheatCorrection(IntPtr handle, int pid, Entry entry)
-        {
-            if (HasAntiCheatResources(entry) && AntiCheatThrottled(entry)) return true;
-            if (!entry.Applied || !AntiCheatThrottled(entry)
-                || (entry.Reasons & SuppressReason.Background) != 0) return true;
-            long now = DateTime.UtcNow.Ticks;
-            if (now < entry.AntiCheatCorrectionWindow || now - entry.AntiCheatCorrectionWindow >= TimeSpan.FromMinutes(1).Ticks)
-            {
-                entry.AntiCheatCorrectionWindow = now;
-                entry.AntiCheatCorrections = 0;
-            }
-            if (entry.AntiCheatCorrections < 3) { entry.AntiCheatCorrections++; return true; }
-            LastApplyError = "anti-cheat-policy-conflict";
-            GiveUpAntiCheatLocked(handle, pid, entry);
-            return false;
-        }
-
         private static void ScheduleAfterMatch(Entry e, int pid)
         {
-            if (HasAntiCheatResources(e) && AntiCheatThrottled(e))
-            {
-                e.AntiCheatResources.MaintenanceFailures = 0;
-                e.NextReconcileTicks = DateTime.UtcNow.AddSeconds(HasAntiCheatResources(e) && e.AntiCheatResources.JobActive ? 30 : AntiCheatAuditSeconds(e.Level)).Ticks;
-                return;
-            }
             RecordFailureBudget(e, "reconcile", true, 0);
             e.BackgroundReleaseDebt = false;
             e.ReconcileFailures = 0;
-            if (AntiCheatThrottled(e))
-            {
-                e.NextReconcileTicks = DateTime.UtcNow.AddSeconds(HasAntiCheatResources(e) && e.AntiCheatResources.JobActive ? 30 : AntiCheatAuditSeconds(e.Level)).Ticks;
-                return;
-            }
             if (e.FastReconcileRemaining > 0)
             {
                 e.FastReconcileRemaining--;
@@ -612,12 +502,6 @@ namespace PaviseApp
 
         private static void ScheduleAfterApply(Entry e, bool applied, int pid)
         {
-            if (HasAntiCheatResources(e) && AntiCheatThrottled(e))
-            {
-                e.SetApplied(applied);
-                if (applied) e.NextReconcileTicks = DateTime.UtcNow.AddSeconds(HasAntiCheatResources(e) && e.AntiCheatResources.JobActive ? 30 : AntiCheatAuditSeconds(e.Level)).Ticks;
-                return;
-            }
             FailureBudgetFor(e, "reconcile");
             if (!applied) e.SetApplied(false);
             if (applied)
@@ -629,7 +513,7 @@ namespace PaviseApp
                 bool fast = e.FastReconcileArms < MaxFastReconcileArms;
                 if (fast) e.FastReconcileArms++;
                 e.FastReconcileRemaining = fast ? 2 : 0;
-                e.NextReconcileTicks = DateTime.UtcNow.AddSeconds(AntiCheatThrottled(e) ? AntiCheatAuditSeconds(e.Level) : fast ? 4 : 20 + PositiveMod(pid, 11)).Ticks;
+                e.NextReconcileTicks = DateTime.UtcNow.AddSeconds(fast ? 4 : 20 + PositiveMod(pid, 11)).Ticks;
                 return;
             }
             if (e.ReconcileFailures < 8)
@@ -650,9 +534,8 @@ namespace PaviseApp
             if (e.ReconcileFailures >= 8) e.NextReconcileTicks = DateTime.MaxValue.Ticks;
         }
 
-        private bool ApplyThrottle(IntPtr h, SuppressionLevel level, uint originalPriority, ulong originalAffinity, uint[] originalCpuSets, bool antiCheat, ulong desiredAffinity, bool affinityOwned = false, Entry accountingEntry = null)
+        private bool ApplyThrottle(IntPtr h, SuppressionLevel level, uint originalPriority, ulong originalAffinity, uint[] originalCpuSets, ulong desiredAffinity, bool affinityOwned = false, Entry accountingEntry = null)
         {
-            affinityOwned |= antiCheat;
             Interlocked.Increment(ref applyOperations);
             List<string> failures = new List<string>();
             if (accountingEntry != null && !PrepareResourceJob(accountingEntry, accountingEntry.AccountingPid))
@@ -660,17 +543,7 @@ namespace PaviseApp
                 failures.Add("resource-job-release");
                 return StopFailedApply(failures);
             }
-            uint desiredPriority = DesiredPriority(level, originalPriority, antiCheat);
-            if (antiCheat && Native.GetPriorityClass(h) != desiredPriority
-                && !AccountBackgroundWrite(accountingEntry, Native.SetPriorityClass(h, desiredPriority)))
-            {
-                failures.Add("priority-write");
-            }
-            if (failures.Count != 0)
-            {
-                return StopFailedApply(failures);
-            }
-            if (!antiCheat && accountingEntry != null) ApplyFirstOrdinaryValues(h, accountingEntry);
+            if (accountingEntry != null) ApplyFirstOrdinaryValues(h, accountingEntry);
             if (accountingEntry != null && GpuPolicyNeedsRelease(accountingEntry)
                 && !accountingEntry.GpuLease.Restore(h, () => EntryIdentity(h, accountingEntry), () => SaveGpuJournal()))
             {
@@ -716,7 +589,7 @@ namespace PaviseApp
             {
                 return StopFailedApply(failures);
             }
-            int desiredIoPriority = DesiredIoPriority(level, antiCheat);
+            int desiredIoPriority = DesiredIoPriority(level);
             if (Native.QueryIoPriority(h) != desiredIoPriority && !AccountBackgroundWrite(accountingEntry, Native.TrySetIoPriority(h, desiredIoPriority)))
             {
                 failures.Add("io-write");
@@ -725,7 +598,7 @@ namespace PaviseApp
             {
                 return StopFailedApply(failures);
             }
-            int desiredPagePriority = DesiredPagePriority(level, antiCheat);
+            int desiredPagePriority = DesiredPagePriority(level);
             if (Native.QueryPagePriority(h) != desiredPagePriority && !AccountBackgroundWrite(accountingEntry, Native.TrySetPagePriority(h, desiredPagePriority)))
             {
                 failures.Add("page-write");
@@ -734,7 +607,7 @@ namespace PaviseApp
             {
                 return StopFailedApply(failures);
             }
-            if (Native.PowerThrottlingSupported && !antiCheat)
+            if (Native.PowerThrottlingSupported)
             {
                 int control, state;
                 if (!Native.TryQueryPowerThrottling(h, out control, out state))
@@ -743,26 +616,9 @@ namespace PaviseApp
                     && !AccountBackgroundWrite(accountingEntry, Native.RestorePowerThrottling(h, control | 1, state | 1)))
                     failures.Add("eco-write");
             }
-            if (Native.PowerThrottlingSupported && antiCheat)
-            {
-                bool desiredTimerSealSucceeded = DesiredTimerSeal(level, true);
-                uint requiredQosMask = Native.EcoQoSWantMask(desiredTimerSealSucceeded);
-                int controlMask;
-                int stateMask;
-                bool tryQueryPowerThrottling = Native.TryQueryPowerThrottling(h, out controlMask, out stateMask);
-                bool preserveTimerSeal = tryQueryPowerThrottling && !desiredTimerSealSucceeded && (controlMask & 4) != 0;
-                if ((!tryQueryPowerThrottling || ((uint)controlMask & requiredQosMask) != requiredQosMask || ((uint)stateMask & requiredQosMask) != requiredQosMask || preserveTimerSeal) && !AccountBackgroundWrite(accountingEntry, Native.ApplyEcoQoS(h, desiredTimerSealSucceeded)))
-                {
-                    failures.Add("eco-write");
-                }
-            }
             if (failures.Count != 0)
             {
                 return StopFailedApply(failures);
-            }
-            if (antiCheat && Native.GetPriorityClass(h) != desiredPriority)
-            {
-                failures.Add("priority-readback");
             }
             if (Native.QueryIoPriority(h) != desiredIoPriority)
             {
@@ -772,12 +628,11 @@ namespace PaviseApp
             {
                 failures.Add("page-readback");
             }
-            if (Native.PowerThrottlingSupported && !EcoStateVisible(h, Native.EcoQoSWantMask(DesiredTimerSeal(level, antiCheat)), antiCheat))
+            if (Native.PowerThrottlingSupported && !EcoStateVisible(h))
             {
                 failures.Add("eco-readback");
             }
             // 逐进程写入都成功后再加资源 Job 加不进去只记原因 照旧算压制成功
-            if (failures.Count == 0 && accountingEntry != null) EnsureResourceJob(accountingEntry, accountingEntry.AccountingPid);
             LastApplyError = string.Join(",", failures.ToArray());
             return failures.Count == 0;
         }
@@ -887,8 +742,7 @@ namespace PaviseApp
             long previousCpu = entry.ReapplyCpu, previousTicks = entry.ReapplyTicks;
             entry.ReapplyCpu = cpu;
             entry.ReapplyTicks = ticks;
-            if (!entry.OrdinaryValues || !entry.OrdinaryPriorityOwned || entry.FocusJob != null || entry.ResourceJobName != null
-                || (entry.Reasons & SuppressReason.AntiCheat) != 0) return;
+            if (!entry.OrdinaryValues || !entry.OrdinaryPriorityOwned || entry.FocusJob != null || entry.ResourceJobName != null) return;
             if (!OrdinaryReapplyBusy(previousCpu, previousTicks, cpu, ticks)) return;
             uint current = Native.GetPriorityClass(handle);
             if (!OrdinaryReapplyAllowed(current)) return;
@@ -914,12 +768,12 @@ namespace PaviseApp
             return false;
         }
 
-        private static bool EcoStateVisible(IntPtr h, uint required, bool antiCheat)
+        private static bool EcoStateVisible(IntPtr h)
         {
             int controlMask;
             int stateMask;
             return ConfirmEcoState(() => Native.TryQueryPowerThrottling(h, out controlMask, out stateMask)
-                && (antiCheat ? PowerStateMatches(controlMask, stateMask, required) : BackgroundEcoMatches(controlMask, stateMask)), delegate
+                && BackgroundEcoMatches(controlMask, stateMask), delegate
             {
                 Thread.Sleep(1);
             });
@@ -948,7 +802,6 @@ namespace PaviseApp
 
         internal bool Reconcile(int pid, string expectedName, SuppressReason reason, bool forceAudit)
         {
-            CaptureAntiCheatAdmission();
             long ticks = DateTime.UtcNow.Ticks;
             Entry entry;
             uint origPri;
@@ -967,8 +820,8 @@ namespace PaviseApp
                 {
                     return true;
                 }
-                if (!(HasAntiCheatResources(entry) && AntiCheatThrottled(entry)) && FailureBudgetFor(entry, "reconcile").Failures >= 8) return true;
-                if ((!forceAudit || HasAntiCheatResources(entry) && AntiCheatThrottled(entry) && entry.AntiCheatResources.MaintenanceFailures > 0) && ticks < entry.NextReconcileTicks)
+                if (FailureBudgetFor(entry, "reconcile").Failures >= 8) return true;
+                if (!forceAudit && ticks < entry.NextReconcileTicks)
                 {
                     return true;
                 }
@@ -985,8 +838,7 @@ namespace PaviseApp
                     Entry currentEntry;
                     if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry)
                     {
-                        if (HasAntiCheatResources(currentEntry) && AntiCheatThrottled(currentEntry)) PauseAntiCheatResources(currentEntry, "OpenProcess:" + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
-                        else ScheduleAfterApply(currentEntry, false, pid);
+                        ScheduleAfterApply(currentEntry, false, pid);
                     }
                 }
                 return true;
@@ -996,7 +848,7 @@ namespace PaviseApp
                 string processName = Native.ImageName(processHandle);
                 if (processName == null || !SameName(processName, expectedName))
                 {
-                    if (processName == null) { lock (sync) { if (HasAntiCheatResources(entry) && AntiCheatThrottled(entry)) PauseAntiCheatResources(entry, "process-image-unknown"); else ScheduleAfterApply(entry, false, pid); } }
+                    if (processName == null) { lock (sync) ScheduleAfterApply(entry, false, pid); }
                     return false;
                 }
                 long creation;
@@ -1004,7 +856,7 @@ namespace PaviseApp
                 ulong io;
                 if (!Native.QueryProcessSample(processHandle, out creation, out cpu, out io))
                 {
-                    lock (sync) { if (HasAntiCheatResources(entry) && AntiCheatThrottled(entry)) PauseAntiCheatResources(entry, "process-creation-unknown"); else ScheduleAfterApply(entry, false, pid); }
+                    lock (sync) ScheduleAfterApply(entry, false, pid);
                     return false;
                 }
                 lock (sync)
@@ -1019,7 +871,7 @@ namespace PaviseApp
                         return true;
                     }
                     if (reason == SuppressReason.Background) ReapplyOrdinaryIdle(processHandle, appliedEntry, pid, cpu, ticks);
-                    if (!(HasAntiCheatResources(appliedEntry) && AntiCheatThrottled(appliedEntry)) && !GpuPolicyNeedsRelease(appliedEntry) && VerifyBackgroundJob(appliedEntry) && ResourceJobMatches(appliedEntry, pid) && ThrottleMatches(processHandle, level, origPri, origAff, appliedEntry.OrigCpuSets, AntiCheatThrottled(appliedEntry), DesiredAffinityOf(appliedEntry), PlacementIsProtected(appliedEntry)))
+                    if (!GpuPolicyNeedsRelease(appliedEntry) && VerifyBackgroundJob(appliedEntry) && ResourceJobMatches(appliedEntry, pid) && ThrottleMatches(processHandle, level, appliedEntry.OrigCpuSets, DesiredAffinityOf(appliedEntry), PlacementIsProtected(appliedEntry)))
                     {
                         if (!appliedEntry.Applied && appliedEntry.ReconcileFailures > 0)
                         {
@@ -1031,7 +883,6 @@ namespace PaviseApp
                         return true;
                     }
                     bool applied = appliedEntry.Applied;
-                    if (!AllowAntiCheatCorrection(processHandle, pid, appliedEntry)) return true;
                     int reconcileFailures = appliedEntry.ReconcileFailures;
                     appliedEntry.SetApplied(ApplyEntryLocked(processHandle, appliedEntry, pid));
                     ScheduleAfterApply(appliedEntry, appliedEntry.Applied, pid);
@@ -1050,10 +901,6 @@ namespace PaviseApp
             finally
             {
                 Native.CloseHandle(processHandle);
-                if ((reason & SuppressReason.AntiCheat) != 0)
-                {
-                    lock (sync) RefreshGroupCountsLocked();
-                }
             }
         }
 

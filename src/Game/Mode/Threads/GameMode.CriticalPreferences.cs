@@ -18,14 +18,13 @@ namespace PaviseApp
 
     internal struct CorePlacementMarkers
     {
-        internal readonly ulong AceMask, RenderMask;
+        internal readonly ulong RenderMask;
         internal readonly bool Running;
-        internal readonly string AceMismatchKey, RenderMismatchKey;
+        internal readonly string RenderMismatchKey;
 
-        internal CorePlacementMarkers(ulong aceMask, ulong renderMask, bool running, string aceMismatchKey, string renderMismatchKey)
+        internal CorePlacementMarkers(ulong renderMask, bool running, string renderMismatchKey)
         {
-            AceMask = aceMask; RenderMask = renderMask; Running = running;
-            AceMismatchKey = aceMismatchKey; RenderMismatchKey = renderMismatchKey;
+            RenderMask = renderMask; Running = running; RenderMismatchKey = renderMismatchKey;
         }
     }
 
@@ -65,9 +64,7 @@ namespace PaviseApp
             }
             if (!running && PolicyResolver.For(profile).GameSchedulingOn)
                 render = PredictRenderCoreMask(profile, draftPreview ? renderDraft : PolicyResolver.GameSchedulingRule(profile), allocated);
-            string aceMismatch;
-            ulong ace = ReadAceCoreMarkers(profile, running, out aceMismatch);
-            return new CorePlacementMarkers(ace, render, running, aceMismatch, renderMismatch);
+            return new CorePlacementMarkers(render, running, renderMismatch);
         }
 
         internal static ulong PredictRenderCoreMask(GameProfile profile, CriticalThreadRule rule, ulong? systemAllocated = null)
@@ -80,11 +77,8 @@ namespace PaviseApp
             CriticalThreadAllowedRange scope = CriticalThreadAllowedRange.FromProfile(profile, all, physical, allocated, AutoCores.Supported, trusted);
             if (scope.Error != null) return 0;
             ulong allowed = scope.Mask & ~AutoCores.WholeCores(allocated, physical);
-            if (rule.IsManualPin)
-                return rule.Topology == ManualCorePlan.Stamp(all, physical) && (rule.ManualMask & allowed) == rule.ManualMask
-                    && RenderTargetShapeError(rule, rule.ManualMask) == null ? rule.ManualMask : 0;
-            string reason;
-            return ChooseDualRenderCores(allowed, physical, out reason);
+            return rule.Topology == ManualCorePlan.Stamp(all, physical) && (rule.ManualMask & allowed) == rule.ManualMask
+                && RenderTargetShapeError(rule, rule.ManualMask) == null ? rule.ManualMask : 0;
         }
 
         private void CaptureSessionCorePreferencesLocked(GameProfile profile, PolicySnapshot policy)

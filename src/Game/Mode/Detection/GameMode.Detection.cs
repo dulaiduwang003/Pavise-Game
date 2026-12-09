@@ -588,8 +588,6 @@ namespace PaviseApp
         }
         private BackgroundReleaseState ReleaseRendererBackground(GameDetection candidate)
         {
-            if (core.FocusedBackgroundOwnsResources(candidate.RendererPid, candidate.RendererCreation, candidate.RendererName, candidate.RendererPath))
-                return BackgroundReleaseState.Ready;
             BackgroundReleaseState backgroundReleaseState = core.ReleaseBackgroundForRenderer(candidate.RendererPid, candidate.RendererCreation, candidate.RendererName);
             if (backgroundReleaseState == BackgroundReleaseState.IdentityMismatch && VerifyRendererCandidate(candidate) && core.DiscardReusedRendererTracking(candidate.RendererPid, candidate.RendererCreation, candidate.RendererName))
             {

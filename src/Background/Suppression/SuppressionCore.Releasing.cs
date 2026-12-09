@@ -66,7 +66,7 @@ namespace PaviseApp
 
         private static BackgroundReleaseState RendererReleaseStateOf(Entry entry)
         {
-            if ((entry.Reasons & SuppressReason.Background) != 0 || entry.BackgroundRestorePending || (entry.BackgroundPlacementOwned && (entry.Reasons & SuppressReason.AntiCheat) != 0))
+            if ((entry.Reasons & SuppressReason.Background) != 0 || entry.BackgroundRestorePending)
             {
                 return BackgroundReleaseState.Pending;
             }
@@ -112,7 +112,7 @@ namespace PaviseApp
                     return false;
                 }
                 if (processReused && HasAntiCheatResources(currentEntry)
-                    && !ClearAntiCheatJob(currentEntry, () => SaveAntiCheatResourceJournal(currentEntry))) return false;
+                    && !ClearAntiCheatJob(currentEntry, () => SaveJournalLocked(true, true))) return false;
                 if (processReused) ObserveBackgroundAccountingExit(currentEntry);
                 RemoveEntryLocked(pid);
                 batchApply.Remove(pid);
@@ -120,7 +120,6 @@ namespace PaviseApp
                 batchApplyErrors.Remove(pid);
                 TryClearMarkLocked();
                 RefreshThrottledCacheLocked();
-                RefreshGroupCountsLocked();
                 return true;
             }
         }
@@ -152,7 +151,6 @@ namespace PaviseApp
 
         public int ReleaseReason(SuppressReason reason)
         {
-            if ((reason & SuppressReason.AntiCheat) != 0) RevokeAntiCheatAdmission();
             int releasedCount = 0;
             List<int> pids = PidsWith(reason);
             BeginJournalDefer();
@@ -185,7 +183,6 @@ namespace PaviseApp
         private int ReleaseOne(int pid, SuppressReason reason, long expectedCreation, bool requireCreation, string expectedName, out bool had,
             out RestoreResult? restoreResult)
         {
-            if ((reason & SuppressReason.AntiCheat) != 0) RevokeAntiCheatTarget(pid);
             restoreResult = null;
             bool needsReapply = false;
             bool hasRemainingReasons = false;
@@ -208,25 +205,18 @@ namespace PaviseApp
                 SuppressionLevel level = entry.Level;
                 bool hasSqueezedAffinity = entry.SqueezeAff != 0;
                 entry.SetReasons(entry.Reasons & ~reason);
-                if ((reason & SuppressReason.AntiCheat) != 0)
-                {
-                    entry.AntiCheatLevel = SuppressionLevel.None;
-                }
                 if ((reason & SuppressReason.Background) != 0)
                 {
                     entry.BackgroundReleaseDebt |= entry.OrigPri != uint.MaxValue && (entry.Journaled || entry.Applied);
                     entry.BackgroundLevel = SuppressionLevel.None;
-                    if ((entry.Reasons & ~reason & SuppressReason.AntiCheat) == 0)
-                    {
-                        entry.SqueezeAff = 0uL;
-                    }
+                    entry.SqueezeAff = 0uL;
                 }
                 entry.Level = EffectiveLevel(entry);
                 RefreshThrottledCacheLocked();
                 if (entry.Reasons != 0)
                 {
                     hasRemainingReasons = true;
-                    needsReapply = entry.OrigPri != uint.MaxValue && entry.Journaled && (level != entry.Level || !entry.Applied || hasSqueezedAffinity || (reason & SuppressReason.AntiCheat) != 0);
+                    needsReapply = entry.OrigPri != uint.MaxValue && entry.Journaled && (level != entry.Level || !entry.Applied || hasSqueezedAffinity);
                     if (!needsReapply) entry.BackgroundReleaseDebt = false;
                     PersistJournalLocked();
                 }

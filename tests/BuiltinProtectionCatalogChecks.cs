@@ -92,9 +92,20 @@ namespace PaviseApp
                 "登记表丢了带展示接口的目录来源");
         }
 
-        private static void CheckFocus()
+        // 按登记顺序取第一个命中的启用组 钉住名单重叠时的先后
+        private static string FirstGroup(string name, string path)
         {
-            // 期望值写死 不引用 group.FocusReason 否则改登记表不会失败
+            foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups)
+            {
+                if (group.Id == "wegame" || group.Match == null || !BuiltinProtectionCatalog.IsGroupEnabled(group.Id)) continue;
+                if (group.Match(name, path)) return group.Id;
+            }
+            return null;
+        }
+
+        private static void CheckFirstMatch()
+        {
+            // 期望值写死 否则改登记表不会失败
             Dictionary<string, string> expected = new Dictionary<string, string>();
             expected.Add("anticheat", "anticheat");
             expected.Add("platform", "platform");
@@ -102,31 +113,29 @@ namespace PaviseApp
             expected.Add("streaming", "streaming");
             expected.Add("overlay", "overlay");
             expected.Add("peripheral", "peripheral");
-            expected.Add("hardware", "peripheral");
+            expected.Add("hardware", "hardware");
             expected.Add("security", "security");
             expected.Add("accelerator", "accelerator");
             foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups)
             {
                 string want;
                 if (!expected.TryGetValue(group.Id, out want)) continue;
-                Check(group.FocusReason == want,
-                    group.Id + " 的登记原因不是 " + want + "，实际 " + (group.FocusReason == null ? "null" : group.FocusReason));
                 string name = SampleName(group.Id);
                 string path = SamplePath(group.Id);
-                string actual = BuiltinProtectionCatalog.TryFocusReason(name, path);
-                Check(actual == want, group.Id + " 的焦点原因不是 " + want + "，实际 " + actual);
+                string actual = FirstGroup(name, path);
+                Check(actual == want, group.Id + " 的样本先命中了 " + actual);
             }
-            Check(BuiltinProtectionCatalog.TryFocusReason("Discord.exe", FixturePath("Discord.exe")) == "voice",
+            Check(FirstGroup("Discord.exe", FixturePath("Discord.exe")) == "voice",
                 "Discord 应命中语音而不是覆盖层");
-            Check(BuiltinProtectionCatalog.TryFocusReason("RTSS.exe", FixturePath("RTSS.exe")) == "overlay",
+            Check(FirstGroup("RTSS.exe", FixturePath("RTSS.exe")) == "overlay",
                 "RTSS 应被覆盖层先命中");
-            Check(BuiltinProtectionCatalog.TryFocusReason("PaviseUnknownFixture.exe", FixturePath("PaviseUnknownFixture.exe")) == null,
-                "未知程序不应有焦点原因");
+            Check(FirstGroup("PaviseUnknownFixture.exe", FixturePath("PaviseUnknownFixture.exe")) == null,
+                "未知程序不应命中任何组");
         }
 
         private static void CheckPlatformClients()
         {
-            // 名单从基线 GameMode.BackgroundFocus 原样抄来 逐个验证仍然命中平台
+            // 平台启动器名单逐个验证仍然命中平台
             string[] names = new string[]
             {
                 "EpicGamesLauncher", "EpicWebHelper", "EADesktop", "EABackgroundService", "EALauncher", "Origin",
@@ -138,7 +147,7 @@ namespace PaviseApp
             };
             foreach (string name in names)
             {
-                string actual = BuiltinProtectionCatalog.TryFocusReason(name, FixturePath(name));
+                string actual = FirstGroup(name, FixturePath(name));
                 Check(actual == "platform", "平台启动器未命中 platform：" + name + "，实际 " + actual);
             }
         }
@@ -188,6 +197,16 @@ namespace PaviseApp
                 string name = SampleName(id);
                 Check(FamilyBoundary.CatalogProtected(0, 0, name, SamplePath(id)), id + " 的代表样本未进入运行期聚合");
             }
+            // ACE 和 BattlEye 一样只保护 每个进程名都进运行期聚合 普通后台治理不碰
+            foreach (AcGroup group in AntiCheatCatalog.Groups)
+            {
+                if (group.Key != "ace" && group.Key != "battleye") continue;
+                foreach (string name in group.Procs)
+                    Check(AntiCheatCatalog.IsAntiCheatLikeName(name + ".exe") && FamilyBoundary.CatalogProtected(0, 0, name + ".exe", FixturePath(name)),
+                        "反作弊进程未受保护：" + name);
+            }
+            Check(FamilyBoundary.CatalogProtected(0, 0, "PaviseAceFixture.exe", "C:\\Program Files\\AntiCheatExpert\\PaviseAceFixture.exe"),
+                "AntiCheatExpert 目录下的进程未受保护");
             Check(!FamilyBoundary.CatalogProtected(0, 0, "fraps.exe", FixturePath("fraps.exe")),
                 "覆盖层不应进入运行期聚合");
             Check(!FamilyBoundary.CatalogProtected(0, 0, "steam.exe", FixturePath("steam.exe")),
@@ -208,7 +227,6 @@ namespace PaviseApp
             if (wegame != null)
             {
                 Check(wegame.RuntimeProtected, "wegame 组未进入运行期聚合");
-                Check(wegame.FocusReason == null, "wegame 组不应参与焦点分类");
                 Check(wegame.Match != null
                     && wegame.Match("wegame.exe", FixturePath("wegame.exe")) == WeGameRuntimeProtection.IsCriticalRuntime("wegame.exe", FixturePath("wegame.exe")),
                     "wegame 组判定与 IsCriticalRuntime 不一致");
@@ -218,13 +236,13 @@ namespace PaviseApp
         private static void CheckRoster()
         {
             BuiltinProtectionGroup roster = FindGroup("roster");
-            Check(roster != null && roster.FocusReason == "whitelist", "roster 组的焦点原因不是 whitelist");
+            Check(roster != null, "登记表缺少 roster 组");
             Check(roster != null && !roster.RuntimeProtected, "roster 组不应进入运行期聚合");
             Check(SelfProtectedRoster.Mark("PaviseRosterFixture.exe"), "受限游戏名单标记失败");
             try
             {
-                Check(BuiltinProtectionCatalog.TryFocusReason("PaviseRosterFixture.exe", FixturePath("PaviseRosterFixture.exe")) == "whitelist",
-                    "受限游戏焦点原因不是 whitelist");
+                Check(FirstGroup("PaviseRosterFixture.exe", FixturePath("PaviseRosterFixture.exe")) == "roster",
+                    "受限游戏没有命中 roster");
                 Check(!FamilyBoundary.CatalogProtected(0, 0, "PaviseRosterFixture.exe", FixturePath("PaviseRosterFixture.exe")),
                     "受限游戏名单不应进入运行期聚合");
             }
@@ -232,19 +250,8 @@ namespace PaviseApp
             {
                 SelfProtectedRoster.Clear();
             }
-            Check(BuiltinProtectionCatalog.TryFocusReason("PaviseRosterFixture.exe", FixturePath("PaviseRosterFixture.exe")) == null,
-                "清空受限游戏名单后焦点原因没有恢复");
-        }
-
-        private static void CheckLangKeys()
-        {
-            Lang.Cur = Lang.Chinese;
-            foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups)
-            {
-                if (group.FocusReason == null) continue;
-                string key = "background.focus.reason." + group.FocusReason;
-                Check(Lang.T(key) != key, "焦点原因缺少词条：" + key);
-            }
+            Check(FirstGroup("PaviseRosterFixture.exe", FixturePath("PaviseRosterFixture.exe")) == null,
+                "清空受限游戏名单后仍命中 roster");
         }
 
         private static void CheckProtecting()
@@ -276,17 +283,17 @@ namespace PaviseApp
             Check(Settings.LoadStr("WlGroupOff_voice", "") == "1", "停用值没有落盘");
             Check(!BuiltinProtectionCatalog.IsGroupEnabled("voice"), "IsGroupEnabled 仍为真");
             Check(!BuiltinProtectionCatalog.IsRuntimeProtected("mumble.exe", FixturePath("mumble.exe")), "停用语音后运行期仍受保护");
-            Check(BuiltinProtectionCatalog.TryFocusReason("mumble.exe", FixturePath("mumble.exe")) == null, "停用语音后焦点原因仍存在");
+            Check(FirstGroup("mumble.exe", FixturePath("mumble.exe")) == null, "停用语音后仍命中语音组");
 
             Check(WhitelistOverrides.SetEnabled("voice", true), "恢复 voice 失败");
             Check(!WhitelistOverrides.IsDisabled("voice"), "恢复 voice 后仍停用");
             Check(Settings.LoadStr("WlGroupOff_voice", "") == "", "恢复后值未删除");
             Check(BuiltinProtectionCatalog.IsRuntimeProtected("mumble.exe", FixturePath("mumble.exe")), "恢复后运行期未受保护");
-            Check(BuiltinProtectionCatalog.TryFocusReason("mumble.exe", FixturePath("mumble.exe")) == "voice", "恢复后焦点原因不是 voice");
+            Check(FirstGroup("mumble.exe", FixturePath("mumble.exe")) == "voice", "恢复后没有命中语音组");
 
             Check(WhitelistOverrides.SetEnabled("overlay", false), "停用 overlay 失败");
             Check(!BuiltinProtectionCatalog.IsProtecting("overlay", "fraps.exe", FixturePath("fraps.exe")), "停用后覆盖层仍在保护");
-            Check(BuiltinProtectionCatalog.TryFocusReason("fraps.exe", FixturePath("fraps.exe")) == null, "停用后覆盖层焦点原因仍在");
+            Check(FirstGroup("fraps.exe", FixturePath("fraps.exe")) == null, "停用后仍命中覆盖层组");
             Check(WhitelistOverrides.SetEnabled("overlay", true), "恢复 overlay 失败");
             Check(BuiltinProtectionCatalog.IsProtecting("overlay", "fraps.exe", FixturePath("fraps.exe")), "恢复后覆盖层未受保护");
 
@@ -406,13 +413,12 @@ namespace PaviseApp
                 string[] securityRoots = SeedSecurityRoots();
                 try
                 {
-                    CheckFocus();
+                    CheckFirstMatch();
                     CheckPlatformClients();
                     CheckRuntime();
                     CheckInputMethods();
                     CheckLaptopControlCenters();
                     CheckRoster();
-                    CheckLangKeys();
                     CheckProtecting();
                     CheckOverrides();
                     CheckExemptLangKeys();

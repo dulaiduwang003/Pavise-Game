@@ -134,8 +134,9 @@ namespace PaviseApp
             }
             HashSet<int> rendererDescendants = FamilyBoundary.CollectRendererDescendants(all, rendererPid, rendererCreation, selfPid, selfSession, rendererDescendantBirths);
             bool governanceEnabled = effectivePolicy.SuppressBackground;
-            Dictionary<int, string> focusMembers = governanceEnabled ? FocusProgramMembers(whitelist) : null;
-            if (!RunBackgroundPolicy(epoch, () => core.SetFocusedResourceJobs(governanceEnabled, focusMembers))) return;
+            // 老版本重点压制留下的限额在这里释放 保存的名单清掉一次
+            ClearRetiredFocusRules();
+            if (!RunBackgroundPolicy(epoch, () => core.ReleaseRetiredResourceJobs())) return;
             HashSet<int> userFacingFamily = (wideScope ? EmptyPidSet : CollectUserFacingFamily(foregroundPid, whitelist, (!protectGameFamily) ? rendererPid : 0));
             if (!protectGameFamily)
                 FamilyBoundary.FilterUserFacingGameFamily(userFacingFamily, activeProfile, all, rendererPid, selfPid, selfSession, gamePids, gameDescendants, rendererAncestors, FamilyEvidence);
@@ -216,16 +217,15 @@ namespace PaviseApp
                     }
                     long observedCreation = ((processInfo != null) ? processInfo.Creation : procEntry.Creation);
                     string observedPath = ((processInfo != null) ? processInfo.Path : procEntry.Path);
-                    bool focused = focusMembers != null && focusMembers.ContainsKey(pid);
-                    bool rendererDescendant = !focused && rendererDescendants.Contains(pid);
+                    bool rendererDescendant = rendererDescendants.Contains(pid);
                     bool boosted;
                     lock (sync)
                     {
                         Snap boost;
-                        boosted = !focused && gameBoost.TryGetValue(pid, out boost)
+                        boosted = gameBoost.TryGetValue(pid, out boost)
                             && (observedCreation <= 0 || boost.Creation == observedCreation);
                     }
-                    if (boosted || rendererDescendant || (!focused && IsRendererHandoffProtected(pid, observedCreation, observedPath)))
+                    if (boosted || rendererDescendant || IsRendererHandoffProtected(pid, observedCreation, observedPath))
                     {
                         restoreProtectedInheritance = true;
                         long protectedCreation = rendererDescendant ? procEntry.Creation : observedCreation;
@@ -245,9 +245,9 @@ namespace PaviseApp
                         launchChainHold.Remember(pid, observedCreation);
                         launchChainCoreExempt.Add(pid);
                     }
-                    if (!focused && (exactGameProcesses.Contains(pid)
+                    if (exactGameProcesses.Contains(pid)
                         || !governedChainMember && (gameCreationHosts.Contains(pid) && !governedLauncher || FamilyBoundary.IsRequiredGameLaunchHost(nm, observedPath))
-                        || !rendererAlive && launchChainHold.Contains(pid, observedCreation)))
+                        || !rendererAlive && launchChainHold.Contains(pid, observedCreation))
                     {
                         restoreProtectedInheritance = true;
                         ReleaseBackgroundExemption(pid, nm, null);
@@ -255,9 +255,9 @@ namespace PaviseApp
                     }
                     bool platformRemoved = whitelist.PlatformProcesses.TryGetValue(pid, out platformOwner) && !PlatformRuntimePolicy.Enabled(platformOwner.Platform);
                     // 白名单在普通后台治理里优先级最高 手动规则 预设名单和平台保护覆盖到的进程
-                    // 不管档位 家族治理 扩围还是启动链身份 一律不压 反作弊压制由反作弊引擎单独处理 不走这里
+                    // 不管档位 家族治理 扩围还是启动链身份 一律不压
                     bool whitelisted = whitelist.Protected.Contains(pid) || SteamPlatformShielded(platformOwner);
-                    if (focused ? whitelisted : FamilyBoundary.IsGameOrWhitelistProtected(pid, rendererPid, whitelisted,
+                    if (FamilyBoundary.IsGameOrWhitelistProtected(pid, rendererPid, whitelisted,
                         libraryFamily.Contains(pid) && !governedLauncher, protectGameFamily, gamePids, gameDescendants, platformRemoved))
                     {
                         restoreProtectedInheritance = true;
@@ -312,15 +312,11 @@ namespace PaviseApp
                         restoreProtectedInheritance = true;
                         continue;
                     }
-                    string libraryRoot = null;
-                    if (!focused)
-                    {
-                        libraryRoot = FamilyBoundary.LibraryRootOf(imagePath, protectedRoots) ?? (protectGameFamily ? activeGameRoot : null);
-                    }
-                    bool gameAncestor = !focused && protectRendererAncestors && rendererAncestors.Contains(pid) && !governedLauncher;
+                    string libraryRoot = FamilyBoundary.LibraryRootOf(imagePath, protectedRoots) ?? (protectGameFamily ? activeGameRoot : null);
+                    bool gameAncestor = protectRendererAncestors && rendererAncestors.Contains(pid) && !governedLauncher;
                     if (!FamilyBoundary.BasicBackgroundEligible(pid, selfPid, nm, imagePath, selfSession, selfSession, foregroundPid,
                         userFacingFamily.Contains(pid) && !governedLauncher, windowsPrefix, gameAncestor, libraryRoot,
-                        wideScope || focused, protectGameFamily, creation, platformRemoved, preserveOnForeground || focused))
+                        wideScope, protectGameFamily, creation, platformRemoved, preserveOnForeground))
                     {
                         restoreProtectedInheritance = true;
                         ReleaseBackgroundExemption(pid, nm, null);
@@ -333,13 +329,7 @@ namespace PaviseApp
                         selfProtectedCount++;
                         continue;
                     }
-                    if (focused)
-                    {
-                        bool ready = false;
-                        if (!RunBackgroundPolicy(epoch, () => ready = PrepareFocusedBackground(procEntry))) return;
-                        if (!ready) continue;
-                    }
-                    if (!focused && procEntry.Creation > 0 && scanTime - procEntry.Creation < NewProcessGraceTicks
+                    if (procEntry.Creation > 0 && scanTime - procEntry.Creation < NewProcessGraceTicks
                         && !ServiceSpawnedBackground(pid, imagePath, whitelist))
                     {
                         NoteGraceDeadline(procEntry.Creation);
@@ -516,7 +506,7 @@ namespace PaviseApp
                 string presetExtremeText = ((preset == PerformancePreset.Extreme) ? Lang.T("preset.extreme") : (PresetValue.IsCompetitive(preset) ? Lang.T("preset.competitive") : Lang.T("preset.standard")));
                 bool sustainedGovernance = PresetValue.IsCompetitive(preset);
                 string message = presetExtremeText + (sustainedGovernance ? Lang.T("t.gamemodesweep.2") : Lang.T("t.gamemodesweep.3")) + (wideScope ? Lang.T("t.gamemodesweep.5") : "");
-                Logger.Info(() => Lang.T("log.gamemodesweep.1") + message + Lang.T("log.gamemodesweep.7") + throttledCount + Lang.T("log.gamemodesweep.8") + ((failedCount > 0) ? (" " + failedCount + Lang.T("log.gamemodesweep.9")) : "") + ((protectedCount > 0) ? (" " + protectedCount + Lang.T("log.gamemodesweep.10")) : "") + ((selfProtectedCount > 0) ? (" " + selfProtectedCount + Lang.T("t.gamemodesweep.11")) : "") + core.ResourceJobSummary());
+                Logger.Info(() => Lang.T("log.gamemodesweep.1") + message + Lang.T("log.gamemodesweep.7") + throttledCount + Lang.T("log.gamemodesweep.8") + ((failedCount > 0) ? (" " + failedCount + Lang.T("log.gamemodesweep.9")) : "") + ((protectedCount > 0) ? (" " + protectedCount + Lang.T("log.gamemodesweep.10")) : "") + ((selfProtectedCount > 0) ? (" " + selfProtectedCount + Lang.T("t.gamemodesweep.11")) : ""));
             }
             lock (sync)
             {

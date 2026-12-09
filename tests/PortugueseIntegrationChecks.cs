@@ -4,22 +4,6 @@ using System.Text.RegularExpressions;
 namespace PaviseApp {
     internal static class PortugueseIntegrationChecks {
         private static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
-        private static void CheckAntiCheatCopy(int language, string summary, string aceScope, string protectedServices,
-            string cadence)
-        {
-            using (Lang.Override(language))
-            {
-                Check(Lang.T("lib.ace.off").Contains(summary) && Lang.T("lib.ace.on").Contains("ACE"),
-                    "Deep tuning summaries must describe ACE");
-                foreach (string key in new[] { "lib.ace.tip", "lib.ace.confirm" })
-                {
-                    string copy = Lang.T(key);
-                    Check(copy.Contains(aceScope) && copy.Contains(protectedServices) && copy.Contains("Job") && !copy.Contains(cadence),
-                        "Anti-cheat option must describe ACE-only suppression and protection-only services: " + key);
-                }
-            }
-        }
-
         public static int Main() {
             try { Run(); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
@@ -51,8 +35,8 @@ namespace PaviseApp {
                 && hypervisor.Contains("Reinicie o computador após aplicar ou restaurar"),
                 "The Portuguese hypervisor option must explain where to adjust it, the side effects and the restart");
             string affinity = features.Split('\n').Single(line => line.Contains("[GmGameSchedulingV1]"));
-            Check(affinity.Contains("Núcleo duplo automático") && affinity.Contains("Manual") && !affinity.Contains("Automático"),
-                "Portuguese affinity catalog must list the supported modes");
+            Check(affinity.Contains("um a quatro processadores lógicos") && !affinity.Contains("Núcleo duplo automático") && !affinity.Contains("Automático"),
+                "Portuguese affinity catalog must describe only manual CPU selection");
             Check(affinity.Contains("sessão reservada de rastreamento completo do sistema")
                 && affinity.Contains("Se todas as vagas estiverem ocupadas, a captura recomeça quando a reserva for recuperada"),
                 "Portuguese affinity catalog must describe reserved full sampling and retry after reservation recovery");
@@ -78,19 +62,10 @@ namespace PaviseApp {
                     for (int item = 0; noteLanguages[i] != Lang.Chinese && item < current.Count; item++)
                         Check(!current.Item(item).Any(c => c >= '一' && c <= '鿿'), "The current release note is missing a translation: " + item);
                 }
-            string feature = features.Split('\n').Single(line => line.Contains("[" + AntiCheatSuppressionPolicy.Key + "]"));
-            Check(feature.Contains("somente aos processos ACE") && feature.Contains("EasyAntiCheat, BattlEye")
-                && feature.Contains("recebem apenas proteção") && !feature.Contains("a cada segundo")
-                && !feature.Contains("bloqueia aumentos temporários de prioridade"),
-                "Feature catalog must describe ACE-only suppression and protection for EasyAntiCheat and BattlEye");
-            Check(Lang.T("ac.pergame") == "Supressão por jogo na Biblioteca · Ajuste avançado",
+            Check(!features.Contains("[GameAntiCheatSuppressionV2]") && features.Contains("Anti-cheats são sempre apenas protegidos"),
+                "Feature catalog must describe anti-cheats as protection only");
+            Check(Lang.T("ac.protectiononly") == "Somente proteção · sem supressão ou fixação de núcleo",
                 "Whitelist anti-cheat scope must use PT-BR");
-            CheckAntiCheatCopy(Lang.Portuguese, "somente ACE", "somente aos processos ACE instalados",
-                "EasyAntiCheat, BattlEye, Vanguard e componentes incluídos na pasta do jogo recebem apenas proteção", "a cada segundo");
-            CheckAntiCheatCopy(Lang.English, "ACE only", "only to ACE processes installed",
-                "EasyAntiCheat, BattlEye, Vanguard and game-bundled components receive protection only", "every second");
-            CheckAntiCheatCopy(Lang.Chinese, "仅适用于 ACE", "只在本游戏对局中压制装在正式位置的 ACE 进程",
-                "EasyAntiCheat、BattlEye、Vanguard 和游戏目录自带的组件仅保护", "每秒核验");
             string prompt = AiTuningPrompt.Build("CPU exemplo", features, "Fazer live em português");
             Check(prompt.Contains("Configuração do computador"), "AI prompt heading must use PT-BR");
             Check(prompt.Contains("Fazer live em português"), "AI prompt must preserve user text");

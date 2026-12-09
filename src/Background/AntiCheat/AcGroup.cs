@@ -1,16 +1,13 @@
 namespace PaviseApp
 {
+    // 反作弊进程一律只保护 不压制
     internal class AcGroup
     {
         public readonly string Key;
 
         private readonly string nameKey;
 
-        public readonly bool Default;
-
         public readonly string[] Procs;
-
-        public readonly AcCategory Category;
 
         public string Name
         {
@@ -20,34 +17,11 @@ namespace PaviseApp
             }
         }
 
-        public bool Suppressible
-        {
-            get
-            {
-                return Category == AcCategory.Suppressible;
-            }
-        }
-
-        public bool RecordOnly
-        {
-            get
-            {
-                return Category == AcCategory.RecordOnly;
-            }
-        }
-
-        public AcGroup(string key, string name, bool def, string[] procs)
-            : this(key, name, def, procs, AcCategory.Suppressible)
-        {
-        }
-
-        public AcGroup(string key, string name, bool def, string[] procs, AcCategory category)
+        public AcGroup(string key, string name, string[] procs)
         {
             Key = key;
             nameKey = name;
-            Default = def;
             Procs = procs;
-            Category = category;
         }
     }
 }

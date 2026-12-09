@@ -19,7 +19,6 @@ namespace PaviseApp
 
             public long Memory;
 
-            public double? Cpu;
 
             public int Count;
 
@@ -45,7 +44,6 @@ namespace PaviseApp
 
         private readonly Func<IEnumerable<int>> getGovernedPids;
 
-        private readonly bool focusPicker;
 
         private readonly List<Entry> all = new List<Entry>();
 
@@ -61,7 +59,6 @@ namespace PaviseApp
 
         public readonly List<string> Selected = new List<string>();
 
-        internal Entry FocusSelection { get; private set; }
 
         private readonly string confirmLabel;
 
@@ -85,10 +82,8 @@ namespace PaviseApp
             }
         }
 
-        public RunningPickerDialog(HashSet<string> alreadyListed, string confirmText = null, string titleText = null, string descriptionText = null, Func<IEnumerable<int>> getGovernedPids = null,
-            bool focusPicker = false)
+        public RunningPickerDialog(HashSet<string> alreadyListed, string confirmText = null, string titleText = null, string descriptionText = null, Func<IEnumerable<int>> getGovernedPids = null)
         {
-            this.focusPicker = focusPicker;
             confirmLabel = confirmText ?? Lang.T("white.pick.add");
             known = ((alreadyListed == null) ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(alreadyListed, StringComparer.OrdinalIgnoreCase));
             this.getGovernedPids = getGovernedPids;
@@ -145,12 +140,6 @@ namespace PaviseApp
             list.ItemHeight = Math.Min(255, Theme.S(52));
             list.DrawItem += DrawEntry;
             list.MouseDown += OnListMouseDown;
-            if (focusPicker)
-                list.KeyDown += delegate(object sender, KeyEventArgs e) {
-                    if (e.KeyCode != Keys.Space || list.SelectedItem == null) return;
-                    ToggleEntry((Entry)list.SelectedItem);
-                    e.SuppressKeyPress = true;
-                };
             roundPanel.Controls.Add(new TechListScrollHost((TechListBox)list)
             {
                 Dock = DockStyle.Fill
@@ -169,8 +158,7 @@ namespace PaviseApp
                 {
                     if (item.Checked)
                     {
-                        if (!focusPicker) Selected.Add(item.Path);
-                        else FocusSelection = item;
+                        Selected.Add(item.Path);
                     }
                 }
                 base.DialogResult = DialogResult.OK;
@@ -319,7 +307,7 @@ namespace PaviseApp
                     try
                     {
                         var governed = getGovernedPids == null ? null : new HashSet<int>(getGovernedPids());
-                        list = Scan(known, governed, focusPicker, () => ScanCanceled(generation));
+                        list = Scan(known, governed, () => ScanCanceled(generation));
                     }
                     catch
                     {
@@ -417,7 +405,7 @@ namespace PaviseApp
 
         private string EntryKey(Entry entry)
         {
-            return focusPicker ? BackgroundFocusItem.Identity(entry.ProcessName, entry.Path) : entry.Path;
+            return entry.Path;
         }
 
         private void ReplaceEntries(List<Entry> entries)
@@ -444,7 +432,6 @@ namespace PaviseApp
                 {
                     entry.Memory = 0;
                     entry.Count = 0;
-                    entry.Cpu = null;
                     entry.Governed = false;
                     entry.Background = false;
                     entries.Add(entry);
@@ -456,23 +443,10 @@ namespace PaviseApp
             all.AddRange(entries);
         }
 
-        internal static List<Entry> Scan(HashSet<string> exclude, HashSet<int> governedPids,
-            bool focusPicker, Func<bool> canceled)
+        internal static List<Entry> Scan(HashSet<string> exclude, HashSet<int> governedPids, Func<bool> canceled)
         {
-            ProcessSnapshot start = focusPicker ? ProcessSnapshotSource.Capture() : null;
-            List<RunningProgram> list = focusPicker ? RunningProgramDiscovery.ScanForBackgroundFocus(canceled, start)
-                : RunningProgramDiscovery.ScanForWhitelist(canceled);
+            List<RunningProgram> list = RunningProgramDiscovery.ScanForWhitelist(canceled);
             if (list == null) return null;
-            ProcessSnapshot end = null;
-            if (start != null)
-            {
-                while (!canceled() && AutoCores.NowTicks - start.MonotonicTicks < TimeSpan.FromMilliseconds(300).Ticks)
-                    Thread.Sleep(25);
-                if (canceled()) return null;
-                try { end = ProcessSnapshotSource.Capture(); }
-                catch { }
-            }
-            bool cpuAvailable = end != null && end.MonotonicTicks > start.MonotonicTicks;
             List<Entry> list2 = new List<Entry>();
             foreach (RunningProgram item in list)
             {
@@ -480,41 +454,12 @@ namespace PaviseApp
                 {
                     return null;
                 }
-                string key = focusPicker ? BackgroundFocusItem.Identity(item.ProcessName, item.Path) : item.Path;
+                string key = item.Path;
                 if (key == null || (exclude != null && exclude.Contains(key))) continue;
-                Entry entry = EntryOf(item, governedPids);
-                if (cpuAvailable)
-                    entry.Cpu = CurrentCpuPercent(item, start, end, Environment.ProcessorCount);
-                list2.Add(entry);
+                list2.Add(EntryOf(item, governedPids));
             }
-            if (cpuAvailable) OrderByCpu(list2);
-            else Order(list2);
+            Order(list2);
             return list2;
-        }
-
-        internal static double CurrentCpuPercent(RunningProgram app, ProcessSnapshot start, ProcessSnapshot end, int logicalProcessors)
-        {
-            long elapsed = end.MonotonicTicks - start.MonotonicTicks;
-            if (elapsed <= 0) return 0;
-            double cpu = 0;
-            foreach (int pid in app.ProcessIds)
-            {
-                ProcEntry before = start.Find(pid);
-                ProcEntry after = end.Find(pid);
-                if (before != null && after != null && before.Creation > 0 && before.Creation == after.Creation)
-                    cpu += Math.Max(0, after.Cpu - before.Cpu);
-            }
-            return 100 * cpu / elapsed / Math.Max(1, logicalProcessors);
-        }
-
-        internal static void OrderByCpu(List<Entry> entries)
-        {
-            entries.Sort((a, b) => {
-                int cpu = Nullable.Compare(b.Cpu, a.Cpu);
-                if (cpu != 0) return cpu;
-                int path = string.Compare(a.Path, b.Path, StringComparison.OrdinalIgnoreCase);
-                return path != 0 ? path : string.Compare(a.ProcessName, b.ProcessName, StringComparison.OrdinalIgnoreCase);
-            });
         }
 
         internal static Entry EntryOf(RunningProgram item, HashSet<int> governedPids)
@@ -612,10 +557,7 @@ namespace PaviseApp
 
         private void ToggleEntry(Entry selected)
         {
-            bool check = !selected.Checked;
-            if (focusPicker)
-                foreach (Entry item in all) item.Checked = false;
-            selected.Checked = check;
+            selected.Checked = !selected.Checked;
             list.Invalidate();
             UpdateConfirm();
         }
@@ -630,7 +572,7 @@ namespace PaviseApp
                     processedCount++;
                 }
             }
-            confirm.Text = processedCount > 0 && !focusPicker ? Lang.F("white.pick.add.n", processedCount) : confirmLabel;
+            confirm.Text = processedCount > 0 ? Lang.F("white.pick.add.n", processedCount) : confirmLabel;
             confirm.Enabled = processedCount > 0;
             confirm.Invalidate();
         }
@@ -684,8 +626,7 @@ namespace PaviseApp
             int scaledDimension3 = Theme.S(90);
             int rightOffset = rect.Right + Theme.S(12);
             int remainingS = bounds.Right - rightOffset - scaledDimension3 - Theme.S(24);
-            string title = !focusPicker || string.Equals(entry.Title, entry.ProcessName, StringComparison.OrdinalIgnoreCase)
-                ? entry.Title : entry.Title + " · " + entry.ProcessName;
+            string title = entry.Title;
             TextRenderer.DrawText(graphics, title, Theme.UI(9.2f, true), new Rectangle(rightOffset, bounds.Top + Theme.S(6), remainingS, Theme.S(20)), Theme.Fg, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
             // 路径前面标出正在被治理或没有窗口 让用户一眼找到该加白的后台进程
             int pathLeft = rightOffset;
@@ -698,16 +639,8 @@ namespace PaviseApp
                 pathLeft += TextRenderer.MeasureText(graphics, tag, tagFont, Size.Empty, TextFormatFlags.NoPadding).Width + Theme.S(8);
             }
             TextRenderer.DrawText(graphics, entry.Path, Theme.UI(7.6f, false), new Rectangle(pathLeft, bounds.Top + Theme.S(25), Math.Max(0, remainingS - (pathLeft - rightOffset)), Theme.S(18)), Theme.Faint, TextFormatFlags.PathEllipsis | TextFormatFlags.VerticalCenter);
-            string usage = entry.Count == 0 ? "" : !focusPicker
-                ? FormatMemory(entry.Memory) + (entry.Count > 1 ? " " + Lang.F("white.pick.procs", entry.Count) : "")
-                : FocusCpuText(entry);
+            string usage = entry.Count == 0 ? "" : FormatMemory(entry.Memory) + (entry.Count > 1 ? " " + Lang.F("white.pick.procs", entry.Count) : "");
             TextRenderer.DrawText(graphics, usage, Theme.UI(7.8f, false), new Rectangle(bounds.Right - scaledDimension3 - Theme.S(14), bounds.Top, scaledDimension3, bounds.Height), Theme.Dim, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
-        }
-
-        internal static string FocusCpuText(Entry entry)
-        {
-            return entry.Cpu.HasValue ? Lang.F("background.focus.currentcpu", entry.Cpu.Value)
-                : Lang.T("background.focus.unknowncpu");
         }
 
         internal static string FormatMemory(long bytes)

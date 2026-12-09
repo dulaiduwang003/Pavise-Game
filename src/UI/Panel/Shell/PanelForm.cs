@@ -183,7 +183,6 @@ namespace PaviseApp
             private readonly System.Windows.Forms.Timer failureTimer = new System.Windows.Forms.Timer { Interval = 2000 };
 
             // 反作弊压制只在开了这款游戏的对局里生效 默认关
-            private readonly FamilySuppressionSwitch antiCheat;
 
             private readonly FamilySuppressionSwitch family;
 
@@ -238,7 +237,6 @@ namespace PaviseApp
                 boostScope.SetItems(scopeLabels);
                 boostScope.SelectionChanged += delegate(int index) { if (item != null) form.SetGameBoostScope(item.Profile.Id, index); };
                 Controls.Add(boostScope);
-                antiCheat = MakeOption("libraryAceToggle", Lang.T("lib.ace"), false, form.ToggleGameAntiCheatSuppression);
                 family = MakeOption("libraryFamilyToggle", Lang.T("lib.family.suppress"), false, form.ToggleGameFamilySuppression);
                 rebar = MakeOption("libraryRebarToggle", Lang.T("lib.rebar"), false, form.ToggleGameRebar);
                 lowLatency = MakeOption("libraryLowLatencyToggle", Lang.T("lib.lowlatency"), false, form.ToggleGameLowLatency);
@@ -251,7 +249,6 @@ namespace PaviseApp
                 core.DetailsWidth = 62;
                 performance.IconKey = "core";
                 threadBoost.IconKey = "core";
-                antiCheat.IconKey = "ace";
                 family.IconKey = "family";
                 rebar.IconKey = "rebar";
                 lowLatency.IconKey = "lowlatency";
@@ -294,7 +291,6 @@ namespace PaviseApp
                 performance.TabIndex = 3;
                 threadBoost.TabIndex = 4;
                 boostScope.TabIndex = 5;
-                antiCheat.TabIndex = 7;
                 family.TabIndex = 8;
                 rebar.TabIndex = 9;
                 lowLatency.TabIndex = 10;
@@ -417,22 +413,18 @@ namespace PaviseApp
                 frameGenerationMultiplier.AccessibleName = profile.Name + " · " + Lang.T("lib.framegen.multiplier");
                 tips.SetToolTip(frameGenerationMultiplier, frameGenerationMultiplier.AccessibleName);
                 fullscreen.Checked = profile.DisableFullscreenOptimizations;
-                antiCheat.Checked = AntiCheatSuppressionPolicy.Enabled(profile);
-                antiCheat.Summary = Lang.T(antiCheat.Checked ? "lib.ace.on" : "lib.ace.off");
-                antiCheat.Enabled = !owner.antiCheatChangeBusy;
                 family.Enabled = !owner.familyChangeBusy;
                 rebar.Enabled = !owner.rebarChangeBusy;
                 lowLatency.Enabled = !owner.lowLatencyChangeBusy;
                 fullscreen.Enabled = !owner.fullscreenOptimizationsChangeBusy;
                 controlFlowGuard.Checked = profile.DisableControlFlowGuard;
                 controlFlowGuard.Enabled = !owner.cfgChangeBusy;
-                FamilySuppressionSwitch[] familySuppressionSwitchItems = new FamilySuppressionSwitch[9] { core, performance, threadBoost, antiCheat, family, rebar, lowLatency, fullscreen, controlFlowGuard };
-                string[] textEntries = new string[9]
+                FamilySuppressionSwitch[] familySuppressionSwitchItems = new FamilySuppressionSwitch[8] { core, performance, threadBoost, family, rebar, lowLatency, fullscreen, controlFlowGuard };
+                string[] textEntries = new string[8]
                 {
                     "lib.cores.toggle.tip",
                     "gm.scheduling.resources.detail",
                     "lib.threadboost.tip",
-                    "lib.ace.tip",
                     item.RendererObserved ? "lib.family.tip" : "lib.family.gated.body",
                     "lib.rebar.tip",
                     "lib.lowlatency.tip",
@@ -480,7 +472,7 @@ namespace PaviseApp
 
             private static string BoostScopeHelp(int index)
             {
-                return Lang.T(index == 1 ? "boostscope.threads.detail" : index == 2 ? "boostscope.process.detail" : "boostscope.auto.detail");
+                return Lang.T(index == 0 ? "boostscope.threads.detail" : "boostscope.process.detail");
             }
 
             // 提优范围这一行只有标题和右侧的选择框 不带开关
@@ -635,8 +627,7 @@ namespace PaviseApp
                     boostScope.Bg = BoostScopeRow.Surface;
                     boostScope.SetBounds(boostScopeRow.Right - scopeWidth - Theme.S(4), boostScopeRow.Top + Theme.S(4), scopeWidth, Theme.S(32));
                     boostScope.BringToFront();
-                    antiCheat.SetBounds(0, boostScopeRow.Bottom + Theme.S(8), schedulingWidth, Theme.S(40));
-                    int otherTop = twoColumns ? cpuTitle.Top : antiCheat.Bottom + Theme.S(12);
+                    int otherTop = twoColumns ? cpuTitle.Top : boostScopeRow.Bottom + Theme.S(12);
                     otherTitle.SetBounds(otherLeft + Theme.S(4), otherTop, Math.Max(1, otherWidth - Theme.S(8)), Theme.S(22));
                     int rowTop = otherTitle.Bottom + Theme.S(4);
                     foreach (FamilySuppressionSwitch row in otherRows)
@@ -645,7 +636,7 @@ namespace PaviseApp
                         rowTop = row.Bottom + Theme.S(8);
                     }
                     ArrangeRowSelect(frameGeneration, frameGenerationMultiplier);
-                    int uOffset = Dpi.U(Math.Max(antiCheat.Bottom, controlFlowGuard.Bottom)) + 8;
+                    int uOffset = Dpi.U(Math.Max(boostScopeRow.Bottom, controlFlowGuard.Bottom)) + 8;
                     extensionTitle.Visible = extension != null;
                     if (extension != null)
                     {
@@ -1052,7 +1043,6 @@ namespace PaviseApp
 
         private bool cfgChangeBusy;
 
-        private bool antiCheatChangeBusy;
 
         private EmptyStatePanel gameListPanel;
 

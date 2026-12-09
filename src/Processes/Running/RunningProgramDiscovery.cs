@@ -16,12 +16,7 @@ namespace PaviseApp
             return Scan(canceled, true);
         }
 
-        internal static List<RunningProgram> ScanForBackgroundFocus(Func<bool> canceled, ProcessSnapshot snapshot)
-        {
-            return snapshot == null ? null : Scan(canceled, true, snapshot);
-        }
-
-        private static List<RunningProgram> Scan(Func<bool> canceled, bool whitelist, ProcessSnapshot focusSnapshot = null)
+        private static List<RunningProgram> Scan(Func<bool> canceled, bool whitelist)
         {
             Process[] runningProcesses = null;
             try
@@ -77,25 +72,21 @@ namespace PaviseApp
                             continue;
                         }
                         string pathValue;
-                        ProcEntry focusProcess = focusSnapshot == null ? null : focusSnapshot.Find(id2);
                         try
                         {
-                            if (focusSnapshot != null && (focusProcess == null || focusProcess.Session != sessionId
-                                || Native.QueryProcessIdentityState(intPtr, focusProcess.Creation) != 0))
-                                continue;
                             pathValue = Native.ImagePath(intPtr);
                         }
                         finally
                         {
                             Native.CloseHandle(intPtr);
                         }
-                        string processNameValue = focusProcess == null ? GameSessionDetector.ImageNameFromVerifiedPath(pathValue) : focusProcess.Name;
+                        string processNameValue = GameSessionDetector.ImageNameFromVerifiedPath(pathValue);
                         if (!(whitelist ? IsWhitelistCandidate(processNameValue, pathValue, windowsRoot)
                             : GameSessionDetector.IsLibraryCandidate(processNameValue, pathValue, windowsRoot)))
                         {
                             continue;
                         }
-                        string key = focusSnapshot == null ? pathValue : BackgroundFocusItem.Identity(processNameValue, pathValue);
+                        string key = pathValue;
                         if (key == null) continue;
                         RunningProgram value;
                         if (!dictionary.TryGetValue(key, out value))

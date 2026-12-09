@@ -292,7 +292,7 @@ namespace PaviseApp
                 foreach (KeyValuePair<int, Snap> item in gameBoost)
                 {
                     string value;
-                    if (!item.Value.ResourcesYielded && boostActionTargets.TryGetValue(item.Key, out value)
+                    if (boostActionTargets.TryGetValue(item.Key, out value)
                         && string.Equals(value, target, StringComparison.OrdinalIgnoreCase))
                     {
                         list.Add(item);
@@ -837,7 +837,7 @@ namespace PaviseApp
                 core.BeginBackgroundJournalRound();
                 try
                 {
-                    core.SetFocusedResourceJobs(false, null);
+                    core.ReleaseRetiredResourceJobs();
                     return ReleaseBackgroundProcesses(reasonPrefix);
                 }
                 finally { core.EndBackgroundJournalRound(false); }

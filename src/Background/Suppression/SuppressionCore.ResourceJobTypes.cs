@@ -2,7 +2,7 @@ using System;
 
 namespace PaviseApp
 {
-    // 普通后台用 CPU 和磁盘限额 重点压制另外锁定 Idle
+    // 资源 Job 只用于释放老版本留下的限额
     internal sealed class ResourceJobLimits
     {
         // CPU 硬上限 单位是全机 CPU 的万分之一
@@ -21,7 +21,6 @@ namespace PaviseApp
         // 新建命名 Job 再把只读句柄放进目标进程当锚点 目标活着 Job 的名字就一直在
         IntPtr CreateAnchored(string name, IntPtr process, out string reason);
         bool Anchor(IntPtr job, IntPtr process, out string reason);
-        bool MatchesFocusProgram(IntPtr process, string key);
         uint ReadPriority(IntPtr process);
         bool RestoreIdlePriority(int pid, long creation, uint priority, out bool restored);
         // 按名字重开 失败时 error 是系统错误码 2 表示名字已经不在

@@ -36,15 +36,9 @@ namespace PaviseApp {
             string governance = Lang.T("background.governance.detail");
             Check(governance.Contains("o modo Inteligente libera o controle em segundo plano, e o modo Competitivo o mantém")
                 && governance.Contains("sem limites de CPU ou disco")
-                && governance.Contains("aplica limites por objeto Job durante a partida")
                 && governance.Contains("Alterações posteriores do aplicativo são preservadas")
                 && governance.Contains("Jogos, processos descendentes"),
                 "Background governance must describe limits, scene switch-out and protected game descendants in Portuguese");
-            Check(Lang.T("background.focus.title") == "Controle reforçado"
-                && Lang.F("background.focus.inactive", Lang.T("background.focus.reason.voice")).Contains("software de voz")
-                && Lang.T("background.focus.perprocess") == "Limite por processo"
-                && Lang.T("background.focus.description").Contains("Processos que não puderem ser agrupados recebem limites individuais"),
-                "Focused suppression controls, summary and protection reasons must be translated");
             Check(Lang.T("background.governance.off") == "Desativado" && Lang.T("background.governance.on") == "Ativado"
                 && Lang.T("background.governance.status.off") == "O controle em segundo plano está desativado"
                 && Lang.T("background.governance.status.on") == "O controle em segundo plano está ativado",
@@ -52,10 +46,8 @@ namespace PaviseApp {
             Check(Lang.T("lib.family.suppress") == "Suprimir processos da família"
                 && Lang.T("lib.family.compact") == Lang.T("lib.family.suppress"), "The LoL-only option must use the same Portuguese label in both layouts");
             string affinity = Lang.T("gm.scheduling.detail");
-            Check(affinity.Contains("Núcleo duplo automático") && affinity.Contains("Manual") && !affinity.Contains("Automático")
-                && Lang.TranslateEnglish("Auto dual core") == "Núcleo duplo automático"
-                && Lang.T("lib.threads.enable.default").Contains("Núcleo duplo automático"),
-                "Render affinity must present exactly the supported Portuguese modes and the new default");
+            Check(affinity.Contains("um a quatro processadores lógicos") && !affinity.Contains("Núcleo duplo automático") && !affinity.Contains("Automático"),
+                "Render affinity must describe only manual CPU selection in Portuguese");
             Check(Lang.DiagnosticLanguage == Lang.Chinese, "PT-BR diagnostics must select canonical Chinese");
             Check(Lang.TranslateEnglish("游戏库：已忽略 ") == "游戏库：已忽略 ", "Chinese diagnostic text must not be translated");
             Check(Lang.TranslateChinese("未命名游戏") == "Jogo sem nome", "Prompt descriptions must be translated");

@@ -217,6 +217,7 @@ namespace PaviseApp
         }
         private void SelectProcessRulesTab(int index)
         {
+            index = 0;
             const int setRedraw = 0x000B;
             const uint redrawInvalidate = 0x0001, redrawErase = 0x0004, redrawChildren = 0x0080,
                 redrawNow = 0x0100, redrawFrame = 0x0400;
@@ -233,11 +234,9 @@ namespace PaviseApp
                     processRulesTabIndex = index;
                     processRulesTabs.Index = index;
                     bool whitelist = index == 0;
-                    if (whitelist) focusSection.Hide();
                     whiteContent.Visible = whitelist;
                     whitePick.Visible = whitelist;
                     whiteAddMenuButton.Visible = whitelist;
-                    if (!whitelist) focusSection.Show();
                     page.AllowDrop = whitelist;
                 }
                 finally { page.ResumeLayout(false); }
@@ -257,11 +256,11 @@ namespace PaviseApp
         private void SyncProcessRulesTabLabels()
         {
             if (processRulesTabs == null || processRulesTabs.IsDisposed) return;
+            // 重点压制已移除 只剩白名单一页
             string whitelistLabel = Lang.T("nav.white") + "  " + whiteRows.Count;
-            string focusLabel = Lang.T("background.focus.title") + "  " + focusEntries.Length;
             string[] labels = processRulesTabs.Labels;
-            if (labels != null && labels[0] == whitelistLabel && labels[1] == focusLabel) return;
-            processRulesTabs.Labels = new[] { whitelistLabel, focusLabel };
+            if (labels != null && labels.Length == 1 && labels[0] == whitelistLabel) return;
+            processRulesTabs.Labels = new[] { whitelistLabel };
             processRulesTabs.Invalidate();
             LayoutWhitelistViewport();
         }
@@ -501,8 +500,7 @@ namespace PaviseApp
             foreach (AcGroup acGroup in groups)
             {
                 list3.Add(acGroup.Name);
-                string scope = acGroup.RecordOnly ? AutoText("仅记录", "Record only") : Lang.T(acGroup.Suppressible ? "ac.pergame" : "ac.protectiononly");
-                list2.Add(acGroup.Name + " · " + scope + "\r\n" + string.Join(" · ", acGroup.Procs));
+                list2.Add(acGroup.Name + " · " + Lang.T("ac.protectiononly") + "\r\n" + string.Join(" · ", acGroup.Procs));
             }
             AcProtectionGroup[] protectionOnlyGroups = AntiCheatCatalog.ProtectionOnlyGroups;
             foreach (AcProtectionGroup acProtectionGroup in protectionOnlyGroups)

@@ -174,7 +174,7 @@ namespace PaviseApp
                 if (!readable) return false;
                 if (gone) return true;
                 bool pin = resourcesOnly || RestoreHardPin(pid);
-                return (snapshot.ResourcesYielded || RestoreBoostSnapshot(handle, pid, snapshot)) && pin;
+                return RestoreBoostSnapshot(handle, pid, snapshot) && pin;
             }
             finally { if (handle != IntPtr.Zero) Native.CloseHandle(handle); }
         }

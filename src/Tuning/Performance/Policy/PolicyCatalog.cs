@@ -102,7 +102,7 @@ namespace PaviseApp
             new PolicyItem("GmSuppress", PolicyValueKind.Bool, "1", "v14.bg.master", "cfg.group.bg", null),
             new PolicyItem("GmThreadBoostStrategyV1", PolicyValueKind.Choice, "on", "auto.threadboost", "cfg.group.bg", ThreadBoostSelection.Choices),
             // 提优范围 全局值是所有游戏的默认 逐游戏的选择存在软件设置里 不进游戏库文件
-            new PolicyItem(BoostScope.Key, PolicyValueKind.Choice, BoostScope.Auto, "boostscope.title", "cfg.group.bg", BoostScope.Choices),
+            new PolicyItem(BoostScope.Key, PolicyValueKind.Choice, BoostScope.Process, "boostscope.title", "cfg.group.bg", BoostScope.Choices),
             new PolicyItem(KeyGameScheduling, PolicyValueKind.Bool, "1", "gm.scheduling.title", "cfg.group.bg", null),
             new PolicyItem("GameFamilyBackground", PolicyValueKind.Bool, "0", "lib.family.suppress", "cfg.group.bg", null),
             new PolicyItem("GameDisableFullscreenOptimizationsV1", PolicyValueKind.Bool, "0", "auto.fso", "cfg.group.gpu", null),
@@ -113,7 +113,6 @@ namespace PaviseApp
             new PolicyItem(KeyGameLowLatency, PolicyValueKind.Bool, "0", "lib.lowlatency", "cfg.group.gpu", null),
             new PolicyItem(KeyGameFrameGeneration, PolicyValueKind.Bool, "0", "lib.framegen", "cfg.group.gpu", null),
             new PolicyItem(KeyGameFrameMultiplier, PolicyValueKind.Enum, "2", "lib.framegen.multiplier", "cfg.group.gpu", new[] { "2", "3" }),
-            new PolicyItem(AntiCheatSuppressionPolicy.Key, PolicyValueKind.Bool, "0", "lib.ace", "cfg.group.bg", null),
             new PolicyItem("GmBoost", PolicyValueKind.Bool, "1", "gm.boost", "cfg.group.bg", null),
             new PolicyItem("PowerPlanOn", PolicyValueKind.Bool, "1", "plan.pick.title", "cfg.group.mempower", null),
             new PolicyItem("GmStandbyCleanerV2", PolicyValueKind.Bool, "0", "gm.standbycleaner", "cfg.group.env", null),
@@ -166,6 +165,8 @@ namespace PaviseApp
 
         public static string Canonical(string key, string value)
         {
+            // 提优范围旧版本的自动档按整个游戏
+            if (key == BoostScope.Key) return BoostScope.Normalize(value);
             if (key == "GameCriticalThreadHardRuleV1")
             {
                 CriticalThreadRule criticalThreadRule = CriticalThreadRule.Parse(value);

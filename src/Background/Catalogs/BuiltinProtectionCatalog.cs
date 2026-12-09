@@ -18,17 +18,15 @@ namespace PaviseApp
         internal bool Editable;
 
         // 焦点阻塞原因后缀；null 表示不参与焦点分类
-        internal string FocusReason;
 
         // 本组的数据来源类型 漏接自检据此判断目录类是否已登记
         internal Type[] Sources;
     }
 
-    // 内置保护域的单一登记表 白名单行、运行期聚合与焦点原因都从这里派生
+    // 内置保护域的单一登记表 白名单行和运行期聚合都从这里派生
     internal static class BuiltinProtectionCatalog
     {
-        // 平台启动器名单只在焦点判定里用 原在 GameMode.BackgroundFocus 内
-        private static readonly HashSet<string> PlatformFocusClients = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        private static readonly HashSet<string> PlatformClients = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "EpicGamesLauncher", "EpicWebHelper", "EADesktop", "EABackgroundService", "EALauncher", "Origin",
             "UbisoftConnect", "UbisoftGameLauncher", "upc", "Battle.net", "Battle.net Helper", "BlizzardBrowser",
@@ -46,7 +44,6 @@ namespace PaviseApp
                 Id = "anticheat",
                 Match = delegate(string name, string path) { return AntiCheatCatalog.IsAntiCheatProcess(name, path); },
                 RuntimeProtected = true,
-                FocusReason = "anticheat",
                 Sources = new Type[] { typeof(AntiCheatCatalog) }
             },
             new BuiltinProtectionGroup
@@ -54,7 +51,6 @@ namespace PaviseApp
                 Id = "platform",
                 Match = delegate(string name, string path) { return IsPlatformClient(name); },
                 RuntimeProtected = false,
-                FocusReason = "platform",
                 Sources = new Type[] { typeof(PlatformRuntimePolicy) }
             },
             new BuiltinProtectionGroup
@@ -63,7 +59,6 @@ namespace PaviseApp
                 Match = delegate(string name, string path) { return VoiceChatCatalog.IsVoiceChatProcess(name, path); },
                 RuntimeProtected = true,
                 Editable = true,
-                FocusReason = "voice",
                 Sources = new Type[] { typeof(VoiceChatCatalog) }
             },
             new BuiltinProtectionGroup
@@ -72,7 +67,6 @@ namespace PaviseApp
                 Match = delegate(string name, string path) { return StreamingToolCatalog.IsStreamingToolProcess(name, path); },
                 RuntimeProtected = true,
                 Editable = true,
-                FocusReason = "streaming",
                 Sources = new Type[] { typeof(StreamingToolCatalog) }
             },
             new BuiltinProtectionGroup
@@ -81,7 +75,6 @@ namespace PaviseApp
                 Match = delegate(string name, string path) { return OverlayMatch(name, path); },
                 RuntimeProtected = false,
                 Editable = true,
-                FocusReason = "overlay",
                 Sources = new Type[] { typeof(OverlayHostCatalog) }
             },
             new BuiltinProtectionGroup
@@ -89,7 +82,6 @@ namespace PaviseApp
                 Id = "peripheral",
                 Match = delegate(string name, string path) { return PeripheralCatalog.IsInputChainProcess(name, path); },
                 RuntimeProtected = true,
-                FocusReason = "peripheral",
                 Sources = new Type[] { typeof(PeripheralCatalog) }
             },
             new BuiltinProtectionGroup
@@ -98,7 +90,6 @@ namespace PaviseApp
                 // 硬件控制与外设共用同一个焦点原因 与改前代码一致
                 Match = delegate(string name, string path) { return HardwareControlCatalog.IsHardwareControlProcess(name); },
                 RuntimeProtected = true,
-                FocusReason = "peripheral",
                 Sources = new Type[] { typeof(HardwareControlCatalog) }
             },
             new BuiltinProtectionGroup
@@ -106,7 +97,6 @@ namespace PaviseApp
                 Id = "security",
                 Match = delegate(string name, string path) { return SecurityProductCatalog.IsSecurityProduct(path); },
                 RuntimeProtected = true,
-                FocusReason = "security",
                 Sources = new Type[] { typeof(SecurityProductCatalog) }
             },
             new BuiltinProtectionGroup
@@ -115,7 +105,6 @@ namespace PaviseApp
                 Match = delegate(string name, string path) { return NetAcceleratorCatalog.IsAcceleratorLikeName(name) || NetAcceleratorCatalog.IsAcceleratorLikePath(path); },
                 RuntimeProtected = true,
                 Editable = true,
-                FocusReason = "accelerator",
                 Sources = new Type[] { typeof(NetAcceleratorCatalog) }
             },
             new BuiltinProtectionGroup
@@ -123,7 +112,6 @@ namespace PaviseApp
                 Id = "roster",
                 Match = delegate(string name, string path) { return SelfProtectedRoster.Contains(name); },
                 RuntimeProtected = false,
-                FocusReason = "whitelist",
                 Sources = new Type[] { typeof(SelfProtectedRoster), typeof(ProtectedGameRoster) }
             },
             new BuiltinProtectionGroup
@@ -131,14 +119,13 @@ namespace PaviseApp
                 Id = "wegame",
                 Match = delegate(string name, string path) { return WeGameRuntimeProtection.IsCriticalRuntime(name, path); },
                 RuntimeProtected = true,
-                FocusReason = null,
                 Sources = new Type[] { typeof(WeGameRuntimeProtection) }
             }
         };
 
         private static bool IsPlatformClient(string name)
         {
-            return PlatformRuntimePolicy.RuntimePlatform(name) != null || PlatformFocusClients.Contains(name);
+            return PlatformRuntimePolicy.RuntimePlatform(name) != null || PlatformClients.Contains(name);
         }
 
         private static BuiltinProtectionGroup FindGroup(string id)
@@ -186,17 +173,6 @@ namespace PaviseApp
                 if (group.Match(name, path)) return true;
             }
             return false;
-        }
-
-        internal static string TryFocusReason(string name, string path)
-        {
-            foreach (BuiltinProtectionGroup group in Groups)
-            {
-                if (group.FocusReason == null || group.Match == null) continue;
-                if (!Active(group)) continue;
-                if (group.Match(name, path)) return group.FocusReason;
-            }
-            return null;
         }
 
         // 单组判定 供释放策略与开关层使用

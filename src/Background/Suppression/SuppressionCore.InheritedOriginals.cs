@@ -106,9 +106,9 @@ namespace PaviseApp
                 try
                 {
                     if (Native.QueryProcessIdentityState(handle, parent.Creation) != 0) return;
-                    uint expectedPriority = parent.OrdinaryValues ? IdlePriorityClass : DesiredPriority(parent.Level, parent.OrigPri, false);
+                    uint expectedPriority = parent.OrdinaryValues ? IdlePriorityClass : DesiredPriority(parent.Level, parent.OrigPri);
                     int expectedIo = DesiredIoPriority(parent.Level);
-                    int expectedPage = DesiredPagePriority(parent.Level, false);
+                    int expectedPage = DesiredPagePriority(parent.Level);
                     inherited = new InheritedPriorities(parent, OriginalPriorityForInheritance(parent),
                         RestorablePressedPriority(handle, parent) == expectedPriority ? expectedPriority : 0,
                         Native.QueryIoPriority(handle) == expectedIo ? expectedIo : -1,
@@ -123,7 +123,7 @@ namespace PaviseApp
         }
 
         private uint OriginalPriorityForInheritance(Entry entry)
-        { return FocusPriorityStillOwned(entry) ? entry.FocusJob.Priority : entry.OrigPri; }
+        { return entry.OrigPri; }
 
         private InheritedPriorities ReadInheritedPriorities(IntPtr handle, Entry entry)
         {
