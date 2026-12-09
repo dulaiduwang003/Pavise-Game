@@ -17,12 +17,43 @@ namespace PaviseApp
 
         private const string ReceiptKey = "LinkMetricReceipt";
 
+        private const ushort AddressFamilyIpv4 = 2;
+
+        private const uint WiredMetricValue = 5u;
+
+        private const int ErrorFileNotFound = 2;
+
+        private const int ErrorNotFound = 1168;
 
         private static readonly object lk = new object();
 
-        private static readonly string ApplyScript = string.Join("\r\n", "$ErrorActionPreference = 'SilentlyContinue'", "$i = [int]$env:PAVISE_LM_INDEX", "$m = [int]$env:PAVISE_LM_METRIC", "if ($null -eq (Get-NetAdapter -InterfaceIndex $i -ErrorAction SilentlyContinue)) { Write-Output 'APPLYFAIL'; exit }", "try { Set-NetIPInterface -InterfaceIndex $i -InterfaceMetric $m -ErrorAction Stop } catch { Write-Output 'APPLYFAIL'; exit }", "$chk = Get-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue", "if ($null -ne $chk -and $chk.InterfaceMetric -eq $m) { Write-Output 'APPLYOK' } else { Write-Output 'APPLYFAIL' }");
+        [StructLayout(LayoutKind.Explicit, Size = 168)]
+        private struct MibIpInterfaceRow
+        {
+            [FieldOffset(0)]
+            public ushort Family;
 
-        private static readonly string RestoreScript = string.Join("\r\n", "$ErrorActionPreference = 'SilentlyContinue'", "$i = [int]$env:PAVISE_LM_INDEX", "if ($null -eq (Get-NetAdapter -InterfaceIndex $i -ErrorAction SilentlyContinue)) { Write-Output 'RESTOREOK'; exit }", "try { Set-NetIPInterface -InterfaceIndex $i -AutomaticMetric Enabled -ErrorAction Stop; Write-Output 'RESTOREOK' } catch { Write-Output 'RESTOREFAIL' }");
+            [FieldOffset(8)]
+            public ulong InterfaceLuid;
+
+            [FieldOffset(16)]
+            public uint InterfaceIndex;
+
+            [FieldOffset(44)]
+            public byte UseAutomaticMetric;
+
+            [FieldOffset(148)]
+            public uint Metric;
+        }
+
+        [DllImport("iphlpapi.dll")]
+        private static extern void InitializeIpInterfaceEntry(ref MibIpInterfaceRow row);
+
+        [DllImport("iphlpapi.dll")]
+        private static extern int GetIpInterfaceEntry(ref MibIpInterfaceRow row);
+
+        [DllImport("iphlpapi.dll")]
+        private static extern int SetIpInterfaceEntry(ref MibIpInterfaceRow row);
 
         public static bool RepairedByPavise
         {
@@ -193,12 +224,7 @@ namespace PaviseApp
                 {
                     return true;
                 }
-                Dictionary<string, string> dictionary = new Dictionary<string, string>();
-                dictionary.Add("PAVISE_LM_INDEX", probe.WiredIndex.ToString());
-                dictionary.Add("PAVISE_LM_METRIC", 5.ToString());
-                Dictionary<string, string> args = dictionary;
-                string stdout;
-                if (!PsRunner.Run(ApplyScript, "link-metric-apply", 30000, args, out stdout) || stdout.IndexOf("APPLYOK", StringComparison.Ordinal) < 0)
+                if (!ApplyIndex(probe.WiredIndex, WiredMetricValue))
                 {
                     Logger.Error(() => Lang.T("log.linkmetric.1"));
                     return false;
@@ -240,17 +266,111 @@ namespace PaviseApp
             }
         }
 
-        private static bool RestoreIndex(int index)
+        private static int TryGetIpv4Row(int index, out MibIpInterfaceRow row)
         {
-            Dictionary<string, string> dictionary = new Dictionary<string, string>();
-            dictionary.Add("PAVISE_LM_INDEX", index.ToString());
-            Dictionary<string, string> args = dictionary;
-            string stdout;
-            if (PsRunner.Run(RestoreScript, "link-metric-restore", 30000, args, out stdout))
+            row = default(MibIpInterfaceRow);
+            if (index <= 0)
             {
-                return stdout.IndexOf("RESTOREOK", StringComparison.Ordinal) >= 0;
+                return ErrorNotFound;
+            }
+            InitializeIpInterfaceEntry(ref row);
+            row.Family = AddressFamilyIpv4;
+            row.InterfaceIndex = (uint)index;
+            return GetIpInterfaceEntry(ref row);
+        }
+
+        private static bool HasInterfaceIndex(int index)
+        {
+            if (index <= 0)
+            {
+                return false;
+            }
+            try
+            {
+                foreach (NetworkInterface networkInterface in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    try
+                    {
+                        if (networkInterface.GetIPProperties().GetIPv4Properties().Index == index)
+                        {
+                            return true;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            catch
+            {
             }
             return false;
+        }
+
+        private static bool ApplyIndex(int index, uint metric)
+        {
+            try
+            {
+                MibIpInterfaceRow row;
+                if (TryGetIpv4Row(index, out row) != 0)
+                {
+                    return false;
+                }
+                MibIpInterfaceRow update = default(MibIpInterfaceRow);
+                InitializeIpInterfaceEntry(ref update);
+                update.Family = AddressFamilyIpv4;
+                update.InterfaceLuid = row.InterfaceLuid;
+                update.InterfaceIndex = row.InterfaceIndex;
+                update.UseAutomaticMetric = 0;
+                update.Metric = metric;
+                if (SetIpInterfaceEntry(ref update) != 0)
+                {
+                    return false;
+                }
+                MibIpInterfaceRow verify;
+                return TryGetIpv4Row(index, out verify) == 0 && verify.UseAutomaticMetric == 0 && verify.Metric == metric;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool RestoreIndex(int index)
+        {
+            try
+            {
+                MibIpInterfaceRow row;
+                int status = TryGetIpv4Row(index, out row);
+                if (status == ErrorFileNotFound || status == ErrorNotFound)
+                {
+                    return !HasInterfaceIndex(index);
+                }
+                if (status != 0)
+                {
+                    return false;
+                }
+                if (row.UseAutomaticMetric != 0)
+                {
+                    return true;
+                }
+                MibIpInterfaceRow update = default(MibIpInterfaceRow);
+                InitializeIpInterfaceEntry(ref update);
+                update.Family = AddressFamilyIpv4;
+                update.InterfaceLuid = row.InterfaceLuid;
+                update.InterfaceIndex = row.InterfaceIndex;
+                update.UseAutomaticMetric = 1;
+                if (SetIpInterfaceEntry(ref update) != 0)
+                {
+                    return false;
+                }
+                MibIpInterfaceRow verify;
+                return TryGetIpv4Row(index, out verify) == 0 && verify.UseAutomaticMetric != 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }

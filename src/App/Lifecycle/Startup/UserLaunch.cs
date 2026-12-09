@@ -1,99 +1,68 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
+using System.Threading;
 
 namespace PaviseApp
 {
     internal static class UserLaunch
     {
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct StartupInfo
+        private const int SwcDesktop = 8;
+        private const int SwfoNeedDispatch = 1;
+        private const uint SvgioBackground = 0u;
+        private const int SwShowNormal = 1;
+
+        private static readonly Guid ClsidShellWindows = new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39");
+        private static readonly Guid SidTopLevelBrowser = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837");
+        private static readonly Guid IidShellBrowser = new Guid("000214E2-0000-0000-C000-000000000046");
+        private static readonly Guid IidDispatch = new Guid("00020400-0000-0000-C000-000000000046");
+
+        [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IServiceProvider
         {
-            public int cb;
-
-            public string lpReserved;
-
-            public string lpDesktop;
-
-            public string lpTitle;
-
-            public int dwX;
-
-            public int dwY;
-
-            public int dwXSize;
-
-            public int dwYSize;
-
-            public int dwXCountChars;
-
-            public int dwYCountChars;
-
-            public int dwFillAttribute;
-
-            public int dwFlags;
-
-            public short wShowWindow;
-
-            public short cbReserved2;
-
-            public IntPtr lpReserved2;
-
-            public IntPtr hStdInput;
-
-            public IntPtr hStdOutput;
-
-            public IntPtr hStdError;
+            [PreserveSig]
+            int QueryService(ref Guid guidService, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppvObject);
         }
 
-        private struct ProcessInformation
+        [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellBrowser
         {
-            public IntPtr hProcess;
-
-            public IntPtr hThread;
-
-            public int dwProcessId;
-
-            public int dwThreadId;
+            void _VtblGap1_12();
+            [PreserveSig]
+            int QueryActiveShellView([MarshalAs(UnmanagedType.Interface)] out IShellView ppshv);
         }
 
-        private const uint TokenDuplicate = 2u;
+        [ComImport, Guid("000214E3-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellView
+        {
+            void _VtblGap1_12();
+            [PreserveSig]
+            int GetItemObject(uint uItem, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+        }
 
-        private const uint TokenQuery = 8u;
+        [ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+        private interface IShellWindows
+        {
+            void _VtblGap1_8();
+            [return: MarshalAs(UnmanagedType.IDispatch)]
+            object FindWindowSW(ref object pvarLoc, ref object pvarLocRoot, int swClass, out int phwnd, int swfwOptions);
+        }
 
+        [ComImport, Guid("E7A1AF80-4D96-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+        private interface IShellFolderViewDual
+        {
+            object Application { [return: MarshalAs(UnmanagedType.IDispatch)] get; }
+        }
 
-        private const uint TokenAllAccess = 983551u;
-
-        private const uint LogonWithProfile = 1u;
-
-        private const uint CreateUnicodeEnvironment = 1024u;
-
-        private const int TokenPrimary = 1;
-
-        private const int SecurityImpersonation = 2;
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetShellWindow();
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern int GetWindowThreadProcessId(IntPtr window, out int processId);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
-
-        [DllImport("advapi32.dll", SetLastError = true)]
-        private static extern bool DuplicateTokenEx(IntPtr existingToken, uint desiredAccess, IntPtr attributes, int impersonationLevel, int tokenType, out IntPtr newToken);
-
-        [DllImport("userenv.dll", SetLastError = true)]
-        private static extern bool CreateEnvironmentBlock(out IntPtr environment, IntPtr token, bool inherit);
-
-        [DllImport("userenv.dll", SetLastError = true)]
-        private static extern bool DestroyEnvironmentBlock(IntPtr environment);
-
-        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool CreateProcessWithTokenW(IntPtr token, uint logonFlags, string applicationName, StringBuilder commandLine, uint creationFlags, IntPtr environment, string currentDirectory, ref StartupInfo startupInfo, out ProcessInformation processInformation);
+        [ComImport, Guid("A4C6892C-3BA9-11D2-9DEA-00C04FB16162"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+        private interface IShellDispatch2
+        {
+            void _VtblGap1_24();
+            [PreserveSig]
+            int ShellExecute(string file, object arguments, object directory, object operation, object show);
+        }
 
         public static bool Start(string executable)
         {
@@ -110,59 +79,91 @@ namespace PaviseApp
             {
                 return false;
             }
-            if (StartWithShellToken(executable, directoryName))
+            if (StartWithShellCom(executable, directoryName))
             {
                 return true;
             }
             return StartViaExplorer(executable);
         }
 
-        private static bool StartWithShellToken(string executable, string workingDirectory)
+        private static bool StartWithShellCom(string executable, string workingDirectory)
         {
-            IntPtr intPtr = IntPtr.Zero;
-            IntPtr token = IntPtr.Zero;
-            IntPtr newToken = IntPtr.Zero;
-            IntPtr environment = IntPtr.Zero;
-            ProcessInformation processInformation = default(ProcessInformation);
+            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            {
+                return ExecuteViaShellCom(executable, workingDirectory);
+            }
+            bool launched = false;
+            Thread staThread = new Thread((ThreadStart)delegate
+            {
+                launched = ExecuteViaShellCom(executable, workingDirectory);
+            });
+            staThread.IsBackground = true;
+            staThread.SetApartmentState(ApartmentState.STA);
+            staThread.Start();
+            if (!staThread.Join(5000))
+            {
+                return false;
+            }
+            return launched;
+        }
+
+        private static bool ExecuteViaShellCom(string executable, string workingDirectory)
+        {
+            object shellWindowsObj = null;
+            object desktopObj = null;
+            object browserObj = null;
+            IShellView shellView = null;
+            object folderViewObj = null;
+            object shellDispatchObj = null;
             try
             {
-                IntPtr shellWindow = GetShellWindow();
-                if (shellWindow == IntPtr.Zero)
+                Type shellWindowsType = Type.GetTypeFromCLSID(ClsidShellWindows);
+                if (shellWindowsType == null)
                 {
                     return false;
                 }
-                int processId;
-                GetWindowThreadProcessId(shellWindow, out processId);
-                if (processId <= 0)
+                shellWindowsObj = Activator.CreateInstance(shellWindowsType);
+                IShellWindows shellWindows = shellWindowsObj as IShellWindows;
+                if (shellWindows == null)
                 {
                     return false;
                 }
-                intPtr = Native.OpenProcess(4096, false, processId);
-                if (intPtr == IntPtr.Zero)
+                object empty = Missing.Value;
+                int hwnd;
+                desktopObj = shellWindows.FindWindowSW(ref empty, ref empty, SwcDesktop, out hwnd, SwfoNeedDispatch);
+                IServiceProvider serviceProvider = desktopObj as IServiceProvider;
+                if (serviceProvider == null)
                 {
                     return false;
                 }
-                if (!OpenProcessToken(intPtr, TokenDuplicate | TokenQuery, out token))
+                Guid sid = SidTopLevelBrowser;
+                Guid iidBrowser = IidShellBrowser;
+                if (serviceProvider.QueryService(ref sid, ref iidBrowser, out browserObj) < 0 || browserObj == null)
                 {
                     return false;
                 }
-                if (!DuplicateTokenEx(token, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out newToken))
+                IShellBrowser browser = browserObj as IShellBrowser;
+                if (browser == null || browser.QueryActiveShellView(out shellView) < 0 || shellView == null)
                 {
                     return false;
                 }
-                StartupInfo startupInfo = default(StartupInfo);
-                startupInfo.cb = Marshal.SizeOf(typeof(StartupInfo));
-                startupInfo.lpDesktop = "winsta0\\default";
-                StringBuilder commandLine = new StringBuilder("\"" + executable + "\"");
-                if (!CreateEnvironmentBlock(out environment, newToken, false))
-                {
-                    environment = IntPtr.Zero;
-                }
-                if (!CreateProcessWithTokenW(newToken, LogonWithProfile, executable, commandLine, CreateUnicodeEnvironment, environment, workingDirectory, ref startupInfo, out processInformation))
+                Guid iidDisp = IidDispatch;
+                if (shellView.GetItemObject(SvgioBackground, ref iidDisp, out folderViewObj) < 0 || folderViewObj == null)
                 {
                     return false;
                 }
-                return true;
+                IShellFolderViewDual folderView = folderViewObj as IShellFolderViewDual;
+                if (folderView == null)
+                {
+                    return false;
+                }
+                shellDispatchObj = folderView.Application;
+                IShellDispatch2 shellDispatch = shellDispatchObj as IShellDispatch2;
+                if (shellDispatch == null)
+                {
+                    return false;
+                }
+                return shellDispatch.ShellExecute(executable, "", workingDirectory ?? "", "open", SwShowNormal) >= 0;
             }
             catch
             {
@@ -170,29 +171,25 @@ namespace PaviseApp
             }
             finally
             {
-                if (environment != IntPtr.Zero)
+                ReleaseCom(shellDispatchObj);
+                ReleaseCom(folderViewObj);
+                ReleaseCom(shellView);
+                ReleaseCom(browserObj);
+                ReleaseCom(desktopObj);
+                ReleaseCom(shellWindowsObj);
+            }
+        }
+
+        private static void ReleaseCom(object comObject)
+        {
+            if (comObject != null && Marshal.IsComObject(comObject))
+            {
+                try
                 {
-                    DestroyEnvironmentBlock(environment);
+                    Marshal.ReleaseComObject(comObject);
                 }
-                if (processInformation.hProcess != IntPtr.Zero)
+                catch
                 {
-                    Native.CloseHandle(processInformation.hProcess);
-                }
-                if (processInformation.hThread != IntPtr.Zero)
-                {
-                    Native.CloseHandle(processInformation.hThread);
-                }
-                if (newToken != IntPtr.Zero)
-                {
-                    Native.CloseHandle(newToken);
-                }
-                if (token != IntPtr.Zero)
-                {
-                    Native.CloseHandle(token);
-                }
-                if (intPtr != IntPtr.Zero)
-                {
-                    Native.CloseHandle(intPtr);
                 }
             }
         }

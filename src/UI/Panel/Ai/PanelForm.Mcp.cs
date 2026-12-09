@@ -22,7 +22,8 @@ namespace PaviseApp
             get
             {
                 long ticks = Interlocked.Read(ref mcpLastCallTicks);
-                return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm:ss") + " · " + mcpLastCallName;
+                string name = Volatile.Read(ref mcpLastCallName);
+                return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm:ss") + " · " + (name ?? "");
             }
         }
 
@@ -45,7 +46,7 @@ namespace PaviseApp
             var protocol = new McpProtocol(App.Version, McpInstructions, McpTools());
             protocol.Called = (tool, succeeded) =>
             {
-                mcpLastCallName = tool.Name;
+                Volatile.Write(ref mcpLastCallName, tool.Name ?? "");
                 Interlocked.Exchange(ref mcpLastCallTicks, DateTime.UtcNow.Ticks);
                 // 只在 AI 页正开着时刷新最近调用 对局中连续调用不做多余的界面重排
                 try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)RefreshAiPresentationIfShown); } catch (InvalidOperationException) { }
@@ -117,19 +118,32 @@ namespace PaviseApp
             if (!InvokeRequired) return work();
             T result = default(T);
             Exception failure = null;
+            const int Pending = 0, Running = 1, TimedOut = 2;
+            int state = Pending;
             using (var done = new ManualResetEvent(false))
             {
                 try
                 {
                     BeginInvoke((Action)delegate
                     {
-                        try { result = work(); }
+                        if (Interlocked.CompareExchange(ref state, Running, Pending) != Pending) return;
+                        try
+                        {
+                            if (IsDisposed || Disposing) throw new McpToolException("Pavise is closing");
+                            result = work();
+                        }
                         catch (Exception error) { failure = error; }
                         finally { try { done.Set(); } catch (ObjectDisposedException) { } }
                     });
                 }
                 catch (InvalidOperationException) { throw new McpToolException("Pavise window is not ready"); }
-                if (!done.WaitOne(McpUiTimeoutMs)) throw new McpToolException("Pavise UI did not respond within 30 seconds");
+                if (!done.WaitOne(McpUiTimeoutMs))
+                {
+                    if (Interlocked.CompareExchange(ref state, TimedOut, Pending) == Pending || !done.WaitOne(5000))
+                    {
+                        throw new McpToolException("Pavise UI did not respond within 30 seconds");
+                    }
+                }
             }
             if (failure is McpToolException) throw failure;
             if (failure != null) throw new McpToolException(failure.GetType().Name + ": " + failure.Message);

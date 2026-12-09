@@ -189,7 +189,17 @@ namespace PaviseApp
    }finally{VbsTweak.DisableForTest=null;VbsTweak.RestoreForTest=null;VbsTweak.BcdForTest=null;VbsTweak.BcdStartForTest=null;Fresh();}
    Console.WriteLine("PASS vbs disable restore and bcdedit refuse without injected doubles");
   }
-  static int Main(){try{RecoveryRouteReports();StoreCycles();HistoryAndIntent();RecoveryCycles();TimerStages();TimerRecoveryLogs();LeaseStages();TickRestoreRefusal();VbsRefusal();Console.WriteLine("PASS automatic timer/store boundaries assertions="+checks+" transient_settings=true native_mutations=0 product_startup=0");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+  static void BootIdentityAndLinkDecisions(){
+   string live=BootSessionIdentity.Read();
+   Check(BootSessionIdentity.Valid(live),"BootSessionIdentity.Read did not return a valid boot2 identity: "+(live??"<null>"));
+   Check(!BootSessionIdentity.Valid(null)&&!BootSessionIdentity.Valid("boot2:bad:1")&&!BootSessionIdentity.Valid(BootSessionIdentity.Create(Guid.Empty,1)),"Invalid boot identity accepted");
+   Check(BootSessionIdentity.Compare(live,live)==IrqRebootState.AwaitingReboot,"Same boot identity was not AwaitingReboot");
+   Check(BootSessionIdentity.Compare(BootId,BootSessionIdentity.Create(new Guid("492d4395-a022-451e-a8b3-8481dff82763"),999))==IrqRebootState.Rebooted,"Changed boot sequence was not Rebooted");
+   Check(BootSessionIdentity.Compare(null,live)==IrqRebootState.Unknown,"Missing saved boot identity was not Unknown");
+   Check(LinkMetricTweak.Decide(true,true)&&!LinkMetricTweak.Decide(true,false)&&!LinkMetricTweak.Decide(false,true)&&!LinkMetricTweak.Decide(false,false),"LinkMetricTweak.Decide truth table failed");
+   Console.WriteLine("PASS boot identity read/compare and link metric decision boundaries");
+  }
+  static int Main(){try{RecoveryRouteReports();StoreCycles();HistoryAndIntent();RecoveryCycles();TimerStages();TimerRecoveryLogs();LeaseStages();TickRestoreRefusal();VbsRefusal();BootIdentityAndLinkDecisions();Console.WriteLine("PASS automatic timer/store boundaries assertions="+checks+" transient_settings=true native_mutations=0 product_startup=0");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
  }
 }
 #endif

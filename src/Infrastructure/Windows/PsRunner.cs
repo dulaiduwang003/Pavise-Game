@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -33,10 +34,45 @@ namespace PaviseApp
             return RunCore(script, label, timeoutMs, null, out stdout, out failure);
         }
 
+        private const int JobObjectExtendedLimitInformation = 9;
+        private const uint JobObjectLimitKillOnJobClose = 0x2000u;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BasicLimits
+        {
+            internal long ProcessTime, JobTime;
+            internal uint Flags;
+            internal UIntPtr MinimumWorkingSet, MaximumWorkingSet;
+            internal uint ActiveProcesses;
+            internal UIntPtr Affinity;
+            internal uint Priority, Scheduling;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ExtendedLimits
+        {
+            internal BasicLimits Basic;
+            internal ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;
+            internal UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateJobObject(IntPtr security, string name);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref ExtendedLimits info, uint length);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+
         private static readonly object ownerGate = new object();
         private sealed class ScriptOwner
         {
             internal Process Process;
+            internal IntPtr Job;
             internal readonly PipeCapture Output = new PipeCapture(), Error = new PipeCapture();
         }
         internal const int OutputCaptureLimit = 65536;
@@ -75,13 +111,57 @@ namespace PaviseApp
         private static ScriptOwner ownedProcess;
         private static bool runnerBusy;
 
+        private static IntPtr CreateKillOnCloseJob()
+        {
+            IntPtr job = CreateJobObject(IntPtr.Zero, null);
+            if (job == IntPtr.Zero) return IntPtr.Zero;
+            var limits = new ExtendedLimits();
+            limits.Basic.Flags = JobObjectLimitKillOnJobClose;
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, (uint)Marshal.SizeOf(typeof(ExtendedLimits))))
+            {
+                Native.CloseHandle(job);
+                return IntPtr.Zero;
+            }
+            return job;
+        }
+
+        private static bool DrainDone(ScriptOwner owner)
+        {
+            bool outputDone = Volatile.Read(ref owner.Output.Ended) != 0 || Volatile.Read(ref owner.Output.Failed) != 0;
+            bool errorDone = Volatile.Read(ref owner.Error.Ended) != 0 || Volatile.Read(ref owner.Error.Failed) != 0;
+            return outputDone && errorDone;
+        }
+
+        private static void TerminateAndDrain(ScriptOwner owner)
+        {
+            if (owner == null) return;
+            owner.Output.StopCapture();
+            owner.Error.StopCapture();
+            IntPtr job = owner.Job;
+            owner.Job = IntPtr.Zero;
+            if (job != IntPtr.Zero)
+            {
+                try { TerminateJobObject(job, 1u); } catch { }
+                try { Native.CloseHandle(job); } catch { }
+            }
+            if (owner.Process != null)
+            {
+                try { if (!owner.Process.HasExited) owner.Process.Kill(); } catch { }
+                try { owner.Process.WaitForExit(3000); } catch { }
+            }
+            SpinWait.SpinUntil(() => DrainDone(owner), 3000);
+        }
+
         private static bool ReleaseExitedOwnerLocked()
         {
             if (ownedProcess == null) return true;
             try { if (!ownedProcess.Process.HasExited) return false; }
             catch { return false; }
-            // 继承管道可能比父进程存活更久 两个读取者都到达 EOF 后才释放运行器
-            if (Volatile.Read(ref ownedProcess.Output.Ended) == 0 || Volatile.Read(ref ownedProcess.Error.Ended) == 0) return false;
+            // 继承管道可能比父进程存活更久 两个读取者都完成读取后才释放运行器
+            if (!DrainDone(ownedProcess)) return false;
+            IntPtr job = ownedProcess.Job;
+            ownedProcess.Job = IntPtr.Zero;
+            if (job != IntPtr.Zero) { try { Native.CloseHandle(job); } catch { } }
             Process exited = ownedProcess.Process;
             ownedProcess = null;
             try { exited.Dispose(); } catch { }
@@ -141,25 +221,38 @@ namespace PaviseApp
                 if (args != null)
                     foreach (KeyValuePair<string, string> arg in args)
                         start.EnvironmentVariables[arg.Key] = arg.Value ?? "";
+                IntPtr job = CreateKillOnCloseJob();
                 Process process = Process.Start(start);
-                if (process == null) { failure = label + ": PowerShell process was not created"; return false; }
-                owner = new ScriptOwner { Process = process };
+                if (process == null)
+                {
+                    if (job != IntPtr.Zero) { try { Native.CloseHandle(job); } catch { } }
+                    failure = label + ": PowerShell process was not created";
+                    return false;
+                }
+                if (job != IntPtr.Zero && !AssignProcessToJobObject(job, process.Handle))
+                {
+                    try { Native.CloseHandle(job); } catch { }
+                    job = IntPtr.Zero;
+                }
+                owner = new ScriptOwner { Process = process, Job = job };
                 lock (ownerGate) ownedProcess = owner;
                 StartDrain(process.StandardOutput, owner.Output);
                 StartDrain(process.StandardError, owner.Error);
                 if (!process.WaitForExit(timeoutMs))
                 {
-                    failure = label + Lang.T("log.psrunner.1") + timeoutMs + "ms; process owner retained until exit";
+                    TerminateAndDrain(owner);
+                    failure = label + Lang.T("log.psrunner.1") + timeoutMs + "ms; process terminated";
                     return false;
                 }
                 // 父进程退出后 WaitForExit() 仍可能等待继承管道而阻塞 避免使用会排空管道的重载
-                if (!SpinWait.SpinUntil(() => (Volatile.Read(ref owner.Output.Ended) != 0 && Volatile.Read(ref owner.Error.Ended) != 0) || Volatile.Read(ref owner.Output.Failed) != 0 || Volatile.Read(ref owner.Error.Failed) != 0, 3000))
+                if (!SpinWait.SpinUntil(() => DrainDone(owner), 3000))
                 {
+                    TerminateAndDrain(owner);
                     failure = label + ": PowerShell output did not complete after exit";
                     return false;
                 }
-                                if (Volatile.Read(ref owner.Output.Failed) != 0 || Volatile.Read(ref owner.Error.Failed) != 0)
-                { failure = label + ": PowerShell output reader failed; ownership retained"; return false; }
+                if (Volatile.Read(ref owner.Output.Failed) != 0 || Volatile.Read(ref owner.Error.Failed) != 0)
+                { failure = label + ": PowerShell output reader failed"; return false; }
                 if (Volatile.Read(ref owner.Output.Overflow) != 0 || Volatile.Read(ref owner.Error.Overflow) != 0)
                 { failure = label + ": PowerShell output exceeded capture limit"; return false; }
                 lock (owner.Output.Gate) stdout = owner.Output.Text.ToString();
@@ -174,12 +267,20 @@ namespace PaviseApp
             }
             catch (Exception ex)
             {
+                TerminateAndDrain(owner);
                 failure = label + Lang.T("log.psrunner.3") + NormalizeError(ex.Message);
                 return false;
             }
             finally
             {
-                if (owner != null) { owner.Output.StopCapture(); owner.Error.StopCapture(); }
+                if (owner != null)
+                {
+                    owner.Output.StopCapture();
+                    owner.Error.StopCapture();
+                    IntPtr job = owner.Job;
+                    owner.Job = IntPtr.Zero;
+                    if (job != IntPtr.Zero) { try { Native.CloseHandle(job); } catch { } }
+                }
             }
         }
         internal static string NormalizeError(string text)

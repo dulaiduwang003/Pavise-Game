@@ -396,11 +396,100 @@ namespace PaviseApp
                 "Reset restore did not finish after the fault cleared");
         }
 
+        private static void McpSettingsDpapiAndMigration()
+        {
+            Settings.UseTransientStoreForCurrentProcess();
+            string token = McpSettings.Token;
+            Check(!string.IsNullOrEmpty(token) && token.Length >= 32, "Generated MCP token missing");
+            string stored = Settings.LoadStr(McpSettings.TokenKey, "");
+            Check(stored.StartsWith("dpapi:", StringComparison.Ordinal) && stored != token, "MCP token was not encrypted at rest");
+            Check(McpSettings.Token == token, "DPAPI MCP token roundtrip mismatched");
+
+            const string legacyToken = "legacy-plaintext-token-0123456789abcdef";
+            Settings.SaveStr(McpSettings.TokenKey, legacyToken);
+            Check(McpSettings.Token == legacyToken, "Legacy plaintext MCP token was not preserved on read");
+            string migrated = Settings.LoadStr(McpSettings.TokenKey, "");
+            Check(migrated.StartsWith("dpapi:", StringComparison.Ordinal) && migrated != legacyToken, "Legacy MCP token was not migrated to DPAPI");
+            Check(McpSettings.Token == legacyToken, "Migrated MCP token roundtrip mismatched");
+
+            Settings.SaveStr(McpSettings.TokenKey, "dpapi:not_valid_base64!!!");
+            string healed = McpSettings.Token;
+            Check(!string.IsNullOrEmpty(healed) && healed.Length >= 32 && healed != legacyToken, "Corrupt DPAPI MCP token did not regenerate");
+            Check(Settings.LoadStr(McpSettings.TokenKey, "").StartsWith("dpapi:", StringComparison.Ordinal), "Healed MCP token was not encrypted");
+
+            string rotated = McpSettings.RegenerateToken();
+            Check(!string.IsNullOrEmpty(rotated) && rotated.Length >= 32 && rotated != healed, "Regenerated MCP token did not rotate");
+            Check(McpSettings.Token == rotated, "Regenerated MCP token did not persist");
+        }
+
+        private static void EnvRestoreMaintenancePauseAndNvCrash()
+        {
+            Settings.UseTransientStoreForCurrentProcess();
+            NvDrsTweaks.HealFromCrash();
+
+            var gm = (GameMode)FormatterServices.GetUninitializedObject(typeof(GameMode));
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            typeof(GameMode).GetField("sync", flags).SetValue(gm, new object());
+            typeof(GameMode).GetField("envRestorePending", flags).SetValue(gm, new HashSet<string>(StringComparer.Ordinal));
+            MethodInfo envCompleted = typeof(GameMode).GetMethod("EnvRestoreCompleted", flags);
+            Check(envCompleted != null, "EnvRestoreCompleted method missing");
+
+            string[] cleanEntries = {
+                "PrevDoBgBw", "PrevDoSvcStopped", "PrevUpdatePaused", "PrevMaintDisabled", "PrevPresenceQos",
+                "AmdSnap", "NvDrsList", "PrevPowerPlan", "PowerOverlaySnap", "PrevOptionalServicesPausedV1",
+                "LaptopPerfSnap", "FrameCoordinationJournalV1", "FrameMemoryProtectionJournalV1", "FrameCoordinationTraceV1"
+            };
+            foreach (string key in cleanEntries) Settings.SaveStr(key, "");
+            Check((bool)envCompleted.Invoke(gm, new object[] { true }), "Clean environment reported incomplete restore");
+
+            Settings.SaveStr("PrevMaintDisabled", "__pavise_absent__\u001f=1");
+            Check(MaintenancePause.HasResidue && !(bool)envCompleted.Invoke(gm, new object[] { true }), "EnvRestoreCompleted ignored PrevMaintDisabled residue");
+
+            Settings.SaveStr("PrevMaintDisabled", "");
+            Check(!MaintenancePause.HasResidue && (bool)envCompleted.Invoke(gm, new object[] { true }), "Cleared PrevMaintDisabled stayed blocked");
+
+            Action<string> prevReadHook = Settings.BeforeStrictStringReadForTest;
+            try
+            {
+                Settings.BeforeStrictStringReadForTest = name => { if (name == "PrevMaintDisabled") throw new IOException("injected read failure"); };
+                Check(MaintenancePause.HasResidue && !(bool)envCompleted.Invoke(gm, new object[] { true }), "Unreadable PrevMaintDisabled reported clean");
+            }
+            finally { Settings.BeforeStrictStringReadForTest = prevReadHook; }
+        }
+
+        private static void MemCompressWmiRecovery()
+        {
+            Settings.UseTransientStoreForCurrentProcess();
+            bool compression, combining;
+            bool refusedQuery = false;
+            try { MemCompressTweak.QueryState(out compression, out combining); }
+            catch (InvalidOperationException) { refusedQuery = true; }
+            Check(refusedQuery, "MemCompressTweak query did not refuse unmocked WMI in selftest");
+
+            bool fakeComp = false, fakeComb = false;
+            int enables = 0, disables = 0;
+            MemCompressTweak.QueryForTest = delegate(out bool c, out bool p) { c = fakeComp; p = fakeComb; return true; };
+            MemCompressTweak.InvokeForTest = delegate(string method, bool c, bool p)
+            {
+                if (method == "Enable") { enables++; if (c) fakeComp = true; if (p) fakeComb = true; return true; }
+                if (method == "Disable") { disables++; if (c) fakeComp = false; if (p) fakeComb = false; return true; }
+                return false;
+            };
+            Check(MemCompressTweak.EnableCompression() && enables == 1 && fakeComp && MemCompressTweak.OwnsState, "MemCompressTweak EnableCompression failed");
+            Check(Settings.LoadStr("PrevMemoryCompressionRepairV1", "") == "0", "MemCompressTweak repair receipt missing");
+            Check(MemCompressTweak.Restore() && disables == 1 && !fakeComp && !MemCompressTweak.OwnsState, "MemCompressTweak Restore did not disable and clear receipt");
+
+            fakeComp = false; fakeComb = false;
+            Settings.Save("MemCompressOffByPavise", true);
+            Settings.SaveStr("PrevMMAgent", "1,1");
+            Check(MemCompressTweak.Restore() && enables == 2 && fakeComp && fakeComb && !MemCompressTweak.OwnsState, "MemCompressTweak legacy snapshot restore failed");
+        }
+
         private static int Main()
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
                 SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
-                UserRestoreBudget();
+                UserRestoreBudget(); McpSettingsDpapiAndMigration(); EnvRestoreMaintenancePauseAndNvCrash(); MemCompressWmiRecovery();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }

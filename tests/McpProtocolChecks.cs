@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 
 namespace PaviseApp
 {
@@ -30,8 +31,9 @@ namespace PaviseApp
             Check(McpJson.Write("a\u0001b\u2028") == "\"a\\u0001b\\u2028\"", "control and separator characters are escaped");
             Check(McpJson.Write(new Dictionary<string, object> { { "n", 3 }, { "f", 0.5 }, { "nan", double.NaN }, { "e", PerformanceProbe.Alpha } })
                 == "{\"n\":3,\"f\":0.5,\"nan\":null,\"e\":\"Alpha\"}", "numbers, NaN and enums");
-            foreach (string bad in new[] { "", "{", "[1,]", "{\"a\" 1}", "\"\\x\"", "tru", "{} x", "\"a\nb\"", "01x" })
+            foreach (string bad in new[] { "", "{", "[1,]", "{\"a\" 1}", "\"\\x\"", "tru", "{} x", "\"a\nb\"", "01x", "01", "-01", "00", "-00", "01.5", "-01.5", "1.", ".5", "1e", "1e+", "1e309", "{\"a\":01}", "[01]" })
                 Check(Throws(() => McpJson.Parse(bad)), "malformed JSON accepted: " + bad);
+            Check((double)McpJson.Parse("0") == 0 && (double)McpJson.Parse("-0") == 0 && (double)McpJson.Parse("0.5") == 0.5 && (double)McpJson.Parse("-0.5") == -0.5 && (double)McpJson.Parse("0e0") == 0 && (double)McpJson.Parse("-0.25e+2") == -25, "valid zero and fractional numbers");
             Check(Throws(() => McpJson.Parse(new string('[', 70) + new string(']', 70))), "deep nesting accepted");
         }
 
@@ -131,6 +133,10 @@ namespace PaviseApp
             Check(McpServer.Admit("POST", "/mcp", "Basic " + token, null, token) == 401, "other schemes rejected");
             Check(McpServer.Admit("GET", "/mcp", bearer, null, token) == 405, "GET has no stream");
             Check(!McpServer.TokenMatches(bearer, ""), "empty server token never matches");
+            foreach (string goodHost in new[] { "127.0.0.1", "127.0.0.1:47863", "localhost", "LOCALHOST:47863", "[::1]", "[::1]:47863" })
+                Check(McpServer.Admit("POST", "/mcp", bearer, null, goodHost, token) == 200, "loopback host rejected: " + goodHost);
+            foreach (string badHost in new[] { null, "", "   ", "evil.example", "evil.example:47863", "127.0.0.1.evil.example", "localhost.evil.example", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:abc", "[::1]:0", "[::1]bad", "::1" })
+                Check(McpServer.Admit("POST", "/mcp", bearer, null, badHost, token) == 403, "non-loopback or invalid host admitted: " + (badHost ?? "<null>"));
             string fresh = McpServer.NewToken();
             Check(fresh.Length >= 43 && fresh.IndexOfAny(new[] { '+', '/', '=' }) < 0 && fresh != McpServer.NewToken(), "new tokens are random and URL-safe");
         }
@@ -202,11 +208,88 @@ namespace PaviseApp
             Check(closed, "server stops listening after dispose");
         }
 
+        private static string RawHttp(int port, string rawRequest)
+        {
+            using (var client = new TcpClient("127.0.0.1", port))
+            {
+                client.ReceiveTimeout = 5000;
+                using (NetworkStream stream = client.GetStream())
+                {
+                    byte[] bytes = Encoding.ASCII.GetBytes(rawRequest);
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush();
+                    var buffer = new byte[4096];
+                    int read = stream.Read(buffer, 0, buffer.Length);
+                    return Encoding.UTF8.GetString(buffer, 0, read);
+                }
+            }
+        }
+
+        private static void ConcurrencyAndHostHttp()
+        {
+            int port = FreePort();
+            string token = McpServer.NewToken();
+            using (var slowEntered = new ManualResetEvent(false))
+            using (var releaseSlow = new ManualResetEvent(false))
+            {
+                var tools = new[]
+                {
+                    new McpTool("slow", "Slow tool", null, true, args =>
+                    {
+                        slowEntered.Set();
+                        releaseSlow.WaitOne(10000);
+                        return new Dictionary<string, object> { { "ok", true } };
+                    })
+                };
+                var protocol = new McpProtocol("9.9", "hello", tools);
+                using (var server = new McpServer(protocol, port, token))
+                {
+                    server.BodyReadTimeoutMs = 200;
+                    server.Start();
+
+                    string badHostResp = RawHttp(port, "POST /mcp HTTP/1.1\r\nHost: evil.example:" + port + "\r\nAuthorization: Bearer " + token + "\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+                    Check(badHostResp.StartsWith("HTTP/1.1 403", StringComparison.Ordinal), "HTTP DNS rebinding host not rejected: " + badHostResp);
+
+                    string pingJson = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}";
+                    string localhostResp = RawHttp(port, "POST /mcp HTTP/1.1\r\nHost: localhost:" + port + "\r\nAuthorization: Bearer " + token + "\r\nContent-Type: application/json\r\nContent-Length: " + Encoding.UTF8.GetByteCount(pingJson) + "\r\nConnection: close\r\n\r\n" + pingJson);
+                    Check(localhostResp.StartsWith("HTTP/1.1 200", StringComparison.Ordinal), "localhost Host header rejected: " + localhostResp);
+
+                    string stalledResp = RawHttp(port, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\nAuthorization: Bearer " + token + "\r\nContent-Length: 100\r\n\r\n{\"a\":");
+                    Check(stalledResp.StartsWith("HTTP/1.1 408", StringComparison.Ordinal), "stalled request body did not return 408: " + stalledResp);
+
+                    int slowStatus = 0;
+                    string slowBody = null;
+                    Exception slowError = null;
+                    var slowThread = new Thread((ThreadStart)delegate
+                    {
+                        try
+                        {
+                            slowStatus = Post(port, "/mcp", token, null, "POST", "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"slow\"}}", out slowBody);
+                        }
+                        catch (Exception ex)
+                        {
+                            slowError = ex;
+                        }
+                    });
+                    slowThread.Start();
+                    Check(slowEntered.WaitOne(5000), "slow tool never started");
+
+                    string pingBody;
+                    int pingStatus = Post(port, "/mcp", token, null, "POST", "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"ping\"}", out pingBody);
+                    Check(pingStatus == 200 && pingBody.Contains("\"id\":11"), "ping blocked while slow tool active");
+
+                    releaseSlow.Set();
+                    Check(slowThread.Join(5000), "slow request did not complete after release");
+                    Check(slowError == null && slowStatus == 200 && slowBody != null && slowBody.Contains("\"id\":10"), "slow request failed");
+                }
+            }
+        }
+
         private static int Main()
         {
             try
             {
-                Json(); Protocol(); Admission(); Http();
+                Json(); Protocol(); Admission(); Http(); ConcurrencyAndHostHttp();
                 Console.WriteLine("PASS MCP protocol checks=" + checks + "; loopback HTTP only; Pavise not started");
                 return 0;
             }

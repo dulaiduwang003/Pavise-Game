@@ -6,20 +6,14 @@ namespace PaviseApp
 {
     internal static class BootSessionIdentity
     {
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, byte[] bytes, UIntPtr size, out UIntPtr read);
+        private const int KernelUserSharedNtMajorOffset = 0x7FFE026C;
+        private const int KernelUserSharedBootIdOffset = 0x7FFE02C4;
 
         internal static string Read()
         {
             try
             {
-                byte[] rawBytes = new byte[712];
-                UIntPtr read;
-                if (!ReadProcessMemory(new IntPtr(-1), new IntPtr(2147352576), rawBytes, new UIntPtr((uint)rawBytes.Length), out read) || read.ToUInt64() != (ulong)rawBytes.Length)
-                {
-                    return null;
-                }
-                if (BitConverter.ToUInt32(rawBytes, 620) != 10)
+                if ((uint)Marshal.ReadInt32(new IntPtr(KernelUserSharedNtMajorOffset)) != 10u)
                 {
                     return null;
                 }
@@ -28,7 +22,7 @@ namespace PaviseApp
                 {
                     return null;
                 }
-                return Create(result, BitConverter.ToUInt32(rawBytes, 708));
+                return Create(result, (uint)Marshal.ReadInt32(new IntPtr(KernelUserSharedBootIdOffset)));
             }
             catch
             {

@@ -800,13 +800,13 @@ namespace PaviseApp
         {
             if (LaptopPerformance.WorkerBusy) return false;
             if (LaboratoryPower.HasResidue || LaboratoryGpu.HasResidue || Laboratory.SessionUnrestored) return false;
-            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue)
+            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue || MaintenancePause.HasResidue)
             {
                 return false;
             }
-            string[] textEntries = new string[13]
+            string[] textEntries = new string[14]
             {
-                "PrevDoBgBw", "PrevDoSvcStopped", "PrevUpdatePaused", "PrevPresenceQos", "AmdSnap", "NvDrsList", "PrevPowerPlan", "PowerOverlaySnap",
+                "PrevDoBgBw", "PrevDoSvcStopped", "PrevUpdatePaused", "PrevMaintDisabled", "PrevPresenceQos", "AmdSnap", "NvDrsList", "PrevPowerPlan", "PowerOverlaySnap",
                 "PrevOptionalServicesPausedV1", "LaptopPerfSnap", "FrameCoordinationJournalV1", "FrameMemoryProtectionJournalV1", "FrameCoordinationTraceV1"
             };
             string[] textEntries2 = textEntries;

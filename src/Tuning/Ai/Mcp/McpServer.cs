@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Security.Cryptography;
@@ -12,12 +14,17 @@ namespace PaviseApp
     {
         internal const string Path = "/mcp";
         private const int MaxBodyBytes = 1 << 20;
+        private const int MaxConcurrentRequests = 4;
 
         private readonly McpProtocol protocol;
         private readonly string token;
         private readonly int port;
+        internal int BodyReadTimeoutMs = 5000;
         private HttpListener listener;
         private Thread worker;
+        private SemaphoreSlim workers;
+        private CancellationTokenSource stopSignal;
+        private int activeWorkers;
         private volatile bool stopping;
 
         // 单个请求处理失败时通知外部写日志 服务继续运行
@@ -36,7 +43,9 @@ namespace PaviseApp
         internal void Start()
         {
             var http = new HttpListener();
-            http.Prefixes.Add("http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/");
+            http.Prefixes.Add("http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/");
+            stopSignal = new CancellationTokenSource();
+            workers = new SemaphoreSlim(MaxConcurrentRequests, MaxConcurrentRequests);
             http.Start();
             listener = http;
             worker = new Thread(Loop) { IsBackground = true, Name = "Pavise MCP" };
@@ -46,55 +55,118 @@ namespace PaviseApp
         public void Dispose()
         {
             stopping = true;
+            CancellationTokenSource signal = stopSignal;
+            stopSignal = null;
+            if (signal != null) { try { signal.Cancel(); } catch { } }
             HttpListener http = listener;
             listener = null;
             if (http != null) { try { http.Close(); } catch { } }
             Thread thread = worker;
             worker = null;
             if (thread != null && thread != Thread.CurrentThread) thread.Join(3000);
+            SpinWait.SpinUntil(() => Volatile.Read(ref activeWorkers) == 0, 3000);
+            if (signal != null) { try { signal.Dispose(); } catch { } }
+            SemaphoreSlim sem = workers;
+            workers = null;
+            if (sem != null && Volatile.Read(ref activeWorkers) == 0) { try { sem.Dispose(); } catch { } }
         }
 
         private void Loop()
         {
+            SemaphoreSlim sem = workers;
+            CancellationTokenSource signal = stopSignal;
             while (!stopping)
             {
+                if (sem != null && signal != null)
+                {
+                    try { sem.Wait(signal.Token); }
+                    catch { if (stopping) return; continue; }
+                }
                 HttpListenerContext context;
                 try { context = listener.GetContext(); }
-                catch { if (stopping) return; continue; }
-                try { Serve(context); }
-                catch (Exception error)
+                catch
                 {
+                    if (sem != null) { try { sem.Release(); } catch { } }
+                    if (stopping) return;
+                    continue;
+                }
+                Interlocked.Increment(ref activeWorkers);
+                try
+                {
+                    if (!ThreadPool.QueueUserWorkItem(delegate { ServeWorker(context, sem); }))
+                    {
+                        Interlocked.Decrement(ref activeWorkers);
+                        if (sem != null) { try { sem.Release(); } catch { } }
+                        try { context.Response.Abort(); } catch { }
+                    }
+                }
+                catch
+                {
+                    Interlocked.Decrement(ref activeWorkers);
+                    if (sem != null) { try { sem.Release(); } catch { } }
                     try { context.Response.Abort(); } catch { }
-                    Action<Exception> failed = Failed;
-                    if (failed != null) { try { failed(error); } catch { } }
                 }
             }
         }
 
-        // 请求逐个处理 工具会切到界面线程执行 不需要并发
+        private void ServeWorker(HttpListenerContext context, SemaphoreSlim sem)
+        {
+            try { Serve(context); }
+            catch (Exception error)
+            {
+                try { context.Response.Abort(); } catch { }
+                Action<Exception> failed = Failed;
+                if (failed != null) { try { failed(error); } catch { } }
+            }
+            finally
+            {
+                if (sem != null) { try { sem.Release(); } catch { } }
+                Interlocked.Decrement(ref activeWorkers);
+            }
+        }
+
+        // 有界并发处理请求 慢工具不会阻塞 ping 等轻量探测
         private void Serve(HttpListenerContext context)
         {
             HttpListenerRequest request = context.Request;
             HttpListenerResponse response = context.Response;
-            int status = Admit(request.HttpMethod, request.Url.AbsolutePath, request.Headers["Authorization"], request.Headers["Origin"], token);
+            int status = Admit(request.HttpMethod, request.Url.AbsolutePath, request.Headers["Authorization"], request.Headers["Origin"], request.Headers["Host"], token);
             // 拒绝时也先读完请求体 否则客户端收不到状态码
-            string body = ReadBody(request);
+            bool timedOut;
+            string body = ReadBody(request, BodyReadTimeoutMs, out timedOut);
+            if (timedOut)
+            {
+                Reply(response, status != 200 ? status : 408, null, true);
+                return;
+            }
             if (status == 200 && body == null) status = 413;
-            if (status != 200) { Reply(response, status, null); return; }
+            if (status != 200) { Reply(response, status, null, false); return; }
             string answer = protocol.Handle(body);
-            Reply(response, answer == null ? 202 : 200, answer);
+            Reply(response, answer == null ? 202 : 200, answer, false);
         }
 
-        // 超过上限返回 null
-        private static string ReadBody(HttpListenerRequest request)
+        // 超时或超过上限返回 null
+        private static string ReadBody(HttpListenerRequest request, int timeoutMs, out bool timedOut)
         {
+            timedOut = false;
             if (request.ContentLength64 > MaxBodyBytes) return null;
+            Stopwatch watch = Stopwatch.StartNew();
             using (var memory = new MemoryStream())
             {
                 var buffer = new byte[8192];
-                int read;
-                while ((read = request.InputStream.Read(buffer, 0, buffer.Length)) > 0)
+                Stream input = request.InputStream;
+                while (true)
                 {
+                    int remaining = timeoutMs - (int)watch.ElapsedMilliseconds;
+                    if (remaining <= 0) { timedOut = true; return null; }
+                    IAsyncResult asyncRead = input.BeginRead(buffer, 0, buffer.Length, null, null);
+                    if (!asyncRead.IsCompleted && !asyncRead.AsyncWaitHandle.WaitOne(remaining))
+                    {
+                        timedOut = true;
+                        return null;
+                    }
+                    int read = input.EndRead(asyncRead);
+                    if (read == 0) break;
                     if (memory.Length + read > MaxBodyBytes) return null;
                     memory.Write(buffer, 0, read);
                 }
@@ -102,14 +174,62 @@ namespace PaviseApp
             }
         }
 
-        // 只接受 POST 到 /mcp 带正确口令 有 Origin 时必须来自本机
+        // 只接受 POST 到 /mcp 带正确口令 Host 与 Origin 均必须为本机回环地址
         internal static int Admit(string method, string path, string authorization, string origin, string token)
         {
+            return Admit(method, path, authorization, origin, "127.0.0.1", token);
+        }
+
+        internal static int Admit(string method, string path, string authorization, string origin, string host, string token)
+        {
             if (!string.Equals(path, Path, StringComparison.Ordinal) && !string.Equals(path, Path + "/", StringComparison.Ordinal)) return 404;
-            if (!LocalOrigin(origin)) return 403;
+            if (!LocalHost(host) || !LocalOrigin(origin)) return 403;
             if (!TokenMatches(authorization, token)) return 401;
             if (!string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)) return 405;
             return 200;
+        }
+
+        internal static bool LocalHost(string host)
+        {
+            if (string.IsNullOrEmpty(host)) return false;
+            host = host.Trim();
+            string name;
+            string portPart = null;
+            if (host.StartsWith("[", StringComparison.Ordinal))
+            {
+                int close = host.IndexOf(']');
+                if (close < 0) return false;
+                name = host.Substring(0, close + 1);
+                if (close + 1 < host.Length)
+                {
+                    if (host[close + 1] != ':') return false;
+                    portPart = host.Substring(close + 2);
+                }
+            }
+            else
+            {
+                int colon = host.IndexOf(':');
+                if (colon >= 0)
+                {
+                    if (host.IndexOf(':', colon + 1) >= 0) return false;
+                    name = host.Substring(0, colon);
+                    portPart = host.Substring(colon + 1);
+                }
+                else
+                {
+                    name = host;
+                }
+            }
+            if (!string.Equals(name, "127.0.0.1", StringComparison.Ordinal)
+                && !string.Equals(name, "localhost", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(name, "[::1]", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            if (portPart == null) return true;
+            int parsedPort;
+            return int.TryParse(portPart, NumberStyles.None, CultureInfo.InvariantCulture, out parsedPort)
+                && parsedPort >= 1 && parsedPort <= 65535;
         }
 
         internal static bool LocalOrigin(string origin)
@@ -138,9 +258,10 @@ namespace PaviseApp
             return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         }
 
-        private static void Reply(HttpListenerResponse response, int status, string json)
+        private static void Reply(HttpListenerResponse response, int status, string json, bool closeConnection)
         {
             response.StatusCode = status;
+            if (closeConnection) response.KeepAlive = false;
             if (status == 405) response.Headers["Allow"] = "POST";
             if (json != null)
             {

@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Management;
 using System.Runtime.InteropServices;
 
 namespace PaviseApp
@@ -11,11 +13,9 @@ namespace PaviseApp
 
         private const string RepairKey = "PrevMemoryCompressionRepairV1";
 
-        internal const string UnavailableOutput = "PAVISE_MMAGENT_UNAVAILABLE";
+        private const string WmiNamespace = @"\\.\root\Microsoft\Windows\PS_MMAgent";
 
-        private const string ModuleScript = "try { Import-Module -Name ([IO.Path]::Combine($PSHOME, 'Modules', 'MMAgent', 'MMAgent.psd1')) -ErrorAction Stop -WarningAction SilentlyContinue | Out-Null } catch { Write-Output 'PAVISE_MMAGENT_UNAVAILABLE'; exit 0 }\r\n";
-
-        internal const string QueryScript = ModuleScript + "$mmQuery = Get-Command -Name 'MMAgent\\Get-MMAgent' -ErrorAction SilentlyContinue;\r\nif ($null -eq $mmQuery) { Write-Output 'PAVISE_MMAGENT_UNAVAILABLE'; exit 0 }\r\n$m = & $mmQuery -ErrorAction Stop;\r\nif ($m.MemoryCompression -isnot [bool] -or $m.PageCombining -isnot [bool]) { Write-Output 'PAVISE_MMAGENT_UNAVAILABLE'; exit 0 }\r\nWrite-Output ($m.MemoryCompression.ToString() + ',' + $m.PageCombining.ToString())";
+        private const string WmiClassName = "PS_MMAgent";
 
         private static readonly object lk = new object();
 
@@ -135,63 +135,154 @@ namespace PaviseApp
             compression = (combining = false);
             lock (lk)
             {
-                string output;
-                if (!ExecuteCapabilityScript(QueryScript, "mmagent-query", out output))
+                if (commandsUnavailable)
                 {
                     return false;
                 }
-                return ParseState(output, out compression, out combining);
-            }
-        }
-
-        private static bool ExecuteCapabilityScript(string script, string label, out string output)
-        {
-            output = "";
-            if (commandsUnavailable)
-            {
-                return false;
-            }
 #if PAVISE_SELFTEST
-            if (ScriptForTest == null) throw new InvalidOperationException("MMAgent scripts require an injected test double.");
-            if (!(ScriptForTest != null ? ScriptForTest(script, label, out output) : StartPowerShell(script, label, out output)))
+                if (QueryForTest == null) throw new InvalidOperationException("MMAgent WMI queries require an injected test double.");
+                return QueryForTest(out compression, out combining);
 #else
-            if (!PsRunner.Run(script, label, 20000, out output))
+                try
+                {
+                    ManagementScope scope = CreateScope();
+                    using (var mmAgent = new ManagementClass(scope, new ManagementPath(WmiClassName), new ObjectGetOptions(null, TimeSpan.FromSeconds(10), false)))
+                    using (ManagementBaseObject output = mmAgent.InvokeMethod("Get", null, new InvokeMethodOptions { Timeout = TimeSpan.FromSeconds(10) }))
+                    {
+                        if (output == null)
+                        {
+                            return false;
+                        }
+                        object returnValue = output["ReturnValue"];
+                        if (returnValue != null && Convert.ToUInt32(returnValue, CultureInfo.InvariantCulture) != 0u)
+                        {
+                            return false;
+                        }
+                        ManagementBaseObject result = output["CmdletOutput"] as ManagementBaseObject;
+                        if (result == null)
+                        {
+                            return false;
+                        }
+                        using (result)
+                        {
+                            object memoryCompression = result["MemoryCompression"];
+                            object pageCombining = result["PageCombining"];
+                            if (!(memoryCompression is bool) || !(pageCombining is bool))
+                            {
+                                return false;
+                            }
+                            compression = (bool)memoryCompression;
+                            combining = (bool)pageCombining;
+                            return true;
+                        }
+                    }
+                }
+                catch (ManagementException error)
+                {
+                    if (IsUnavailableWmiError(error))
+                    {
+                        commandsUnavailable = true;
+                    }
+                    return false;
+                }
+                catch
+                {
+                    return false;
+                }
 #endif
-            {
-                return false;
             }
-            if (string.Equals((output ?? "").Trim(), "PAVISE_MMAGENT_UNAVAILABLE", StringComparison.Ordinal))
-            {
-                commandsUnavailable = true;
-                return false;
-            }
-            return true;
         }
 
 #if PAVISE_SELFTEST
-        internal delegate bool ScriptOverride(string script, string label, out string output);
-        // 自检构建里 MMAgent 脚本整个交给替身 没注入就当场拒绝
-        internal static ScriptOverride ScriptForTest = null;
-        // 启动进程的接缝 自检构建里本该交给 PowerShell 的脚本只会交到这里 没注入同样拒绝
-        internal static ScriptOverride PowerShellForTest = null;
-        internal static bool StartPowerShell(string script, string label, out string output)
+        internal delegate bool QueryOverride(out bool compression, out bool combining);
+        internal delegate bool InvokeOverride(string method, bool memoryCompression, bool pageCombining);
+        internal static QueryOverride QueryForTest = null;
+        internal static InvokeOverride InvokeForTest = null;
+        static MemCompressTweak()
         {
-            if (PowerShellForTest == null) throw new InvalidOperationException("Selftest builds cannot start PowerShell for MMAgent");
-            return PowerShellForTest(script, label, out output);
+            Settings.AfterTransientResetForTest += delegate
+            {
+                lock (lk)
+                {
+                    commandsUnavailable = false;
+                    QueryForTest = null;
+                    InvokeForTest = null;
+                }
+            };
         }
 #endif
 
-        private static bool RunCommand(string command, string label, out string output)
+        private static ManagementScope CreateScope()
         {
-            int matchIndex = command.IndexOf(' ');
-            string commandSnapshot = ((matchIndex < 0) ? command : command.Substring(0, matchIndex));
-            if (commandSnapshot != "Disable-MMAgent" && commandSnapshot != "Enable-MMAgent")
+            var options = new ConnectionOptions { Timeout = TimeSpan.FromSeconds(10) };
+            var scope = new ManagementScope(WmiNamespace, options);
+            scope.Connect();
+            return scope;
+        }
+
+        private static bool IsUnavailableWmiError(ManagementException error)
+        {
+            return error.ErrorCode == ManagementStatus.InvalidNamespace
+                || error.ErrorCode == ManagementStatus.InvalidClass
+                || error.ErrorCode == ManagementStatus.NotFound
+                || error.ErrorCode == ManagementStatus.ProviderLoadFailure;
+        }
+
+        private static bool InvokeAgentMethod(string method, bool memoryCompression, bool pageCombining)
+        {
+            if (method != "Enable" && method != "Disable")
             {
-                throw new ArgumentException("Unexpected MMAgent command");
+                throw new ArgumentException("Unexpected MMAgent WMI method");
             }
-            string substringResult = ((matchIndex < 0) ? "" : command.Substring(matchIndex));
-            string script = ModuleScript + "$mmCommand = Get-Command -Name 'MMAgent\\" + commandSnapshot + "' -ErrorAction SilentlyContinue;\r\nif ($null -eq $mmCommand) { Write-Output 'PAVISE_MMAGENT_UNAVAILABLE'; exit 0 }\r\n& $mmCommand" + substringResult + " -ErrorAction Stop";
-            return ExecuteCapabilityScript(script, label, out output);
+            lock (lk)
+            {
+                if (commandsUnavailable)
+                {
+                    return false;
+                }
+#if PAVISE_SELFTEST
+                if (InvokeForTest == null) throw new InvalidOperationException("MMAgent WMI mutations require an injected test double.");
+                return InvokeForTest(method, memoryCompression, pageCombining);
+#else
+                try
+                {
+                    ManagementScope scope = CreateScope();
+                    using (var mmAgent = new ManagementClass(scope, new ManagementPath(WmiClassName), new ObjectGetOptions(null, TimeSpan.FromSeconds(10), false)))
+                    using (ManagementBaseObject input = mmAgent.GetMethodParameters(method))
+                    {
+                        if (memoryCompression)
+                        {
+                            input["MemoryCompression"] = true;
+                        }
+                        if (pageCombining)
+                        {
+                            input["PageCombining"] = true;
+                        }
+                        using (ManagementBaseObject output = mmAgent.InvokeMethod(method, input, new InvokeMethodOptions { Timeout = TimeSpan.FromSeconds(10) }))
+                        {
+                            if (output == null)
+                            {
+                                return false;
+                            }
+                            object returnValue = output["ReturnValue"];
+                            return returnValue == null || Convert.ToUInt32(returnValue, CultureInfo.InvariantCulture) == 0u;
+                        }
+                    }
+                }
+                catch (ManagementException error)
+                {
+                    if (IsUnavailableWmiError(error))
+                    {
+                        commandsUnavailable = true;
+                    }
+                    return false;
+                }
+                catch
+                {
+                    return false;
+                }
+#endif
+            }
         }
 
         public static bool EnableCompression()
@@ -221,8 +312,7 @@ namespace PaviseApp
                     Logger.Error(() => Lang.T("log.memcompress.2"));
                     return false;
                 }
-                string output;
-                RunCommand("Enable-MMAgent -MemoryCompression", "mmagent-enable-compression", out output);
+                InvokeAgentMethod("Enable", true, false);
                 bool compression2;
                 bool combining2;
                 bool state = QueryState(out compression2, out combining2);
@@ -273,8 +363,7 @@ namespace PaviseApp
             }
             if (compression)
             {
-                string output;
-                RunCommand("Disable-MMAgent -MemoryCompression", "mmagent-restore-compression", out output);
+                InvokeAgentMethod("Disable", true, false);
                 if (!QueryState(out compression, out combining) || compression)
                 {
                     return false;
@@ -291,13 +380,11 @@ namespace PaviseApp
             {
                 return false;
             }
-            string restoreArgumentsResult = RestoreArguments(snapshot);
-            if (restoreArgumentsResult.Length == 0)
+            if (!compression && !combining)
             {
                 return true;
             }
-            string output;
-            RunCommand("Enable-MMAgent" + restoreArgumentsResult, "mmagent-restore", out output);
+            InvokeAgentMethod("Enable", compression, combining);
             bool compression2;
             bool combining2;
             if (QueryState(out compression2, out combining2))

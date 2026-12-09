@@ -213,9 +213,39 @@ namespace PaviseApp
             {
                 int start = at;
                 if (text[at] == '-') at++;
-                while (!End && "0123456789.eE+-".IndexOf(text[at]) >= 0) at++;
+                if (End) throw new FormatException("Bad JSON number");
+                if (text[at] == '0')
+                {
+                    at++;
+                    if (!End && text[at] >= '0' && text[at] <= '9')
+                        throw new FormatException("Bad JSON number");
+                }
+                else if (text[at] >= '1' && text[at] <= '9')
+                {
+                    while (!End && text[at] >= '0' && text[at] <= '9') at++;
+                }
+                else
+                {
+                    throw new FormatException("Bad JSON number");
+                }
+                if (!End && text[at] == '.')
+                {
+                    at++;
+                    if (End || text[at] < '0' || text[at] > '9')
+                        throw new FormatException("Bad JSON number");
+                    while (!End && text[at] >= '0' && text[at] <= '9') at++;
+                }
+                if (!End && (text[at] == 'e' || text[at] == 'E'))
+                {
+                    at++;
+                    if (!End && (text[at] == '+' || text[at] == '-')) at++;
+                    if (End || text[at] < '0' || text[at] > '9')
+                        throw new FormatException("Bad JSON number");
+                    while (!End && text[at] >= '0' && text[at] <= '9') at++;
+                }
                 double number;
-                if (!double.TryParse(text.Substring(start, at - start), NumberStyles.Float, CultureInfo.InvariantCulture, out number))
+                if (!double.TryParse(text.Substring(start, at - start), NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                    || double.IsNaN(number) || double.IsInfinity(number))
                     throw new FormatException("Bad JSON number");
                 return number;
             }

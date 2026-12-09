@@ -1295,6 +1295,14 @@ namespace PaviseApp
             }
         }
 
+        public static void HealFromCrash()
+        {
+            if (HasGameResidue && RestoreAllGames())
+            {
+                Logger.Info("已恢复上次未还原的 NVIDIA 游戏驱动设置", "Restored unrecovered NVIDIA game driver settings");
+            }
+        }
+
         private static bool NvidiaAbsent()
         {
             GpuAdapter[] adapters = GpuInventory.Adapters();
