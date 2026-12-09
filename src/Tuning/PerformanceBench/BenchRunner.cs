@@ -134,6 +134,7 @@ namespace PaviseApp
             var runs = new List<Dictionary<string, object>>();
             string failure = null;
             mode.BeginBenchRun();
+            if (context != null) context["persistentTweaks"] = PersistentTweaks();
             try
             {
                 foreach (BenchGenre genre in plan.Genres)
@@ -146,6 +147,7 @@ namespace PaviseApp
                         Notify();
                         Dictionary<string, object> result = RunOnce(plan, genre, takeover);
                         runs.Add(result);
+                        if (!takeover && context != null && Equals(result["baselineClean"], false)) context["baselineDirty"] = true;
                         string status = result["status"] as string;
                         // 测试窗口里连按两次 Esc 等于取消 不保存记录
                         if (status == "closed") { cancel = true; break; }
@@ -185,6 +187,44 @@ namespace PaviseApp
         private Dictionary<string, object> RunOnce(BenchPlan plan, BenchGenre genre, bool takeover)
         {
             WaitRestored(20000);
+            // 不接管的那次是纯净基线 被测程序启动前就撤掉 Pavise 运行中的全部功能 预热期间已经生效
+            bool clean = false;
+            if (!takeover)
+            {
+                mode.BeginBenchBaseline();
+                // 电源计划 计时器精度等全局环境撤回需要时间 等撤干净再开测 撤不干净也测 但记进结果
+                var clock = Stopwatch.StartNew();
+                while (!(clean = mode.BenchBaselineClean) && clock.ElapsedMilliseconds < 30000 && !cancel) Thread.Sleep(200);
+            }
+            try
+            {
+                Dictionary<string, object> result = RunOnceCore(plan, genre, takeover);
+                if (!takeover && result != null) result["baselineClean"] = clean;
+                return result;
+            }
+            finally { if (!takeover) mode.EndBenchBaseline(); }
+        }
+
+        // 要重启才能撤掉的系统增强 基线里也还在 记进记录
+        internal static List<object> PersistentTweaks()
+        {
+            var list = new List<object>();
+            try
+            {
+                PerformanceTuning.SystemEnhancementObservation[] parts = PerformanceTuning.ReadSystemEnhancements();
+                foreach (SystemEnhancementPart part in PerformanceTuning.SystemEnhancementParts)
+                    if (parts[(int)part] != null && parts[(int)part].Requested) list.Add(part.ToString());
+            }
+            catch { }
+            try { if (GlobalTimerResTweak.EnabledByPavise) list.Add("GlobalTimerResolution"); } catch { }
+            try { if (MsiModeTweak.EnabledByPavise) list.Add("MsiMode"); } catch { }
+            try { if (MemCompressTweak.EnabledByPavise) list.Add("MemoryCompression"); } catch { }
+            try { if (GpuIrqCheck.HasResidue) list.Add("GpuIrqAffinity"); } catch { }
+            return list;
+        }
+
+        private Dictionary<string, object> RunOnceCore(BenchPlan plan, BenchGenre genre, bool takeover)
+        {
             int flags = NativeBench.FlagUncapped;
             if (plan.Headless) flags |= NativeBench.FlagHidden | NativeBench.FlagWarp | (plan.MeasureInput ? NativeBench.FlagPostInput : 0);
             else if (plan.MeasureInput) flags |= NativeBench.FlagInjectInput;

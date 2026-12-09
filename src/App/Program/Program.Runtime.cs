@@ -371,6 +371,11 @@ namespace PaviseApp
                 tamer.ProcessEventsAvailable = available;
             };
             procNotify.Start();
+            gameMode.SuspendProcessEvents = delegate(bool suspend)
+            {
+                if (suspend) procNotify.Stop();
+                else procNotify.Start();
+            };
             PerformancePreset runtimeIconMode = gameMode.ActivePreset;
             bool runtimeIconEnabled = gameMode.Enabled;
             Icon icon3 = IconArt.MakeMultiIcon(runtimeIconMode, runtimeIconEnabled);

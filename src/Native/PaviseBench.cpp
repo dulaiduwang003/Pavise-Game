@@ -554,6 +554,10 @@ namespace
     const int32_t MaxDynamicLights = 64;
     const int32_t StreamSize = 512;
     const int32_t MaxWorkers = 8;
+    // 世界模拟的固定工作量 真实游戏每帧 CPU 的大头是逻辑 AI 物理和动画 不是提交绘制
+    // 工作量固定不按时间调节 CPU 被后台抢走多少 帧率就掉多少 调度和后台压制的差别才测得出来
+    const int32_t SimEntities = 40000, SimGrid = 96, SimCharacters = 1024, SimBones = 64, SimNeighbors = 24, SimScriptPasses = 8;
+    struct SimBody { float X, Z, VX, VZ; uint32_t State; float Heat; };
 
     struct Bench;
 
@@ -815,6 +819,13 @@ namespace
         volatile long WorkersStop;
         JobFunction Job;
         int32_t JobCount;
+        // 世界模拟 主线程跑逻辑和空间网格 任务线程跑群体 AI 和骨骼动画
+        SimBody* SimBodies;
+        SimBody* SimNext;
+        int32_t* GridHead;
+        int32_t* GridNext;
+        Matrix* Bones;
+        volatile long SimChecksum;
         // 输入延迟 同一时刻最多一次未完成的输入
         HANDLE Injector;
         volatile long InjectorStop;
@@ -4057,6 +4068,114 @@ namespace
     }
 
     // 逻辑线程 更新游戏 组装这一帧要画的东西 写进 packet 不碰显卡
+    // ---------------------------------------------------------------- 世界模拟
+    int32_t SimCell(float v)
+    {
+        int32_t c = static_cast<int32_t>(v);
+        return c < 0 ? 0 : c >= SimGrid ? SimGrid - 1 : c;
+    }
+
+    // 主线程 重建空间网格 再跑几遍分支很多的玩法脚本 状态机 计分 仇恨 冷却
+    void SimGameplay(Bench& b)
+    {
+        for (int32_t i = 0; i < SimGrid * SimGrid; i++) b.GridHead[i] = -1;
+        for (int32_t i = 0; i < SimEntities; i++)
+        {
+            int32_t cell = SimCell(b.SimBodies[i].Z) * SimGrid + SimCell(b.SimBodies[i].X);
+            b.GridNext[i] = b.GridHead[cell];
+            b.GridHead[cell] = i;
+        }
+        uint32_t checksum = 0;
+        for (int32_t pass = 0; pass < SimScriptPasses; pass++)
+            for (int32_t i = 0; i < SimEntities; i++)
+            {
+                SimBody& body = b.SimBodies[i];
+                uint32_t s = body.State;
+                s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+                switch (s & 7)
+                {
+                case 0: body.Heat += 0.5f; break;
+                case 1: body.Heat *= 0.97f; break;
+                case 2: if (body.Heat > 3) { body.Heat -= 3; s += 17; } break;
+                case 3: { int32_t other = b.GridNext[i]; if (other >= 0) body.Heat += b.SimBodies[other].Heat * 0.01f; } break;
+                case 4: body.VX += (s & 256) ? 0.01f : -0.01f; break;
+                case 5: body.VZ += (s & 512) ? 0.01f : -0.01f; break;
+                case 6: { int32_t head = b.GridHead[SimCell(body.Z) * SimGrid + SimCell(body.X)]; if (head >= 0 && head != i) s ^= b.SimBodies[head].State; } break;
+                default: body.Heat = body.Heat > 10 ? 0 : body.Heat + 0.1f; break;
+                }
+                body.State = s;
+                checksum += s ^ static_cast<uint32_t>(body.Heat * 16);
+            }
+        b.SimChecksum ^= static_cast<long>(checksum);
+    }
+
+    // 任务线程 群体 AI 看周围 3x3 格的邻居 分离 对齐 聚拢 再积分 写到另一份
+    void SimSteer(Bench& b, int32_t first, int32_t end)
+    {
+        float dt = b.Dt < 0.02f ? b.Dt : 0.02f;
+        for (int32_t i = first; i < end; i++)
+        {
+            const SimBody& body = b.SimBodies[i];
+            float sepX = 0, sepZ = 0, aliX = 0, aliZ = 0, cohX = 0, cohZ = 0;
+            int32_t seen = 0, cx = SimCell(body.X), cz = SimCell(body.Z);
+            for (int32_t dz = -1; dz <= 1 && seen < SimNeighbors; dz++)
+                for (int32_t dx = -1; dx <= 1 && seen < SimNeighbors; dx++)
+                {
+                    int32_t x = cx + dx, z = cz + dz;
+                    if (x < 0 || z < 0 || x >= SimGrid || z >= SimGrid) continue;
+                    for (int32_t j = b.GridHead[z * SimGrid + x]; j >= 0 && seen < SimNeighbors; j = b.GridNext[j])
+                    {
+                        if (j == i) continue;
+                        const SimBody& other = b.SimBodies[j];
+                        float ox = other.X - body.X, oz = other.Z - body.Z, d2 = ox * ox + oz * oz;
+                        if (d2 > 2.25f) continue;
+                        float inv = 1.0f / (d2 + 0.05f);
+                        sepX -= ox * inv; sepZ -= oz * inv;
+                        aliX += other.VX; aliZ += other.VZ;
+                        cohX += ox; cohZ += oz;
+                        seen++;
+                    }
+                }
+            SimBody next = body;
+            if (seen > 0)
+            {
+                float k = 1.0f / static_cast<float>(seen);
+                next.VX += (sepX * 0.05f + (aliX * k - body.VX) * 0.1f + cohX * k * 0.02f) * dt * 30;
+                next.VZ += (sepZ * 0.05f + (aliZ * k - body.VZ) * 0.1f + cohZ * k * 0.02f) * dt * 30;
+            }
+            float speed = Sqrt(next.VX * next.VX + next.VZ * next.VZ);
+            if (speed > 2) { next.VX *= 2 / speed; next.VZ *= 2 / speed; }
+            next.X += next.VX * dt; next.Z += next.VZ * dt;
+            if (next.X < 0 || next.X >= SimGrid) { next.VX = -next.VX; next.X = Clamp(next.X, 0, SimGrid - 0.01f); }
+            if (next.Z < 0 || next.Z >= SimGrid) { next.VZ = -next.VZ; next.Z = Clamp(next.Z, 0, SimGrid - 0.01f); }
+            b.SimNext[i] = next;
+        }
+    }
+
+    // 任务线程 每个角色 64 根骨骼 局部姿势沿父子链乘到模型空间
+    void SimAnimate(Bench& b, int32_t first, int32_t end)
+    {
+        for (int32_t c = first; c < end; c++)
+        {
+            Matrix* bones = b.Bones + c * SimBones;
+            for (int32_t k = 0; k < SimBones; k++)
+            {
+                float angle = b.Time * (1.0f + (k & 7) * 0.13f) + c * 0.37f + k * 0.11f;
+                float sn = Sin(angle), cs = Cos(angle);
+                Matrix local = { { cs, 0, -sn, 0, 0, 1, 0, 0, sn, 0, cs, 0, 0, 0.12f, 0.02f * k, 1 } };
+                bones[k] = k == 0 ? local : Multiply(local, bones[(k - 1) >> 1]);
+            }
+        }
+    }
+
+    void SimulateWorld(Bench& b)
+    {
+        SimGameplay(b);
+        ParallelFor(b, SimEntities, SimSteer);
+        SimBody* swap = b.SimBodies; b.SimBodies = b.SimNext; b.SimNext = swap;
+        ParallelFor(b, SimCharacters, SimAnimate);
+    }
+
     void BuildFrame(Bench& b, bool react, FramePacket& p)
     {
         b.Dynamics = p.Dynamics;
@@ -4067,6 +4186,7 @@ namespace
         b.FrameLightCount = 0;
         if (react) b.Fps->ForcedShot = 1;
         UpdateFps(b);
+        SimulateWorld(b);
         ParallelFor(b, b.ParticleCapacity, UpdateParticles);
 
         float aspect = static_cast<float>(b.Width) / static_cast<float>(b.Height);
@@ -4427,7 +4547,8 @@ namespace
         b.ParticleCapacity = 40000;
         b.FxCapacity = b.ParticleCapacity * 6 * 2;
         b.HudCapacity = 24000;
-        b.MaxWorkerCount = 2;
+        // 和常见引擎一样 任务线程按核心数取 最多 6 条
+        b.MaxWorkerCount = 6;
         b.ShaderLoops = 4;
         b.ShadowSize = 2048;
         b.Cascades = 1;
@@ -4450,6 +4571,22 @@ namespace
         if (!b.SortIndex || !b.SortOrder || !b.SortKey) return false;
         b.Texels = AllocateArray<uint32_t>(StreamSize * StreamSize);
         if (!b.Statics || !b.Particles || !b.Texels) return false;
+        b.SimBodies = AllocateArray<SimBody>(SimEntities);
+        b.SimNext = AllocateArray<SimBody>(SimEntities);
+        b.GridHead = AllocateArray<int32_t>(SimGrid * SimGrid);
+        b.GridNext = AllocateArray<int32_t>(SimEntities);
+        b.Bones = AllocateArray<Matrix>(SimCharacters * SimBones);
+        if (!b.SimBodies || !b.SimNext || !b.GridHead || !b.GridNext || !b.Bones) return false;
+        for (int32_t i = 0; i < SimEntities; i++)
+        {
+            SimBody& body = b.SimBodies[i];
+            body.X = b.Rng.Range(0, static_cast<float>(SimGrid) - 0.01f);
+            body.Z = b.Rng.Range(0, static_cast<float>(SimGrid) - 0.01f);
+            body.VX = b.Rng.Range(-1, 1);
+            body.VZ = b.Rng.Range(-1, 1);
+            body.State = static_cast<uint32_t>(i) * 2654435761u;
+            body.Heat = 0;
+        }
         b.Fps = static_cast<FpsState*>(Allocate(sizeof(FpsState)));
         if (!b.Fps) return false;
         b.Fps->Covers = AllocateArray<Box>(MaxCovers);
@@ -4535,6 +4672,11 @@ namespace
         Release(bench.SortOrder);
         Release(bench.SortIndex);
         Release(bench.Particles);
+        Release(bench.SimBodies);
+        Release(bench.SimNext);
+        Release(bench.GridHead);
+        Release(bench.GridNext);
+        Release(bench.Bones);
         Release(bench.Statics);
         current = nullptr;
         FreeApi(bench.Calls);

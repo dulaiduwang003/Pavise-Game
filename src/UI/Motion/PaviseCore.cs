@@ -131,7 +131,7 @@ namespace PaviseApp
 
         private readonly Stopwatch clock = new Stopwatch();
 
-        private readonly Timer timer;
+        private readonly FramePacer timer;
 
         private PerformancePreset mode;
 
@@ -488,10 +488,10 @@ namespace PaviseApp
             SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             BackColor = Theme.Bg;
             Cursor = Cursors.Default;
-            timer = new Timer();
-            // 动画按 clock 的真实时间推进 帧率只影响平滑度 跑 60 帧 进游戏后动画冻结 不占游戏的资源
-            timer.Interval = 16;
-            Timer timerSnapshot = timer;
+            // 动画按 clock 的真实时间推进 帧率只影响平滑度 固定 60 帧 进游戏后动画冻结 不占游戏的资源
+            // 窗口计时器按系统时钟 15.6 毫秒一跳 间隔 16 实测只有约 40 帧且忽快忽慢 所以用高精度节拍
+            timer = new FramePacer(this);
+            FramePacer timerSnapshot = timer;
             EventHandler value = delegate
             {
                 if (!CanAnimate())

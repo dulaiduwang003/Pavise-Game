@@ -36,7 +36,32 @@ namespace PaviseApp
         private ManagedPowerPreset(string id, string displayName, string file, string hash)
         {
             Id = id; DisplayName = displayName; ResourceFile = file; Hash = hash;
-            values = Array.AsReadOnly(DataFor(id));
+            values = Array.AsReadOnly(WithAutomaticHybridScheduling(id, DataFor(id)));
+        }
+
+        internal static readonly Guid HybridSchedPolicy = new Guid("93b8b6dc-0698-4d1c-9ee4-0644e900c85d");
+        internal static readonly Guid HybridShortSchedPolicy = new Guid("bae08b81-2d5e-4688-ad6a-13243356654b");
+        internal const uint AutomaticHybridScheduling = 5;
+
+        // 原表的 优先性能核 会把后台线程也挤到性能核上和游戏抢核 Intel 混合架构选中的几套参数改为系统自动
+        internal static bool UsesAutomaticHybridScheduling(string id)
+        {
+            return id == "intel-k-series" || id == "intel-non-k" || id == "universal";
+        }
+
+        private static ManagedPowerPresetValue[] WithAutomaticHybridScheduling(string id, ManagedPowerPresetValue[] data)
+        {
+            if (!UsesAutomaticHybridScheduling(id) || data == null) return data;
+            var result = new ManagedPowerPresetValue[data.Length];
+            for (int i = 0; i < data.Length; i++)
+            {
+                ManagedPowerPresetValue value = data[i];
+                bool hetero = value.Setting == HybridSchedPolicy || value.Setting == HybridShortSchedPolicy;
+                result[i] = !hetero ? value : new ManagedPowerPresetValue(value.Sub.ToString("D"), value.Setting.ToString("D"),
+                    value.Ac.HasValue ? AutomaticHybridScheduling : (uint?)null, value.Dc.HasValue ? AutomaticHybridScheduling : (uint?)null,
+                    value.AcRaw, value.DcRaw, value.AcRegistryType, value.DcRegistryType);
+            }
+            return result;
         }
 
         private static readonly ReadOnlyCollection<ManagedPowerPreset> sources = Array.AsReadOnly(new[]

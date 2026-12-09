@@ -119,6 +119,8 @@ namespace PaviseApp
                 || !int.TryParse(args[4], NumberStyles.None, CultureInfo.InvariantCulture, out flags)
                 || !uint.TryParse(args[5], NumberStyles.None, CultureInfo.InvariantCulture, out seed))
                 return Failure("arguments", "invalid bench arguments");
+            // 和从桌面启动的游戏一样从普通优先级开始 不继承启动它的 Pavise 当时的优先级 接管时再由 Pavise 调高
+            try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal; } catch { }
             string reason;
             NativeBench.RunFunction run = NativeBench.Load(out reason);
             if (run == null) return Failure("native", reason);

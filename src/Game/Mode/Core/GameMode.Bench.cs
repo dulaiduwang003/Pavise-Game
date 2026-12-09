@@ -13,6 +13,13 @@ namespace PaviseApp
         private GameProfile benchProfile;
         private volatile bool benchSessionEnding;
         private volatile bool benchRunActive;
+        // 不接管的那几次跑纯净基线 Pavise 运行中的功能全部撤掉
+        private volatile bool benchBaseline;
+
+        // 由启动流程接上 true 停掉进程启动监视 false 重新开始
+        internal Action<bool> SuspendProcessEvents;
+
+        internal bool BenchBaselineActive { get { return benchBaseline; } }
 
         internal static bool IsBenchProfileId(string id)
         {
@@ -27,7 +34,63 @@ namespace PaviseApp
         internal void EndBenchRun()
         {
             EndBenchTakeover();
+            EndBenchBaseline();
             benchRunActive = false;
+        }
+
+        // 只在台架期间 且上一局已恢复完 才进入基线 期间不识别游戏 结束后一切按设置重新生效
+        internal void BeginBenchBaseline()
+        {
+            if (!benchRunActive || benchBaseline) return;
+            benchBaselineClean = false;
+            benchBaselineNextTry = 0;
+            benchBaseline = true;
+            ApplyBenchBaselineEdge(true);
+            KickGameDetectionNow();
+            Logger.Info("性能台架：进入纯净基线，暂停 Pavise 全部运行中的功能", "Bench: entering clean baseline, all running Pavise features paused");
+        }
+
+        internal void EndBenchBaseline()
+        {
+            if (!benchBaseline) return;
+            benchBaseline = false;
+            benchBaselineClean = false;
+            ApplyBenchBaselineEdge(false);
+            KickGameDetectionNow();
+            Logger.Info("性能台架：退出纯净基线，功能按设置恢复", "Bench: leaving clean baseline, features resume per settings");
+        }
+
+        // 基线里全局环境是否已经全部撤掉 台架等它为 true 再启动被测程序
+        private volatile bool benchBaselineClean;
+        private long benchBaselineNextTry;
+        internal bool BenchBaselineClean { get { return benchBaseline && benchBaselineClean; } }
+
+        // 主循环在基线期间调用 和关闭守护走同一条撤销路径 失败时每 3 秒重试
+        private void StepBenchBaseline()
+        {
+            try
+            {
+                bool sessionLeft;
+                lock (sync) sessionLeft = active || gameBoost.Count > 0;
+                bool dirty = sessionLeft || EnvActive() || core.AnyWith(SuppressReason.Background);
+                if (dirty && DateTime.UtcNow.Ticks >= benchBaselineNextTry)
+                {
+                    benchBaselineNextTry = DateTime.UtcNow.Ticks + 3 * TimeSpan.TicksPerSecond;
+                    RetryDeactivate(Logger.Text("性能台架纯净基线", "bench clean baseline"));
+                    lock (sync) sessionLeft = active || gameBoost.Count > 0;
+                    dirty = sessionLeft || EnvActive() || core.AnyWith(SuppressReason.Background);
+                }
+                benchBaselineClean = !dirty;
+            }
+            catch { benchBaselineClean = false; }
+        }
+
+        private void ApplyBenchBaselineEdge(bool entering)
+        {
+            try { SyncGuardScheduling(); } catch { }
+            try { SyncFrameCaptureReservation(); } catch { }
+            Action<bool> suspend = SuspendProcessEvents;
+            if (suspend != null) { try { suspend(entering); } catch { } }
         }
 
         // 现在能否接管台架 不能时给出原因

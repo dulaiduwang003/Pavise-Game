@@ -639,7 +639,7 @@ namespace PaviseApp
 
         private bool WantsFrameCaptureReservationLocked()
         {
-            if (!enabled || stopping) return false;
+            if (!enabled || stopping || benchBaseline) return false;
             foreach (GameProfile profile in profiles)
                 if (PolicyResolver.For(profile).ThreadBoostOn || PolicyResolver.GameSchedulingRule(profile).PinsRenderThread) return true;
             return false;

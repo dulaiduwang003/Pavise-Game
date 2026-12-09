@@ -36,7 +36,7 @@ namespace PaviseApp
             lock (sync)
             {
                 SyncAutomationPolicy();
-                if (!enabled || stopping || ProfileStoreSaveFailed)
+                if (!enabled || stopping || ProfileStoreSaveFailed || benchBaseline)
                 {
                     return SetGuardScheduling(false);
                 }
@@ -488,6 +488,13 @@ namespace PaviseApp
             while (!stopping)
             {
                 Volatile.Write(ref loopHeartbeat, Stopwatch.GetTimestamp());
+                // 纯净基线期间不扫进程 不应用设置 只撤销全局环境 只响应急停
+                if (benchBaseline && !panicReq && !stopping)
+                {
+                    StepBenchBaseline();
+                    kick.WaitOne(1000);
+                    continue;
+                }
                 try
                 {
                     RetryPendingHardPinRestores();
