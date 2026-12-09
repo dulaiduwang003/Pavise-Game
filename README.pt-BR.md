@@ -1,5 +1,7 @@
 # Pavise — guia inicial em português brasileiro
 
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **Guia em português**
+
 > Selecione **PT-BR** em **Configurações → Geral** para exibir a interface em português. A exportação do registro de diagnóstico preserva o formato original. Consulte o [README em inglês](README.md) para a documentação completa. As notas de cada versão estão na [página de lançamentos](https://github.com/dulaiduwang003/Pavise-Game/releases/latest).
 
 O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia recursos durante jogos. De acordo com as configurações escolhidas, ele pode reduzir a competição de aplicativos em segundo plano por CPU, disco e GPU, e restaurar as alterações temporárias ao final da partida.

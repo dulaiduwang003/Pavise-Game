@@ -110,7 +110,7 @@ namespace PaviseApp
             card.Controls["aboutIdentityNode"].SetBounds(width - pad - Theme.S(68), Theme.S(10), Theme.S(68), Theme.S(20));
             int top = Theme.S(42);
             bool stacked = width < Theme.S(340);
-            int labelWidth = Theme.S(Lang.Cur == 0 ? 100 : 112);
+            int labelWidth = Theme.S((Lang.Cur == Lang.Chinese || Lang.Cur == Lang.TraditionalChinese) ? 100 : 112);
             for (int index = 0; index < 4; index++)
             {
                 int labelBottom = LayoutAboutText(card, "aboutIdentityLabel" + index, pad, top,

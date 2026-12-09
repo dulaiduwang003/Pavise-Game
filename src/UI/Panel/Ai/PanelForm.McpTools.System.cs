@@ -52,7 +52,7 @@ namespace PaviseApp
 
             yield return new McpTool("set_general_setting",
                 "Change one general setting. Keys and values: autostart on/off (admin logon task, starts in the tray); auto_hide_on_game on/off (hide to tray 10 s after a game is detected); "
-                + "exit_grace_seconds 0, 2, 5, 8, 15 or 30 (wait before restoring after the game disappears, default 8); language zh, en or pt-BR (the window rebuilds); "
+                + "exit_grace_seconds 0, 2, 5, 8, 15 or 30 (wait before restoring after the game disappears, default 8); language zh, zh-TW, en or pt-BR (the window rebuilds); "
                 + "update_checks_off on/off (no automatic version checks or prompts); log_writes on/off (diagnostic log writing). Changes apply immediately.",
                 new McpSchema().Str("key", "Setting key.", true, new[] { "autostart", "auto_hide_on_game", "exit_grace_seconds", "language", "update_checks_off", "log_writes" })
                     .Str("value", "New value as listed for the key."),
@@ -345,11 +345,7 @@ namespace PaviseApp
                 }
                 case "language":
                 {
-                    string code = (value ?? "").Trim();
-                    int language = -1;
-                    foreach (string known in new[] { "zh", "en", "pt-BR" })
-                        if (string.Equals(known, code, StringComparison.OrdinalIgnoreCase)) language = Lang.IndexOf(known);
-                    if (language < 0 || !Lang.IsRegistered(language)) throw new McpToolException("Invalid value; use zh, en or pt-BR");
+                    int language = ResolveMcpLanguage(value);
                     return OnUi(() =>
                     {
                         if (!ApplyLanguage(language)) throw new McpToolException("Saving the setting failed");
@@ -377,6 +373,29 @@ namespace PaviseApp
                 default:
                     throw new McpToolException("Unknown setting key");
             }
+        }
+
+        internal static int ResolveMcpLanguage(string value)
+        {
+            string code = (value ?? "").Trim();
+            if (string.Equals("zh-Hant", code, StringComparison.OrdinalIgnoreCase))
+            {
+                code = "zh-TW";
+            }
+            int language = -1;
+            foreach (string known in new[] { "zh", "zh-TW", "en", "pt-BR" })
+            {
+                if (string.Equals(known, code, StringComparison.OrdinalIgnoreCase))
+                {
+                    language = Lang.IndexOf(known);
+                    break;
+                }
+            }
+            if (language < 0 || !Lang.IsRegistered(language))
+            {
+                throw new McpToolException("Invalid value; use zh, zh-TW, en or pt-BR");
+            }
+            return language;
         }
 
         private object McpSetAutostart(bool on)

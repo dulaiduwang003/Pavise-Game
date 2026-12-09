@@ -13,6 +13,7 @@ namespace PaviseApp
         internal const int English = 1;
         internal const int FirstAddedLanguage = 3;
         internal const int Portuguese = FirstAddedLanguage;
+        internal const int TraditionalChinese = 4;
 
         // 登记表和译文都是整份替换 读的线程不用加锁
         private static volatile string[] codes = { "zh", "en" };
@@ -29,7 +30,7 @@ namespace PaviseApp
             get
             {
                 int language = Effective;
-                return language == Portuguese ? Chinese : language;
+                return language == Portuguese || language == TraditionalChinese ? Chinese : language;
             }
         }
 
@@ -61,6 +62,7 @@ namespace PaviseApp
         static Lang()
         {
             Register(Portuguese, "pt-BR", PortugueseDirectMessages);
+            Register(TraditionalChinese, "zh-TW", null);
         }
 
         private static Dictionary<string, string[]> CreateMessages()
@@ -136,7 +138,7 @@ namespace PaviseApp
 
         public static string T(string key, int language)
         {
-            if (language == Portuguese && key != null
+            if ((language == Portuguese || language == TraditionalChinese) && key != null
                 && (key.StartsWith("log.", System.StringComparison.Ordinal)
                     || key.IndexOf(".log.", System.StringComparison.Ordinal) >= 0))
             {
@@ -151,12 +153,16 @@ namespace PaviseApp
             return Ui(key, Effective);
         }
 
-        private static string Ui(string key, int language)
+        internal static string Ui(string key, int language)
         {
-            string[] value;
-            if (key == null || !M.TryGetValue(key, out value)) return key;
-
+            if (key == null) return null;
             string translated;
+            if (language == TraditionalChinese && TraditionalChineseMessages.TryGetValue(key, out translated))
+                return translated;
+            string[] value;
+            if (!M.TryGetValue(key, out value)) return key;
+            if (language == TraditionalChinese)
+                return ToTraditionalChinese(Pick(value, Chinese));
             return language == Portuguese && PortugueseMessages.TryGetValue(key, out translated)
                 ? translated : Pick(value, language);
         }
@@ -169,8 +175,10 @@ namespace PaviseApp
 
         internal static string TranslateChinese(string value)
         {
+            int language = Effective;
+            if (language == TraditionalChinese) return ToTraditionalChinese(value);
             string translated;
-            return Effective == Portuguese && value != null && PortuguesePromptMessages.TryGetValue(value, out translated)
+            return language == Portuguese && value != null && PortuguesePromptMessages.TryGetValue(value, out translated)
                 ? translated : value;
         }
 
@@ -186,6 +194,7 @@ namespace PaviseApp
         {
             int language = Effective;
             if (language == Chinese) return chinese;
+            if (language == TraditionalChinese) return ToTraditionalChinese(chinese);
             if (language == English) return english;
             Dictionary<string, string> table;
             string translated;

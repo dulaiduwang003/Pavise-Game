@@ -254,17 +254,20 @@ namespace PaviseApp
             TierPicker tierPicker = new TierPicker();
             tierPicker.Name = "SettingsLanguagePicker";
             TierPicker tierPicker2 = tierPicker;
-            tierPicker2.Labels = new string[3]
+            tierPicker2.Labels = new string[4]
             {
                 Lang.T("lang.zh"),
+                "繁體",
                 Lang.T("lang.en"),
                 "PT-BR"
             };
-            tierPicker2.Index = Lang.Cur == Lang.Portuguese ? 2 : Lang.Cur;
-            tierPicker2.Size = new Size(Theme.S(232), Theme.S(40));
+            int languageIndex = Array.IndexOf(LanguageChoices, Lang.Cur);
+            tierPicker2.Index = languageIndex >= 0 ? languageIndex : 0;
+            tierPicker2.Size = new Size(Theme.S(296), Theme.S(40));
             tierPicker2.IndexChanged = delegate(int index)
             {
-                if (!ApplyLanguage(index == 2 ? Lang.Portuguese : index))
+                int selected = (index >= 0 && index < LanguageChoices.Length) ? LanguageChoices[index] : Lang.Chinese;
+                if (!ApplyLanguage(selected))
                 {
                     PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
                 }
@@ -349,6 +352,13 @@ namespace PaviseApp
             AddSettingsTile(parent, "SettingsUiScale", Lang.T("set.scale"), Lang.T("set.scale.n"), "appearance", picker);
         }
         private static readonly int[] ExitGraceChoices = new int[6] { 0, 2, 5, 8, 15, 30 };
+        private static readonly int[] LanguageChoices = new int[4]
+        {
+            Lang.Chinese,
+            Lang.TraditionalChinese,
+            Lang.English,
+            Lang.Portuguese
+        };
         // 以下设置写入由设置页和 MCP 共用 不弹窗
         private bool ApplyExitGraceSeconds(int seconds)
         {

@@ -17,9 +17,14 @@ namespace PaviseApp
 
         private static bool IsPortuguese { get { return Lang.Effective == Lang.Portuguese; } }
 
+        private static bool IsTraditionalChinese { get { return Lang.Effective == Lang.TraditionalChinese; } }
+
         private static string T(string chinese) { return Lang.TranslateChinese(chinese); }
 
-        private static string CatalogText(string key) { return Lang.T(key, IsPortuguese ? Lang.Portuguese : Lang.Chinese); }
+        private static string CatalogText(string key)
+        {
+            return Lang.T(key, IsPortuguese ? Lang.Portuguese : IsTraditionalChinese ? Lang.TraditionalChinese : Lang.Chinese);
+        }
 
         // 目录里全部功能的键 与 Describe 的条目一一对应 MCP 覆盖检查按它核对
         internal static List<string> Keys()
@@ -150,14 +155,16 @@ namespace PaviseApp
                 case PolicyCatalog.KeyGameFrameMultiplier: return F(key, CatalogText("lib.framegen.multiplier"), T("2× 在相邻原帧之间最多补 1 帧，3× 最多补 2 帧。倍率按游戏保存，运行中可切换。"), T("实际输出受核显性能和显示器刷新率限制。"));
                 case "NvMaxPerf": return F(key, T("NVIDIA最高性能偏好"), T("设置游戏驱动最大性能电源偏好，不超频"), T("降频/唤醒波动；可能增热，部分需重启游戏"));
                 case "NvShaderCache": return F(key, T("NVIDIA着色器缓存无上限"), T("调整驱动着色器缓存容量"), T("缓存淘汰导致重编译；占用磁盘，通常重启游戏"));
-                default: return F(key, IsPortuguese ? Lang.Ui(item.LangKey) : item.LangKey, T("当前策略项，详细用途未核验"), T("先核对该版本实现再建议"));
+                default: return F(key, IsPortuguese ? Lang.Ui(item.LangKey) : IsTraditionalChinese ? Lang.Ui(item.LangKey, Lang.TraditionalChinese) : item.LangKey, T("当前策略项，详细用途未核验"), T("先核对该版本实现再建议"));
             }
         }
 
         private static Feature ActionFeature(PerformanceAction action)
         {
-            return F(action.Key, IsPortuguese ? action.Title : action.Zh,
-                IsPortuguese ? action.Detail : action.DetailZh, T("以本机支持情况为准"));
+            return F(action.Key,
+                IsPortuguese ? action.Title : IsTraditionalChinese ? Lang.ToTraditionalChinese(action.Zh) : action.Zh,
+                IsPortuguese ? action.Detail : IsTraditionalChinese ? Lang.ToTraditionalChinese(action.DetailZh) : action.DetailZh,
+                T("以本机支持情况为准"));
         }
 
         private static void AppendSystemEnhancements(StringBuilder text, ref int count)
@@ -222,7 +229,7 @@ namespace PaviseApp
                 F("GameExitGrace", T("退出宽限"), T("游戏证据暂失后等0/2/5/8/15/30秒（默认8）再恢复会话策略，后台压制先解除不受等待影响"), T("避免短暂重启导致反复切换；0秒可能把进程交接误判退局；会延迟退局恢复")),
                 F("ShaderCleanup", T("着色器缓存清理"), T("手动删受支持的着色器缓存"), T("排查旧/坏缓存；重编译可能卡顿，不宜每局清")),
                 F("SettingsReset", T("重置设置"), T("清空设置、游戏库、白名单、忽略记录和日志后重开，保护原值恢复记录；对局中拒绝"), T("错误配置排障；先恢复已拥有的系统修改，会丢相应偏好")),
-                F("SettingsAppearance", T("视觉定制/窗口/托盘"), T("外观页顶部调整界面缩放（跟随Windows或100%–300%）；语言/明暗/背景图/背景浓度/模式配色；") + MotionCount() + T("款动效（") + (IsPortuguese ? CoreMotionCatalog.PortugueseChoices : CoreMotionCatalog.ChineseChoices) + T("）用静态缩略图选择，两模式可同选，选中即应用/恢复默认；概览动效开合/旋转/蓄能脉冲，配色随主题，失焦/隐藏/离页/对局停播；拖动/最小化/托盘开关"), T("界面可读性，不增帧")),
+                F("SettingsAppearance", T("视觉定制/窗口/托盘"), T("外观页顶部调整界面缩放（跟随Windows或100%–300%）；语言/明暗/背景图/背景浓度/模式配色；") + MotionCount() + T("款动效（") + (IsPortuguese ? CoreMotionCatalog.PortugueseChoices : T(CoreMotionCatalog.ChineseChoices)) + T("）用静态缩略图选择，两模式可同选，选中即应用/恢复默认；概览动效开合/旋转/蓄能脉冲，配色随主题，失焦/隐藏/离页/对局停播；拖动/最小化/托盘开关"), T("界面可读性，不增帧")),
                 F("LogWritesEnabled", T("写入日志"), T("启停Pavise运行日志写入"), T("减少日志写入或保留排障证据；关闭后记录不完整")),
                 F("LogManagement", T("诊断日志"), T("设置→维护→诊断日志。「异常」显示警告和错误，「普通信息」显示信息和成功记录。两个页签共用同一份诊断日志，清空会同时清除两页记录。可从任一页选择保存位置和文件名，导出完整原始日志。关闭写入后仍可导出已有记录。"), T("不重新采样或执行调度；记录不足不代表成功；清空不还原系统")),
                 F("SettingsLogsUninstall", T("版本/说明/支持/卸载"), T("版本说明/官网/源码/捐赠；卸载先恢复"), T("版本核验；说明仅展示一次")),

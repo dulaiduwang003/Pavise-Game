@@ -77,6 +77,8 @@ namespace PaviseApp
             int language = Lang.Effective;
             if (language >= 0 && language < entries.Length && !string.IsNullOrEmpty(entries[language]))
                 return entries[language];
+            if (language == Lang.TraditionalChinese)
+                return Lang.ToTraditionalChinese(entries[Lang.Chinese]);
             if (language == Lang.Portuguese && entries.Length > Lang.English && !string.IsNullOrEmpty(entries[Lang.English]))
                 return Lang.TranslateEnglish(entries[Lang.English]);
             return entries[Lang.Chinese];

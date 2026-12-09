@@ -20,6 +20,7 @@ $suites = @(
     @{Name='BuiltinProtectionCatalog'; Arguments=''},
     @{Name='PortugueseLanguage'; Arguments=''},
     @{Name='PortugueseIntegration'; Arguments=''},
+    @{Name='TraditionalChinese'; Arguments=''},
     @{Name='McpProtocol'; Arguments=''},
     @{Name='McpCoverage'; Arguments=''}
 )
