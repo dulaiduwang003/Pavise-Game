@@ -94,6 +94,7 @@ namespace PaviseApp
                 case "GmAutoCoresV2": case "GameNvRebarV1": case PolicyCatalog.KeyGameLowLatency: case AntiCheatSuppressionPolicy.Key: return T("逐游戏开关");
                 case "GameCriticalThreadHardRuleV1": return T("逐游戏亲和性窗口，保存下局生效");
                 case PolicyCatalog.KeyGameFrameGeneration: case PolicyCatalog.KeyGameFrameMultiplier: return T("游戏卡片深度调优「核显补帧」可开关补帧和选择倍率");
+                case PolicyCatalog.KeyGameDisplayRefreshHz: case PolicyCatalog.KeyGameDisplayResolution: case PolicyCatalog.KeyGameDisplayHdr: return T("游戏卡片配置「显示」栏或 set_game_display_policy（切出、退局、崩溃恢复自动还原）");
                 case "GameForceTrigger": return T("游戏卡片菜单「强制接管」");
                 case "GameCoreIsolation": return T("逐游戏核心计划选项");
                 case "Whitelist": return T("名单管理（进程/EXE/服务）");
@@ -148,6 +149,9 @@ namespace PaviseApp
                 case "GmPauseUpdate": return F(key, T("暂停Windows更新"), T("开局暂停可控制的Windows更新服务，智能切出时恢复，竞技切出时保持"), T("更新正在下载/安装占资源，退局恢复"));
                 case PolicyCatalog.KeyGameFrameGeneration: return F(key, T("核显补帧（实验性）"), T("游戏窗口化或无边框运行时，用 Windows Graphics Capture 捕获画面，在核显上估计相邻两张原帧之间的运动并合成中间帧，经覆盖层提交；逐游戏开关，默认关，需开启守护；切走游戏时暂停，补帧跟不上原帧时自动恢复游戏原画"), T("原帧率偏低且显示器刷新率高于原帧率时；需等下一张原帧，会增加画面延迟，快速转镜和HUD可能重影；不支持独占全屏、HDR和受保护内容"));
                 case PolicyCatalog.KeyGameFrameMultiplier: return F(key, CatalogText("lib.framegen.multiplier"), T("2× 在相邻原帧之间最多补 1 帧，3× 最多补 2 帧。倍率按游戏保存，运行中可切换。"), T("实际输出受核显性能和显示器刷新率限制。"));
+                case PolicyCatalog.KeyGameDisplayRefreshHz: return F(key, CatalogText("lib.display.refresh"), T("仅在已入库游戏处于前台时临时切换到目标刷新率（优先精确匹配，兼容 59/119/143/239 等小数刷新率），切出桌面、退局或异常恢复后立即还原；不写入桌面注册表"), T("切换仅在游戏窗口保持可见前台时生效；若不支持所选刷新率则跳过"));
+                case PolicyCatalog.KeyGameDisplayResolution: return F(key, CatalogText("lib.display.resolution"), T("仅在已入库游戏处于前台时临时切换到指定分辨率（按当前方向筛选，不写入桌面注册表），切出桌面、退局或异常恢复后立即还原"), T("仅当目标显示器支持该分辨率时应用；切出或退局会立即恢复桌面原生分辨率"));
+                case PolicyCatalog.KeyGameDisplayHdr: return F(key, CatalogText("lib.display.hdr"), T("仅在已入库游戏处于前台时通过 CCD 接口临时开启或关闭 Windows HDR（支持 Win11 24H2 ACM 与传统高级色彩接口），切出桌面、退局或异常恢复后自动还原"), T("需要显示器和当前连接支持 HDR；系统与外部手动修改时跳过覆盖"));
                 case "NvMaxPerf": return F(key, T("NVIDIA最高性能偏好"), T("设置游戏驱动最大性能电源偏好，不超频"), T("降频/唤醒波动；可能增热，部分需重启游戏"));
                 case "NvShaderCache": return F(key, T("NVIDIA着色器缓存无上限"), T("调整驱动着色器缓存容量"), T("缓存淘汰导致重编译；占用磁盘，通常重启游戏"));
                 default: return F(key, IsPortuguese ? Lang.Ui(item.LangKey) : item.LangKey, T("当前策略项，详细用途未核验"), T("先核对该版本实现再建议"));
@@ -277,6 +281,7 @@ namespace PaviseApp
                     if (key == "GameFamilyBackground") return T("仅英雄联盟条目，默认关");
                     if (key == PolicyCatalog.KeyGameFrameGeneration) return T("逐游戏见下文，默认关");
                     if (key == PolicyCatalog.KeyGameFrameMultiplier) return T("逐游戏保存，默认2×");
+                    if (key == PolicyCatalog.KeyGameDisplayRefreshHz || key == PolicyCatalog.KeyGameDisplayResolution || key == PolicyCatalog.KeyGameDisplayHdr) return T("逐游戏见下文，默认保持桌面不变");
                     if (key == "GmAutoCoresV2" || key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameLowLatency || key == "GameDisableFullscreenOptimizationsV1" || key == PolicyCatalog.KeyGameControlFlowGuard || key == AntiCheatSuppressionPolicy.Key) return T("逐游戏见下文，默认关");
                     if (item.Kind == PolicyValueKind.Bool) return OnOff(value == "1");
                     return value == "on" ? T("开启") : value == "off" ? T("关闭") : T("保存值未知");
@@ -392,6 +397,8 @@ namespace PaviseApp
                     profile.Overrides.TryGetValue(ManualCorePlan.Key, out coreRaw);
                     ManualCorePlan plan = ManualCorePlan.Parse(coreRaw);
                     text.AppendLine("  [GmManualCorePlanV2] " + (plan == null ? T("未保存有效手动核心计划") : T("逻辑处理器掩码=0x") + plan.GameMask.ToString("X", CultureInfo.InvariantCulture) + T("；后台核心隔离=") + OnOff(plan.Isolation) + T("；硬亲和性=") + OnOff(plan.HardAffinity)) + T("；本机拓扑适用性未核验。"));
+                    GameDisplayPolicy display = profile.DisplayPolicy;
+                    text.AppendLine("  [" + PolicyCatalog.KeyGameDisplayRefreshHz + "] " + T("显示=") + (display.IsUnchanged ? T("保持不变") : (display.RefreshHzString + "Hz / " + display.ResolutionString + " / HDR:" + display.HdrString)));
                 }
                 StandbyCleanerOptions cleaner = mode.StandbyCleaningOptions;
                 if (cleaner != null) text.AppendLine(T("[GmStandbyCleanerOptionsV1] 保存阈值：待机列表=") + cleaner.ListMegabytes + T("MB，可用内存=") + cleaner.FreeMegabytes + T("MB，轮询=") + cleaner.PollingMilliseconds + T("ms；是否实际已触发清理未核验。"));

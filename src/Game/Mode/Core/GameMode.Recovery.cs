@@ -738,6 +738,10 @@ namespace PaviseApp
             {
                 operationsSucceeded = false;
             }
+            if (!RunSessionRecoveryRoute("display", () => GameDisplayLease.RestoreIfActive()))
+            {
+                operationsSucceeded = false;
+            }
             if (RunAutomaticRestore("rsr", () => AdlxTweaks.RestoreRsr()))
             {
                 rsrActive = false;
@@ -804,10 +808,11 @@ namespace PaviseApp
             {
                 return false;
             }
-            string[] textEntries = new string[13]
+            string[] textEntries = new string[14]
             {
                 "PrevDoBgBw", "PrevDoSvcStopped", "PrevUpdatePaused", "PrevPresenceQos", "AmdSnap", "NvDrsList", "PrevPowerPlan", "PowerOverlaySnap",
-                "PrevOptionalServicesPausedV1", "LaptopPerfSnap", "FrameCoordinationJournalV1", "FrameMemoryProtectionJournalV1", "FrameCoordinationTraceV1"
+                "PrevOptionalServicesPausedV1", "LaptopPerfSnap", "FrameCoordinationJournalV1", "FrameMemoryProtectionJournalV1", "FrameCoordinationTraceV1",
+                GameDisplayLease.JournalKey
             };
             string[] textEntries2 = textEntries;
             foreach (string name in textEntries2)

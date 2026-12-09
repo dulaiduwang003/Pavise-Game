@@ -254,6 +254,7 @@ namespace PaviseApp
             StepIf(Lang.T("t.legacypurge.3"), PowerPlan.HasParkResidue, PowerPlan.RestoreParkState, list);
             Step(Lang.T("t.gamemodeenv.3"), UpdatePause.Restore, list);
             Step("Game DVR", GameDvr.Restore, list);
+            Step(Lang.T("lib.display.group"), GameDisplayLease.Restore, list);
             Step(Lang.T("t.gamemodeenv.5"), DisplayAwake.Restore, list);
             Step("Laboratory system experiments", LaboratoryManualActions.RestoreAllForReset, list);
             Step(Lang.T("t.legacypurge.6"), PresenceQos.Restore, list);

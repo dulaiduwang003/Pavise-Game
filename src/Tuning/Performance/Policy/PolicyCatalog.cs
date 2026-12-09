@@ -66,6 +66,10 @@ namespace PaviseApp
         public const string KeyGameFrameGeneration = "GameIGpuFrameGenerationV1";
         public const string KeyGameFrameMultiplier = "GameIGpuFrameMultiplierV1";
 
+        public const string KeyGameDisplayRefreshHz = "GameDisplayRefreshHzV1";
+        public const string KeyGameDisplayResolution = "GameDisplayResolutionV1";
+        public const string KeyGameDisplayHdr = "GameDisplayHdrV1";
+
         public const string KeyNvDlss = "NvDlss";
 
         public const string KeyAmdAntiLag = "AmdAntiLag";
@@ -110,6 +114,9 @@ namespace PaviseApp
             new PolicyItem(KeyGameLowLatency, PolicyValueKind.Bool, "0", "lib.lowlatency", "cfg.group.gpu", null),
             new PolicyItem(KeyGameFrameGeneration, PolicyValueKind.Bool, "0", "lib.framegen", "cfg.group.gpu", null),
             new PolicyItem(KeyGameFrameMultiplier, PolicyValueKind.Enum, "2", "lib.framegen.multiplier", "cfg.group.gpu", new[] { "2", "3" }),
+            new PolicyItem(KeyGameDisplayRefreshHz, PolicyValueKind.Choice, "0", "lib.display.refresh", "cfg.group.gpu", new[] { "0" }),
+            new PolicyItem(KeyGameDisplayResolution, PolicyValueKind.Choice, "unchanged", "lib.display.resolution", "cfg.group.gpu", new[] { "unchanged" }),
+            new PolicyItem(KeyGameDisplayHdr, PolicyValueKind.Choice, "unchanged", "lib.display.hdr", "cfg.group.gpu", new[] { "unchanged", "on", "off" }),
             new PolicyItem(AntiCheatSuppressionPolicy.Key, PolicyValueKind.Bool, "0", "lib.ace", "cfg.group.bg", null),
             new PolicyItem("GmBoost", PolicyValueKind.Bool, "1", "gm.boost", "cfg.group.bg", null),
             new PolicyItem(KeyGameCpuPriorityClass, PolicyValueKind.Choice, "high", "lib.priority.cpu.class", "cfg.group.bg", new[] { "high", "realtime" }),
@@ -181,6 +188,18 @@ namespace PaviseApp
                     return manualCorePlan.Encode();
                 }
                 return null;
+            }
+            if (key == KeyGameDisplayRefreshHz)
+            {
+                return GameDisplayPolicy.CanonicalRefreshHz(value);
+            }
+            if (key == KeyGameDisplayResolution)
+            {
+                return GameDisplayPolicy.CanonicalResolution(value);
+            }
+            if (key == KeyGameDisplayHdr)
+            {
+                return GameDisplayPolicy.CanonicalHdr(value);
             }
             PolicyItem policyItem = ItemOf(key);
             if (policyItem == null)

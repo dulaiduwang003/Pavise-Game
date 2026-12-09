@@ -101,6 +101,11 @@ namespace PaviseApp
             }
         }
 
+        public GameDisplayPolicy DisplayPolicy
+        {
+            get { return GameDisplayPolicy.FromProfile(this); }
+        }
+
         public GameProfile Clone()
         {
             GameProfile gameProfile = new GameProfile();

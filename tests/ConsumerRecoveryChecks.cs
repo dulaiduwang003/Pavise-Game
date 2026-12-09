@@ -396,11 +396,181 @@ namespace PaviseApp
                 "Reset restore did not finish after the fault cleared");
         }
 
+        private sealed class FakeDisplayPlatform : IDisplayPlatform
+        {
+            public string DeviceName = "\\\\.\\DISPLAY1";
+            public GameDisplayMode CurrentMode = new GameDisplayMode { Width = 2560, Height = 1440, RefreshHz = 60, BitsPerPel = 32 };
+            public GameDisplayMode[] Modes = new[]
+            {
+                new GameDisplayMode { Width = 2560, Height = 1440, RefreshHz = 60, BitsPerPel = 32 },
+                new GameDisplayMode { Width = 2560, Height = 1440, RefreshHz = 119, BitsPerPel = 32 },
+                new GameDisplayMode { Width = 1920, Height = 1080, RefreshHz = 119, BitsPerPel = 32 },
+                new GameDisplayMode { Width = 3840, Height = 2160, RefreshHz = 60, BitsPerPel = 32 }
+            };
+            public bool Attached = true;
+            public bool HdrSupported = true;
+            public bool HdrEnabled;
+            public int ApplyModeCalls;
+            public int SetHdrCalls;
+            public bool LastTransientFullscreen;
+
+            public bool TryGetMonitorDeviceForWindow(IntPtr hwnd, out string deviceName)
+            {
+                deviceName = DeviceName;
+                return hwnd != IntPtr.Zero && Attached;
+            }
+
+            public bool TryReadCurrentMode(string deviceName, out GameDisplayMode mode)
+            {
+                mode = CurrentMode;
+                return Attached && string.Equals(deviceName, DeviceName, StringComparison.OrdinalIgnoreCase);
+            }
+
+            public GameDisplayMode[] EnumerateModes(string deviceName)
+            {
+                return Attached && string.Equals(deviceName, DeviceName, StringComparison.OrdinalIgnoreCase)
+                    ? Modes
+                    : new GameDisplayMode[0];
+            }
+
+            public bool TryApplyMode(string deviceName, GameDisplayMode mode, bool transientFullscreen)
+            {
+                ApplyModeCalls++;
+                LastTransientFullscreen = transientFullscreen;
+                CurrentMode = mode;
+                return true;
+            }
+
+            public bool TryQueryHdr(string deviceName, out bool supported, out bool enabled)
+            {
+                supported = HdrSupported;
+                enabled = HdrEnabled;
+                return Attached && string.Equals(deviceName, DeviceName, StringComparison.OrdinalIgnoreCase);
+            }
+
+            public bool TrySetHdr(string deviceName, bool enabled)
+            {
+                SetHdrCalls++;
+                HdrEnabled = enabled;
+                return true;
+            }
+
+            public bool IsDeviceAttached(string deviceName)
+            {
+                return Attached && string.Equals(deviceName, DeviceName, StringComparison.OrdinalIgnoreCase);
+            }
+
+            public string[] GetActiveDisplayDevices()
+            {
+                return Attached ? new[] { DeviceName } : new string[0];
+            }
+        }
+
+        private static void DisplayLeaseLifecycleAndRecovery()
+        {
+            FakeDisplayPlatform platform = new FakeDisplayPlatform();
+            GameDisplayLease.PlatformForTest = platform;
+            GameDisplayLease.BootSessionForTest = delegate { return "boot-session-a"; };
+            GameDisplayLease.ResetForTest();
+            try
+            {
+                Settings.SaveStrDurable(GameDisplayLease.JournalKey, "");
+                Check(!GameDisplayLease.HasResidue, "Display lease should start clean");
+
+                // 1. Canonicalization & Unchanged fast-path
+                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayRefreshHz, "144hz") == "144", "Canonical hz failed");
+                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayRefreshHz, "9999") == null, "Invalid hz accepted");
+                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayResolution, "1920*1080") == "1920x1080", "Canonical res failed");
+                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayResolution, "native") == "unchanged", "Native alias failed");
+                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayResolution, "bad") == null, "Invalid res accepted");
+                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayHdr, "ON") == "on", "Canonical hdr failed");
+                Check(PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayHdr, "invalid") == null, "Invalid hdr accepted");
+
+                GameProfile profile = new GameProfile { Id = "g-display", Name = "DisplayGame", ExecutablePath = "C:\\Games\\g.exe" };
+                PolicyResolver.SetOverride(profile, PolicyCatalog.KeyGameDisplayRefreshHz, "120");
+                PolicyResolver.SetOverride(profile, PolicyCatalog.KeyGameDisplayResolution, "1920x1080");
+                PolicyResolver.SetOverride(profile, PolicyCatalog.KeyGameDisplayHdr, "on");
+                PolicySnapshot snap = PolicyResolver.For(profile);
+                Check(!snap.DisplayPolicy.IsUnchanged && snap.DisplayPolicy.RefreshHz == 120 && snap.DisplayPolicy.Width == 1920 && snap.DisplayPolicy.Height == 1080 && snap.DisplayPolicy.Hdr == GameDisplayHdrMode.On,
+                    "PolicySnapshot DisplayPolicy mismatch");
+
+                // 2. Apply & journal prepare -> RestoreIfActive
+                GameDisplayLease.ApplyForWindow(profile.Id, snap.DisplayPolicy, new IntPtr(42));
+                Check(platform.ApplyModeCalls == 1 && platform.LastTransientFullscreen, "Apply did not use transient fullscreen mode");
+                Check(platform.CurrentMode.Width == 1920 && platform.CurrentMode.Height == 1080 && platform.CurrentMode.RefreshHz == 119, "Fractional 119Hz match not applied");
+                Check(platform.HdrEnabled && platform.SetHdrCalls == 1, "HDR was not enabled on apply");
+                Check(GameDisplayLease.HasResidue, "Journal should be persisted while lease is active");
+
+                string journalRaw;
+                GameDisplayJournal parsedJournal = null;
+                Check(Settings.TryLoadStr(GameDisplayLease.JournalKey, out journalRaw) && GameDisplayJournal.TryParse(journalRaw, out parsedJournal), "Journal parse failed");
+                Check(parsedJournal.Width == 2560 && parsedJournal.Height == 1440 && parsedJournal.RefreshHz == 60 && !parsedJournal.OriginalHdrEnabled, "Journal original desktop baseline mismatch");
+
+                Check(GameDisplayLease.RestoreIfActive(), "RestoreIfActive failed");
+                Check(!GameDisplayLease.HasResidue, "Journal should clear after restore");
+                Check(platform.CurrentMode.Width == 2560 && platform.CurrentMode.Height == 1440 && platform.CurrentMode.RefreshHz == 60, "Original desktop mode not restored");
+                Check(!platform.HdrEnabled, "Original HDR state not restored");
+
+                // 3. Same-boot HealFromCrash restores both mode & HDR
+                GameDisplayLease.ApplyForWindow(profile.Id, snap.DisplayPolicy, new IntPtr(42));
+                GameDisplayLease.ResetForTest();
+                Check(GameDisplayLease.HealFromCrash(), "Same-boot HealFromCrash failed");
+                Check(!GameDisplayLease.HasResidue && platform.CurrentMode.RefreshHz == 60 && !platform.HdrEnabled, "Same-boot HealFromCrash did not restore desktop display");
+
+                // 4. Across reboot HealFromCrash skips transient mode change but restores persisted CCD HDR
+                GameDisplayLease.ApplyForWindow(profile.Id, snap.DisplayPolicy, new IntPtr(42));
+                GameDisplayLease.ResetForTest();
+                platform.ApplyModeCalls = 0;
+                platform.SetHdrCalls = 0;
+                platform.CurrentMode = new GameDisplayMode { Width = 2560, Height = 1440, RefreshHz = 144, BitsPerPel = 32 };
+                GameDisplayLease.BootSessionForTest = delegate { return "boot-session-b"; };
+                Check(GameDisplayLease.HealFromCrash(), "Reboot HealFromCrash failed");
+                Check(platform.ApplyModeCalls == 0, "Transient mode restore should be skipped across reboot");
+                Check(platform.SetHdrCalls == 1 && !platform.HdrEnabled && !GameDisplayLease.HasResidue, "Persisted HDR state should still restore across reboot");
+
+                // 5. External change skip
+                GameDisplayLease.BootSessionForTest = delegate { return "boot-session-b"; };
+                GameDisplayJournal externalJournal = new GameDisplayJournal
+                {
+                    DeviceName = platform.DeviceName,
+                    Width = 2560,
+                    Height = 1440,
+                    RefreshHz = 60,
+                    BitsPerPel = 32,
+                    HdrSupported = true,
+                    OriginalHdrEnabled = false,
+                    BootSession = "boot-session-b",
+                    TouchedMode = true,
+                    TouchedHdr = true,
+                    AppliedWidth = 1920,
+                    AppliedHeight = 1080,
+                    AppliedRefreshHz = 119,
+                    AppliedHdrEnabled = true
+                };
+                Settings.SaveStrDurable(GameDisplayLease.JournalKey, externalJournal.Serialize());
+                platform.ApplyModeCalls = 0;
+                platform.SetHdrCalls = 0;
+                platform.CurrentMode = new GameDisplayMode { Width = 3840, Height = 2160, RefreshHz = 60, BitsPerPel = 32 };
+                platform.HdrEnabled = false;
+                Check(GameDisplayLease.RestoreIfActive(), "External-skip RestoreIfActive failed");
+                Check(platform.ApplyModeCalls == 0 && platform.SetHdrCalls == 0, "External user change was overwritten");
+                Check(!GameDisplayLease.HasResidue, "Journal should clear after external-skip");
+            }
+            finally
+            {
+                Settings.SaveStrDurable(GameDisplayLease.JournalKey, "");
+                GameDisplayLease.PlatformForTest = null;
+                GameDisplayLease.BootSessionForTest = null;
+                GameDisplayLease.ResetForTest();
+            }
+        }
+
         private static int Main()
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
                 SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
                 UserRestoreBudget();
+                DisplayLeaseLifecycleAndRecovery();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }

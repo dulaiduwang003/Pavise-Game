@@ -149,7 +149,9 @@ namespace PaviseApp
             }
         }
 
-        protected virtual int MaximumVisibleItems { get { return Int32.MaxValue; } }
+        public int MaxVisibleItems = Int32.MaxValue;
+
+        protected virtual int MaximumVisibleItems { get { return MaxVisibleItems; } }
 
 
         public Rectangle TextBounds

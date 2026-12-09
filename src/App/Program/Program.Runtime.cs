@@ -150,6 +150,7 @@ namespace PaviseApp
             {
             }
             GameDvr.HealFromCrash();
+            GameDisplayLease.HealFromCrash();
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
@@ -936,6 +937,13 @@ namespace PaviseApp
                 try
                 {
                     GameDvr.Restore();
+                }
+                catch
+                {
+                }
+                try
+                {
+                    GameDisplayLease.Restore();
                 }
                 catch
                 {

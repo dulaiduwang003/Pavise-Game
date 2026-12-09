@@ -253,6 +253,14 @@ namespace PaviseApp
             }
         }
 
+        public GameDisplayPolicy DisplayPolicy
+        {
+            get
+            {
+                return GameDisplayPolicy.FromSnapshot(this);
+            }
+        }
+
         public string NvDlssMode
         {
             get

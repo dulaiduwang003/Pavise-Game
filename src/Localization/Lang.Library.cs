@@ -219,6 +219,16 @@ namespace PaviseApp
             messages.Add("log.gameprofiles.3", new string[2] { "游戏档案保存失败", "Failed to save game profiles" });
             messages.Add("log.gameprofiles.busy", new string[2] { "游戏档案暂时被占用，重试未成功；旧档保留，可稍后重试", "Game profiles are temporarily busy; bounded retries exhausted. The old file is retained and saving can be retried later" });
             messages.Add("log.gameprofiles.9", new string[2] { "游戏档案读取失败 已保护现有文件不被覆盖", "Failed to read game profiles; the existing file is protected from being overwritten" });
+            messages.Add("lib.display.group", new string[2] { "显示", "Display" });
+            messages.Add("lib.display.unchanged", new string[2] { "保持不变", "Unchanged" });
+            messages.Add("lib.display.refresh", new string[2] { "刷新率", "Refresh rate" });
+            messages.Add("lib.display.resolution", new string[2] { "分辨率", "Resolution" });
+            messages.Add("lib.display.hdr", new string[2] { "HDR", "HDR" });
+            messages.Add("lib.display.hdr.on", new string[2] { "开启", "On" });
+            messages.Add("lib.display.hdr.off", new string[2] { "关闭", "Off" });
+            messages.Add("lib.display.refresh.tip", new string[2] { "仅在这部游戏处于前台时临时切换刷新率（不写入注册表）；切出、退局或崩溃重启后自动恢复原桌面设置。", "Temporarily switches refresh rate only while this game is in foreground (never saved to the desktop registry); restores automatically on Alt-Tab, exit, or crash recovery." });
+            messages.Add("lib.display.resolution.tip", new string[2] { "仅在这部游戏处于前台时临时切换分辨率（不写入注册表）；切出、退局或崩溃重启后自动恢复原桌面设置。", "Temporarily switches resolution only while this game is in foreground (never saved to the desktop registry); restores automatically on Alt-Tab, exit, or crash recovery." });
+            messages.Add("lib.display.hdr.tip", new string[2] { "仅在这部游戏处于前台时临时切换 Windows HDR 状态（需显示器支持）；切出、退局或重启后自动恢复原桌面状态。", "Temporarily toggles Windows HDR state only while this game is in foreground (when supported by the display); restores the original desktop state on Alt-Tab, exit, or recovery." });
         }
     }
 }

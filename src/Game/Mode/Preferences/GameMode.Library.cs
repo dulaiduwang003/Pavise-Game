@@ -534,6 +534,83 @@ namespace PaviseApp
             }
             return setProfileOverrideSucceeded;
         }
+
+        public bool SetProfileDisplayPolicy(string profileId, string refreshHz, string resolution, string hdr)
+        {
+            if (string.IsNullOrWhiteSpace(profileId))
+            {
+                return false;
+            }
+            if (refreshHz == null && resolution == null && hdr == null)
+            {
+                return false;
+            }
+
+            string canonicalHz = null;
+            if (refreshHz != null)
+            {
+                canonicalHz = PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayRefreshHz, refreshHz);
+                if (canonicalHz == null) return false;
+            }
+            string canonicalRes = null;
+            if (resolution != null)
+            {
+                canonicalRes = PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayResolution, resolution);
+                if (canonicalRes == null) return false;
+            }
+            string canonicalHdr = null;
+            if (hdr != null)
+            {
+                canonicalHdr = PolicyCatalog.Canonical(PolicyCatalog.KeyGameDisplayHdr, hdr);
+                if (canonicalHdr == null) return false;
+            }
+
+            lock (sync)
+            {
+                if (stopping)
+                {
+                    return false;
+                }
+                GameProfile gameProfile = FindProfileLocked(profileId);
+                if (gameProfile == null)
+                {
+                    return false;
+                }
+                GameProfile updated = gameProfile.Clone();
+                if (canonicalHz != null && !PolicyResolver.SetOverride(updated, PolicyCatalog.KeyGameDisplayRefreshHz, canonicalHz))
+                {
+                    return false;
+                }
+                if (canonicalRes != null && !PolicyResolver.SetOverride(updated, PolicyCatalog.KeyGameDisplayResolution, canonicalRes))
+                {
+                    return false;
+                }
+                if (canonicalHdr != null && !PolicyResolver.SetOverride(updated, PolicyCatalog.KeyGameDisplayHdr, canonicalHdr))
+                {
+                    return false;
+                }
+                List<GameProfile> list = new List<GameProfile>(profiles);
+                int index = profiles.IndexOf(gameProfile);
+                if (index < 0)
+                {
+                    return false;
+                }
+                list[index] = updated;
+                if (!SaveProfileSnapshotLocked(list))
+                {
+                    return false;
+                }
+                profiles[index] = updated;
+                if (sessionPolicy != null && string.Equals(sessionPolicy.ProfileId, profileId, StringComparison.Ordinal))
+                {
+                    sessionPolicy = PolicyResolver.For(updated);
+                }
+            }
+
+            RequestPolicyApply("SetProfileDisplayPolicy");
+            RaiseLibraryChanged();
+            return true;
+        }
         public int ClearProfileOverrides(string profileId)
         {
             int clearProfileOverridesResult = 0;
@@ -580,6 +657,9 @@ namespace PaviseApp
                 NotifyOverridePolicyChanged(PolicyCatalog.KeyGameControlFlowGuard, false);
                 NotifyOverridePolicyChanged("GameNvRebarV1", false);
                 NotifyOverridePolicyChanged(PolicyCatalog.KeyGameLowLatency, false);
+                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameDisplayRefreshHz, false);
+                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameDisplayResolution, false);
+                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameDisplayHdr, false);
                 if (hadServiceOverride)
                 {
                     PauseServicesPolicyChanged(pauseServicesOn);

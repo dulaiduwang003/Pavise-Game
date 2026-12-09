@@ -629,7 +629,7 @@ namespace PaviseApp
             int mutationGeneration = Settings.MutationGeneration;
             if (mutationGeneration != envResidueGeneration)
             {
-                envResidueOther = LaboratoryPower.HasResidue || LaboratoryGpu.HasResidue || DoTweak.HasResidue || UpdatePause.HasResidue || MaintenancePause.HasResidue || OptionalServicePause.HasResidue || PresenceQos.HasResidue || AdlxTweaks.HasResidue() || LaptopPerfMode.HasResidue || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue;
+                envResidueOther = LaboratoryPower.HasResidue || LaboratoryGpu.HasResidue || DoTweak.HasResidue || UpdatePause.HasResidue || MaintenancePause.HasResidue || OptionalServicePause.HasResidue || PresenceQos.HasResidue || AdlxTweaks.HasResidue() || LaptopPerfMode.HasResidue || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || GameDisplayLease.HasResidue;
                 envResidueNvList = NvDrsTweaks.HasGameResidue;
                 envResidueGeneration = mutationGeneration;
             }

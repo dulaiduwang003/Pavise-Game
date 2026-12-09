@@ -1491,6 +1491,39 @@ namespace PaviseApp
             }
         }
 
+        internal static bool TryGetForegroundGameWindow(int rendererPid, HashSet<int> gamePids, out IntPtr hwnd)
+        {
+            hwnd = IntPtr.Zero;
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero || !IsWindowVisible(fg) || IsIconic(fg))
+                {
+                    return false;
+                }
+                uint pid;
+                if (GetWindowThreadProcessId(fg, out pid) == 0)
+                {
+                    return false;
+                }
+                int fgPid = (int)pid;
+                if (fgPid <= 4)
+                {
+                    return false;
+                }
+                if (fgPid != rendererPid && (gamePids == null || !gamePids.Contains(fgPid)))
+                {
+                    return false;
+                }
+                hwnd = fg;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
 

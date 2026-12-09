@@ -140,6 +140,19 @@ namespace PaviseApp
                         g.DrawLine(pen, 15, 17, 15, 20);
                         g.DrawLine(pen, 18, 17, 18, 20);
                         break;
+                    case "display":
+                        g.DrawRectangle(pen, 2, 3, 20, 13);
+                        g.DrawLine(pen, 12, 16, 12, 20);
+                        g.DrawLine(pen, 7, 20, 17, 20);
+                        break;
+                    case "hdr":
+                        g.DrawRectangle(pen, 2, 4, 20, 16);
+                        g.DrawEllipse(pen, 9, 9, 6, 6);
+                        g.DrawLine(pen, 12, 6, 12, 8);
+                        g.DrawLine(pen, 12, 16, 12, 18);
+                        g.DrawLine(pen, 6, 12, 8, 12);
+                        g.DrawLine(pen, 16, 12, 18, 12);
+                        break;
                     }
                 }
             }

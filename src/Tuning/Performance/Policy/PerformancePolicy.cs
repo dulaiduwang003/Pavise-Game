@@ -100,6 +100,9 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameLowLatency:
             case PolicyCatalog.KeyGameFrameGeneration:
             case PolicyCatalog.KeyGameFrameMultiplier:
+            case PolicyCatalog.KeyGameDisplayRefreshHz:
+            case PolicyCatalog.KeyGameDisplayResolution:
+            case PolicyCatalog.KeyGameDisplayHdr:
             case PolicyCatalog.KeyGameCpuPriorityClass:
             case AntiCheatSuppressionPolicy.Key:
                 return true;

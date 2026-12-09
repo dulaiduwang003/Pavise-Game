@@ -78,7 +78,7 @@ namespace PaviseApp
         {
             yield return new McpTool("list_games",
                 "Game library: every card with id, name, registered exe, install root, force takeover, running state, renderer observed, custom cover, "
-                + "all per-game settings (value, choices, whether it is the default), CPU range and render thread affinity. Optionally only one game.",
+                + "all per-game settings (value, choices, whether it is the default), CPU range, render thread affinity and display policy. Optionally only one game.",
                 new McpSchema().Str("game_id", "Only return this game.", false), true,
                 args => McpListGames(args.StrOr("game_id", null)));
 
@@ -229,6 +229,16 @@ namespace PaviseApp
                         return McpOk();
                     });
                 });
+
+            yield return new McpTool("set_game_display_policy",
+                "Set per-game display overrides (refresh rate in Hz, resolution WxH, and HDR unchanged/on/off). Changes apply transiently only while the game is in foreground.",
+                new McpSchema()
+                    .Str("game_id", "Game id from list_games.")
+                    .Str("refresh_hz", "Target refresh rate in Hz (e.g. '144') or '0'/'unchanged' to keep desktop refresh rate.", false)
+                    .Str("resolution", "Target resolution 'WxH' (e.g. '1920x1080') or 'unchanged' to keep desktop resolution.", false)
+                    .Str("hdr", "Target Windows HDR state while game is in foreground: 'unchanged', 'on', or 'off'.", false, new[] { "unchanged", "on", "off" }),
+                false,
+                args => McpSetDisplayPolicy(args));
         }
 
         private static string McpGameSettingHelp()
@@ -328,7 +338,8 @@ namespace PaviseApp
                     "cpus", mode == "manual" ? McpCpus(stored.ManualMask) : new List<int>(),
                     "wholeCoreAvoidance", stored != null && stored.ClearCore,
                     "globalSwitchOn", PolicyResolver.RawGlobalValue(PolicyCatalog.KeyGameScheduling) == "1",
-                    "allowedCpus", McpCpus(allowed.Mask), "unavailableReason", allowed.Error == null ? null : McpLibraryText(allowed.Error)));
+                    "allowedCpus", McpCpus(allowed.Mask), "unavailableReason", allowed.Error == null ? null : McpLibraryText(allowed.Error)),
+                "displayPolicy", McpDisplayPolicyMap(profile));
             if (running != null) game["running"] = RunningIn(running, profile.ExecutablePath);
             return game;
         }
@@ -630,6 +641,51 @@ namespace PaviseApp
                 var result = (Dictionary<string, object>)McpGame(FindLibraryProfile(id), null)["renderAffinity"];
                 if (message != null) result["message"] = message;
                 return result;
+            });
+        }
+
+        private static Dictionary<string, object> McpDisplayPolicyMap(GameProfile profile)
+        {
+            GameDisplayPolicy display = profile != null ? profile.DisplayPolicy : GameDisplayPolicy.Unchanged;
+            return McpMap(
+                "refreshHz", display.RefreshHz,
+                "resolution", display.ResolutionString,
+                "hdr", display.HdrString,
+                "unchanged", display.IsUnchanged,
+                "supportedRefreshRates", new List<int>(GameDisplayLease.SupportedRefreshRates()),
+                "supportedResolutions", new List<string>(GameDisplayLease.SupportedResolutions()),
+                "hdrSupported", GameDisplayLease.AnyDisplaySupportsHdr());
+        }
+
+        private object McpSetDisplayPolicy(McpArgs args)
+        {
+            string id = args.Str("game_id");
+            string hz = args.Has("refresh_hz") ? args.Str("refresh_hz") : null;
+            string res = args.Has("resolution") ? args.Str("resolution") : null;
+            string hdr = args.Has("hdr") ? args.Str("hdr") : null;
+            if (hz == null && res == null && hdr == null)
+            {
+                throw new McpToolException("Pass at least one of refresh_hz, resolution, or hdr");
+            }
+            if (hz != null && GameDisplayPolicy.CanonicalRefreshHz(hz) == null)
+            {
+                throw new McpToolException("Invalid refresh_hz; pass '0'/'unchanged' or an integer between 24 and 1000");
+            }
+            if (res != null && GameDisplayPolicy.CanonicalResolution(res) == null)
+            {
+                throw new McpToolException("Invalid resolution; pass 'unchanged' or 'WidthxHeight' such as '1920x1080'");
+            }
+            if (hdr != null && GameDisplayPolicy.CanonicalHdr(hdr) == null)
+            {
+                throw new McpToolException("Invalid hdr; pass 'unchanged', 'on', or 'off'");
+            }
+            return OnUi(() =>
+            {
+                GameProfile profile = McpRequireGame(id);
+                string failure = ApplyGameDisplayPolicy(profile.Id, hz, res, hdr);
+                RefreshGames();
+                if (failure != null) throw new McpToolException(McpLibraryText(failure));
+                return McpDisplayPolicyMap(FindLibraryProfile(profile.Id));
             });
         }
     }

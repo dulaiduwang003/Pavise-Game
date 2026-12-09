@@ -203,6 +203,20 @@ namespace PaviseApp
 
             private readonly Label otherTitle;
 
+            private readonly Label displayTitle;
+
+            private readonly GameDisplayOptionRow displayRefresh;
+
+            private readonly GameDisplayOptionRow displayResolution;
+
+            private readonly GameDisplayOptionRow displayHdr;
+
+            private string[] displayRefreshTokens = new string[0];
+
+            private string[] displayResolutionTokens = new string[0];
+
+            private bool refreshingDisplay;
+
             private readonly ToolTip tips = new ToolTip();
 
             private GameLibraryItem item;
@@ -273,6 +287,35 @@ namespace PaviseApp
                 // 渲染可选核心受游戏核心范围约束 资源优先级在渲染调度的调整窗口内统一保存
                 cpuTitle = SectionLabel("libraryCpuTitle", AutoText("调度与优先级", "Scheduling & priority"));
                 otherTitle = SectionLabel("libraryOtherTitle", AutoText("其他", "Other"));
+                displayTitle = SectionLabel("libraryDisplayTitle", Lang.T("lib.display.group"));
+                displayRefresh = MakeDisplayRow("libraryDisplayRefreshRow", "libraryDisplayRefreshSelect", Lang.T("lib.display.refresh"), "display", delegate(int idx)
+                {
+                    if (!refreshingDisplay && item != null && item.Profile != null && idx >= 0 && idx < displayRefreshTokens.Length)
+                    {
+                        form.SetGameDisplayRefreshRate(item.Profile.Id, displayRefreshTokens[idx]);
+                    }
+                });
+                displayResolution = MakeDisplayRow("libraryDisplayResolutionRow", "libraryDisplayResolutionSelect", Lang.T("lib.display.resolution"), "display", delegate(int idx)
+                {
+                    if (!refreshingDisplay && item != null && item.Profile != null && idx >= 0 && idx < displayResolutionTokens.Length)
+                    {
+                        form.SetGameDisplayResolution(item.Profile.Id, displayResolutionTokens[idx]);
+                    }
+                });
+                displayHdr = MakeDisplayRow("libraryDisplayHdrRow", "libraryDisplayHdrSelect", Lang.T("lib.display.hdr"), "hdr", delegate(int idx)
+                {
+                    if (!refreshingDisplay && item != null && item.Profile != null && idx >= 0 && idx < 3)
+                    {
+                        form.SetGameDisplayHdr(item.Profile.Id, idx == 1 ? "on" : (idx == 2 ? "off" : "unchanged"));
+                    }
+                });
+                displayHdr.Selector.MaxVisibleItems = 4;
+                displayHdr.Selector.SetItems(new[]
+                {
+                    Lang.T("lib.display.unchanged"),
+                    Lang.T("lib.display.hdr.on"),
+                    Lang.T("lib.display.hdr.off")
+                });
                 owner.BuildCriticalThreadEditor(this, form.ContentW);
                 affinity = owner.criticalThreadEnabled;
                 owner.criticalThreadEditor.SizeChanged += delegate
@@ -293,6 +336,9 @@ namespace PaviseApp
                 frameGenerationMultiplier.TabIndex = 11;
                 fullscreen.TabIndex = 12;
                 controlFlowGuard.TabIndex = 13;
+                displayRefresh.TabIndex = 14;
+                displayResolution.TabIndex = 15;
+                displayHdr.TabIndex = 16;
                 RefreshItem(initial);
                 failureTimer.Tick += delegate { RefreshSchedulingFailures(); };
                 HandleCreated += delegate { failureTimer.Enabled = Visible; };
@@ -335,6 +381,19 @@ namespace PaviseApp
                 row.DetailsOverlay = select;
                 Controls.Add(select);
                 return select;
+            }
+
+            private GameDisplayOptionRow MakeDisplayRow(string rowName, string selectName, string titleText, string iconKey, Action<int> onChanged)
+            {
+                GameDisplayOptionRow row = new GameDisplayOptionRow();
+                row.Name = rowName;
+                row.Title = titleText;
+                row.IconKey = iconKey;
+                row.Surface = Theme.Card;
+                row.Selector.Name = selectName;
+                row.Selector.SelectionChanged += onChanged;
+                base.Controls.Add(row);
+                return row;
             }
 
             private FamilySuppressionSwitch MakeOption(string name, string text, bool isCore, Action<GameLibraryItem> action)
@@ -433,6 +492,7 @@ namespace PaviseApp
                     familySuppressionSwitchItems[i].AccessibleDescription = Lang.T(textEntries[i]);
                     tips.SetToolTip(familySuppressionSwitchItems[i], familySuppressionSwitchItems[i].AccessibleDescription);
                 }
+                RefreshDisplayRows(profile);
                 RefreshSchedulingFailures();
                 string profileIdentity = profile.Id + "|" + profile.Root + "|" + profile.ExecutablePath;
                 if (extensionKey != profileIdentity)
@@ -464,6 +524,87 @@ namespace PaviseApp
                         Lang.T(item.RendererObserved ? "lib.family.tip" : "lib.family.gated.body"));
                 Arrange();
                 Invalidate(true);
+            }
+
+            private void RefreshDisplayRows(GameProfile profile)
+            {
+                GameDisplayPolicy dp = profile.DisplayPolicy;
+                refreshingDisplay = true;
+                try
+                {
+                    List<int> rates = new List<int>(GameDisplayLease.SupportedRefreshRates());
+                    if (dp.RefreshHz > 0 && !rates.Contains(dp.RefreshHz))
+                    {
+                        rates.Add(dp.RefreshHz);
+                        rates.Sort();
+                    }
+                    string[] hzTokens = new string[rates.Count + 1];
+                    string[] hzLabels = new string[rates.Count + 1];
+                    hzTokens[0] = "0";
+                    hzLabels[0] = Lang.T("lib.display.unchanged");
+                    int selectedHzIndex = 0;
+                    for (int i = 0; i < rates.Count; i++)
+                    {
+                        hzTokens[i + 1] = rates[i].ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        hzLabels[i + 1] = hzTokens[i + 1] + " Hz";
+                        if (rates[i] == dp.RefreshHz)
+                        {
+                            selectedHzIndex = i + 1;
+                        }
+                    }
+                    displayRefreshTokens = hzTokens;
+                    displayRefresh.Selector.SetItems(hzLabels);
+                    displayRefresh.Selector.SetSilently(selectedHzIndex);
+                    displayRefresh.ActiveHighlight = dp.RefreshHz > 0;
+                    displayRefresh.Enabled = !owner.displayChangeBusy;
+
+                    List<string> resolutions = new List<string>(GameDisplayLease.SupportedResolutions());
+                    if (dp.HasResolution && !resolutions.Exists(delegate(string r) { return string.Equals(r, dp.ResolutionString, StringComparison.OrdinalIgnoreCase); }))
+                    {
+                        resolutions.Add(dp.ResolutionString);
+                    }
+                    string[] resTokens = new string[resolutions.Count + 1];
+                    string[] resLabels = new string[resolutions.Count + 1];
+                    resTokens[0] = "unchanged";
+                    resLabels[0] = Lang.T("lib.display.unchanged");
+                    int selectedResIndex = 0;
+                    for (int i = 0; i < resolutions.Count; i++)
+                    {
+                        resTokens[i + 1] = resolutions[i];
+                        resLabels[i + 1] = resolutions[i].Replace("x", " \u00d7 ");
+                        if (dp.HasResolution && string.Equals(resolutions[i], dp.ResolutionString, StringComparison.OrdinalIgnoreCase))
+                        {
+                            selectedResIndex = i + 1;
+                        }
+                    }
+                    displayResolutionTokens = resTokens;
+                    displayResolution.Selector.SetItems(resLabels);
+                    displayResolution.Selector.SetSilently(selectedResIndex);
+                    displayResolution.ActiveHighlight = dp.HasResolution;
+                    displayResolution.Enabled = !owner.displayChangeBusy;
+
+                    int hdrIndex = dp.Hdr == GameDisplayHdrMode.On ? 1 : (dp.Hdr == GameDisplayHdrMode.Off ? 2 : 0);
+                    displayHdr.Selector.SetSilently(hdrIndex);
+                    displayHdr.ActiveHighlight = dp.Hdr != GameDisplayHdrMode.Unchanged;
+                    displayHdr.Enabled = !owner.displayChangeBusy;
+
+                    GameDisplayOptionRow[] dRows = new[] { displayRefresh, displayResolution, displayHdr };
+                    string[] dTips = new[] { "lib.display.refresh.tip", "lib.display.resolution.tip", "lib.display.hdr.tip" };
+                    for (int i = 0; i < dRows.Length; i++)
+                    {
+                        string tip = Lang.T(dTips[i]);
+                        dRows[i].AccessibleName = profile.Name + " \u00b7 " + dRows[i].Title;
+                        dRows[i].AccessibleDescription = tip;
+                        dRows[i].Selector.AccessibleName = dRows[i].AccessibleName;
+                        dRows[i].Selector.AccessibleDescription = tip;
+                        tips.SetToolTip(dRows[i], tip);
+                        tips.SetToolTip(dRows[i].Selector, tip);
+                    }
+                }
+                finally
+                {
+                    refreshingDisplay = false;
+                }
             }
 
             private static void ArrangeRowSelect(FamilySuppressionSwitch row, TechSelect select)
@@ -587,6 +728,11 @@ namespace PaviseApp
                     ArrangeRowSelect(performance, performancePriority);
                     ArrangeRowSelect(frameGeneration, frameGenerationMultiplier);
                     int uOffset = Dpi.U(Math.Max(antiCheat.Bottom, controlFlowGuard.Bottom)) + 8;
+                    displayTitle.SetBounds(Theme.S(4), Theme.S(uOffset + 4), Math.Max(1, width - Theme.S(8)), Theme.S(22));
+                    displayRefresh.SetBounds(0, displayTitle.Bottom + Theme.S(4), width, Theme.S(40));
+                    displayResolution.SetBounds(0, displayRefresh.Bottom + Theme.S(8), width, Theme.S(40));
+                    displayHdr.SetBounds(0, displayResolution.Bottom + Theme.S(8), width, Theme.S(40));
+                    uOffset = Dpi.U(displayHdr.Bottom) + 8;
                     extensionTitle.Visible = extension != null;
                     if (extension != null)
                     {
@@ -992,6 +1138,8 @@ namespace PaviseApp
         private bool fullscreenOptimizationsChangeBusy;
 
         private bool cfgChangeBusy;
+
+        private bool displayChangeBusy;
 
         private bool antiCheatChangeBusy;
 

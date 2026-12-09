@@ -3357,6 +3357,16 @@ namespace PaviseApp
             { "white.keyword.exists", "Esta palavra-chave já foi adicionada." },
             { "white.keyword.full", "Você pode adicionar até {0} palavras-chave." },
             { "white.keyword.savefail", "Não foi possível salvar a palavra-chave. Tente novamente." },
+            { "lib.display.group", "Tela" },
+            { "lib.display.unchanged", "Sem alteração" },
+            { "lib.display.refresh", "Taxa de atualização" },
+            { "lib.display.resolution", "Resolução" },
+            { "lib.display.hdr", "HDR" },
+            { "lib.display.hdr.on", "Ativado" },
+            { "lib.display.hdr.off", "Desativado" },
+            { "lib.display.refresh.tip", "Alterna temporariamente a taxa de atualização apenas enquanto este jogo está em primeiro plano (sem gravar no Registro); restaura automaticamente ao alternar janela, sair ou após falha." },
+            { "lib.display.resolution.tip", "Alterna temporariamente a resolução apenas enquanto este jogo está em primeiro plano (sem gravar no Registro); restaura automaticamente ao alternar janela, sair ou após falha." },
+            { "lib.display.hdr.tip", "Alterna temporariamente o HDR do Windows apenas enquanto este jogo está em primeiro plano (quando suportado pelo monitor); restaura o estado original ao alternar janela, sair ou na recuperação." },
         };
     }
 }

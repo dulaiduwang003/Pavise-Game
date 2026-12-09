@@ -161,7 +161,11 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameFrameGeneration:
             case "GameDisableFullscreenOptimizationsV1":
             case PolicyCatalog.KeyGameControlFlowGuard:
+            case PolicyCatalog.KeyGameDisplayRefreshHz:
                 return "0";
+            case PolicyCatalog.KeyGameDisplayResolution:
+            case PolicyCatalog.KeyGameDisplayHdr:
+                return "unchanged";
             default:
                 if (preferenceReads != null)
                 {

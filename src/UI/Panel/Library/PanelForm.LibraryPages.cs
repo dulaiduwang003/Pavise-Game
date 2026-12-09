@@ -221,6 +221,54 @@ namespace PaviseApp
             return saved ? null : "lib.family.save.failed";
         }
 
+        internal void SetGameDisplayRefreshRate(string profileId, string refreshToken)
+        {
+            SaveGameDisplayPolicy(profileId, refreshToken, null, null, "lib.display.refresh");
+        }
+
+        internal void SetGameDisplayResolution(string profileId, string resolutionToken)
+        {
+            SaveGameDisplayPolicy(profileId, null, resolutionToken, null, "lib.display.resolution");
+        }
+
+        internal void SetGameDisplayHdr(string profileId, string hdrToken)
+        {
+            SaveGameDisplayPolicy(profileId, null, null, hdrToken, "lib.display.hdr");
+        }
+
+        private void SaveGameDisplayPolicy(string profileId, string refreshHz, string resolution, string hdr, string titleKey)
+        {
+            if (displayChangeBusy || string.IsNullOrEmpty(profileId))
+            {
+                return;
+            }
+            displayChangeBusy = true;
+            try
+            {
+                string failure = ApplyGameDisplayPolicy(profileId, refreshHz, resolution, hdr);
+                if (failure != null && !gameMode.ProfileStoreSaveFailed)
+                {
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T(titleKey), Lang.T(failure));
+                }
+            }
+            finally
+            {
+                displayChangeBusy = false;
+                if (!base.IsDisposed && !base.Disposing)
+                {
+                    RefreshGames();
+                    SelectProfile(profileId);
+                }
+            }
+        }
+
+        internal string ApplyGameDisplayPolicy(string profileId, string refreshHz, string resolution, string hdr)
+        {
+            return gameMode.SetProfileDisplayPolicy(profileId, refreshHz, resolution, hdr)
+                ? null
+                : "lib.family.save.failed";
+        }
+
         // 压制家族进程要等这款游戏观测到渲染后才能开启
         private string FamilySuppressionBlock(GameProfile profile)
         {

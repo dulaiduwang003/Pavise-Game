@@ -454,6 +454,16 @@ namespace PaviseApp
             { "（", " (" },
             { "）", ")" },
             { "／", " / " },
+            { "游戏卡片配置「显示」栏或 set_game_display_policy（切出、退局、崩溃恢复自动还原）", "Card do jogo na seção Tela ou ferramenta set_game_display_policy (restaura ao alternar janela, sair ou na recuperação após falha)" },
+            { "仅在已入库游戏处于前台时临时切换到目标刷新率（优先精确匹配，兼容 59/119/143/239 等小数刷新率），切出桌面、退局或异常恢复后立即还原；不写入桌面注册表", "Altera temporariamente a taxa de atualização apenas com o jogo em primeiro plano (prefere correspondência exata, com fallback para taxas fracionárias 59/119/143/239) e restaura ao alternar janela, sair ou na recuperação; nunca grava no Registro" },
+            { "切换仅在游戏窗口保持可见前台时生效；若不支持所选刷新率则跳过", "Só aplica enquanto a janela do jogo está visível em primeiro plano; ignora se a taxa escolhida não for suportada" },
+            { "仅在已入库游戏处于前台时临时切换到指定分辨率（按当前方向筛选，不写入桌面注册表），切出桌面、退局或异常恢复后立即还原", "Altera temporariamente a resolução apenas com o jogo em primeiro plano (filtrada pela orientação atual e sem gravar no Registro) e restaura ao alternar janela, sair ou na recuperação" },
+            { "仅当目标显示器支持该分辨率时应用；切出或退局会立即恢复桌面原生分辨率", "Só aplica quando o monitor de destino suporta a resolução; restaura a resolução da área de trabalho ao alternar janela ou sair" },
+            { "仅在已入库游戏处于前台时通过 CCD 接口临时开启或关闭 Windows HDR（支持 Win11 24H2 ACM 与传统高级色彩接口），切出桌面、退局或异常恢复后自动还原", "Alterna temporariamente o HDR do Windows via CCD apenas com o jogo em primeiro plano (compatível com ACM do Win11 24H2 e interface clássica), restaurando automaticamente ao alternar janela, sair ou na recuperação" },
+            { "需要显示器和当前连接支持 HDR；系统与外部手动修改时跳过覆盖", "Requer suporte a HDR no monitor e na conexão atual; ignora a restauração se houver alteração manual externa" },
+            { "逐游戏见下文，默认保持桌面不变", "Por jogo abaixo, padrão sem alteração" },
+            { "显示=", "Tela=" },
+            { "保持不变", "Sem alteração" },
         };
     }
 }

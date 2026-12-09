@@ -552,7 +552,11 @@ namespace PaviseApp
                 RaiseLibraryChanged();
                 return;
             }
-            if (key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameLowLatency)
+            if (key == "GameNvRebarV1"
+                || key == PolicyCatalog.KeyGameLowLatency
+                || key == PolicyCatalog.KeyGameDisplayRefreshHz
+                || key == PolicyCatalog.KeyGameDisplayResolution
+                || key == PolicyCatalog.KeyGameDisplayHdr)
             {
                 lock (sync)
                 {
@@ -573,12 +577,39 @@ namespace PaviseApp
             case "PowerPlanOn":
             case "GameNvRebarV1":
             case PolicyCatalog.KeyGameLowLatency:
+            case PolicyCatalog.KeyGameDisplayRefreshHz:
+            case PolicyCatalog.KeyGameDisplayResolution:
+            case PolicyCatalog.KeyGameDisplayHdr:
             case "GmAutoCoresV2":
             case "GmManualCorePlanV2":
             case "PerformancePreset":
                 RequestPolicyApply("NotifyOverridePolicyChanged");
                 break;
             }
+        }
+
+        private void SyncGameDisplay(int rendererPid, HashSet<int> gamePids)
+        {
+            bool canApply;
+            PolicySnapshot snapshot;
+            bool switchedOut = sessionSwitchedOut;
+            lock (sync)
+            {
+                canApply = active && !stopping;
+                snapshot = sessionPolicy;
+            }
+            if (!canApply || switchedOut || snapshot == null || snapshot.DisplayPolicy.IsUnchanged)
+            {
+                GameDisplayLease.RestoreIfActive();
+                return;
+            }
+            IntPtr gameHwnd;
+            if (!GameSessionDetector.TryGetForegroundGameWindow(rendererPid, gamePids, out gameHwnd))
+            {
+                GameDisplayLease.RestoreIfActive();
+                return;
+            }
+            GameDisplayLease.ApplyForWindow(snapshot.ProfileId, snapshot.DisplayPolicy, gameHwnd);
         }
         internal static WhitelistRuleKind ResolveAutoKind(string executablePath)
         {

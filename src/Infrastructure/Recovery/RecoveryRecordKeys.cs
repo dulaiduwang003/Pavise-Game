@@ -13,7 +13,7 @@ namespace PaviseApp
             "LinkMetricReceipt", RetiredBackgroundCpuCap.LegacyReceiptKey, RetiredBackgroundCpuCap.ReceiptKey, "GameAffinityJobReceiptsV1", "AutoCoreThreadPlacementV1", "FrameCoordinationJournalV1", "FrameMemoryProtectionJournalV1", "Crash_ThrottleMasks", "Crash_BoostMask", "Crash_BoostNames", "Crash_BoostEntriesV2", "Crash_BoostPriorityOwnershipV1",
             "FthExclusionBak", "FthCustomBak", "MsiList", "FsoExeList", CfgTweak.ListKey, LaboratoryPower.ReceiptKey, LaboratoryGpu.PowerReceipt, LaboratoryGpu.ClockReceipt, AntiCheatAffinityLease.ReceiptKey,
             LaboratoryFileFilter.ReceiptKey, LaboratoryClockRepair.ReceiptKey, LaboratoryAudioEffects.ReceiptKey,
-            GpuSpoof.LedgerKey, FrameCaptureReservation.ReceiptKey
+            GpuSpoof.LedgerKey, FrameCaptureReservation.ReceiptKey, GameDisplayLease.JournalKey
         };
 
         private static readonly string[] prefixes = new string[6]

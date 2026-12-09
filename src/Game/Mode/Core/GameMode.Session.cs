@@ -675,6 +675,7 @@ namespace PaviseApp
                 }
                 SyncFrameGeneration();
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
+                SyncGameDisplay(rendererPid, gamePids);
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
                 Laboratory.Sync(laboratoryReads);
@@ -702,6 +703,7 @@ namespace PaviseApp
                 {
                     gameGoneSinceTicks = ticks;
                     SyncFrameGeneration();
+                    GameDisplayLease.RestoreIfActive();
                     Volatile.Write(ref threadCaptureForeground, null);
                     FrameCaptureReservation.OnGameEnded();
                     NotifyAntiCheatSession();
