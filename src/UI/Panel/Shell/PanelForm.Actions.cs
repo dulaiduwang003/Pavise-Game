@@ -497,7 +497,13 @@ namespace PaviseApp
                 return;
             }
             libraryConfigurationCoreTarget = null;
-            using (GameConfigurationDialog dlg = new GameConfigurationDialog(gameLibraryItem, new LibraryGameConfiguration(this, gameLibraryItem), GameIcon(gameLibraryItem.Profile.ExecutablePath)))
+            using (GameConfigurationDialog dlg = new GameConfigurationDialog(
+                gameLibraryItem,
+                new LibraryGameConfiguration(this, gameLibraryItem),
+                GameIcon(gameLibraryItem.Profile.ExecutablePath),
+                () => ExportGamePresetInteractive(id),
+                () => ImportGamePresetInteractive(id),
+                templateId => ApplyPresetTemplateInteractive(id, templateId)))
             {
                 libraryConfigurationDialog = dlg;
                 try

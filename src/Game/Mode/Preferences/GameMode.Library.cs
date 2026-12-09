@@ -600,6 +600,147 @@ namespace PaviseApp
             }
             return clearProfileOverridesResult;
         }
+        internal bool ApplyPortablePreset(string profileId, PortablePresetImportPlan plan, out int changedCount)
+        {
+            changedCount = 0;
+            if (plan == null || string.IsNullOrWhiteSpace(profileId))
+            {
+                return false;
+            }
+            var changedKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+            bool enableGlobalScheduling = false;
+            bool disableActiveScheduling = false;
+            bool touchedThreadBoostOrScheduling = false;
+            bool touchedAntiCheat = false;
+            bool touchedFrameGen = false;
+            lock (familyPolicyGate)
+            {
+                lock (sync)
+                {
+                    if (stopping || ProfileStoreSaveFailed || !EnsureLibraryReadyLocked())
+                    {
+                        return false;
+                    }
+                    GameProfile current = FindProfileLocked(profileId);
+                    if (current == null)
+                    {
+                        return false;
+                    }
+                    GameProfile draft = current.Clone();
+                    if (plan.Removals != null)
+                    {
+                        foreach (string removeKey in plan.Removals)
+                        {
+                            if (draft.Overrides.Remove(removeKey))
+                            {
+                                InvalidateOverrideWorkLocked(removeKey);
+                                changedKeys[removeKey] = "";
+                                changedCount++;
+                            }
+                        }
+                    }
+                    if (plan.OverridesToApply != null)
+                    {
+                        foreach (KeyValuePair<string, string> pair in plan.OverridesToApply)
+                        {
+                            if (pair.Key == PolicyCatalog.KeySuppressFamily && pair.Value == "1"
+                                && !FamilyBoundary.SupportsLolOptimization(draft.ExecutablePath))
+                            {
+                                continue;
+                            }
+                            string prev;
+                            draft.Overrides.TryGetValue(pair.Key, out prev);
+                            if (pair.Key == CriticalThreadRule.Key || pair.Key == PolicyCatalog.KeyGameScheduling)
+                            {
+                                string canonicalSched = PolicyCatalog.Canonical(pair.Key, pair.Value);
+                                if (canonicalSched == null)
+                                {
+                                    continue;
+                                }
+                                draft.Overrides[pair.Key] = canonicalSched;
+                            }
+                            else if (!PolicyResolver.SetOverride(draft, pair.Key, pair.Value))
+                            {
+                                continue;
+                            }
+                            string nowVal;
+                            draft.Overrides.TryGetValue(pair.Key, out nowVal);
+                            if (!string.Equals(prev, nowVal, StringComparison.Ordinal))
+                            {
+                                InvalidateOverrideWorkLocked(pair.Key);
+                                changedKeys[pair.Key] = nowVal ?? "";
+                                changedCount++;
+                            }
+                        }
+                    }
+                    if (ValidateCriticalPreference(draft) != null)
+                    {
+                        return false;
+                    }
+                    if (changedCount == 0)
+                    {
+                        return true;
+                    }
+                    List<GameProfile> list = new List<GameProfile>(profiles);
+                    int index = profiles.IndexOf(current);
+                    list[index] = draft;
+                    if (!SaveProfileSnapshotLocked(list))
+                    {
+                        return false;
+                    }
+                    profiles[index] = draft;
+                    string schedVal;
+                    if (changedKeys.TryGetValue(PolicyCatalog.KeyGameScheduling, out schedVal))
+                    {
+                        if (schedVal == "1" && PolicyResolver.GlobalValue(PolicyCatalog.KeyGameScheduling) != "1")
+                        {
+                            enableGlobalScheduling = true;
+                        }
+                        if (schedVal == "0" && activeDetection != null && activeDetection.Profile != null && activeDetection.Profile.Id == profileId)
+                        {
+                            DisableSessionCriticalPreferenceLocked(profileId);
+                            disableActiveScheduling = true;
+                        }
+                    }
+                    if (disableActiveScheduling)
+                    {
+                        RevokeCriticalThreadIntent(Logger.Text("当前游戏调度关闭", "game scheduling turned off for the current game"));
+                    }
+                    if (changedKeys.ContainsKey(ThreadBoostSelection.Key) || changedKeys.ContainsKey(PolicyCatalog.KeyGameScheduling))
+                    {
+                        touchedThreadBoostOrScheduling = true;
+                    }
+                    if (changedKeys.ContainsKey(AntiCheatSuppressionPolicy.Key))
+                    {
+                        touchedAntiCheat = true;
+                    }
+                    if (changedKeys.ContainsKey(PolicyCatalog.KeyGameFrameGeneration) || changedKeys.ContainsKey(PolicyCatalog.KeyGameFrameMultiplier))
+                    {
+                        touchedFrameGen = true;
+                    }
+                    if (changedKeys.ContainsKey(PolicyCatalog.KeySuppressFamily))
+                    {
+                        InvalidateFamilyPolicy();
+                    }
+                }
+            }
+            if (enableGlobalScheduling)
+            {
+                bool unusedOriginal;
+                int unusedGeneration;
+                Settings.SaveGameSchedulingMaster(true, out unusedOriginal, out unusedGeneration);
+            }
+            if (touchedThreadBoostOrScheduling) SyncFrameCaptureReservation();
+            if (touchedFrameGen) SyncFrameGeneration();
+            foreach (KeyValuePair<string, string> pair in changedKeys)
+            {
+                NotifyOverridePolicyChanged(pair.Key, pair.Value == "1");
+            }
+            if (touchedAntiCheat) NotifyAntiCheatSession();
+            RequestPolicyApply("ApplyPortablePreset");
+            RaiseLibraryChanged();
+            return true;
+        }
         public bool RenameProfile(string profileId, string name)
         {
             string nameValue = (name ?? "").Trim();

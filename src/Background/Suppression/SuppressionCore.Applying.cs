@@ -223,7 +223,7 @@ namespace PaviseApp
                                 RecordBatchApplyResultLocked(pid, true, null);
                                 return AcquireResult.AlreadyThrottled;
                             }
-                            if (!(HasAntiCheatResources(trackedEntry) && AntiCheatThrottled(trackedEntry)) && !GpuPolicyNeedsRelease(trackedEntry) && VerifyBackgroundJob(trackedEntry) && ResourceJobMatches(trackedEntry, pid) && ThrottleMatches(processHandle, trackedEntry.Level, trackedEntry.OrigPri, trackedEntry.OrigAff, trackedEntry.OrigCpuSets, AntiCheatThrottled(trackedEntry), DesiredAffinityOf(trackedEntry), PlacementIsProtected(trackedEntry)))
+                            if (!(HasAntiCheatResources(trackedEntry) && AntiCheatThrottled(trackedEntry)) && !GpuPolicyNeedsRelease(trackedEntry) && VerifyBackgroundJob(trackedEntry) && ResourceJobMatches(trackedEntry, pid) && ThrottleMatches(processHandle, trackedEntry.Level, trackedEntry.OrigPri, trackedEntry.OrigAff, trackedEntry.OrigCpuSets, AntiCheatThrottled(trackedEntry), DesiredAffinityOf(trackedEntry), PlacementIsProtected(trackedEntry), (trackedEntry.SoftCpuSets != null && !trackedEntry.SoftCpuSetsYielded) ? trackedEntry.SoftCpuSets : null, trackedEntry.SoftCpuSetsYielded))
                             {
                                 ScheduleAfterMatch(trackedEntry, pid);
                                 RecordBatchApplyResultLocked(pid, true, null);
@@ -411,7 +411,8 @@ namespace PaviseApp
             if (entry.BackgroundJobPlacement && (entry.BackgroundJobActive || entry.BackgroundRestorePending)) return false;
             if (entry.GpuLease.PendingCheckpoint || entry.GpuLease.Phase == 'P' || entry.GpuLease.Phase == 'A') return false;
             int gpu = entry.GpuLease.Phase == 'L' ? entry.OrigGpu : -1;
-            return SnapshotMatchesCurrent(handle, entry.OrigPri, entry.OrigAff, entry.OrigIo, entry.OrigPg, entry.OrigCpuSets, entry.OrigQoSControl, entry.OrigQoSState, gpu, entry.OrigBoost, !entry.AntiCheatPlacementExternal && !entry.BackgroundJobPlacement);
+            uint[] expectedOrigCpuSets = entry.SoftCpuSetsYielded ? (Native.QueryCpuSets(handle) ?? entry.OrigCpuSets) : entry.OrigCpuSets;
+            return SnapshotMatchesCurrent(handle, entry.OrigPri, entry.OrigAff, entry.OrigIo, entry.OrigPg, expectedOrigCpuSets, entry.OrigQoSControl, entry.OrigQoSState, gpu, entry.OrigBoost, !entry.AntiCheatPlacementExternal && !entry.BackgroundJobPlacement);
         }
 
         private bool ApplyEntryValues(IntPtr handle, Entry entry)
@@ -680,7 +681,8 @@ namespace PaviseApp
             {
                 return StopFailedApply(failures);
             }
-            if (!affinityOwned && !Native.CpuSetsMatch(h, originalCpuSets) && !RestoreCpuSetsDuringApply(h, originalCpuSets, accountingEntry))
+            bool skipCpuSetsRestore = accountingEntry != null && (accountingEntry.SoftCpuSetsYielded || (accountingEntry.SoftCpuSets != null && accountingEntry.SoftCpuSets.Length > 0));
+            if (!affinityOwned && !skipCpuSetsRestore && !Native.CpuSetsMatch(h, originalCpuSets) && !RestoreCpuSetsDuringApply(h, originalCpuSets, accountingEntry))
             {
                 failures.Add("cpu-sets-restore");
             }
@@ -1019,7 +1021,7 @@ namespace PaviseApp
                         return true;
                     }
                     if (reason == SuppressReason.Background) ReapplyOrdinaryIdle(processHandle, appliedEntry, pid, cpu, ticks);
-                    if (!(HasAntiCheatResources(appliedEntry) && AntiCheatThrottled(appliedEntry)) && !GpuPolicyNeedsRelease(appliedEntry) && VerifyBackgroundJob(appliedEntry) && ResourceJobMatches(appliedEntry, pid) && ThrottleMatches(processHandle, level, origPri, origAff, appliedEntry.OrigCpuSets, AntiCheatThrottled(appliedEntry), DesiredAffinityOf(appliedEntry), PlacementIsProtected(appliedEntry)))
+                    if (!(HasAntiCheatResources(appliedEntry) && AntiCheatThrottled(appliedEntry)) && !GpuPolicyNeedsRelease(appliedEntry) && VerifyBackgroundJob(appliedEntry) && ResourceJobMatches(appliedEntry, pid) && ThrottleMatches(processHandle, level, origPri, origAff, appliedEntry.OrigCpuSets, AntiCheatThrottled(appliedEntry), DesiredAffinityOf(appliedEntry), PlacementIsProtected(appliedEntry), (appliedEntry.SoftCpuSets != null && !appliedEntry.SoftCpuSetsYielded) ? appliedEntry.SoftCpuSets : null, appliedEntry.SoftCpuSetsYielded))
                     {
                         if (!appliedEntry.Applied && appliedEntry.ReconcileFailures > 0)
                         {

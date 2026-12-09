@@ -197,6 +197,19 @@ namespace PaviseApp
         private static bool RestoreOrdinaryEntryValues(IntPtr handle, Entry entry, ulong mask, Func<bool> checkpoint,
             Action<OrdinaryFields> fieldsRestored = null)
         {
+            if (entry.SoftCpuSets != null && !entry.SoftCpuSetsYielded)
+            {
+                uint[] currentSets = Native.QueryCpuSets(handle);
+                if (currentSets == null)
+                {
+                    return false;
+                }
+                if (!Native.CpuSetsMatch(handle, entry.OrigCpuSets ?? new uint[0]) && !SameCpuSets(currentSets, entry.SoftCpuSets))
+                {
+                    entry.SoftCpuSetsYielded = true;
+                    entry.SoftCpuSets = null;
+                }
+            }
             bool restored = RestoreValues(handle, entry.OrigPri, entry.OrigAff, entry.OrigIo, entry.OrigPg, mask,
                 entry.OrigCpuSets, entry.OrigQoSControl, entry.OrigQoSState, -1, entry.OrigBoost, RestorePlacement(entry),
                 !entry.OrdinaryValues, true, !entry.OrdinaryValues);
@@ -208,6 +221,11 @@ namespace PaviseApp
                 if (fields != OrdinaryFields.None && fieldsRestored != null) fieldsRestored(fields);
             }
             bool gpuRestored = entry.GpuLease.Restore(handle, () => Native.QueryProcessIdentityState(handle, entry.Creation), checkpoint);
+            if (restored)
+            {
+                entry.SoftCpuSets = null;
+                entry.SoftCpuSetsYielded = false;
+            }
             if (restored && gpuRestored && entry.OrdinaryValues)
             {
                 entry.OrdinaryPriorityOwned = false;

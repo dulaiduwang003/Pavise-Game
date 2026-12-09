@@ -21,6 +21,12 @@ namespace PaviseApp
 
         private readonly LibraryDialogButton dismiss;
 
+        private readonly LibraryDialogButton exportPreset;
+
+        private readonly LibraryDialogButton importPreset;
+
+        private readonly LibraryDialogButton presetTemplate;
+
         private Bitmap icon;
 
         private bool arranging;
@@ -30,6 +36,17 @@ namespace PaviseApp
         internal Control ConfigurationContent { get; private set; }
 
         internal GameConfigurationDialog(GameLibraryItem item, Control content, Bitmap originalIcon)
+            : this(item, content, originalIcon, null, null, null)
+        {
+        }
+
+        internal GameConfigurationDialog(
+            GameLibraryItem item,
+            Control content,
+            Bitmap originalIcon,
+            Action onExportPreset,
+            Action onImportPreset,
+            Action<string> onApplyTemplate)
         {
             base.Name = "LibraryConfigurationDialog";
             base.AutoScaleMode = AutoScaleMode.None;
@@ -71,6 +88,39 @@ namespace PaviseApp
             {
                 Close();
             };
+            exportPreset = new LibraryDialogButton(Lang.T("lib.preset.export"), false)
+            {
+                Name = "LibraryConfigurationExportPreset",
+                TabIndex = 3,
+                Visible = onExportPreset != null
+            };
+            if (onExportPreset != null)
+            {
+                exportPreset.Click += delegate { onExportPreset(); };
+            }
+            importPreset = new LibraryDialogButton(Lang.T("lib.preset.import"), false)
+            {
+                Name = "LibraryConfigurationImportPreset",
+                TabIndex = 4,
+                Visible = onImportPreset != null
+            };
+            if (onImportPreset != null)
+            {
+                importPreset.Click += delegate { onImportPreset(); };
+            }
+            presetTemplate = new LibraryDialogButton(Lang.T("lib.preset.template") + " ▾", false)
+            {
+                Name = "LibraryConfigurationPresetTemplate",
+                TabIndex = 5,
+                Visible = onApplyTemplate != null
+            };
+            if (onApplyTemplate != null)
+            {
+                presetTemplate.Click += delegate
+                {
+                    ShowTemplateMenu(onApplyTemplate);
+                };
+            }
             base.CancelButton = close;
             viewport = new DBPanel
             {
@@ -85,7 +135,7 @@ namespace PaviseApp
             content.Dock = DockStyle.None;
             viewport.Controls.Add(content);
             content.SizeChanged += ContentSizeChanged;
-            base.Controls.AddRange(new Control[6] { title, gameName, platform, dismiss, viewport, close });
+            base.Controls.AddRange(new Control[9] { title, gameName, platform, dismiss, viewport, exportPreset, importPreset, presetTemplate, close });
             ProfileId = item.Profile.Id;
             RefreshGame(item, originalIcon);
             base.ClientSize = new Size(Theme.S(PreferredDialogWidth), Theme.S(420));
@@ -180,6 +230,13 @@ namespace PaviseApp
                 viewport.AutoScrollMinSize = new Size(0, heightOffset);
                 viewport.AutoScrollPosition = new Point(0, Math.Min(point.Y, Math.Max(0, heightOffset - viewport.ClientSize.Height)));
                 close.SetBounds(minLimit - left - Theme.S(112), valLimit - Theme.S(56), Theme.S(112), Theme.S(36));
+                int footerX = left;
+                int footerY = valLimit - Theme.S(56);
+                int footerH = Theme.S(36);
+                int footerRight = close.Left - Theme.S(12);
+                LayoutFooterButton(exportPreset, ref footerX, footerY, footerH, footerRight);
+                LayoutFooterButton(importPreset, ref footerX, footerY, footerH, footerRight);
+                LayoutFooterButton(presetTemplate, ref footerX, footerY, footerH, footerRight);
                 if (base.Visible)
                 {
                     base.Top = Math.Max(workingArea.Top, Math.Min(workingArea.Bottom - base.Height, topOffset - base.Height / 2));
@@ -248,6 +305,39 @@ namespace PaviseApp
                     graphics.DrawLine(pen3, viewport.Left, close.Top - Theme.S(14), viewport.Right, close.Top - Theme.S(14));
                 }
             }
+        }
+
+        private static void LayoutFooterButton(LibraryDialogButton button, ref int x, int y, int height, int maxRight)
+        {
+            if (button == null || !button.Visible) return;
+            int textWidth = TextRenderer.MeasureText(button.Text ?? "", button.Font).Width + Theme.S(26);
+            int width = Math.Max(Theme.S(112), textWidth);
+            if (x + width > maxRight) width = Math.Max(Theme.S(84), maxRight - x);
+            button.SetBounds(x, y, width, height);
+            x += width + Theme.S(8);
+        }
+
+        private void ShowTemplateMenu(Action<string> onApplyTemplate)
+        {
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Renderer = new TechMenuRenderer();
+            menu.BackColor = Theme.Card;
+            menu.ForeColor = Theme.Fg;
+            menu.Font = Theme.UI(9f, false);
+            menu.ShowImageMargin = false;
+            foreach (PortablePresetTemplate template in PortableGamePreset.BuiltinTemplates())
+            {
+                string templateId = template.Id;
+                var item = new ToolStripMenuItem(Lang.T(template.TitleKey))
+                {
+                    Name = "PresetTemplate_" + templateId,
+                    ToolTipText = Lang.T(template.NotesKey)
+                };
+                item.Click += delegate { onApplyTemplate(templateId); };
+                menu.Items.Add(item);
+            }
+            menu.Closed += delegate { menu.Dispose(); };
+            menu.Show(presetTemplate, new Point(0, presetTemplate.Height + Theme.S(2)));
         }
 
         protected override void Dispose(bool disposing)

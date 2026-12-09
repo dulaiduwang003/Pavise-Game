@@ -229,6 +229,36 @@ namespace PaviseApp
                         return McpOk();
                     });
                 });
+
+            yield return new McpTool("export_game_preset",
+                "Export a game's tuning overrides as Portable Game Preset JSON v1 without machine-local paths, IDs, retired keys, or raw CPU masks.",
+                new McpSchema().Str("game_id", "Game id from list_games.")
+                    .Str("notes", "Optional preset notes.", false), true,
+                args => McpExportGamePreset(args.Str("game_id"), args.Has("notes") ? args.Str("notes") : null));
+
+            yield return new McpTool("import_game_preset",
+                "Validate and import a Portable Game Preset JSON v1 onto a game profile, with optional preview_only diff before applying and hardware compatibility checks.",
+                new McpSchema().Str("game_id", "Target game id from list_games.")
+                    .Str("preset_json", "Portable Game Preset JSON v1 text.")
+                    .Bool("preview_only", "Optional: true to return diff and warnings without applying changes.", false)
+                    .Bool("replace_existing", "Optional: true to clear other portable overrides not in the preset (preserves local core range).", false), false,
+                args => McpImportGamePreset(
+                    args.Str("game_id"),
+                    args.Str("preset_json"),
+                    args.Has("preview_only") && args.Bool("preview_only"),
+                    args.Has("replace_existing") && args.Bool("replace_existing")));
+
+            yield return new McpTool("apply_preset_template",
+                "Apply one of the built-in audited preset templates (esports-low-latency, x3d-cache-priority, laptop-handheld-balanced) to a game, with optional preview_only diff.",
+                new McpSchema().Str("game_id", "Target game id from list_games.")
+                    .Str("template_id", "Built-in template id.", true, new[] { "esports-low-latency", "x3d-cache-priority", "laptop-handheld-balanced" })
+                    .Bool("preview_only", "Optional: true to return diff and warnings without applying changes.", false)
+                    .Bool("replace_existing", "Optional: true to clear other portable overrides not in the template (preserves local core range).", false), false,
+                args => McpApplyPresetTemplate(
+                    args.Str("game_id"),
+                    args.Str("template_id"),
+                    args.Has("preview_only") && args.Bool("preview_only"),
+                    args.Has("replace_existing") && args.Bool("replace_existing")));
         }
 
         private static string McpGameSettingHelp()
@@ -631,6 +661,89 @@ namespace PaviseApp
                 if (message != null) result["message"] = message;
                 return result;
             });
+        }
+
+        private object McpExportGamePreset(string gameId, string notes)
+        {
+            return OnUi(() =>
+            {
+                GameProfile profile = McpRequireGame(gameId);
+                PortableGamePreset preset = PortableGamePreset.Export(profile, notes);
+                string json = preset.ToJson();
+                var stripped = new List<object>();
+                foreach (PortablePresetSkippedItem item in preset.ExportStripped)
+                {
+                    stripped.Add(McpMap("key", item.Key, "reason", item.Reason, "message", item.Message));
+                }
+                return McpMap(
+                    "game_id", profile.Id,
+                    "schemaVersion", PortableGamePreset.CurrentSchemaVersion,
+                    "preset", McpJson.Parse(json),
+                    "presetJson", json,
+                    "stripped", stripped);
+            });
+        }
+
+        private object McpImportGamePreset(string gameId, string presetJson, bool previewOnly, bool replaceExisting)
+        {
+            PortableGamePreset preset;
+            string error;
+            if (!PortableGamePreset.ParseJson(presetJson, out preset, out error))
+            {
+                throw new McpToolException(error);
+            }
+            return OnUi(() => McpRunPresetImport(gameId, null, preset, previewOnly, replaceExisting));
+        }
+
+        private object McpApplyPresetTemplate(string gameId, string templateId, bool previewOnly, bool replaceExisting)
+        {
+            PortableGamePreset preset = PortableGamePreset.FromTemplate(templateId);
+            if (preset == null)
+            {
+                throw new McpToolException("Unknown preset template: " + templateId);
+            }
+            return OnUi(() => McpRunPresetImport(gameId, templateId, preset, previewOnly, replaceExisting));
+        }
+
+        private Dictionary<string, object> McpRunPresetImport(string gameId, string templateId, PortableGamePreset preset, bool previewOnly, bool replaceExisting)
+        {
+            GameProfile profile = McpRequireGame(gameId);
+            PortablePresetImportPlan plan = BuildLibraryPresetPlan(preset, profile, replaceExisting);
+            bool applied = false;
+            int changed = 0;
+            if (!previewOnly && plan.HasChanges)
+            {
+                if (!gameMode.ApplyPortablePreset(profile.Id, plan, out changed))
+                {
+                    throw new McpToolException(McpLibrarySaveFailure());
+                }
+                applied = true;
+                RefreshGames();
+            }
+            var diffList = new List<object>();
+            foreach (PortablePresetDiffItem item in plan.Diff)
+            {
+                diffList.Add(McpMap("key", item.Key, "action", item.Action, "before", item.Before, "after", item.After, "reason", item.Reason, "message", item.Message));
+            }
+            var warningsList = new List<object>();
+            foreach (PortablePresetSkippedItem item in plan.Warnings)
+            {
+                warningsList.Add(McpMap("key", item.Key, "reason", item.Reason, "message", item.Message));
+            }
+            var result = McpMap(
+                "game_id", profile.Id,
+                "schemaVersion", PortableGamePreset.CurrentSchemaVersion,
+                "previewOnly", previewOnly,
+                "applied", applied,
+                "hasChanges", plan.HasChanges,
+                "changed", changed,
+                "diff", diffList,
+                "warnings", warningsList);
+            if (!string.IsNullOrEmpty(templateId))
+            {
+                result["template_id"] = templateId;
+            }
+            return result;
         }
     }
 }

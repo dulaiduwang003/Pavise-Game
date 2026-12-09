@@ -309,6 +309,11 @@ namespace PaviseApp
             messages.Add("auto.log.unsupported", new string[2] { "当前系统不支持，已跳过", "Unsupported on this system; skipped" });
             messages.Add("auto.log.unchanged", new string[2] { "当前策略未启用此项", "Not enabled by the current policy" });
             messages.Add("auto.log.stopped", new string[2] { "本阶段执行已停止，请查看日志", "Execution stopped for this phase; check the log" });
+            messages.Add("v22.bg.softcpusets", new string[2] { "后台软 CPU Sets 分区", "Soft background CPU Sets" });
+            messages.Add("v22.bg.softcpusets.detail", new string[2] { "对局期间仅通过 SetProcessDefaultCpuSets 引导非豁免后台进程优先落在辅助核心集合，避免硬核掩码饥饿；退局、智能切出、会话结束与异常恢复时全额还原。", "Guides non-exempt suppressed background processes toward background CPU Sets via SetProcessDefaultCpuSets during matches without hard-mask starvation; restored on exit, Smart switch-out, session end, and crash recovery." });
+            messages.Add("v22.bg.softcpusets.summary", new string[2] { "对局用 SetProcessDefaultCpuSets 软分流后台，退局与切出还原", "Soft CPU Sets hint for background apps during matches; restored on exit" });
+            messages.Add("v22.bg.softcpusets.ai.purpose", new string[2] { "默认关闭。仅在游戏对局中启用后台治理且未启用硬核隔离时，对非豁免后台进程写入 SetProcessDefaultCpuSets 引导至后台 CPU Sets（如 E 核或非大缓存 CCD），引导 Windows 11 Thread Director 避让游戏核心且不锁死调度。", "Opt-in and off by default. During active game matches with background governance on and no hard core isolation active, applies SetProcessDefaultCpuSets on non-exempt background processes to guide Windows 11 Thread Director toward background CPU Sets without hard-mask starvation." });
+            messages.Add("v22.bg.softcpusets.ai.scene", new string[2] { "存在混合大小核或双 CCD/3D V-Cache 且希望温柔引导后台而不触发硬掩码卡顿时可开；智能切出、退出、SessionEnded、外部改动及崩溃恢复均通过 OrigCpuSets 与 RestoreCpuSetsVerified 全额让出或还原。", "Enable on hybrid or asymmetric-cache CPUs when you want gentle Thread Director background placement without hard-mask starvation; automatically yields on external edits and restores OrigCpuSets via RestoreCpuSetsVerified on Smart switch-out, exit, SessionEnded, and HealFromCrash." });
         }
     }
 }

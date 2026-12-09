@@ -12,6 +12,7 @@ namespace PaviseApp
             // 策略目录
             { "PerformancePreset", new[] { "set_scene_mode" } },
             { "GmSuppress", new[] { "set_background_governance", "set_global_policy" } },
+            { PolicyCatalog.KeyBackgroundSoftCpuSets, new[] { "set_background_governance", "set_global_policy" } },
             { "GmThreadBoostStrategyV1", new[] { "set_game_setting" } },
             { PolicyCatalog.KeyGameScheduling, new[] { "set_game_setting", "set_game_render_affinity" } },
             { "GameFamilyBackground", new[] { "set_game_setting" } },
@@ -63,7 +64,7 @@ namespace PaviseApp
             // 白名单 重点压制 游戏库
             { "Whitelist", new[] { "list_whitelist", "add_whitelist_program", "add_whitelist_keyword", "remove_whitelist_rule", "set_builtin_protection_group" } },
             { BackgroundFocusItem.SettingKey, new[] { "list_focused_suppression", "add_focused_suppression", "remove_focused_suppression" } },
-            { "GameLibrary", new[] { "list_games", "list_running_processes", "add_game", "set_game_executable", "remove_game", "rename_game", "set_game_cover", "set_auto_add", "unignore_game" } },
+            { "GameLibrary", new[] { "list_games", "list_running_processes", "add_game", "set_game_executable", "remove_game", "rename_game", "set_game_cover", "set_auto_add", "unignore_game", "export_game_preset", "import_game_preset", "apply_preset_template" } },
             { "GameForceTrigger", new[] { "set_force_takeover" } },
             { "GameCoreIsolation", new[] { "get_cpu_layout", "set_game_core_range" } },
             { "GameCriticalThreadHardRuleV1", new[] { "set_game_render_affinity" } },

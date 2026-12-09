@@ -231,7 +231,7 @@ namespace PaviseApp
 
         private static bool RestorePlacement(Entry e)
         {
-            return !e.BackgroundJobPlacement && !e.AntiCheatPlacementExternal && !e.BackgroundPlacementOwned && !e.AutomaticLayoutYielded;
+            return !e.BackgroundJobPlacement && !e.AntiCheatPlacementExternal && !e.BackgroundPlacementOwned && !e.AutomaticLayoutYielded && !e.SoftCpuSetsYielded;
         }
 
         // 独立反作弊亲和性租约准入前 先结清旧亲和性恢复债务

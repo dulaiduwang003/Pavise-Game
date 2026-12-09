@@ -90,6 +90,12 @@ namespace PaviseApp
             return "|ordinary-v1|" + flags;
         }
 
+        private static string SoftCpuSetsJournalSuffix(Entry entry)
+        {
+            if (entry.SoftCpuSets == null && !entry.SoftCpuSetsYielded) return "";
+            return "|soft-cpusets|" + Native.CpuSetIdsText(entry.SoftCpuSets) + "|" + (entry.SoftCpuSetsYielded ? "1" : "0");
+        }
+
         // 依照已恢复字段更新回执
         private static string UpdatedJournalLine(string original, Entry entry)
         {
@@ -101,12 +107,14 @@ namespace PaviseApp
                 if (nameStart > 0 && ValidResourceJobName(original.Substring(nameStart + 1)))
                     original = original.Substring(0, original.LastIndexOf('|', nameStart - 1));
             }
+            int softMarker = original.LastIndexOf("|soft-cpusets|", StringComparison.Ordinal);
+            if (softMarker >= 0) original = original.Substring(0, softMarker);
             int ordinaryMarker = original.LastIndexOf("|ordinary-v1|", StringComparison.Ordinal);
             if (ordinaryMarker >= 0) original = original.Substring(0, ordinaryMarker) + OrdinaryJournalSuffix(entry);
             int marker = original.LastIndexOf("|ac-resources|", StringComparison.Ordinal);
             if (HasAntiCheatResources(entry) && marker >= 0)
                 original = original.Substring(0, marker) + "|ac-resources|" + EncodeAntiCheatResources(entry.AntiCheatResources);
-            return original + "|gpu-v1|" + entry.GpuLease.Encode()
+            return original + SoftCpuSetsJournalSuffix(entry) + "|gpu-v1|" + entry.GpuLease.Encode()
                 + FocusJobJournalSuffix(entry) + ResourceJobJournalSuffix(entry);
         }
 
@@ -157,13 +165,14 @@ namespace PaviseApp
                     Entry entry = item.Value;
                     if (entry.OrigPri != uint.MaxValue)
                     {
-                        if (entry.BackgroundJobPlacement || entry.AntiCheatPlacementExternal || HasAntiCheatResources(entry) || entry.AutomaticLayoutSets != null || entry.AutomaticLayoutYielded)
+                        if (entry.BackgroundJobPlacement || entry.AntiCheatPlacementExternal || HasAntiCheatResources(entry) || entry.AutomaticLayoutSets != null || entry.AutomaticLayoutYielded || entry.SoftCpuSets != null || entry.SoftCpuSetsYielded)
                         {
                             durable = true;
                         }
                         lines.Add(item.Key + "|" + entry.Creation + "|" + B64(entry.Name) + "|" + entry.OrigPri + "|" + entry.OrigAff + "|" + entry.OrigIo + "|" + entry.OrigPg + "|" + Native.CpuSetIdsText(entry.OrigCpuSets) + "|" + entry.OrigQoSControl + "|" + entry.OrigQoSState + "|" + entry.OrigGpu + "|" + entry.OrigBoost + (entry.AntiCheatPlacementExternal ? "|ac-placement|1|0" : ((entry.AutomaticLayoutSets != null || entry.AutomaticLayoutYielded) ? ("|layout|" + Native.CpuSetIdsText(entry.AutomaticLayoutSets) + "|" + (entry.AutomaticLayoutYielded ? "1" : "0")) : (entry.BackgroundPlacementOwned ? ("|" + (entry.BackgroundJobPlacement ? "bg-job" : "bg") + "|" + entry.BackgroundApplied + "|" + entry.BackgroundPrevious) : "")))
                             + (HasAntiCheatResources(entry) ? "|ac-resources|" + EncodeAntiCheatResources(entry.AntiCheatResources) : "")
                             + OrdinaryJournalSuffix(entry)
+                            + SoftCpuSetsJournalSuffix(entry)
                             + "|gpu-v1|" + entry.GpuLease.Encode()
                             + FocusJobJournalSuffix(entry) + ResourceJobJournalSuffix(entry));
                     }
@@ -298,6 +307,19 @@ namespace PaviseApp
                 if (gpuLease == null) return null;
                 Array.Resize(ref lineParts, lineParts.Length - 2);
             }
+            uint[] softCpuSetsValue = null;
+            bool softCpuSetsYielded = false;
+            if (lineParts.Length >= 15 && lineParts[lineParts.Length - 3] == "soft-cpusets")
+            {
+                softCpuSetsValue = Native.ParseCpuSetIds(lineParts[lineParts.Length - 2]);
+                if (softCpuSetsValue == null || softCpuSetsValue.Length > 64 || new HashSet<uint>(softCpuSetsValue).Count != softCpuSetsValue.Length || (lineParts[lineParts.Length - 1] != "0" && lineParts[lineParts.Length - 1] != "1") || (softCpuSetsValue.Length == 0 && lineParts[lineParts.Length - 1] == "0"))
+                {
+                    return null;
+                }
+                softCpuSetsYielded = lineParts[lineParts.Length - 1] == "1";
+                if (softCpuSetsValue.Length == 0) softCpuSetsValue = null;
+                Array.Resize(ref lineParts, lineParts.Length - 3);
+            }
             int ordinaryFlags = -1;
             if (lineParts.Length >= 14 && lineParts[lineParts.Length - 2] == "ordinary-v1")
             {
@@ -422,6 +444,8 @@ namespace PaviseApp
             entry.BackgroundPid = pid;
             entry.AutomaticLayoutSets = automaticLayoutSetsValue;
             entry.AutomaticLayoutYielded = automaticLayoutYielded;
+            entry.SoftCpuSets = softCpuSetsValue;
+            entry.SoftCpuSetsYielded = softCpuSetsYielded;
             entry.BackgroundApplied = backgroundApplied;
             entry.BackgroundPrevious = backgroundPrevious;
             return entry;
@@ -571,6 +595,20 @@ namespace PaviseApp
                             entry.ResourceJobName = null;
                             if (onlyDisk) { processedCount++; continue; }
                         }
+                        if (entry.SoftCpuSets != null && !entry.SoftCpuSetsYielded)
+                        {
+                            uint[] currentCpuSets = Native.QueryCpuSets(restoreHandle);
+                            if (currentCpuSets == null)
+                            {
+                                unsettledLines.Add(UpdatedJournalLine(allLines[i], entry));
+                                continue;
+                            }
+                            if (!Native.CpuSetsMatch(restoreHandle, entry.OrigCpuSets ?? new uint[0]) && !SameCpuSets(currentCpuSets, entry.SoftCpuSets))
+                            {
+                                entry.SoftCpuSetsYielded = true;
+                                entry.SoftCpuSets = null;
+                            }
+                        }
                         if (!OwnsAntiCheatResources(entry) && EntrySnapshotMatches(restoreHandle, entry))
                         {
                             processedCount++;
@@ -584,6 +622,10 @@ namespace PaviseApp
                         }
                         else
                         {
+                            if (entry.SoftCpuSets != null && Native.CpuSetsMatch(restoreHandle, entry.OrigCpuSets ?? new uint[0]))
+                            {
+                                entry.SoftCpuSets = null;
+                            }
                             unsettledLines.Add(UpdatedJournalLine(allLines[i], entry));
                         }
                     }

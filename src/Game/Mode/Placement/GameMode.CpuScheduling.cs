@@ -242,22 +242,26 @@ namespace PaviseApp
             }
             return combinedMask;
         }
+        private uint[] SoftBackgroundTargetCpuSets()
+        {
+            if (stopping || !EffSuppress || !EffBackgroundSoftCpuSets || SmartSceneSwitchedOut)
+            {
+                return null;
+            }
+            uint[] ids = CpuTopology.BackgroundCpuSetIds();
+            if (ids != null && ids.Length > 0)
+            {
+                return ids;
+            }
+            uint[] yieldIds = CpuTopology.BackgroundYieldCpuSetIds();
+            return (yieldIds != null && yieldIds.Length > 0) ? yieldIds : null;
+        }
         private void SyncCoreBackgroundImpl(HashSet<int> protectedPids, int foreground)
         {
             core.RetryRetiredAutomaticLayouts();
-            if (core.BackgroundAffinityPending)
-            {
-                ClearBackgroundSqueezes();
-                return;
-            }
             ulong reserved = GameBackgroundReservedCores();
-            ulong backgroundMask = CoreBackgroundTarget();
-            if (backgroundMask == 0)
-            {
-                ClearBackgroundSqueezes();
-                return;
-            }
-            core.EnforceBackgroundAffinity = true;
+            ulong backgroundMask = core.BackgroundAffinityPending ? 0uL : CoreBackgroundTarget();
+            uint[] softCpuSets = SoftBackgroundTargetCpuSets();
             var squeeze = new List<Tuple<int, long, string>>();
             var exempt = new HashSet<int>();
             foreach (int item in core.PidsWith(SuppressReason.Background))
@@ -269,6 +273,21 @@ namespace PaviseApp
                     exempt.Add(item);
                 squeeze.Add(Tuple.Create(item, creation, processName));
             }
+            if (backgroundMask == 0)
+            {
+                ClearBackgroundSqueezes();
+                if (!core.BackgroundAffinityPending && softCpuSets != null && softCpuSets.Length > 0)
+                {
+                    core.SyncSoftBackgroundCpuSets(squeeze, exempt, softCpuSets);
+                }
+                else
+                {
+                    core.RestoreSoftCpuSets();
+                }
+                return;
+            }
+            core.RestoreSoftCpuSets();
+            core.EnforceBackgroundAffinity = true;
             try
             {
                 core.PrepareSqueezes(squeeze.FindAll(item => !exempt.Contains(item.Item1)).ConvertAll(item => item.Item1), backgroundMask);

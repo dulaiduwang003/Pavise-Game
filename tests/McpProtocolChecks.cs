@@ -202,11 +202,64 @@ namespace PaviseApp
             Check(closed, "server stops listening after dispose");
         }
 
+        private static void PortablePresetSchema()
+        {
+            var overrides = new Dictionary<string, object>();
+            overrides["GmBoost"] = "1";
+            overrides["GameCpuPriorityClassV1"] = "high";
+            overrides["GmThreadBoostStrategyV1"] = "on";
+            var doc = new Dictionary<string, object>();
+            doc["schemaVersion"] = 1;
+            doc["name"] = "CS2 Competitive";
+            doc["notes"] = "Portable preset UTF-8 备注";
+            doc["entries"] = new List<object> { "cs2" };
+            doc["overrides"] = overrides;
+
+            string json = McpJson.Write(doc);
+            var parsed = McpJson.Parse(json) as Dictionary<string, object>;
+            Check(parsed != null && Convert.ToInt32(parsed["schemaVersion"]) == 1, "preset schemaVersion round-trip");
+            Check((parsed["notes"] as string) == "Portable preset UTF-8 备注", "preset notes UTF-8 round-trip");
+            var parsedOverrides = parsed["overrides"] as Dictionary<string, object>;
+            Check(parsedOverrides != null && (parsedOverrides["GmBoost"] as string) == "1", "preset overrides round-trip");
+
+            var tools = new[]
+            {
+                new McpTool("export_game_preset", "Export portable preset json v1",
+                    new McpSchema().Str("game_id", "Game id"), true,
+                    a => McpJson.Parse(json)),
+                new McpTool("import_game_preset", "Import portable preset json v1",
+                    new McpSchema().Str("game_id", "Game id").Str("preset_json", "Preset json").Bool("preview_only", "Preview", false), false,
+                    a => {
+                        var res = new Dictionary<string, object>();
+                        res["previewOnly"] = a.Has("preview_only") && a.Bool("preview_only");
+                        res["applied"] = !(bool)res["previewOnly"];
+                        return res;
+                    }),
+                new McpTool("apply_preset_template", "Apply preset template",
+                    new McpSchema().Str("game_id", "Game id").Str("template_id", "Template id", true, new[] { "esports-low-latency", "x3d-cache-priority", "laptop-handheld-balanced" }).Bool("preview_only", "Preview", false), false,
+                    a => {
+                        var res = new Dictionary<string, object>();
+                        res["template_id"] = a.Str("template_id");
+                        return res;
+                    })
+            };
+            var protocol = new McpProtocol("1.0", "preset test", tools);
+            var previewResp = Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"import_game_preset\",\"arguments\":{\"game_id\":\"g1\",\"preset_json\":\"{}\",\"preview_only\":true}}}");
+            var previewResult = Map(previewResp["result"]);
+            string previewText = (string)Map(((List<object>)previewResult["content"])[0])["text"];
+            var structured = Map(McpJson.Parse(previewText));
+            Check(!(bool)previewResult["isError"] && structured != null && (bool)structured["previewOnly"] && !(bool)structured["applied"], "import_game_preset preview_only passes cleanly");
+
+            var badTplResp = Call(protocol, "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"apply_preset_template\",\"arguments\":{\"game_id\":\"g1\",\"template_id\":\"unknown-tpl\"}}}");
+            var badTplResult = Map(badTplResp["result"]);
+            Check((bool)badTplResult["isError"], "apply_preset_template rejects invalid template enum");
+        }
+
         private static int Main()
         {
             try
             {
-                Json(); Protocol(); Admission(); Http();
+                Json(); Protocol(); Admission(); Http(); PortablePresetSchema();
                 Console.WriteLine("PASS MCP protocol checks=" + checks + "; loopback HTTP only; Pavise not started");
                 return 0;
             }

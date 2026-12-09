@@ -396,11 +396,176 @@ namespace PaviseApp
                 "Reset restore did not finish after the fault cleared");
         }
 
+        private static void PortablePresetAndTemplateChecks()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "pavise-preset-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                // 1. Export strips machine-local paths/IDs/masks and retired keys
+                GameProfile source = GameProfileStore.NewProfile("Counter-Strike 2", @"D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive", @"D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe");
+                source.PinnedPid = 4242;
+                source.PinnedCreation = 987654321L;
+                source.Entries.Clear();
+                source.Entries.Add(@"C:\Temp\cs2.exe");
+                source.Overrides["BackgroundGovernanceMode"] = "2";
+                string manualRule = CriticalThreadRule.UnifiedManualSet("F,3,C", 3uL, false).Encode();
+                string legacyManualRule = CriticalThreadRule.UnifiedManual("F,3,C", 1uL).Encode();
+                source.Overrides[ManualCorePlan.Key] = "1|255,3,12,48,192|0F|1";
+                source.Overrides[CriticalThreadRule.Key] = legacyManualRule;
+                source.Overrides[PolicyCatalog.KeyBoost] = "1";
+                source.Overrides[PolicyCatalog.KeyGameCpuPriorityClass] = "high";
+                source.Overrides[PolicyCatalog.KeyGameLowLatency] = "1";
+                source.Overrides[PolicyCatalog.KeyGameFullscreenOptimizations] = "1";
+
+                PortableGamePreset exported = PortableGamePreset.Export(source, "Competitive build");
+                Check(exported.SchemaVersion == 1 && exported.Name == "Counter-Strike 2" && exported.Notes == "Competitive build",
+                    "Export must set schemaVersion=1 and preserve portable metadata");
+                Check(!exported.Overrides.ContainsKey("BackgroundGovernanceMode")
+                    && !exported.Overrides.ContainsKey(ManualCorePlan.Key)
+                    && !exported.Overrides.ContainsKey(CriticalThreadRule.Key),
+                    "Export must strip retired keys and raw CPU logical masks");
+
+                source.Overrides[CriticalThreadRule.Key] = manualRule;
+                PortableGamePreset exportedUnified = PortableGamePreset.Export(source, "Competitive build");
+                Check(!exportedUnified.Overrides.ContainsKey(CriticalThreadRule.Key),
+                    "Export must also strip unified 7|manual CPU logical masks");
+                Check(exported.Entries.Count == 1 && exported.Entries[0] == "cs2",
+                    "Export must normalize entries without full paths");
+                Check(exported.Overrides.Count == 4 && exported.Overrides[PolicyCatalog.KeyBoost] == "1",
+                    "Export must retain portable overrides");
+
+                string json = exported.ToJson();
+                Check(!json.Contains("SteamLibrary") && !json.Contains("PinnedPid") && !json.Contains("4242")
+                    && !json.Contains("BackgroundGovernanceMode") && !json.Contains("GmManualCorePlanV2")
+                    && !json.Contains("GameCriticalThreadHardRuleV1"),
+                    "Exported JSON must not leak machine-local paths, IDs, retired keys, or manual masks");
+
+                // 2. Round-trip parse & reject invalid schema
+                PortableGamePreset parsed;
+                string parseErr;
+                Check(PortableGamePreset.ParseJson(json, out parsed, out parseErr) && parseErr == null,
+                    "Exported preset JSON must round-trip cleanly");
+                Check(parsed.SchemaVersion == 1 && parsed.Overrides.Count == 4 && parsed.Overrides[PolicyCatalog.KeyGameLowLatency] == "1",
+                    "Parsed preset overrides lost fields");
+
+                PortableGamePreset badPreset;
+                string badErr;
+                Check(!PortableGamePreset.ParseJson("{\"schemaVersion\":2,\"overrides\":{}}", out badPreset, out badErr) && badErr != null,
+                    "Schema version 2 must be rejected");
+                Check(!PortableGamePreset.ParseJson("{not json", out badPreset, out badErr) && badErr != null,
+                    "Malformed JSON must be rejected");
+
+                // 3. Preview-only diff, retired-key stripping, and hardware/target validation
+                string importJson = "{"
+                    + "\"schemaVersion\": 1,"
+                    + "\"name\": \"Shared Preset\","
+                    + "\"executablePath\": \"C:\\\\leak\\\\game.exe\","
+                    + "\"overrides\": {"
+                    + "  \"BackgroundGovernanceMode\": \"2\","
+                    + "  \"GmManualCorePlanV2\": \"1|15|03|1\","
+                    + "  \"GameCriticalThreadHardRuleV1\": \"" + manualRule + "\","
+                    + "  \"GameNvLowLatencyV1\": \"1\","
+                    + "  \"GameFamilyBackground\": \"1\","
+                    + "  \"GmBoost\": \"0\","
+                    + "  \"GameDisableCfgV1\": \"1\""
+                    + "}}";
+                Check(PortableGamePreset.ParseJson(importJson, out parsed, out parseErr),
+                    "Valid preset with filterable overrides failed to parse");
+
+                GameProfile target = GameProfileStore.NewProfile("Apex", @"E:\Games\Apex", @"E:\Games\Apex\r5apex.exe");
+                target.Overrides[PolicyCatalog.KeyBoost] = "1";
+                var noNv = new PortableGamePreset.HardwareChecks
+                {
+                    NvidiaDriverAvailable = false,
+                    RebarBlockReason = "lib.rebar.driver",
+                    FrameGenOsSupported = false
+                };
+                PortablePresetImportPlan preview = PortableGamePreset.BuildImportPlan(parsed, target, noNv, null, false);
+                Check(target.Overrides[PolicyCatalog.KeyBoost] == "1" && !target.Overrides.ContainsKey(PolicyCatalog.KeyGameControlFlowGuard),
+                    "BuildImportPlan must act as preview_only without mutating target profile");
+                Check(preview.HasChanges && preview.OverridesToApply.Count == 2
+                    && preview.OverridesToApply[PolicyCatalog.KeyBoost] == "0"
+                    && preview.OverridesToApply[PolicyCatalog.KeyGameControlFlowGuard] == "1",
+                    "Preview plan did not compute exact portable overrides");
+
+                var skippedReasons = new Dictionary<string, string>(StringComparer.Ordinal);
+                var diffSummary = new List<string>();
+                foreach (PortablePresetDiffItem d in preview.Diff)
+                {
+                    diffSummary.Add(d.Key + ":" + d.Action + ":" + (d.Reason ?? ""));
+                    if (d.Action == "skipped") skippedReasons[d.Key] = d.Reason;
+                }
+                string dbg = string.Join(", ", diffSummary.ToArray());
+                Check(skippedReasons.ContainsKey("BackgroundGovernanceMode") && skippedReasons["BackgroundGovernanceMode"] == "retired"
+                    && skippedReasons.ContainsKey(ManualCorePlan.Key) && skippedReasons[ManualCorePlan.Key] == "machine-local"
+                    && skippedReasons.ContainsKey(CriticalThreadRule.Key) && skippedReasons[CriticalThreadRule.Key] == "machine-local"
+                    && skippedReasons.ContainsKey(PolicyCatalog.KeyGameLowLatency) && skippedReasons[PolicyCatalog.KeyGameLowLatency] == "incompatible-hardware"
+                    && skippedReasons.ContainsKey(PolicyCatalog.KeySuppressFamily) && skippedReasons[PolicyCatalog.KeySuppressFamily] == "incompatible-target",
+                    "Preview diff did not report expected skip reasons: " + dbg);
+
+                // 4. Built-in templates audit & persistence validation
+                IList<PortablePresetTemplate> templates = PortableGamePreset.BuiltinTemplates();
+                Check(templates.Count == 3
+                    && PortableGamePreset.FindTemplate("esports-low-latency") != null
+                    && PortableGamePreset.FindTemplate("x3d-cache-priority") != null
+                    && PortableGamePreset.FindTemplate("laptop-handheld-balanced") != null,
+                    "All three audited built-in templates must be registered");
+
+                var store = new GameProfileStore(dir);
+                var nvReady = new PortableGamePreset.HardwareChecks
+                {
+                    NvidiaDriverAvailable = true,
+                    RebarBlockReason = null,
+                    FrameGenOsSupported = true
+                };
+                foreach (PortablePresetTemplate tpl in templates)
+                {
+                    GameProfile g = GameProfileStore.NewProfile("Test_" + tpl.Id, @"E:\Games\" + tpl.Id, @"E:\Games\" + tpl.Id + @"\game.exe");
+                    PortableGamePreset tplPreset = PortableGamePreset.FromTemplate(tpl.Id);
+                    PortablePresetImportPlan tplPlan = PortableGamePreset.BuildImportPlan(tplPreset, g, nvReady, null, false);
+                    foreach (KeyValuePair<string, string> pair in tplPlan.OverridesToApply)
+                    {
+                        if (pair.Key == CriticalThreadRule.Key || pair.Key == PolicyCatalog.KeyGameScheduling)
+                        {
+                            Check(PolicyCatalog.Canonical(pair.Key, pair.Value) == pair.Value,
+                                "Template " + tpl.Id + " produced non-canonical scheduling override " + pair.Key);
+                            g.Overrides[pair.Key] = pair.Value;
+                        }
+                        else
+                        {
+                            Check(PolicyResolver.SetOverride(g, pair.Key, pair.Value),
+                                "Template " + tpl.Id + " produced un-storable override " + pair.Key);
+                        }
+                    }
+                    Check(store.Save(new List<GameProfile> { g }),
+                        "Template " + tpl.Id + " failed GameProfileStore persistence");
+                    List<GameProfile> reloaded = new GameProfileStore(dir).LoadProfiles(false);
+                    Check(reloaded.Count == 1 && reloaded[0].Overrides.Count == tplPlan.OverridesToApply.Count,
+                        "Template " + tpl.Id + " overrides changed after store reload");
+                    if (tpl.Id == "x3d-cache-priority")
+                    {
+                        PortableGamePreset reExported = PortableGamePreset.Export(reloaded[0]);
+                        Check(reExported.Overrides.ContainsKey(PolicyCatalog.KeyGameScheduling)
+                            && reExported.Overrides[PolicyCatalog.KeyGameScheduling] == "1"
+                            && reExported.Overrides.ContainsKey(CriticalThreadRule.Key)
+                            && reExported.Overrides[CriticalThreadRule.Key] == CriticalThreadRule.UnifiedStrategy(SchedulingStrategy.RenderCore, true).Encode(),
+                            "Portable auto render-thread scheduling rule must survive export round-trip");
+                    }
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
         private static int Main()
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
                 SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
                 UserRestoreBudget();
+                PortablePresetAndTemplateChecks();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }

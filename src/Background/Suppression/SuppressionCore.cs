@@ -170,6 +170,10 @@ namespace PaviseApp
 
             public bool AutomaticLayoutRestoring;
 
+            public uint[] SoftCpuSets;
+
+            public bool SoftCpuSetsYielded;
+
             public int AutomaticLayoutFailures;
 
             public long AutomaticLayoutRetryAt;

@@ -30,15 +30,26 @@ namespace PaviseApp
                 null, true, args => McpStrategySettings());
 
             yield return new McpTool("set_background_governance",
-                "Turn background governance (GmSuppress) on or off. Same as the switch under the scene picker in the strategy panel. Applies to the current and next sessions.",
-                new McpSchema().Bool("enabled", "true to govern background processes during games."), false,
+                "Turn background governance (GmSuppress) or soft background CPU Sets (GmBgSoftCpuSetsV1) on or off. Same as the switches in the strategy panel. Applies to the current and next sessions.",
+                new McpSchema().Bool("enabled", "true to govern background processes during games.")
+                    .Bool("soft_cpu_sets", "Optional: true to prefer background CPU Sets via SetProcessDefaultCpuSets without hard-mask starvation.", false), false,
                 args =>
                 {
                     bool on = args.Bool("enabled");
+                    bool? soft = args.Has("soft_cpu_sets") ? args.Bool("soft_cpu_sets") : (bool?)null;
                     return OnUi(() =>
                     {
                         McpSetBackgroundGovernance(on);
-                        return McpMap("backgroundGovernance", PolicyResolver.RawGlobalValue(PolicyCatalog.KeySuppress) == "1", "status", gameMode.BackgroundGovernanceStatus);
+                        if (soft.HasValue)
+                        {
+                            if (soft.Value && !ManualPolicySupported(PolicyCatalog.KeyBackgroundSoftCpuSets))
+                                throw new McpToolException("Soft background CPU Sets is not supported on this PC");
+                            if (!SaveManualPolicy(PolicyCatalog.ItemOf(PolicyCatalog.KeyBackgroundSoftCpuSets), soft.Value ? "1" : "0"))
+                                throw new McpToolException("Saving the setting failed");
+                        }
+                        return McpMap("backgroundGovernance", PolicyResolver.RawGlobalValue(PolicyCatalog.KeySuppress) == "1",
+                            "softCpuSets", PolicyResolver.RawGlobalValue(PolicyCatalog.KeyBackgroundSoftCpuSets) == "1",
+                            "status", gameMode.BackgroundGovernanceStatus);
                     });
                 });
 
@@ -214,6 +225,8 @@ namespace PaviseApp
                     LaptopPerformanceCoordinator laptop = gameMode.LaptopPerformance;
                     return McpMap(
                         "backgroundGovernance", McpMap("enabled", PolicyResolver.RawGlobalValue(PolicyCatalog.KeySuppress) == "1",
+                            "softCpuSets", PolicyResolver.RawGlobalValue(PolicyCatalog.KeyBackgroundSoftCpuSets) == "1",
+                            "softCpuSetsSupported", ManualPolicySupported(PolicyCatalog.KeyBackgroundSoftCpuSets),
                             "status", gameMode.BackgroundGovernanceStatus, "editable", PreferenceEditsAllowed),
                         "powerPlan", McpPowerPlanState(),
                         "laptopPerformance", McpMap("supportKnown", laptop.SupportKnown, "supported", laptop.Supported, "enabled", laptop.Enabled,

@@ -40,6 +40,7 @@ namespace PaviseApp
             case "GmThreadBoostStrategyV1":
             case "GmPauseUpdate":
             case "GmPauseDl":
+            case PolicyCatalog.KeyBackgroundSoftCpuSets:
             case PolicyCatalog.KeyStandbyCleaner:
             case "GmAwake":
             case "NvMaxPerf":
@@ -243,6 +244,11 @@ namespace PaviseApp
                 return NvApi.Available;
             case "PowerPlanOn":
                 return !PowerPlan.NoSwitchSelected;
+            case PolicyCatalog.KeyBackgroundSoftCpuSets:
+                uint[] softIds = CpuTopology.BackgroundCpuSetIds();
+                if (softIds != null && softIds.Length > 0) return true;
+                uint[] yieldIds = CpuTopology.BackgroundYieldCpuSetIds();
+                return yieldIds != null && yieldIds.Length > 0;
             default:
                 return true;
             }
@@ -255,6 +261,8 @@ namespace PaviseApp
                 return Lang.T("gm.scheduling.detail");
             case "GmSuppress":
                 return Lang.T("background.governance.detail");
+            case PolicyCatalog.KeyBackgroundSoftCpuSets:
+                return Lang.T("v22.bg.softcpusets.detail");
             case "GmBoost":
                 return Lang.T("gm.scheduling.resources.detail");
             case "GmBoostCpuV1":
@@ -333,6 +341,9 @@ namespace PaviseApp
                 break;
             case "GmSuppress":
                 card.Summary = Lang.T("background.governance.summary");
+                break;
+            case PolicyCatalog.KeyBackgroundSoftCpuSets:
+                card.Summary = Lang.T("v22.bg.softcpusets.summary");
                 break;
             case "GmPauseDl":
                 card.Summary = AutoText("对局期间暂停支持的后台下载", "Pause supported background downloads during matches");

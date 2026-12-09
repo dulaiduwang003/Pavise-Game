@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -1373,6 +1374,201 @@ namespace PaviseApp
             RefreshWhitelist(false);
             SyncWhitelistPlatformHint();
             SelectProcessRulesTab(processRulesTabIndex);
+        }
+
+        private void ExportGamePresetInteractive(string profileId)
+        {
+            GameProfile profile = FindLibraryProfile(profileId);
+            if (profile == null) return;
+            PortableGamePreset preset = PortableGamePreset.Export(profile);
+            string json = preset.ToJson();
+            using (SaveFileDialog dlg = new SaveFileDialog())
+            {
+                dlg.Title = Lang.T("lib.preset.export.title");
+                dlg.Filter = Lang.T("lib.preset.export.filter");
+                dlg.DefaultExt = "json";
+                dlg.AddExtension = true;
+                dlg.OverwritePrompt = true;
+                dlg.FileName = SanitizePresetFileName(profile.Name) + ".pavise-preset.json";
+                if (dlg.ShowDialog(LibraryDialogOwner) != DialogResult.OK) return;
+                try
+                {
+                    File.WriteAllText(dlg.FileName, json, new UTF8Encoding(false));
+                    PaviseDialog.Info(LibraryDialogOwner, Lang.T("lib.preset.export.title"), Lang.T("lib.preset.export.saved"));
+                }
+                catch
+                {
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.preset.export.title"), Lang.T("lib.preset.export.failed"));
+                }
+            }
+        }
+
+        private void ImportGamePresetInteractive(string profileId)
+        {
+            GameProfile profile = FindLibraryProfile(profileId);
+            if (profile == null) return;
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = Lang.T("lib.preset.import.title");
+                dlg.Filter = Lang.T("lib.preset.export.filter");
+                dlg.CheckFileExists = true;
+                dlg.Multiselect = false;
+                if (dlg.ShowDialog(LibraryDialogOwner) != DialogResult.OK) return;
+                string raw;
+                try
+                {
+                    raw = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                }
+                catch
+                {
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.preset.import.title"),
+                        string.Format(Lang.T("lib.preset.import.invalid"), Lang.T("lib.preset.err.json")));
+                    return;
+                }
+                PortableGamePreset preset;
+                string err;
+                if (!PortableGamePreset.ParseJson(raw, out preset, out err))
+                {
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.preset.import.title"),
+                        string.Format(Lang.T("lib.preset.import.invalid"), err));
+                    return;
+                }
+                PreviewAndApplyPortablePreset(profileId, preset);
+            }
+        }
+
+        private void ApplyPresetTemplateInteractive(string profileId, string templateId)
+        {
+            PortableGamePreset preset = PortableGamePreset.FromTemplate(templateId);
+            if (preset == null) return;
+            PreviewAndApplyPortablePreset(profileId, preset);
+        }
+
+        private PortablePresetImportPlan BuildLibraryPresetPlan(PortableGamePreset preset, GameProfile target, bool replaceExisting)
+        {
+            PortablePresetImportPlan plan = PortableGamePreset.BuildImportPlan(preset, target, null, GameMode.ValidateCriticalPreference, replaceExisting);
+            string famVal;
+            if (plan.OverridesToApply.TryGetValue(PolicyCatalog.KeySuppressFamily, out famVal)
+                && famVal == "1"
+                && !gameMode.HasRendererObservation(target))
+            {
+                plan.OverridesToApply.Remove(PolicyCatalog.KeySuppressFamily);
+                string before = null;
+                if (target.Overrides != null) target.Overrides.TryGetValue(PolicyCatalog.KeySuppressFamily, out before);
+                for (int i = 0; i < plan.Diff.Count; i++)
+                {
+                    if (plan.Diff[i].Key == PolicyCatalog.KeySuppressFamily)
+                    {
+                        plan.Diff[i].Action = "skipped";
+                        plan.Diff[i].Before = before;
+                        plan.Diff[i].After = null;
+                        plan.Diff[i].Reason = "incompatible-target";
+                        plan.Diff[i].Message = Lang.T("lib.family.gated.body");
+                        break;
+                    }
+                }
+                plan.Warnings.Add(new PortablePresetSkippedItem
+                {
+                    Key = PolicyCatalog.KeySuppressFamily,
+                    Reason = "incompatible-target",
+                    Message = Lang.T("lib.family.gated.body")
+                });
+                plan.HasChanges = false;
+                foreach (PortablePresetDiffItem d in plan.Diff)
+                {
+                    if (d.Action == "add" || d.Action == "update" || d.Action == "remove")
+                    {
+                        plan.HasChanges = true;
+                        break;
+                    }
+                }
+            }
+            return plan;
+        }
+
+        private void PreviewAndApplyPortablePreset(string profileId, PortableGamePreset preset)
+        {
+            GameProfile target = FindLibraryProfile(profileId);
+            if (target == null || preset == null) return;
+            PortablePresetImportPlan plan = BuildLibraryPresetPlan(preset, target, false);
+            var changes = new List<PortablePresetDiffItem>();
+            foreach (PortablePresetDiffItem item in plan.Diff)
+            {
+                if (item.Action == "add" || item.Action == "update" || item.Action == "remove")
+                {
+                    changes.Add(item);
+                }
+            }
+
+            var sb = new StringBuilder();
+            string presetTitle = string.IsNullOrWhiteSpace(preset.Name) ? Lang.T("lib.preset.import") : preset.Name;
+            sb.Append(string.Format(Lang.T("lib.preset.preview.header"), target.Name, presetTitle));
+            if (!string.IsNullOrWhiteSpace(preset.Notes))
+            {
+                sb.AppendLine(preset.Notes);
+            }
+            if (changes.Count == 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine(Lang.T("lib.preset.preview.nochanges"));
+            }
+            else
+            {
+                sb.AppendLine();
+                sb.AppendLine(string.Format(Lang.T("lib.preset.preview.changes"), changes.Count));
+                int shown = Math.Min(12, changes.Count);
+                for (int i = 0; i < shown; i++)
+                {
+                    PortablePresetDiffItem d = changes[i];
+                    string beforeText = d.Before ?? "-";
+                    string afterText = d.After ?? "-";
+                    sb.AppendLine("  • " + d.Key + ": " + beforeText + " -> " + afterText);
+                }
+            }
+            if (plan.Warnings.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine(string.Format(Lang.T("lib.preset.preview.skipped"), plan.Warnings.Count));
+                int shownWarn = Math.Min(8, plan.Warnings.Count);
+                for (int i = 0; i < shownWarn; i++)
+                {
+                    PortablePresetSkippedItem w = plan.Warnings[i];
+                    sb.AppendLine("  • " + w.Key + ": " + w.Message);
+                }
+            }
+            string previewText = sb.ToString().TrimEnd();
+            if (changes.Count == 0)
+            {
+                PaviseDialog.Info(LibraryDialogOwner, Lang.T("lib.preset.preview.title"), previewText);
+                return;
+            }
+            if (!PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.preset.preview.title"), previewText, DlgKind.Info))
+            {
+                return;
+            }
+            int changed;
+            if (!gameMode.ApplyPortablePreset(profileId, plan, out changed))
+            {
+                if (!gameMode.ProfileStoreSaveFailed)
+                {
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.preset.import.title"), Lang.T("lib.preset.apply.failed"));
+                }
+                return;
+            }
+            RefreshGames();
+            SelectProfile(profileId);
+            PaviseDialog.Info(LibraryDialogOwner, Lang.T("lib.preset.import.title"),
+                string.Format(Lang.T("lib.preset.apply.done"), target.Name, changed));
+        }
+
+        private static string SanitizePresetFileName(string raw)
+        {
+            string s = string.IsNullOrWhiteSpace(raw) ? "game" : raw.Trim();
+            foreach (char invalid in Path.GetInvalidFileNameChars())
+            {
+                s = s.Replace(invalid, '_');
+            }
+            return string.IsNullOrWhiteSpace(s) ? "game" : s;
         }
     }
 }

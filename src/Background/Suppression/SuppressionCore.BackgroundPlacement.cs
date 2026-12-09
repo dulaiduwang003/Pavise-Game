@@ -631,5 +631,339 @@ namespace PaviseApp
             }
         }
 
+        internal bool HasSoftCpuSets(int pid)
+        {
+            lock (sync)
+            {
+                Entry entry;
+                return map.TryGetValue(pid, out entry) && entry.SoftCpuSets != null && entry.SoftCpuSets.Length > 0 && !entry.SoftCpuSetsYielded;
+            }
+        }
+
+        internal int SoftCpuSetsCount()
+        {
+            lock (sync)
+            {
+                int count = 0;
+                foreach (Entry entry in map.Values)
+                {
+                    if (entry.SoftCpuSets != null && entry.SoftCpuSets.Length > 0 && !entry.SoftCpuSetsYielded)
+                    {
+                        count++;
+                    }
+                }
+                return count;
+            }
+        }
+
+        internal bool SyncSoftBackgroundCpuSets(IEnumerable<Tuple<int, long, string>> candidates, HashSet<int> exemptPids, uint[] targetCpuSets)
+        {
+            uint[] normalizedTarget = NormalizeCpuSetIds(targetCpuSets);
+            if (normalizedTarget == null || normalizedTarget.Length == 0)
+            {
+                return RestoreSoftCpuSets();
+            }
+            var wanted = new Dictionary<int, Tuple<long, string>>();
+            if (candidates != null)
+            {
+                foreach (Tuple<int, long, string> item in candidates)
+                {
+                    if (item == null || item.Item1 <= 0 || item.Item2 <= 0 || string.IsNullOrEmpty(item.Item3)) continue;
+                    if (exemptPids != null && exemptPids.Contains(item.Item1)) continue;
+                    wanted[item.Item1] = Tuple.Create(item.Item2, item.Item3);
+                }
+            }
+            var toRestore = new List<Tuple<int, Entry>>();
+            var toApply = new List<Tuple<int, long, string, Entry>>();
+            lock (sync)
+            {
+                foreach (KeyValuePair<int, Entry> pair in map)
+                {
+                    Entry entry = pair.Value;
+                    if (entry.SoftCpuSets == null) continue;
+                    Tuple<long, string> match;
+                    bool keep = wanted.TryGetValue(pair.Key, out match)
+                        && CanHoldSoftCpuSetsLocked(entry, match.Item1, match.Item2);
+                    if (!keep)
+                    {
+                        toRestore.Add(Tuple.Create(pair.Key, entry));
+                    }
+                }
+                foreach (KeyValuePair<int, Tuple<long, string>> pair in wanted)
+                {
+                    Entry entry;
+                    if (!map.TryGetValue(pair.Key, out entry)) continue;
+                    if (!CanHoldSoftCpuSetsLocked(entry, pair.Value.Item1, pair.Value.Item2)) continue;
+                    if (entry.OrigPri == uint.MaxValue || !entry.Journaled) continue;
+                    if (entry.SoftCpuSets == null && SameCpuSets(entry.OrigCpuSets, normalizedTarget)) continue;
+                    toApply.Add(Tuple.Create(pair.Key, entry.Creation, entry.Name, entry));
+                }
+            }
+            bool allClean = true;
+            bool journalChanged = false;
+            foreach (Tuple<int, Entry> item in toRestore)
+            {
+                bool entryChanged;
+                if (!RestoreSoftCpuSetsForEntry(item.Item1, item.Item2, out entryChanged))
+                {
+                    allClean = false;
+                }
+                if (entryChanged) journalChanged = true;
+            }
+            foreach (Tuple<int, long, string, Entry> item in toApply)
+            {
+                bool entryChanged;
+                if (!ApplyOrReconcileSoftCpuSetsForEntry(item.Item1, item.Item2, item.Item3, item.Item4, normalizedTarget, out entryChanged))
+                {
+                    allClean = false;
+                }
+                if (entryChanged) journalChanged = true;
+            }
+            if (journalChanged)
+            {
+                lock (sync)
+                {
+                    if (!SaveJournalLocked(true)) allClean = false;
+                }
+            }
+            return allClean;
+        }
+
+        internal bool RestoreSoftCpuSets()
+        {
+            var targets = new List<Tuple<int, Entry>>();
+            lock (sync)
+            {
+                foreach (KeyValuePair<int, Entry> pair in map)
+                {
+                    if (pair.Value.SoftCpuSets != null)
+                    {
+                        targets.Add(Tuple.Create(pair.Key, pair.Value));
+                    }
+                }
+            }
+            if (targets.Count == 0) return true;
+            bool allRestored = true;
+            bool journalChanged = false;
+            foreach (Tuple<int, Entry> item in targets)
+            {
+                bool entryChanged;
+                if (!RestoreSoftCpuSetsForEntry(item.Item1, item.Item2, out entryChanged))
+                {
+                    allRestored = false;
+                }
+                if (entryChanged) journalChanged = true;
+            }
+            if (journalChanged)
+            {
+                lock (sync)
+                {
+                    if (!SaveJournalLocked(true)) allRestored = false;
+                }
+            }
+            return allRestored;
+        }
+
+        private bool RestoreSoftCpuSetsForEntry(int pid, Entry entry, out bool changedJournal)
+        {
+            changedJournal = false;
+            IntPtr h = Native.OpenProcess(12800, false, pid);
+            if (h == IntPtr.Zero)
+            {
+                IntPtr query = Native.OpenProcess(4096, false, pid);
+                if (query != IntPtr.Zero)
+                {
+                    bool alive = false;
+                    try { alive = Native.StillActive(query); }
+                    finally { Native.CloseHandle(query); }
+                    if (alive) return false;
+                }
+                lock (sync)
+                {
+                    Entry currentEntry;
+                    if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry && entry.SoftCpuSets != null)
+                    {
+                        entry.SoftCpuSets = null;
+                        changedJournal = true;
+                    }
+                }
+                return true;
+            }
+            try
+            {
+                if (!SameProcess(h, entry))
+                {
+                    lock (sync)
+                    {
+                        Entry currentEntry;
+                        if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry && entry.SoftCpuSets != null)
+                        {
+                            entry.SoftCpuSets = null;
+                            changedJournal = true;
+                        }
+                    }
+                    return true;
+                }
+                uint[] expectedOrig = entry.OrigCpuSets ?? new uint[0];
+                uint[] current = Native.QueryCpuSets(h);
+                if (current == null) return false;
+                if (Native.CpuSetsMatch(h, expectedOrig))
+                {
+                    lock (sync)
+                    {
+                        Entry currentEntry;
+                        if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry && entry.SoftCpuSets != null)
+                        {
+                            entry.SoftCpuSets = null;
+                            changedJournal = true;
+                        }
+                    }
+                    return true;
+                }
+                if (entry.SoftCpuSets != null && !SameCpuSets(current, entry.SoftCpuSets))
+                {
+                    lock (sync)
+                    {
+                        Entry currentEntry;
+                        if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry)
+                        {
+                            entry.SoftCpuSetsYielded = true;
+                            entry.SoftCpuSets = null;
+                            changedJournal = true;
+                        }
+                    }
+                    return true;
+                }
+                if (Native.RestoreCpuSetsVerified(h, expectedOrig))
+                {
+                    lock (sync)
+                    {
+                        Entry currentEntry;
+                        if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry && entry.SoftCpuSets != null)
+                        {
+                            entry.SoftCpuSets = null;
+                            changedJournal = true;
+                        }
+                    }
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                Native.CloseHandle(h);
+            }
+        }
+
+        private bool ApplyOrReconcileSoftCpuSetsForEntry(int pid, long creation, string name, Entry entry, uint[] targetCpuSets, out bool changedJournal)
+        {
+            changedJournal = false;
+            IntPtr h = Native.OpenProcess(12800, false, pid);
+            if (h == IntPtr.Zero) return false;
+            try
+            {
+                if (!SameProcess(h, entry)) return true;
+                uint[] current = Native.QueryCpuSets(h);
+                if (current == null) return false;
+                uint[] expectedOrig = entry.OrigCpuSets ?? new uint[0];
+                if (entry.SoftCpuSets != null)
+                {
+                    if (!SameCpuSets(current, entry.SoftCpuSets))
+                    {
+                        lock (sync)
+                        {
+                            Entry currentEntry;
+                            if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry)
+                            {
+                                entry.SoftCpuSetsYielded = true;
+                                entry.SoftCpuSets = null;
+                                changedJournal = true;
+                            }
+                        }
+                        return true;
+                    }
+                    if (SameCpuSets(entry.SoftCpuSets, targetCpuSets))
+                    {
+                        return true;
+                    }
+                }
+                else if (!Native.CpuSetsMatch(h, expectedOrig))
+                {
+                    lock (sync)
+                    {
+                        Entry currentEntry;
+                        if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry && CanHoldSoftCpuSetsLocked(entry, creation, name))
+                        {
+                            entry.SoftCpuSetsYielded = true;
+                            changedJournal = true;
+                        }
+                    }
+                    return true;
+                }
+                uint[] prevSoft;
+                lock (sync)
+                {
+                    Entry currentEntry;
+                    if (!map.TryGetValue(pid, out currentEntry) || currentEntry != entry || !CanHoldSoftCpuSetsLocked(entry, creation, name) || !entry.Journaled)
+                    {
+                        return true;
+                    }
+                    prevSoft = entry.SoftCpuSets;
+                    entry.SoftCpuSets = (uint[])targetCpuSets.Clone();
+                    if (!SaveJournalLocked(true))
+                    {
+                        entry.SoftCpuSets = prevSoft;
+                        return false;
+                    }
+                }
+                bool applied = Native.TrySetCpuSets(h, targetCpuSets) && Native.CpuSetsMatch(h, targetCpuSets);
+                if (!applied)
+                {
+                    Native.RestoreCpuSetsVerified(h, prevSoft ?? expectedOrig);
+                    lock (sync)
+                    {
+                        Entry currentEntry;
+                        if (map.TryGetValue(pid, out currentEntry) && currentEntry == entry)
+                        {
+                            entry.SoftCpuSets = prevSoft;
+                            SaveJournalLocked(true);
+                        }
+                    }
+                    return false;
+                }
+                return true;
+            }
+            finally
+            {
+                Native.CloseHandle(h);
+            }
+        }
+
+        private static bool CanHoldSoftCpuSetsLocked(Entry entry, long creation, string name)
+        {
+            return entry.Creation == creation && SameName(entry.Name, name)
+                && (entry.Reasons & SuppressReason.Background) != 0
+                && !AntiCheatThrottled(entry)
+                && !entry.SoftCpuSetsYielded
+                && !entry.BackgroundPlacementOwned && !entry.BackgroundJobPlacement
+                && !entry.AntiCheatPlacementExternal && entry.AutomaticLayoutSets == null
+                && !entry.LegacyPlacementDebt && !entry.RestoreInFlight;
+        }
+
+        private static uint[] NormalizeCpuSetIds(uint[] ids)
+        {
+            if (ids == null || ids.Length == 0) return null;
+            var unique = new List<uint>();
+            var seen = new HashSet<uint>();
+            foreach (uint id in ids)
+            {
+                if (id != 0u && seen.Add(id))
+                {
+                    unique.Add(id);
+                }
+            }
+            return unique.Count == 0 ? null : unique.ToArray();
+        }
+
     }
 }

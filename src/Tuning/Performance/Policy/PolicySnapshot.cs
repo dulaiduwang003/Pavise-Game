@@ -293,6 +293,22 @@ namespace PaviseApp
             }
         }
 
+        public bool BackgroundSoftCpuSets
+        {
+            get
+            {
+                return PolicyResolver.GlobalValue(PolicyCatalog.KeyBackgroundSoftCpuSets) == "1";
+            }
+        }
+
+        public bool EffBackgroundSoftCpuSets
+        {
+            get
+            {
+                return EffSuppress && BackgroundSoftCpuSets;
+            }
+        }
+
         public bool EffBoost
         {
             get

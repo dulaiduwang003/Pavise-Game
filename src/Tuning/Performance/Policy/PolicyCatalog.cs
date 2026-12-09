@@ -14,6 +14,8 @@ namespace PaviseApp
 
         public const string KeySuppress = "GmSuppress";
 
+        public const string KeyBackgroundSoftCpuSets = "GmBgSoftCpuSetsV1";
+
         public const string KeySuppressFamily = "GameFamilyBackground";
 
         public const string KeyGameFullscreenOptimizations = "GameDisableFullscreenOptimizationsV1";
@@ -99,6 +101,7 @@ namespace PaviseApp
         {
             new PolicyItem("PerformancePreset", PolicyValueKind.Enum, "0", "cfg.mode", "cfg.group.mode", new string[2] { "0", "1" }),
             new PolicyItem("GmSuppress", PolicyValueKind.Bool, "1", "v14.bg.master", "cfg.group.bg", null),
+            new PolicyItem(KeyBackgroundSoftCpuSets, PolicyValueKind.Bool, "0", "v22.bg.softcpusets", "cfg.group.bg", null),
             new PolicyItem("GmThreadBoostStrategyV1", PolicyValueKind.Choice, "on", "auto.threadboost", "cfg.group.bg", ThreadBoostSelection.Choices),
             new PolicyItem(KeyGameScheduling, PolicyValueKind.Bool, "1", "gm.scheduling.title", "cfg.group.bg", null),
             new PolicyItem("GameFamilyBackground", PolicyValueKind.Bool, "0", "lib.family.suppress", "cfg.group.bg", null),

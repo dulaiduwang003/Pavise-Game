@@ -365,7 +365,7 @@ namespace PaviseApp
             {
                 return false;
             }
-            bool recovered = FinishShutdownRecovery(core.RestoreAutomaticLayouts,
+            bool recovered = FinishShutdownRecovery(() => core.RestoreAutomaticLayouts() & core.RestoreSoftCpuSets(),
                 () => { bool isolationClean = StopCoreIsolation(); bool backgroundClean = core.StopBackgroundAffinityJobs(); return coreAffinityJobs.Stop() && backgroundClean && isolationClean; }, RestoreAllHardPins, RestoreGuardScheduling);
             SelfYield.Release();
             bool frameGenerationClosed = FrameGenerationService.WaitForStop(RemainingShutdownMs(elapsed, 8000));

@@ -6,7 +6,7 @@ namespace PaviseApp
     internal sealed partial class SuppressionCore
     {
 
-        private bool ThrottleMatches(IntPtr h, SuppressionLevel level, uint originalPriority, ulong originalAffinity, uint[] originalCpuSets, bool antiCheat, ulong desiredAffinity, bool affinityOwned)
+        private bool ThrottleMatches(IntPtr h, SuppressionLevel level, uint originalPriority, ulong originalAffinity, uint[] originalCpuSets, bool antiCheat, ulong desiredAffinity, bool affinityOwned, uint[] expectedCpuSetsOverride = null, bool skipCpuSetsCheck = false)
         {
             affinityOwned |= antiCheat;
             uint priority = DesiredPriority(level, originalPriority, antiCheat);
@@ -28,8 +28,8 @@ namespace PaviseApp
             {
                 return false;
             }
-            uint[] expected = originalCpuSets ?? new uint[0];
-            if (!affinityOwned && !Native.CpuSetsMatch(h, expected))
+            uint[] expected = expectedCpuSetsOverride ?? (originalCpuSets ?? new uint[0]);
+            if (!affinityOwned && !skipCpuSetsCheck && !Native.CpuSetsMatch(h, expected))
             {
                 return false;
             }

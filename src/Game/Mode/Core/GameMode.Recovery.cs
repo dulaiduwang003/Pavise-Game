@@ -842,8 +842,15 @@ namespace PaviseApp
             }
         }
 
+        internal void RestoreSoftCpuSetsOnSessionEnd()
+        {
+            try { core.RestoreSoftCpuSets(); } catch { }
+            try { core.ReleaseReason(SuppressReason.Background); } catch { }
+        }
+
         private int ReleaseBackgroundProcesses(string reasonPrefix)
         {
+            core.RestoreSoftCpuSets();
             if (!core.AnyWith(SuppressReason.Background))
             {
                 return 0;

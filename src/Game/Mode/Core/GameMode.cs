@@ -876,6 +876,19 @@ namespace PaviseApp
             }
         }
 
+        private bool EffBackgroundSoftCpuSets
+        {
+            get
+            {
+                PolicySnapshot policySnapshot = sessionPolicy;
+                if (policySnapshot == null)
+                {
+                    return EffSuppress && PolicyResolver.Global().BackgroundSoftCpuSets;
+                }
+                return policySnapshot.EffBackgroundSoftCpuSets;
+            }
+        }
+
         private PerformancePreset EffPreset
         {
             get

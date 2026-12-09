@@ -909,6 +909,7 @@ namespace PaviseApp
                 lock (startGate) exiting = true;
                 FrameCaptureReservation.RequestStopRuntime();
                 try { gameMode.Enabled = false; } catch { }
+                try { gameMode.RestoreSoftCpuSetsOnSessionEnd(); } catch { }
                 try { tamer.PanicRestore(); } catch { }
                 bool labClosed = false;
                 try { labClosed = gameMode.Laboratory.Close(8000); } catch { }

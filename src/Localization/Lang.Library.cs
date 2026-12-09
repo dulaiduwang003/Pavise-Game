@@ -219,6 +219,37 @@ namespace PaviseApp
             messages.Add("log.gameprofiles.3", new string[2] { "游戏档案保存失败", "Failed to save game profiles" });
             messages.Add("log.gameprofiles.busy", new string[2] { "游戏档案暂时被占用，重试未成功；旧档保留，可稍后重试", "Game profiles are temporarily busy; bounded retries exhausted. The old file is retained and saving can be retried later" });
             messages.Add("log.gameprofiles.9", new string[2] { "游戏档案读取失败 已保护现有文件不被覆盖", "Failed to read game profiles; the existing file is protected from being overwritten" });
+            messages.Add("lib.preset.export", new string[2] { "导出预设", "Export preset" });
+            messages.Add("lib.preset.import", new string[2] { "导入预设", "Import preset" });
+            messages.Add("lib.preset.template", new string[2] { "应用模板", "Preset templates" });
+            messages.Add("lib.preset.template.esports", new string[2] { "竞技低延迟", "Esports Low Latency" });
+            messages.Add("lib.preset.template.esports.notes", new string[2] { "面向竞技网游的低延迟预设：开启高性能提优、游戏线程提优、自动双核渲染调度、NVIDIA 低延迟与禁用全屏优化。", "Low-latency esports preset: game boost, game thread boost, auto dual-core render scheduling, NVIDIA Low Latency, and FSO disabled." });
+            messages.Add("lib.preset.template.x3d", new string[2] { "X3D 缓存优先", "X3D Cache Priority" });
+            messages.Add("lib.preset.template.x3d.notes", new string[2] { "面向 3D V-Cache / 多 CCD 处理器的缓存局部性预设：渲染线程自动双核并开启整核避让，优先匹配大缓存物理核。", "Cache-locality preset for 3D V-Cache and multi-CCD CPUs: auto dual-core render thread scheduling with whole-core avoidance on preferred cache cores." });
+            messages.Add("lib.preset.template.handheld", new string[2] { "笔记本 / 掌机均衡", "Laptop / Handheld Balanced" });
+            messages.Add("lib.preset.template.handheld.notes", new string[2] { "面向笔记本与掌机的散热均衡预设：保留提优与游戏线程提优，关闭核绑与 NVIDIA/ReBAR/帧生成覆盖。", "Thermally balanced preset for laptops and handhelds: keeps boost and game thread boost while leaving core pinning and GPU overrides off." });
+            messages.Add("lib.preset.export.title", new string[2] { "导出便携游戏预设", "Export Portable Game Preset" });
+            messages.Add("lib.preset.export.filter", new string[2] { "Pavise 游戏预设 (*.json)|*.json|全部文件 (*.*)|*.*", "Pavise Game Preset (*.json)|*.json|All files (*.*)|*.*" });
+            messages.Add("lib.preset.export.saved", new string[2] { "已导出便携预设，不含本机路径、设备标识与原始核位掩码。", "Portable preset exported without local paths, IDs, or raw CPU masks." });
+            messages.Add("lib.preset.export.failed", new string[2] { "导出预设失败，请检查目标路径权限。", "Failed to export the preset. Check write permissions for the target path." });
+            messages.Add("lib.preset.import.title", new string[2] { "导入便携游戏预设", "Import Portable Game Preset" });
+            messages.Add("lib.preset.import.invalid", new string[2] { "预设文件无效：{0}", "Invalid preset file: {0}" });
+            messages.Add("lib.preset.preview.title", new string[2] { "确认导入预设", "Confirm Preset Import" });
+            messages.Add("lib.preset.preview.header", new string[2] { "目标游戏：{0}\r\n预设：{1}\r\n", "Target game: {0}\r\nPreset: {1}\r\n" });
+            messages.Add("lib.preset.preview.changes", new string[2] { "待应用变更：{0} 项", "Changes to apply: {0}" });
+            messages.Add("lib.preset.preview.nochanges", new string[2] { "没有需要修改的配置（当前已一致或均被跳过）。", "No changes to apply (already matched or all entries skipped)." });
+            messages.Add("lib.preset.preview.skipped", new string[2] { "已过滤 / 跳过：{0} 项", "Filtered / skipped: {0}" });
+            messages.Add("lib.preset.apply.failed", new string[2] { "保存导入的预设失败，请重试。", "Failed to save the imported preset. Please retry." });
+            messages.Add("lib.preset.apply.done", new string[2] { "已将预设应用到 {0}（变更 {1} 项）。", "Applied preset to {0} ({1} overrides changed)." });
+            messages.Add("lib.preset.skip.retired", new string[2] { "已下线旧配置键，已忽略", "Retired key filtered" });
+            messages.Add("lib.preset.skip.local", new string[2] { "本机拓扑或路径绑定键，已剥离", "Machine-local path or CPU mask stripped" });
+            messages.Add("lib.preset.skip.unsupported", new string[2] { "不支持的预设配置键，已忽略", "Unsupported preset key" });
+            messages.Add("lib.preset.skip.invalid", new string[2] { "配置值无效，已忽略", "Invalid override value" });
+            messages.Add("lib.preset.skip.lol", new string[2] { "仅适用于英雄联盟（League of Legends.exe），已跳过", "Only applicable to League of Legends.exe" });
+            messages.Add("lib.preset.skip.corerange", new string[2] { "此电脑上未保存本机核心范围，已跳过", "No local CPU core range saved for this game; skipped" });
+            messages.Add("lib.preset.err.json", new string[2] { "JSON 格式无效或无法读取", "Invalid or unreadable JSON" });
+            messages.Add("lib.preset.err.schema", new string[2] { "仅支持 schemaVersion 为 1 的便携预设", "Only portable preset schemaVersion 1 is supported" });
+            messages.Add("lib.preset.err.overrides", new string[2] { "预设缺少有效的 overrides 对象", "Preset is missing a valid overrides object" });
         }
     }
 }

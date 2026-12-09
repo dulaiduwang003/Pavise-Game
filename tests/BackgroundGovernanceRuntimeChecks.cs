@@ -713,6 +713,113 @@ namespace PaviseApp
             Check(!PriorityWatch.NeedsAudit(high, 0, 7, 7), "An unreadable priority was flagged");
         }
 
+        private static void SoftCpuSetsRoundTrip()
+        {
+            PolicyItem item = PolicyCatalog.ItemOf(PolicyCatalog.KeyBackgroundSoftCpuSets);
+            Check(item != null && item.Kind == PolicyValueKind.Bool && item.Fallback == "0",
+                "Soft CPU Sets policy item must exist and default to off");
+
+            Check(Settings.SaveDurable(PolicyCatalog.KeySuppress, false)
+                && Settings.SaveDurable(PolicyCatalog.KeyBackgroundSoftCpuSets, true),
+                "Cannot seed soft CPU Sets opt-in policy");
+            Check(!PolicyResolver.Global().EffBackgroundSoftCpuSets,
+                "Soft CPU Sets must stay disabled when background governance master is off");
+            Check(Settings.SaveDurable(PolicyCatalog.KeySuppress, true),
+                "Cannot restore background governance master");
+            Check(PolicyResolver.Global().EffBackgroundSoftCpuSets,
+                "Soft CPU Sets must be enabled when both governance and opt-in flag are on");
+            Settings.Remove(PolicyCatalog.KeyBackgroundSoftCpuSets);
+            Settings.Remove(PolicyCatalog.KeySuppress);
+
+            uint[] targetIds = CpuTopology.BackgroundCpuSetIds();
+            if (targetIds == null || targetIds.Length == 0)
+            {
+                targetIds = CpuTopology.CpuSetIdsFor(1uL);
+            }
+            if (targetIds == null || targetIds.Length == 0)
+            {
+                return;
+            }
+
+            uint[] altIds = CpuTopology.CpuSetIdsFor(2uL);
+            if (altIds == null || altIds.Length == 0 || new HashSet<uint>(altIds).SetEquals(targetIds))
+            {
+                altIds = CpuTopology.CpuSetIdsFor(CpuTopology.AllMask);
+            }
+
+            using (var worker = new OwnedWorker())
+            {
+                string journal = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "soft-cpusets-" + worker.Pid + ".state");
+                var core = new SuppressionCore(journal);
+                uint[] initial = Native.QueryCpuSets(worker.Handle);
+                Check(initial != null && initial.Length == 0, "Fresh worker should start with empty OrigCpuSets");
+
+                Acquire(core, worker);
+                var candidates = new List<Tuple<int, long, string>>();
+                candidates.Add(Tuple.Create(worker.Pid, worker.Birth, worker.Name));
+                var exempt = new HashSet<int>();
+
+                Check(core.SyncSoftBackgroundCpuSets(candidates, exempt, targetIds),
+                    "Applying soft background CPU Sets failed");
+                Check(core.HasSoftCpuSets(worker.Pid) && Native.CpuSetsMatch(worker.Handle, targetIds),
+                    "Worker CPU Sets were not updated to target background CPU Sets");
+                Check(File.Exists(journal) && File.ReadAllText(journal).Contains("|soft-cpusets|"),
+                    "Soft CPU Sets ownership was not journaled in Pavise.suppression.state");
+
+                Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background),
+                    "Ordinary suppression reconcile failed while Soft CPU Sets was active");
+                Check(Native.CpuSetsMatch(worker.Handle, targetIds),
+                    "Ordinary suppression reconcile must not clobber active Soft CPU Sets");
+
+                // Exempt background process must restore OrigCpuSets cleanly
+                exempt.Add(worker.Pid);
+                Check(core.SyncSoftBackgroundCpuSets(candidates, exempt, targetIds),
+                    "Exempt restoration of soft CPU Sets failed");
+                Check(!core.HasSoftCpuSets(worker.Pid) && Native.CpuSetsMatch(worker.Handle, initial),
+                    "Exempt worker did not restore OrigCpuSets");
+
+                // Re-apply and test synchronous RestoreSoftCpuSets (Smart switch-out / policy toggle off / exit)
+                exempt.Clear();
+                Check(core.SyncSoftBackgroundCpuSets(candidates, exempt, targetIds),
+                    "Re-applying soft CPU Sets failed");
+                Check(Native.CpuSetsMatch(worker.Handle, targetIds),
+                    "Re-applied soft CPU Sets did not stick");
+                Check(core.RestoreSoftCpuSets(), "RestoreSoftCpuSets failed");
+                Check(!core.HasSoftCpuSets(worker.Pid) && Native.CpuSetsMatch(worker.Handle, initial),
+                    "RestoreSoftCpuSets did not restore OrigCpuSets");
+
+                // Re-apply and simulate abrupt crash -> HealFromCrash recovery
+                Check(core.SyncSoftBackgroundCpuSets(candidates, exempt, targetIds),
+                    "Crash-simulation soft CPU Sets apply failed");
+                Check(Native.CpuSetsMatch(worker.Handle, targetIds) && File.Exists(journal),
+                    "Crash-simulation worker did not retain soft CPU Sets and journal");
+                Check(SuppressionCore.HealFromCrash(journal) >= 1,
+                    "HealFromCrash did not heal soft CPU Sets journal entry");
+                Check(Native.CpuSetsMatch(worker.Handle, initial) && !File.Exists(journal),
+                    "HealFromCrash did not restore OrigCpuSets and clear journal");
+            }
+
+            if (altIds != null && altIds.Length > 0 && !new HashSet<uint>(altIds).SetEquals(targetIds))
+            {
+                using (var externalWorker = new OwnedWorker())
+                {
+                    string journal = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "soft-cpusets-yield-" + externalWorker.Pid + ".state");
+                    var core = new SuppressionCore(journal);
+                    Acquire(core, externalWorker);
+                    var candidates = new List<Tuple<int, long, string>>();
+                    candidates.Add(Tuple.Create(externalWorker.Pid, externalWorker.Birth, externalWorker.Name));
+                    Check(core.SyncSoftBackgroundCpuSets(candidates, new HashSet<int>(), targetIds),
+                        "Yield test failed initial soft CPU Sets apply");
+                    Check(Native.TrySetCpuSets(externalWorker.Handle, altIds) && Native.CpuSetsMatch(externalWorker.Handle, altIds),
+                        "Could not simulate external CPU Sets change");
+                    Check(core.RestoreSoftCpuSets() && core.ReleaseReason(SuppressReason.Background) == 1,
+                        "Release after external CPU Sets modification failed");
+                    Check(Native.CpuSetsMatch(externalWorker.Handle, altIds),
+                        "External CPU Sets modification was overwritten on restore instead of yielding");
+                }
+            }
+        }
+
         private static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--priority-worker") return RunPriorityWorker();
@@ -728,7 +835,8 @@ namespace PaviseApp
                     "Retired CPU cap receipts must still be swept by reset and settings archival");
                 NativeOrdinaryValues(); NativeOrdinarySessionsAndRelease();
                 JournalPublishRetries(); OrdinaryOwnershipFailure(); OrdinaryIdleReapply(); DriftCorrectionCadence(); GamePriorityWatch();
-                Console.WriteLine("PASS Background governance runtime: " + checks + " checks; native priority and timer on owned processes; isolated settings and profile storage"); return 0;
+                SoftCpuSetsRoundTrip();
+                Console.WriteLine("PASS Background governance runtime: " + checks + " checks; native priority, timer, and soft CPU Sets on owned processes; isolated settings and profile storage"); return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         }
