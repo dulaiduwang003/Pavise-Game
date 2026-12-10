@@ -46,7 +46,7 @@ namespace PaviseApp
 
         public const string EvMeasuredLocal = "本机实测";
 
-        public const string EvMeasuredBench = "台架实测";
+        public const string EvMeasuredControlled = "受控测试";
 
         public const string EvMechanism = "机制明确";
 
@@ -65,8 +65,8 @@ namespace PaviseApp
             {
             case "本机实测":
                 return Lang.T("audit.evidence.local");
-            case "台架实测":
-                return Lang.T("audit.evidence.bench");
+            case EvMeasuredControlled:
+                return Lang.T("audit.evidence.controlled");
             case "机制明确":
                 return Lang.T("audit.evidence.mechanism");
             default:

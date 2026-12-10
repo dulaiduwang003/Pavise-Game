@@ -57,6 +57,23 @@ namespace PaviseApp
             return ReservationSourceCurrent(reservation.Source) ? reservation.PhysicalMask : 0;
         }
 
+        // 后台共用的 3 个核 避开游戏渲染线程占用的物理核 开了核心隔离或预留时只在后台允许的范围里选
+        private ulong BackgroundJobAffinity()
+        {
+            ulong target = CoreBackgroundTarget();
+            return BackgroundGovernancePolicy.BackgroundCores(CpuTopology.AllMask, target != 0 ? target : CpuTopology.AllMask,
+                CpuTopology.EffMask, CpuTopology.Hybrid, CpuTopology.MultiGroup, GameBackgroundReservedCores());
+        }
+
+        // 每轮扫描下发资源 Job 进不进 Job 只看是否已压到 Isolated 不另列豁免名单
+        // 唯一例外是切到前台的程序和它的整个家族 切过去时当场解除 回到游戏后下一轮重新加上
+        private void PushResourceJobPolicy(ProcessSnapshot all, bool governanceEnabled, int foregroundPid)
+        {
+            var exempt = new HashSet<int>(ResourceJobFamilies.Build(all.Entries, selfSession, windowsPrefix).MembersOf(foregroundPid));
+            if (foregroundPid > 4) exempt.Add(foregroundPid);
+            core.SetResourceJobPolicy(governanceEnabled, BackgroundJobAffinity(), exempt);
+        }
+
         // 预留只对发布它的那一局 那个渲染进程和那条规则有效
         private bool ReservationSourceCurrent(CriticalRuntimeSource source)
         {
@@ -87,6 +104,8 @@ namespace PaviseApp
             if (EffSuppress && !switchedOut && FamilyPolicyEpochCurrent(epoch))
                 RunBackgroundPolicy(epoch, delegate
                 {
+                    // 资源 Job 先换到新范围 收核再按新预留避让
+                    core.SetResourceJobAffinity(BackgroundJobAffinity());
                     using (SuccessLogBatch.Begin("background-core-coordination session=" + AutomationSession))
                         SyncCoreBackgroundImpl(backgroundCoreProtected, GameSessionDetector.ForegroundPid());
                 });

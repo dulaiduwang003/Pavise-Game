@@ -837,7 +837,7 @@ namespace PaviseApp
                 core.BeginBackgroundJournalRound();
                 try
                 {
-                    core.ReleaseRetiredResourceJobs();
+                    core.ReleaseResourceJobs();
                     return ReleaseBackgroundProcesses(reasonPrefix);
                 }
                 finally { core.EndBackgroundJournalRound(false); }

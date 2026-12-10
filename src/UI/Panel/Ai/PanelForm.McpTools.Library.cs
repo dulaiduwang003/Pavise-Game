@@ -68,7 +68,7 @@ namespace PaviseApp
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.DisableControlFlowGuard)),
                 new McpGameSetting(PolicyCatalog.KeyAutoCores, "CPU range switch; turning on needs a saved range (set_game_core_range), default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).AutoCoresAllowed)),
-                new McpGameSetting(PolicyCatalog.KeyGameScheduling, "render thread affinity switch; needs CPUs saved with set_game_render_affinity first, default off",
+                new McpGameSetting(PolicyCatalog.KeyGameScheduling, "render thread affinity switch; uses the saved mode (set_game_render_affinity) or auto dual core, default off",
                     McpOnOff, new[] { "1", "0" }, p => { CriticalThreadRule rule = PolicyResolver.GameSchedulingRule(p); return McpOn(rule != null && !rule.IsOff); }),
             };
         }
@@ -193,10 +193,10 @@ namespace PaviseApp
                 args => McpSetCoreRange(args));
 
             yield return new McpTool("set_game_render_affinity",
-                "Save a game's render thread affinity: pin the render thread to 1-4 chosen logical CPUs inside the game's CPU range. "
+                "Save a game's render thread affinity mode: auto (auto dual core, picks two physical cores) or manual (pin to 1-4 chosen logical CPUs inside the game's CPU range). "
                 + "whole_core_avoidance keeps the game's other threads off the chosen cores. Saving a mode does not turn the switch on unless enabled is true. Applies from the next game session.",
-                new McpSchema().Str("game_id", "Game id from list_games.")
-                    .IntList("cpus", "1-4 logical CPU indexes.")
+                new McpSchema().Str("game_id", "Game id from list_games.").Str("mode", "auto or manual.", true, new[] { "auto", "manual" })
+                    .IntList("cpus", "Manual mode: 1-4 logical CPU indexes.", false)
                     .Bool("whole_core_avoidance", "Keep other game threads off the chosen cores (default false).", false)
                     .Bool("enabled", "Also turn the render thread affinity switch on or off.", false), false,
                 args => McpSetRenderAffinity(args));
@@ -307,7 +307,7 @@ namespace PaviseApp
             ManualCorePlan plan = policy.ManualCores;
             CriticalThreadRule stored = PolicyResolver.StoredSchedulingRule(profile);
             CriticalThreadRule effective = PolicyResolver.GameSchedulingRule(profile);
-            string mode = stored != null && stored.IsManualPin ? "manual" : "none";
+            string mode = stored == null || stored.IsOff ? "none" : stored.IsManualPin ? "manual" : stored.PinsRenderThread ? "auto" : "none";
             CriticalThreadAllowedRange allowed = CriticalThreadAllowedRange.For(profile);
             bool supportsLol = FamilyBoundary.SupportsLolOptimization(profile.ExecutablePath);
             var game = McpMap(
@@ -608,8 +608,10 @@ namespace PaviseApp
         private object McpSetRenderAffinity(McpArgs args)
         {
             string id = args.Str("game_id");
-            List<int> cpus = args.IntList("cpus");
-            if (cpus.Count == 0) throw new McpToolException("Choose at least one CPU");
+            bool manual = args.Str("mode") == "manual";
+            List<int> cpus = args.Has("cpus") ? args.IntList("cpus") : new List<int>();
+            if (manual && cpus.Count == 0) throw new McpToolException("Manual mode needs cpus");
+            if (!manual && cpus.Count > 0) throw new McpToolException("cpus is only used in manual mode");
             if (cpus.Count > CriticalThreadRule.MaximumIsolated) throw new McpToolException("Choose at most " + CriticalThreadRule.MaximumIsolated + " CPUs");
             bool avoid = args.Has("whole_core_avoidance") && args.Bool("whole_core_avoidance");
             bool? enabled = args.Has("enabled") ? args.Bool("enabled") : (bool?)null;
@@ -617,7 +619,7 @@ namespace PaviseApp
             {
                 GameProfile profile = McpRequireGame(id);
                 string failure;
-                CriticalThreadRule rule = RenderAffinityDialog.DraftRule(profile, McpCpuMask(cpus), avoid, out failure);
+                CriticalThreadRule rule = RenderAffinityDialog.DraftRule(profile, manual, manual ? McpCpuMask(cpus) : 0, avoid, out failure);
                 if (failure != null) throw new McpToolException(McpLibraryText(failure));
                 string expectedResource;
                 profile.Overrides.TryGetValue(PolicyCatalog.KeyBoost, out expectedResource);

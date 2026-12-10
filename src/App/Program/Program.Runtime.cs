@@ -262,8 +262,8 @@ namespace PaviseApp
             };
             bool shouldShowStartupPanel = ShouldShowStartupPanel(isAutostart, requested, result2, DateTime.UtcNow.Ticks);
             RetiredBackgroundCpuCap.Retire();
-            // 已删掉的功能留下的恢复记录直接丢弃 免得卸载和重置一直报未还原
-            try { PerformanceActionStore.DiscardRemoved(); } catch { }
+            // 已下架功能留下的系统改动按恢复记录还原 慢的项在后台继续
+            try { RetiredActionRestore.RunAtStartup(); } catch { }
             SuppressionCore core3 = new SuppressionCore(Path.Combine(dir, "Pavise.suppression.state"));
             PeripheralUserKeywords.Load();
             GameMode gameMode = new GameMode(dir, core3);
@@ -359,11 +359,6 @@ namespace PaviseApp
                 gameMode.ProcessEventsAvailable = available;
             };
             procNotify.Start();
-            gameMode.SuspendProcessEvents = delegate(bool suspend)
-            {
-                if (suspend) procNotify.Stop();
-                else procNotify.Start();
-            };
             PerformancePreset runtimeIconMode = gameMode.ActivePreset;
             bool runtimeIconEnabled = gameMode.Enabled;
             Icon icon3 = IconArt.MakeMultiIcon(runtimeIconMode, runtimeIconEnabled);

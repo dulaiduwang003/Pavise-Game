@@ -44,6 +44,7 @@ namespace PaviseApp
             Trim,
             GpuEconomy,
             Recording,
+            Windowed,
             TimerTick,
             GlobalTimer,
             CpuMitigations,
@@ -174,6 +175,7 @@ namespace PaviseApp
             Add(dictionary, Kind.Idle, "GmIdlePolicyV1");
             Add(dictionary, Kind.Trim, "GmWsTrimV1");
             Add(dictionary, Kind.Recording, "GameDvrOff");
+            Add(dictionary, Kind.Windowed, "WindowedOptimizations");
             Add(dictionary, Kind.TimerTick, "AutoTimerTick");
             Add(dictionary, Kind.GlobalTimer, "AutoGlobalTimer");
             Add(dictionary, Kind.CpuMitigations, "EnvCpuMitigationsV1");
@@ -443,6 +445,11 @@ namespace PaviseApp
                 Poly(g, p, 23f, 13f, 29f, 9f, 29f, 25f, 23f, 21f);
                 g.DrawEllipse(d, 8, 13, 8, 8);
                 Line(g, p, 4f, 29f, 28f, 3f);
+                break;
+            case Kind.Windowed:
+                Window(g, d, 3f, 4f, 20f, 17f);
+                Window(g, p, 8f, 10f, 21f, 17f);
+                Poly(g, p, 13f, 20f, 17f, 24f, 25f, 16f);
                 break;
             case Kind.TimerTick:
                 Stopwatch(g, p, 16f, 18f, 10f);

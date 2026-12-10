@@ -474,12 +474,12 @@ namespace PaviseApp
                 {
                     continue;
                 }
-                // 已删除功能的记录直接丢弃 系统里的值保持现状
+                // 已下架功能按记录还原原值 做不了也清记录 不挡住其他项的还原
                 if (PerformanceActionStore.IsRemoved(item.Id))
                 {
-                    if (!PerformanceActionStore.Discard(item))
+                    if (!RetiredActionRestore.RestoreForUninstall(item))
                     {
-                        Logger.Info(Logger.Format("性能还原 | {0} | {1} | 已删除功能的记录未能清除", "Performance restore | {0} | {1} | records of removed features could not be cleared", item.Id, item.Target));
+                        Logger.Info(Logger.Format("性能还原 | {0} | {1} | 已下架功能的记录未能清除", "Performance restore | {0} | {1} | records of retired features could not be cleared", item.Id, item.Target));
                     }
                     continue;
                 }

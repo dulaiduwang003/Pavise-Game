@@ -463,8 +463,6 @@ namespace PaviseApp
                     return profile;
                 }
             }
-            // 台架的临时档案不在游戏库里 识别和本局调优按档案号找回它
-            if (benchProfile != null && string.Equals(benchProfile.Id, profileId, StringComparison.OrdinalIgnoreCase)) return benchProfile;
             return null;
         }
         public bool SetProfileOverride(string profileId, string key, string value)
@@ -571,7 +569,7 @@ namespace PaviseApp
                         InvalidateFamilyPolicy();
                     }
                     // 提优范围的逐游戏选择存在软件设置里 清除独配时一并清掉 下一局起跟随全局
-                    if (gameProfile != null && !gameProfile.Transient && BoostScope.HasGameChoice(profileId))
+                    if (gameProfile != null && BoostScope.HasGameChoice(profileId))
                     {
                         BoostScope.ClearGameChoice(profileId);
                         if (!BoostScope.HasGameChoice(profileId))
@@ -735,7 +733,7 @@ namespace PaviseApp
         private List<GameProfile> detectionProfiles;
         private List<GameProfile> DetectionProfilesLocked()
         {
-            return detectionProfiles ?? (detectionProfiles = AppendBenchProfileLocked(CloneProfilesLocked()));
+            return detectionProfiles ?? (detectionProfiles = CloneProfilesLocked());
         }
         private bool SaveProfilesLocked()
         {

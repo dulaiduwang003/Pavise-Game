@@ -1224,7 +1224,7 @@ namespace PaviseApp
             {
                 PickRunningForWhitelist();
             };
-            whiteAddMenuButton = new PillButton("\u25be")
+            whiteAddMenuButton = new PillButton(Lang.T("white.add.menu") + " \u25be")
             {
                 Name = "WhitelistAddMenu",
                 AccessibleName = Lang.T("white.add.more"),

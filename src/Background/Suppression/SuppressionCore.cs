@@ -177,10 +177,11 @@ namespace PaviseApp
             public GameAffinityJobLease BackgroundJobs;
             // 资源 Job 写了限制时记它的名字 跟着日志落盘 崩溃后按名字解除
             public string ResourceJobName;
-            internal FocusJobReceipt FocusJob;
             public bool ResourceJobMayHaveIo;
             // 优先级锁已解除后先归还进程字段 归还完成的回执只负责磁盘限额
             public bool ResourceJobRestoringProcess, ResourceJobOnlyIo;
+            // 资源 Job 正在限的核心 非零时亲和性归 Job 管 逐进程写入和收核都跳过 不落盘 恢复时清除限额后按原值写回
+            public ulong ResourceJobAffinity;
             // 本方开始压这个进程的时间 用 FILETIME 只有之后新建的子孙才可能继承到被压的值 崩溃恢复载入的条目为 0
             public long PressedSince;
             public string BackgroundAffinityDetail;

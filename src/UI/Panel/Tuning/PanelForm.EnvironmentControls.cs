@@ -31,6 +31,10 @@ namespace PaviseApp
             EnvironmentGraphicsObservation environmentGraphicsObservation = new EnvironmentGraphicsObservation();
             environmentGraphicsObservation.GlobalTimerOn = PerformancePolicy.EnvironmentPreference("AutoGlobalTimer");
             environmentGraphicsObservation.GlobalTimerOwned = GlobalTimerResTweak.OwnsState;
+            WindowedOptimization windowed = WindowedOptimization.Current;
+            environmentGraphicsObservation.WindowedReadable = windowed.TryReadState(out environmentGraphicsObservation.WindowedOn);
+            environmentGraphicsObservation.WindowedSupported = windowed.Supported;
+            environmentGraphicsObservation.WindowedOwned = windowed.HasResidue;
             environmentGraphicsObservation.Tuning = SummarizeSystemEnhancement(PerformanceTuning.ReadSystemEnhancements());
             return environmentGraphicsObservation;
         }

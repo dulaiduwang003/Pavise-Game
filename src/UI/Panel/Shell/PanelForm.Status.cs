@@ -472,6 +472,7 @@ namespace PaviseApp
             SyncEnvironmentPerformanceOptions();
             SyncPerformanceTuningEnvironment();
             SyncEnvironmentGameDvr();
+            SyncEnvironmentWindowed();
             QueueEnvironmentObservation(false);
         }
         private void SyncEnvironmentPerformanceOptions()
@@ -552,6 +553,27 @@ namespace PaviseApp
                 bool dvrFailed = automaticExecutionStateResult == "failed" || automaticExecutionStateResult == "restore-failed" || automaticExecutionStateResult == "stopped";
                 cardEnvironmentGameDvr.SetStatus(EnvironmentGameDvrStatus(), dvrFailed ? Theme.Warning : (gameMode.KillGameDvr ? Theme.Accent : Theme.Dim));
             }
+        }
+        // 状态来自后台观测 观测到之前开关不可用
+        private void SyncEnvironmentWindowed()
+        {
+            if (swEnvironmentWindowed == null || cardEnvironmentWindowed == null)
+            {
+                return;
+            }
+            EnvironmentGraphicsObservation snapshot = environmentObservation.Snapshot;
+            if (snapshot == null)
+            {
+                swEnvironmentWindowed.Enabled = false;
+                cardEnvironmentWindowed.SetStatus(Lang.T("env.graphics.unknown"), Theme.Dim);
+                return;
+            }
+            swEnvironmentWindowed.SetSilently(snapshot.WindowedReadable && snapshot.WindowedOn);
+            swEnvironmentWindowed.Enabled = snapshot.WindowedReadable && snapshot.WindowedSupported;
+            string status = !snapshot.WindowedReadable ? Lang.T("env.graphics.unknown") : !snapshot.WindowedSupported ? Lang.T("lock.na")
+                : snapshot.WindowedOwned ? Lang.T(snapshot.WindowedOn ? "env.windowed.owned.on" : "env.windowed.owned.off")
+                : Lang.T(snapshot.WindowedOn ? "lock.external" : "env.graphics.off");
+            cardEnvironmentWindowed.SetStatus(status, snapshot.WindowedOwned && snapshot.WindowedReadable ? Theme.Accent : Theme.Dim);
         }
         private void SyncPerformanceTuningEnvironment()
         {

@@ -659,7 +659,7 @@ namespace PaviseApp
             DrawModeMotion(g, animationTime, primaryAccent);
             g.Restore(motionState);
             DrawLayerAt(g, staticLayers.HubLayer, (transitionLayers == null) ? null : transitionLayers.HubLayer, staticLayers.HubBounds.Location);
-
+        
             motionState = BeginDesign(g);
             DrawFrontLight(g, animationTime, primaryAccent);
             g.Restore(motionState);

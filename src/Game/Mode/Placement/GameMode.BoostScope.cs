@@ -66,7 +66,7 @@ namespace PaviseApp
             {
                 if (stopping) return false;
                 GameProfile profile = FindProfileLocked(profileId);
-                if (profile == null || profile.Transient) return false;
+                if (profile == null) return false;
             }
             if (!BoostScope.SaveGameChoice(profileId, value)) return false;
             NotifyCorePlacementChanged();

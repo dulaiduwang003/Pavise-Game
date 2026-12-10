@@ -57,7 +57,6 @@ namespace PaviseApp
                 StartAudit();
             };
             auditScan.Controls.Add(btnAuditStart);
-            BuildBenchPanel();
             RestoreAuditPagePresentation();
             pageAudit.SizeChanged += delegate
             {
@@ -198,6 +197,19 @@ namespace PaviseApp
             cardEnvironmentGameDvr.Height += Theme.S(17);
             y += used + 17 + 8;
             SyncEnvironmentGameDvr();
+        }
+        private void BuildEnvironmentWindowedOption(Control parent, ref int y)
+        {
+            swEnvironmentWindowed = MakeSwitch(false, OnEnvironmentWindowedToggle);
+            swEnvironmentWindowed.Name = "environmentWindowedOptimizations";
+            swEnvironmentWindowed.AccessibleName = Lang.T("env.windowed");
+            string desc = Lang.T("env.windowed.desc");
+            swEnvironmentWindowed.AccessibleDescription = desc;
+            int used;
+            cardEnvironmentWindowed = MakeAutoCard(parent, 6, y, ScrollContentW, FullTextCardHeight(desc, ScrollContentW, swEnvironmentWindowed, 88), Lang.T("env.windowed"), desc, swEnvironmentWindowed, out used);
+            cardEnvironmentWindowed.Height += Theme.S(17);
+            y += used + 17 + 8;
+            SyncEnvironmentWindowed();
         }
         private void BuildPerformanceTuningEnvironment(Control parent, ref int y)
         {

@@ -73,14 +73,8 @@ namespace PaviseApp
             if (entry.ResourceJobName == null) return "";
             if (entry.ResourceJobOnlyIo) return "|job-io-v2|" + entry.ResourceJobName;
             if (entry.ResourceJobRestoringProcess) return "|job-restore-v2|" + entry.ResourceJobName;
-            // 旧记录可能已经写入磁盘限额 只有明确无需解除磁盘限额才使用单独的 CPU 标记
+            // 只有明确无需解除磁盘限额才用不带磁盘的标记
             return (entry.ResourceJobMayHaveIo ? "|job-v1|" : "|job-cpu-v2|") + entry.ResourceJobName;
-        }
-
-        private static string FocusJobJournalSuffix(Entry entry)
-        {
-            FocusJobReceipt receipt = entry.FocusJob;
-            return receipt == null ? "" : "|focus-v1|" + receipt.Name + "|" + receipt.Priority + "|" + (receipt.Disk ? "1" : "0");
         }
 
         private static string OrdinaryJournalSuffix(Entry entry)
@@ -106,8 +100,7 @@ namespace PaviseApp
             int marker = original.LastIndexOf("|ac-resources|", StringComparison.Ordinal);
             if (HasAntiCheatResources(entry) && marker >= 0)
                 original = original.Substring(0, marker) + "|ac-resources|" + EncodeAntiCheatResources(entry.AntiCheatResources);
-            return original + "|gpu-v1|" + entry.GpuLease.Encode()
-                + FocusJobJournalSuffix(entry) + ResourceJobJournalSuffix(entry);
+            return original + "|gpu-v1|" + entry.GpuLease.Encode() + ResourceJobJournalSuffix(entry);
         }
 
 #if PAVISE_SELFTEST
@@ -165,7 +158,7 @@ namespace PaviseApp
                             + (HasAntiCheatResources(entry) ? "|ac-resources|" + EncodeAntiCheatResources(entry.AntiCheatResources) : "")
                             + OrdinaryJournalSuffix(entry)
                             + "|gpu-v1|" + entry.GpuLease.Encode()
-                            + FocusJobJournalSuffix(entry) + ResourceJobJournalSuffix(entry));
+                            + ResourceJobJournalSuffix(entry));
                     }
                 }
                 if (lines.Count == 1)
@@ -276,21 +269,8 @@ namespace PaviseApp
                 resourceJobName = lineParts[lineParts.Length - 1];
                 Array.Resize(ref lineParts, lineParts.Length - 2);
             }
-            FocusJobReceipt focusJob = null;
-            if (lineParts.Length >= 13 && lineParts[lineParts.Length - 4] == "focus-v1")
-            {
-                int offset = lineParts.Length - 4;
-                string name = lineParts[offset + 1];
-                uint priority;
-                string disk = lineParts[offset + 3];
-                if ((!ValidFocusJobName(name) && !ValidResourceJobName(name)) || !uint.TryParse(lineParts[offset + 2], out priority)
-                    || (priority != 0 && priority != 0x40 && priority != 0x4000 && priority != 0x20
-                        && priority != 0x8000 && priority != 0x80 && priority != 0x100)
-                    || (disk != "0" && disk != "1"))
-                    return null;
-                focusJob = new FocusJobReceipt { Name = name, Priority = priority, Disk = disk == "1" };
-                Array.Resize(ref lineParts, offset);
-            }
+            // 老版本重点压制的回执段 限额随进程退出或重启消失 只丢掉这一段 其余原值照常恢复
+            if (lineParts.Length >= 13 && lineParts[lineParts.Length - 4] == "focus-v1") Array.Resize(ref lineParts, lineParts.Length - 4);
             GpuPriorityLease gpuLease = null;
             if (lineParts.Length >= 9 && lineParts[lineParts.Length - 2] == "gpu-v1")
             {
@@ -322,8 +302,6 @@ namespace PaviseApp
             }
             uint[] origCpuSetsValue = ((lineParts.Length >= 8) ? Native.ParseCpuSetIds(lineParts[7]) : new uint[0]);
             if (resourceJobName != null && !ResourceJobIdentityMatches(resourceJobName, pid, creation)) return null;
-            if (focusJob != null && !ValidFocusJobName(focusJob.Name)
-                && (!ResourceJobIdentityMatches(focusJob.Name, pid, creation) || resourceJobName != null)) return null;
             if (origCpuSetsValue == null)
             {
                 return null;
@@ -407,7 +385,6 @@ namespace PaviseApp
             entry.OrigGpu = originalGpuPriority;
             entry.GpuLease = gpuLease ?? GpuPriorityLease.Legacy(originalGpuPriority);
             entry.ResourceJobName = resourceJobName;
-            entry.FocusJob = focusJob;
             entry.ResourceJobMayHaveIo = resourceJobMayHaveIo;
             entry.ResourceJobRestoringProcess = jobTag == "job-restore-v2";
             entry.ResourceJobOnlyIo = jobTag == "job-io-v2";
@@ -537,17 +514,7 @@ namespace PaviseApp
                         {
                             unsettledLines.Add(allLines[i]); continue;
                         }
-                        if (entry.FocusJob != null)
-                        {
-                            string focusReason;
-                            if (!RecoverFocusJob(ResourceJobPlatform, entry, pid, out focusReason))
-                            {
-                                Logger.Warn(Logger.Format("重点压制 Job 恢复未完成：进程={0} 原因={1}", "Focus Job recovery incomplete: process={0} reason={1}", entry.Name, focusReason));
-                                unsettledLines.Add(UpdatedJournalLine(allLines[i], entry));
-                                continue;
-                            }
-                        }
-                        // 资源 Job 锁住的优先级要先解开 后面的原值才写得回去
+                        // 资源 Job 的核心限制要先解开 原亲和性才写得回去
                         if (entry.ResourceJobName != null)
                         {
                             string resourceReason = null;

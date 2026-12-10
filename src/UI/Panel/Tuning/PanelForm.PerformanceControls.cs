@@ -24,6 +24,7 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameControlFlowGuard:
             case "NvMaxPerf":
             case "NvShaderCache":
+            case "WindowedOptimizations":
                 return PerformanceRestartScope.ProcessRestart;
             default:
                 return PerformanceRestartScope.None;
@@ -355,6 +356,9 @@ namespace PaviseApp
                 break;
             case "GameDvrOff":
                 card.Summary = AutoText("保护期间关闭录制，关闭保护后恢复", "Disable capture while protection is on; restore when it stops");
+                break;
+            case "WindowedOptimizations":
+                card.Summary = AutoText("兼容的窗口与无边框游戏改走翻转呈现", "Flip presentation for compatible windowed and borderless games");
                 break;
             case "AutoGlobalTimer":
                 card.Summary = AutoText("系统配置退局保留；精度请求仅限对局", "Keep system configuration after matches; request timer resolution only in matches");

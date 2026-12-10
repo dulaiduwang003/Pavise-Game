@@ -35,9 +35,9 @@ namespace PaviseApp
         { return other != null && Epp == other.Epp && Power == other.Power && Clocks == other.Clocks
             && Idle == other.Idle && RendererPid == other.RendererPid && RendererCreation == other.RendererCreation; }
         internal string Identity { get { return Epp + "|" + Power + "|" + Clocks + "|" + Idle + "|" + RendererPid + "|" + RendererCreation; } }
-        // 禁止 CPU 空闲这一档已去掉 新 CPU 上会压低睿频 旧值按跟随当前计划处理
+        // 三档 跟随原策略 提高门槛 禁止空闲 认不出的值按跟随原策略
         internal static string CanonicalIdle(string value)
-        { return value == "threshold" ? value : "default"; }
+        { return value == "threshold" || value == "disabled" ? value : "default"; }
         internal static bool IsPreference(string key)
         { return key == LaboratoryPower.EppKey || key == LaboratoryPower.IdleKey || key == LaboratoryGpu.PowerKey
             || key == LaboratoryGpu.ClockKey; }

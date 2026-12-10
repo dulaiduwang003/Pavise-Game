@@ -185,7 +185,9 @@ namespace PaviseApp
                 case "跟随原电源策略": return "Following the original power policy";
                 case "检测到外部修改，本次会话已让出": return "External modification detected; yielded for this session";
                 case "设置不支持或应用失败": return "Setting is unsupported or could not be applied";
+                case "已禁止 CPU 空闲": return "CPU idle has been disabled";
                 case "已提高深层空闲门槛": return "Deep-idle promotion threshold has been raised";
+                case "电源方案已包含禁止 CPU 空闲": return "The power plan already disables CPU idle";
                 case "电源方案已包含提高深层空闲门槛": return "The power plan already includes raised deep-idle thresholds";
                 case "已关闭": return "Off";
                 case "不适用：需要笔记本及自主性能控制支持": return "Not applicable: requires a laptop and autonomous performance control";
@@ -220,9 +222,9 @@ namespace PaviseApp
             }
         }
 
-        // 没有禁止 CPU 空闲这一档 旧日志里的 Disable 值仍按记录恢复
+        // 禁止 CPU 空闲只适合手动超频 全核锁定固定频率的平台 和提高门槛一样插电才写 切档 换计划或退局恢复
         private static string NormalizeIdle(string value)
-        { return value == "threshold" ? value : "default"; }
+        { return value == "threshold" || value == "disabled" ? value : "default"; }
 
         private void UpdateCore(bool wantEpp, string wantedIdle, int rendererPid, long rendererCreation)
         {
@@ -277,12 +279,18 @@ namespace PaviseApp
                 else if (!already)
                 {
                     var wanted = new Dictionary<Guid, uint>();
-                    wanted[LaboratoryPower.Disable] = 0;
-                    wanted[LaboratoryPower.Promote] = 100;
-                    wanted[LaboratoryPower.Scaling] = 0;
+                    if (idle == "disabled") wanted[LaboratoryPower.Disable] = 1;
+                    else
+                    {
+                        wanted[LaboratoryPower.Disable] = 0;
+                        wanted[LaboratoryPower.Promote] = 100;
+                        wanted[LaboratoryPower.Scaling] = 0;
+                    }
                     bool included;
                     if (!Apply(wanted, out included)) { idleBlocked = true; idleState = "设置不支持或应用失败"; }
-                    else idleState = included ? "电源方案已包含提高深层空闲门槛" : "已提高深层空闲门槛";
+                    else idleState = included
+                        ? idle == "disabled" ? "电源方案已包含禁止 CPU 空闲" : "电源方案已包含提高深层空闲门槛"
+                        : idle == "disabled" ? "已禁止 CPU 空闲" : "已提高深层空闲门槛";
                 }
             }
             if (!wantEpp)

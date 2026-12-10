@@ -317,7 +317,7 @@ namespace PaviseApp
                     Name = Lang.T("t.systemauditverdicts.13"),
                     Value = Lang.T("t.systemauditverdicts.14"),
                     Note = Lang.T("t.systemauditverdicts.15"),
-                    Evidence = "台架实测",
+                    Evidence = EvMeasuredControlled,
                     Warn = true
                 });
             }
@@ -328,7 +328,7 @@ namespace PaviseApp
                     Name = Lang.T("cfg.group.bg"),
                     Value = Lang.T("t.systemauditverdicts.24"),
                     Note = Lang.T("t.systemauditverdicts.25"),
-                    Evidence = "台架实测",
+                    Evidence = EvMeasuredControlled,
                     Warn = false
                 });
             }

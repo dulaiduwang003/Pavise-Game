@@ -30,7 +30,9 @@ namespace PaviseApp
                 null, true, args => McpStrategySettings());
 
             yield return new McpTool("set_background_governance",
-                "Turn background governance (GmSuppress) on or off. Same as the switch under the scene picker in the strategy panel. Applies to the current and next sessions.",
+                "Turn background governance (GmSuppress) on or off. Same as the switch under the scene picker in the strategy panel. Applies to the current and next sessions. "
+                + "While on, ordinary background processes get lower priorities and a Windows Job that confines them to the same 3 logical CPUs (efficiency cores first, never the game's pinned cores) "
+                + "with a 10 MiB/s disk cap. Anti-cheat and protected processes never get a Job; the program switched to is released at once.",
                 new McpSchema().Bool("enabled", "true to govern background processes during games."), false,
                 args =>
                 {
@@ -68,10 +70,26 @@ namespace PaviseApp
                     });
                 });
 
+            yield return new McpTool("set_windowed_optimizations",
+                "Turn Windows 'Optimizations for windowed games' on or off (Windows 11 22H2 or later). Compatible DX10/11 windowed and borderless games switch to flip presentation; "
+                + "restart the game afterwards. The Windows setting is written directly and stays after Pavise exits; other entries in the same setting are kept, "
+                + "and uninstalling or clearing data restores the value from before Pavise changed it.",
+                new McpSchema().Bool("enabled", "true to turn the optimization on."), false,
+                args =>
+                {
+                    bool on = args.Bool("enabled");
+                    return OnUi(() =>
+                    {
+                        if (!ApplyWindowedOptimization(on)) throw new McpToolException("Changing the Windows setting failed");
+                        return McpWindowedState();
+                    });
+                });
+
             yield return new McpTool("set_laboratory",
                 "Change a laboratory item. LabEppYieldV1 (EPP power yield, AC laptops with a managed plan), LabGpuClockMaxV1 (lock GPU to maximum clock), LabGpuPowerMaxV1 (maximum GPU power limit) "
-                + "take on/off; LabCpuIdleStrategyV1 takes default (follow the plan) or threshold (raise deep-idle thresholds on AC). Applied during game sessions and restored on exit.",
-                new McpSchema().Str("key", "Laboratory key.", true, McpLaboratoryKeys).Str("value", "on/off, or default/threshold for LabCpuIdleStrategyV1."), false,
+                + "take on/off; LabCpuIdleStrategyV1 takes default (follow the plan), threshold (raise deep-idle thresholds on AC) or disabled (disable CPU idle on AC; "
+                + "only for manually overclocked platforms with a fixed all-core frequency, on stock CPUs and especially laptops it lowers boost clocks and FPS). Applied during game sessions and restored on exit.",
+                new McpSchema().Str("key", "Laboratory key.", true, McpLaboratoryKeys).Str("value", "on/off, or default/threshold/disabled for LabCpuIdleStrategyV1."), false,
                 args => McpSetLaboratory(args.Str("key"), args.Str("value")));
 
             yield return new McpTool("set_standby_cleaner",
@@ -219,6 +237,7 @@ namespace PaviseApp
                         "laptopPerformance", McpMap("supportKnown", laptop.SupportKnown, "supported", laptop.Supported, "enabled", laptop.Enabled,
                             "state", laptop.State, "detail", laptop.Detail),
                         "gameDvrOff", McpMap("enabled", gameMode.KillGameDvr, "state", gameMode.AutomaticExecutionState("GameDvrOff")),
+                        "windowedOptimizations", McpWindowedState(),
                         "laboratory", laboratory,
                         "standbyCleaner", McpStandbyState(),
                         "globalTimer", McpMap("enabled", PerformancePolicy.EnvironmentPreference(PolicyCatalog.KeyGlobalTimer),
@@ -226,6 +245,15 @@ namespace PaviseApp
                         "administrator", elevated);
                 }
             });
+        }
+
+        // 按系统里的实际值报告 字段不存在时按系统默认
+        private static Dictionary<string, object> McpWindowedState()
+        {
+            WindowedOptimization windowed = WindowedOptimization.Current;
+            bool on;
+            bool readable = windowed.TryReadState(out on);
+            return McpMap("supported", windowed.Supported, "readable", readable, "enabled", readable && on, "changedByPavise", windowed.HasResidue);
         }
 
         private Dictionary<string, object> McpPowerPlanState()
@@ -301,7 +329,7 @@ namespace PaviseApp
             if (key == LaboratoryPower.IdleKey)
             {
                 stored = (value ?? "").Trim().ToLowerInvariant();
-                if (stored != "default" && stored != "threshold") throw new McpToolException("Invalid value; use default or threshold");
+                if (stored != "default" && stored != "threshold" && stored != "disabled") throw new McpToolException("Invalid value; use default, threshold or disabled");
             }
             else stored = McpSwitchValue(value) ? "1" : "0";
             return OnUi(() =>

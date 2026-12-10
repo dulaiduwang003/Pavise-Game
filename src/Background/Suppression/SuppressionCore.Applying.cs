@@ -634,6 +634,7 @@ namespace PaviseApp
             }
             // 逐进程写入都成功后再加资源 Job 加不进去只记原因 照旧算压制成功
             LastApplyError = string.Join(",", failures.ToArray());
+            if (failures.Count == 0 && accountingEntry != null) EnsureResourceJob(accountingEntry, accountingEntry.AccountingPid);
             return failures.Count == 0;
         }
 
@@ -742,7 +743,7 @@ namespace PaviseApp
             long previousCpu = entry.ReapplyCpu, previousTicks = entry.ReapplyTicks;
             entry.ReapplyCpu = cpu;
             entry.ReapplyTicks = ticks;
-            if (!entry.OrdinaryValues || !entry.OrdinaryPriorityOwned || entry.FocusJob != null || entry.ResourceJobName != null) return;
+            if (!entry.OrdinaryValues || !entry.OrdinaryPriorityOwned) return;
             if (!OrdinaryReapplyBusy(previousCpu, previousTicks, cpu, ticks)) return;
             uint current = Native.GetPriorityClass(handle);
             if (!OrdinaryReapplyAllowed(current)) return;

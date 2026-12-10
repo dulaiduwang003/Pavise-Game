@@ -36,7 +36,6 @@ namespace PaviseApp
             tools.AddRange(McpProtectionTools());
             tools.AddRange(McpSystemTools());
             tools.AddRange(McpCheckupTools());
-            tools.AddRange(McpBenchTools());
             return tools;
         }
 
@@ -68,8 +67,7 @@ namespace PaviseApp
             + "- If a request reports that a value was changed externally and ownership was released, request it again once; Pavise takes it over again.\n"
             + "- Results say when a restart is needed (for example system enhancements). Per-game settings usually apply from the next game session.\n"
             + "- Add only real games to the library; use list_running_processes to pick the process that actually renders, and remove anything you added only for testing.\n"
-            + "- To measure the effect of a change, run start_bench before and after it (it takes several minutes and the user must not touch the PC meanwhile).\n"
-            + "- Talk to the user in plain words with the names shown in Pavise (performance bench, status, whitelist, game library, power plan). Never show tool names such as start_bench or get_status to the user.\n"
+            + "- Talk to the user in plain words with the names shown in Pavise (status, whitelist, game library, power plan). Never show tool names such as get_status to the user.\n"
             + "Tuning checklist - always give a recommendation for each of these, even when the user's goal is narrow:\n"
             + "- Run mode (set_scene_mode): smart if the user alt-tabs or keeps a browser or voice chat open; competitive for heavy background contention while staying in the game.\n"
             + "- Power plan (set_power_plan): managed is Pavise's software-scheduled plan matched to this CPU and is the recommended choice.\n"

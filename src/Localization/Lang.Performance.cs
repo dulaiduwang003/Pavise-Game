@@ -96,6 +96,13 @@ namespace PaviseApp
             messages.Add("v20.log.paused", new string[3] { "日志记录已关闭 下方为关闭前的记录", "Log writing is off; the entries below predate it", "ログの記録は停止中です。停止前の記録を表示しています" });
             messages.Add("gfx.tab.common", new string[2] { "通用", "General" });
             messages.Add("env.graphics.unknown", new string[2] { "暂时无法读取系统状态", "System state unavailable" });
+            messages.Add("env.graphics.off", new string[2] { "当前未开启", "Currently off" });
+            messages.Add("lock.external", new string[2] { "系统已开启", "Already on in Windows" });
+            messages.Add("env.windowed", new string[2] { "窗口化游戏优化", "Optimizations for windowed games" });
+            messages.Add("env.windowed.desc", new string[2] { "让 Win11 22H2+ 上的 DX10/11 窗口与无边框游戏改走翻转呈现，延迟更低，并可用可变刷新率和自动 HDR。更改后重启游戏。直接写入 Windows 显卡设置，退出 Pavise 后保留，同一设置里的其他项不动；卸载或清除数据时还原为改动前的值。", "Lets DX10/11 windowed and borderless games on Windows 11 22H2+ use flip presentation for lower latency, variable refresh rate and Auto HDR. Restart the game after changes. Written straight to the Windows graphics settings and kept after Pavise exits; other entries in the same setting stay untouched. Uninstalling or clearing data restores the value from before the change." });
+            messages.Add("env.windowed.owned.on", new string[2] { "已由 Pavise 开启", "Enabled by Pavise" });
+            messages.Add("env.windowed.owned.off", new string[2] { "已由 Pavise 关闭", "Disabled by Pavise" });
+            messages.Add("env.windowed.failed", new string[2] { "窗口化游戏优化没有改成，系统设置保持原样。", "Windowed game optimizations could not be changed; the Windows setting was left as it was." });
             messages.Add("env.enhance.title", new string[3] { "系统增强", "System enhancements", "システム強化" });
             messages.Add("env.enhance.adjust", new string[3] { "调整", "Adjust", "調整" });
             messages.Add("env.enhance.close", new string[3] { "关闭", "Close", "閉じる" });

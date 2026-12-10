@@ -119,7 +119,6 @@ namespace PaviseApp
 
                 RealExit = true;
                 StopMcp();
-                StopBench();
                 auditCancelRequested = true;
                 Interlocked.Increment(ref slowVersion);
                 uiActive = false;

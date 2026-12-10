@@ -673,8 +673,6 @@ namespace PaviseApp
 
         private static bool IsDirectMember(GameProfile profile, GameProcessSnapshot identity, GameFamilyEvidence familyEvidence = null)
         {
-            // 台架档案只认 Pavise 启动的那一个子进程 父进程和其他同名进程都不算
-            if (profile.Pinned) return profile.PinAdmits(identity.Pid, identity.Creation) && SamePath(profile.ExecutablePath, identity.Path);
             if (SamePath(profile.ExecutablePath, identity.Path))
             {
                 return true;
@@ -768,7 +766,7 @@ namespace PaviseApp
             GameProcessSnapshot gameProcessSnapshot = null;
             foreach (GameProcessSnapshot member in members)
             {
-                if (SamePath(profile.ExecutablePath, member.Path) && profile.PinAdmits(member.Pid, member.Creation) && (gameProcessSnapshot == null || PreferForced(member, gameProcessSnapshot)))
+                if (SamePath(profile.ExecutablePath, member.Path) && (gameProcessSnapshot == null || PreferForced(member, gameProcessSnapshot)))
                 {
                     gameProcessSnapshot = member;
                 }

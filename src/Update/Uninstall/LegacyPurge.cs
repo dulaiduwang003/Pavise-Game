@@ -288,6 +288,7 @@ namespace PaviseApp
             Step("AC hard affinity", RetiredAntiCheatAffinity.Recover, list);
             StepIf("FSO", FsoTweak.HasResidue, FsoTweak.RestoreAll, list);
             StepIf("CFG", CfgTweak.HasResidue, CfgTweak.RestoreAll, list);
+            StepIf("Windowed optimizations", () => WindowedOptimization.Current.HasResidue, WindowedOptimization.Current.Restore, list);
             StepIf("GPU name", GpuSpoof.HasResidue, GpuSpoof.RestoreAll, list);
             StepIf(Lang.T("gm.pausemaint"), () => MaintenancePause.HasResidue, MaintenancePause.Restore, list);
             StepIf("FTH", () => FthTweak.RepairedByPavise, FthTweak.Restore, list);

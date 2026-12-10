@@ -268,7 +268,7 @@ namespace PaviseApp
             }
             string xmlTextResult = XmlText(exePath);
             string nowText = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
-            return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><URI>\\PaviseAuto</URI></RegistrationInfo>\r\n  <Principals><Principal id=\"Author\"><UserId>" + XmlText(value) + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n  <Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy></Settings>\r\n  <Triggers><LogonTrigger><StartBoundary>" + nowText + "</StartBoundary></LogonTrigger></Triggers>\r\n  <Actions Context=\"Author\"><Exec><Command>" + xmlTextResult + "</Command><Arguments>" + XmlText(arguments) + "</Arguments><WorkingDirectory>" + XmlText(Path.GetDirectoryName(exePath)) + "</WorkingDirectory></Exec></Actions>\r\n</Task>";
+            return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><URI>\\PaviseAuto</URI></RegistrationInfo>\r\n  <Principals><Principal id=\"Author\"><UserId>" + XmlText(value) + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n  <Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><Priority>4</Priority></Settings>\r\n  <Triggers><LogonTrigger><StartBoundary>" + nowText + "</StartBoundary></LogonTrigger></Triggers>\r\n  <Actions Context=\"Author\"><Exec><Command>" + xmlTextResult + "</Command><Arguments>" + XmlText(arguments) + "</Arguments><WorkingDirectory>" + XmlText(Path.GetDirectoryName(exePath)) + "</WorkingDirectory></Exec></Actions>\r\n</Task>";
         }
 
         private static string XmlText(string value)
@@ -595,7 +595,9 @@ namespace PaviseApp
                 xmlDocument.XmlResolver = null;
                 xmlDocument.LoadXml(xml.TrimStart('\ufeff'));
                 XmlNode settings = xmlDocument.SelectSingleNode("/*[local-name()='Task']/*[local-name()='Settings']");
-                return !SettingEquals(settings, "ExecutionTimeLimit", "PT0S") || !SettingEquals(settings, "DisallowStartIfOnBatteries", "false") || !SettingEquals(settings, "StopIfGoingOnBatteries", "false");
+                // 任务默认优先级 7 会让 Pavise 以低于正常的 CPU 优先级和低 I/O 与内存页优先级启动 对局中响应变慢 老任务按这条重写成 4（正常）
+                return !SettingEquals(settings, "ExecutionTimeLimit", "PT0S") || !SettingEquals(settings, "DisallowStartIfOnBatteries", "false") || !SettingEquals(settings, "StopIfGoingOnBatteries", "false")
+                    || !SettingEquals(settings, "Priority", "4");
             }
             catch
             {

@@ -339,7 +339,7 @@ namespace PaviseApp
                     Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 64u), "Game one audit changed CPU priority");
                 }
 
-                core.ReleaseRetiredResourceJobs();
+                core.ReleaseResourceJobs();
                 Check(core.Release(worker.Pid, SuppressReason.Background) && !core.BackgroundReleasePending,
                     "Disabling governance did not settle the background release");
                 Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 128u), "Disabling governance restored the wrong CPU value");
@@ -578,7 +578,7 @@ namespace PaviseApp
                         core.BeginBackgroundJournalRound();
                         try
                         {
-                            core.ReleaseRetiredResourceJobs();
+                            core.ReleaseResourceJobs();
                             Check(core.ReleaseReason(SuppressReason.Background) == 1, exit + " session release failed");
                         }
                         finally { core.EndBackgroundJournalRound(false); }

@@ -164,13 +164,10 @@ namespace PaviseApp
             }
         }
 
-        // 这几项功能已经删掉 它们的恢复记录只丢弃 不改系统里的值
-        internal static readonly string[] RemovedIds = new string[13] { "AutoGameMitigationsV1", "AutoOpenGlThreadsV1", "EnvStorageIdleV1", "EnvStorageRuntimeV1", "EnvStorageD3ColdV1", "EnvPrivacyBackgroundGlobalV1",
-            "AutoNtfsShortNamesV1", "EnvNtfsLastAccessV1", "EnvQuantumProfileV1", "MatchVisualEffectsV1", "AutoBackgroundFpsV1", "AutoDefenderResourcesV1", "AutoDefenderSessionV1" };
-
+        // 已下架功能见 RetiredActionCatalog 它们的记录由 RetiredActionRestore 按原值恢复
         internal static bool IsRemoved(string id)
         {
-            return Array.IndexOf(RemovedIds, id) >= 0;
+            return RetiredActionCatalog.Find(id) != null;
         }
 
         internal static bool Discard(Receipt r)
@@ -185,33 +182,87 @@ namespace PaviseApp
             }
         }
 
-        // 启动时扫一遍 记录读不出来就跳过 交给常规恢复流程报告
-        internal static bool DiscardRemoved()
+        // 一条已下架功能的记录 Text 是存着的原文 清除时按原文核对
+        internal sealed class StoredRecord
+        {
+            internal string Key;
+            internal string Text;
+            // 解析不了时为 null 只能清掉
+            internal Receipt Receipt;
+            // 旧版视觉效果已恢复完 只剩收尾记录
+            internal bool AlreadyRestored;
+            // 旧版视觉效果格式 留着会让 All() 读失败 必须当场处理完 不能留到下次重试
+            internal bool LegacyFormat;
+        }
+
+        internal static StoredRecord RecordOf(Receipt r)
+        {
+            return new StoredRecord { Key = Slot(r.Id, r.Target), Text = Pack(r), Receipt = r };
+        }
+
+        // 读出全部已下架功能的记录 旧版视觉效果另有两种格式 也在这里解析
+        // 记录读不出来就抛出 交给调用方
+        internal static List<StoredRecord> RetiredRecords()
         {
             lock (gate)
             {
-                bool clean = true;
-                try
+                var list = new List<StoredRecord>();
+                foreach (string key in Keys())
                 {
-                    foreach (string key in Keys())
-                    {
-                        string text = Read(key);
-                        // 旧版视觉效果记录是另一种格式 解析不了 按原文直接清掉
-                        if (text.StartsWith("visual", StringComparison.Ordinal))
-                        {
-                            clean &= Clear(key, text);
-                        }
-                        else if (text.Length != 0 && IsRemoved(Unpack(text).Id))
-                        {
-                            clean &= Clear(key, text);
-                        }
-                    }
+                    string text = Read(key);
+                    if (text.Length == 0) continue;
+                    StoredRecord record = ParseRetired(key, text);
+                    if (record != null) list.Add(record);
                 }
-                catch
+                return list;
+            }
+        }
+
+        private static StoredRecord ParseRetired(string key, string text)
+        {
+            var record = new StoredRecord { Key = key, Text = text, LegacyFormat = text.StartsWith("visual", StringComparison.Ordinal) };
+            string[] parts = text.Split('|');
+            try
+            {
+                if (parts.Length == 6 && parts[0] == "visual-legacy-terminal1")
                 {
-                    return false;
+                    record.Receipt = new Receipt { Id = Decode(parts[2]), Target = Decode(parts[3]), Original = Decode(parts[4]), Expected = Decode(parts[5]), Committed = true };
+                    record.AlreadyRestored = true;
                 }
-                return clean;
+                else if (parts.Length == 8 && parts[0] == "visual2")
+                {
+                    record.Receipt = new Receipt { Committed = parts[1] == "1", Id = Decode(parts[2]), Target = Decode(parts[3]), Original = Decode(parts[4]), Expected = Decode(parts[5]) };
+                    record.AlreadyRestored = parts[7] == "1";
+                }
+                else if (text.StartsWith("visual", StringComparison.Ordinal))
+                {
+                    // 其他旧版视觉效果格式 解析不了 只清掉
+                    return record;
+                }
+                else
+                {
+                    record.Receipt = Unpack(text);
+                }
+            }
+            catch (FormatException)
+            {
+                // 视觉效果记录解析失败只能清掉 其他格式的坏记录留给常规恢复流程报告
+                return text.StartsWith("visual", StringComparison.Ordinal) ? record : null;
+            }
+            bool owned = record.Receipt.Id != null && record.Receipt.Target != null && IsRemoved(record.Receipt.Id)
+                && string.Equals(key, Slot(record.Receipt.Id, record.Receipt.Target), StringComparison.OrdinalIgnoreCase);
+            if (owned) return record;
+            // 视觉效果格式的记录现有代码都读不了 不属于已下架功能也只能清掉
+            if (!text.StartsWith("visual", StringComparison.Ordinal)) return null;
+            record.Receipt = null;
+            return record;
+        }
+
+        internal static bool ClearRecord(StoredRecord record)
+        {
+            lock (gate)
+            {
+                return Clear(record.Key, record.Text);
             }
         }
 

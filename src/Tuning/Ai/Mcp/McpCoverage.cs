@@ -54,6 +54,7 @@ namespace PaviseApp
             { "ManagedPowerDynamic", new[] { "set_power_plan" } },
             { "AutoLaptopPerformanceV2", new[] { "set_laptop_performance" } },
             { "GameDvrOff", new[] { "set_game_dvr_off" } },
+            { "WindowedOptimizations", new[] { "set_windowed_optimizations" } },
             { "LabEppYieldV1", new[] { "set_laboratory" } },
             { "LabGpuClockMaxV1", new[] { "set_laboratory" } },
             { "LabGpuPowerMaxV1", new[] { "set_laboratory" } },

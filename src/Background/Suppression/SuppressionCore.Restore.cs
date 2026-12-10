@@ -23,7 +23,7 @@ namespace PaviseApp
                     return false;
                 }
                 if (entry.ResourceJobOnlyIo) return ReleaseResourceJob(entry, entry.AccountingPid);
-                // 资源 Job 锁住的 Idle 要先解开 优先级才写得回去 反作弊按它自己的逐字段回执恢复
+                // 资源 Job 的核心限制要先解开 原亲和性才写得回去 反作弊按它自己的逐字段回执恢复
                 InheritedPriorities inherited = ReadInheritedPriorities(handle, entry);
                 if (!RestoreBackgroundPlacement(handle, entry)) return false;
                 if (!ReleaseJobBeforeProcessRestore(handle, entry, entry.AccountingPid, inherited)) return false;
@@ -339,7 +339,7 @@ namespace PaviseApp
                 }
                 if (e.ResourceJobOnlyIo)
                     return ReleaseResourceJob(e, pid) ? RestoreResult.Restored : RestoreResult.Protected;
-                // 资源 Job 锁住的 Idle 要先解开 优先级才写得回去 写回前记下被压的值 用来认出继承了它的子孙
+                // 资源 Job 的核心限制要先解开 原亲和性才写得回去 写回前记下被压的值 用来认出继承了它的子孙
                 InheritedPriorities inherited = ReadInheritedPriorities(restoreHandle, e);
                 if (RestoreBackgroundPlacement(restoreHandle, e) && ReleaseJobBeforeProcessRestore(restoreHandle, e, pid, inherited) && (HasAntiCheatResources(e) ? RestoreRecordedAntiCheatResources(restoreHandle, e)
                     : RestoreOrdinaryEntryValues(restoreHandle, e)))

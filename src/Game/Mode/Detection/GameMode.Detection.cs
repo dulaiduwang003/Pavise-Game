@@ -950,7 +950,7 @@ namespace PaviseApp
             lock (sync)
             {
                 list = DetectionProfilesLocked();
-                CaptureGameFamily(all, WithoutTransient(list));
+                CaptureGameFamily(all, list);
             }
             ObserveRendererForegroundChange();
             string armedProfile = null;
@@ -1024,7 +1024,7 @@ namespace PaviseApp
             }
             ExeLaunchSettings.Sync(true, -1L);
             NotifyExtensionSession(true);
-            if (!gameDetection2.Profile.Transient) RendererProbes.MaybeObserveActivity(gameDetection2);
+            RendererProbes.MaybeObserveActivity(gameDetection2);
             return gameDetection2.Profile.Name;
         }
         private readonly EntryStandbyNotes entryStandbyNotes = new EntryStandbyNotes();

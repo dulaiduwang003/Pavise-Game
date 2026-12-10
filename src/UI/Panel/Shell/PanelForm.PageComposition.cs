@@ -177,6 +177,7 @@ namespace PaviseApp
                 AddManualPolicyControl(performanceGrid, ref y, item);
             }
             BuildEnvironmentRecordingOption(performanceGrid, ref y);
+            BuildEnvironmentWindowedOption(performanceGrid, ref y);
             BuildPerformanceTuningEnvironment(performanceGrid, ref y);
             BuildEnvironmentTimerOptions(performanceGrid, ref y);
             BuildLaboratoryOptions(performanceGrid, ref y);

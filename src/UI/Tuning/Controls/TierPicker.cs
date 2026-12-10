@@ -65,7 +65,7 @@ namespace PaviseApp
         {
             get
             {
-                if (Labels == null || Labels.Length < 2)
+                if (Labels == null || Labels.Length == 0)
                 {
                     return 3;
                 }

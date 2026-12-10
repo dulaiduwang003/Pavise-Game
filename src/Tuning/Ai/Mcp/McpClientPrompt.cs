@@ -57,14 +57,11 @@ namespace PaviseApp
             text.AppendLine(Lang.Text("2. 接入后先调用 get_tuning_context，读取本机硬件、全部功能和当前设置。", "2. Call get_tuning_context first to read this PC's hardware, every feature and the current settings."));
             text.AppendLine(Lang.Text("   Pavise 的所有改动都能回滚：对局里的功能退局自动恢复，其他改动把同一个选项关掉就恢复原值，可以放心尝试。只通过 Pavise 的工具修改，不要自己去改注册表或系统设置。",
                 "   Every Pavise change can be rolled back: in-game features restore when the game exits, and anything else returns to its original value when you turn the same option off, so feel free to try. Change things only through Pavise's tools; never edit the registry or system settings yourself."));
-            // 台架和两项常见检查只点一句 Agent 需要时自己调用 详细步骤在 MCP 的 prompts 里
-            text.AppendLine(Lang.Text("   想知道改动有没有用，可以自己用 start_bench 跑性能台架（compare=true 对比接管和不接管），跑之前提醒我别动电脑。",
-                "   To check whether a change helps, run the performance bench yourself with start_bench (compare=true compares Pavise on and off); remind me not to touch the PC first."));
             text.AppendLine(Lang.Text("   调优至少覆盖运行模式、电源计划和后台治理；有英雄联盟就处理它的专属开关、压制家族进程和插件清理；顺手查外设驱动有没有被压制、游戏有没有被误加进白名单。",
                 "   Cover at least the run mode, power plan and background governance; with League of Legends also its card switches, family process suppression and add-on cleanup; and check that peripheral drivers are not governed and no game was added to the whitelist by mistake."));
             text.AppendLine(Lang.Text("3. 我的目标：", "3. My goal: ") + (goal.Length > 0 ? goal : Lang.Text("没有特别要求，按这台电脑的情况给出稳妥的调优。", "nothing specific; tune safely for this PC.")));
-            text.Append(Lang.Text("4. 先告诉我你打算改什么、为什么，我同意后再改。改完调用 get_status 确认结果。跟我说话时用 Pavise 界面上的叫法（比如性能台架、白名单），不要直接写工具名。",
-                "4. Tell me what you plan to change and why, and change it only after I agree. Afterwards call get_status to confirm the result. When talking to me, use the names shown in Pavise (such as performance bench or whitelist), not tool names."));
+            text.Append(Lang.Text("4. 先告诉我你打算改什么、为什么，我同意后再改。改完调用 get_status 确认结果。跟我说话时用 Pavise 界面上的叫法（比如白名单），不要直接写工具名。",
+                "4. Tell me what you plan to change and why, and change it only after I agree. Afterwards call get_status to confirm the result. When talking to me, use the names shown in Pavise (such as whitelist), not tool names."));
             return text.ToString();
         }
     }

@@ -178,8 +178,7 @@ namespace PaviseApp
                 pageAudit.AutoScrollMinSize = Size.Empty;
                 int left = Theme.S(24);
                 int scaledDimension = Theme.S(8);
-                // 最上面留给 系统体检 / 性能台架 切换条
-                int top = Theme.S(16 + AuditTabsHeight);
+                int top = Theme.S(16);
                 int height = pageAudit.ClientSize.Height;
                 bool auditRunning = Volatile.Read(ref auditBusy) == 1;
                 bool reportReady = auditReport != null && !auditRunning;
@@ -198,7 +197,6 @@ namespace PaviseApp
                 btnAuditStart.SetBounds((width - width3) / 2, Math.Min(auditScan.ContentBottom + Theme.S(20), height2 - height3 - scaledDimension), width3, height3);
                 auditScroll.SetBounds(left, top2, width, Math.Max(1, height - top2 - scaledDimension));
                 LayoutAuditRows();
-                LayoutBenchPanel(left, Math.Max(1, pageAudit.ClientSize.Width - left * 2), height);
                 if (placeholderOverflows)
                 {
                     pageAudit.AutoScrollMinSize = new Size(0, top2 + height2 + scaledDimension);
@@ -872,11 +870,13 @@ namespace PaviseApp
                     int minContentHeight;
                     {
                         int pickWidth = Math.Max(126, Dpi.U(TextRenderer.MeasureText(whitePick.Text, DsType.Font(DsText.Body, true)).Width) + 20);
-                        int actionsLeft = contentWidth - pickWidth - actionGap - menuWidth;
+                        // 下拉按钮带文字 宽度按文字算
+                        int addMenuWidth = Math.Max(menuWidth, Dpi.U(TextRenderer.MeasureText(whiteAddMenuButton.Text, DsType.Font(DsText.Body, true)).Width) + 20);
+                        int actionsLeft = contentWidth - pickWidth - actionGap - addMenuWidth;
                         bool inlineActions = actionsLeft >= tabWidth + 16;
                         int actionsTop = inlineActions ? tabsTop + Math.Max(0, tabHeight - actionHeight) / 2 : contentTop;
                         WhiteBounds(whitePick, margin + actionsLeft, actionsTop, pickWidth, actionHeight);
-                        WhiteBounds(whiteAddMenuButton, margin + contentWidth - menuWidth, actionsTop, menuWidth, actionHeight);
+                        WhiteBounds(whiteAddMenuButton, margin + contentWidth - addMenuWidth, actionsTop, addMenuWidth, actionHeight);
                         if (!inlineActions) contentTop += actionHeight + 8;
 
                         bool compact = contentWidth < 560;

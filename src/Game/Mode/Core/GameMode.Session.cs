@@ -36,7 +36,7 @@ namespace PaviseApp
             lock (sync)
             {
                 SyncAutomationPolicy();
-                if (!enabled || stopping || ProfileStoreSaveFailed || benchBaseline)
+                if (!enabled || stopping || ProfileStoreSaveFailed)
                 {
                     return SetGuardScheduling(false);
                 }
@@ -488,13 +488,6 @@ namespace PaviseApp
             while (!stopping)
             {
                 Volatile.Write(ref loopHeartbeat, Stopwatch.GetTimestamp());
-                // 纯净基线期间不扫进程 不应用设置 只撤销全局环境 只响应急停
-                if (benchBaseline && !panicReq && !stopping)
-                {
-                    StepBenchBaseline();
-                    kick.WaitOne(1000);
-                    continue;
-                }
                 try
                 {
                     RetryPendingHardPinRestores();
@@ -699,7 +692,6 @@ namespace PaviseApp
                 ApplyGameProcessActions(processSnapshot);
                 StepCriticalThreadRuntime();
                 ReconcileBackgroundCoreReservation(processSnapshot, gamePids, smartSceneSwitchedOut);
-                MarkPassDone();
             }
             else if (active)
             {
@@ -721,8 +713,7 @@ namespace PaviseApp
                 }
                 // 系统时间往回调时从当前时刻重新计宽限 最多多等一个宽限期 不会无限延长
                 if (ticks < gameGoneSinceTicks) gameGoneSinceTicks = ticks;
-                // 台架子进程退出后立即结束 不等退出宽限 下一次运行要从干净的状态开始
-                if (ExitGraceElapsed(gameGoneSinceTicks, ticks, benchSessionEnding ? 0 : ExitGraceSeconds))
+                if (ExitGraceElapsed(gameGoneSinceTicks, ticks, ExitGraceSeconds))
                 {
                     Deactivate(Lang.T("t.gamemode.50"));
                 }
@@ -743,7 +734,7 @@ namespace PaviseApp
                 {
                     RetryDeactivate(Lang.T("t.gamemode.51"));
                 }
-                if (!benchRunActive) AutoAdd.TryForegroundGame();
+                AutoAdd.TryForegroundGame();
             }
             return true;
         }
@@ -1174,10 +1165,8 @@ namespace PaviseApp
             Dictionary<int, long> dictionary3;
             Dictionary<int, long> dictionary4;
             long repPaviseCpuStartSnapshot;
-            bool benchSession;
             lock (sync)
             {
-                benchSession = IsBenchProfileId(repProfileId);
                 repGameSnapshot = repGame;
                 repStartSnapshot = repStart;
                 dictionary = new Dictionary<int, long>(repCpu);
@@ -1244,8 +1233,7 @@ namespace PaviseApp
             double averageCpuPercentResult = AverageCpuPercent(cpuTicks, timeSpan);
             repDoneText += Lang.F("rep.pavise.cpu", averageCpuPercentResult.ToString("0.00", CultureInfo.InvariantCulture));
             Logger.Info(() => Lang.T("log.gamemodesession.1") + repDoneText);
-            // 台架的局不留对局简报 不算玩家的游戏记录
-            if (!(timeSpan.TotalSeconds >= 60.0) || benchSession)
+            if (!(timeSpan.TotalSeconds >= 60.0))
             {
                 return;
             }

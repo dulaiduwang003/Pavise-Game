@@ -109,6 +109,7 @@ namespace PaviseApp
             messages.Add("white.search", new string[2] { "搜索白名单", "Search whitelist" });
             messages.Add("white.tabs.name", new string[2] { "进程规则分类", "Process rule category" });
             messages.Add("white.add.more", new string[2] { "更多添加方式", "More add options" });
+            messages.Add("white.add.menu", new string[2] { "更多", "More" });
             messages.Add("white.actions.more", new string[2] { "更多白名单操作", "More whitelist actions" });
             messages.Add("white.action.pick", new string[2] { "添加进程", "Add process" });
             messages.Add("white.action.keyword", new string[2] { "添加关键词", "Add keyword" });

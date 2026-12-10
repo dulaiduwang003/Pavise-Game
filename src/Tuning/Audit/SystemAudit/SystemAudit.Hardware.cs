@@ -90,7 +90,7 @@ namespace PaviseApp
                     Name = Lang.T("t.systemaudithardware.1"),
                     Value = ((facts.MemConfiguredMhz > 0) ? (facts.MemConfiguredMhz + " MHz" + ((facts.MemRatedMhz > facts.MemConfiguredMhz) ? (Lang.T("t.systemaudithardware.2") + facts.MemRatedMhz) : "")) : Lang.T("t.systemaudithardware.3")),
                     Note = (memoryBelowRatedSpeed ? Lang.T("t.systemaudithardware.4") : Lang.T("t.systemaudithardware.5")),
-                    Evidence = (memoryBelowRatedSpeed ? "台架实测" : "机制明确"),
+                    Evidence = (memoryBelowRatedSpeed ? EvMeasuredControlled : "机制明确"),
                     Warn = memoryBelowRatedSpeed
                 });
                 report.Machine.Add(new AuditRow
@@ -156,7 +156,7 @@ namespace PaviseApp
                     Name = Lang.T("t.systemaudithardware.21"),
                     Value = (olderScheduler ? Lang.T("t.systemaudithardware.22") : Lang.T("t.systemaudithardware.23")),
                     Note = (olderScheduler ? Lang.T("t.systemaudithardware.24") : Lang.T("t.systemaudithardware.25")),
-                    Evidence = "台架实测",
+                    Evidence = EvMeasuredControlled,
                     Warn = olderScheduler
                 });
             }

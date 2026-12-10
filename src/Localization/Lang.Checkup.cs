@@ -119,10 +119,10 @@ namespace PaviseApp
             messages.Add("audit.sec.verdicts", new string[2] { "结论清单，每条均标注依据", "Verdict list — every entry cites its evidence" });
             messages.Add("audit.evidence.format", new string[2] { "依据：{0}", "Evidence: {0}" });
             messages.Add("audit.evidence.local", new string[2] { "本机实测", "Measured locally" });
-            messages.Add("audit.evidence.bench", new string[2] { "台架实测", "Bench-tested" });
+            messages.Add("audit.evidence.controlled", new string[2] { "受控测试", "Measured in controlled tests" });
             messages.Add("audit.evidence.mechanism", new string[2] { "机制明确", "Mechanism-based" });
             messages.Add("audit.evidence.unverified", new string[2] { "未验证", "Unverified" });
-            messages.Add("audit.footer", new string[2] { "依据：本机实测、台架实测、机制明确、未验证。", "Evidence: measured here, bench-tested, mechanism clear, or unverified." });
+            messages.Add("audit.footer", new string[2] { "依据：本机实测、受控测试、机制明确、未验证。", "Evidence: measured here, measured in controlled tests, mechanism clear, or unverified." });
             messages.Add("rep.done", new string[2] { "{0} 本局 {1}，压制 {2} 个后台进程，合计占用 {3} CPU", "{0} this match {1}, suppressed {2} background processes, {3} CPU combined" });
             messages.Add("rep.top", new string[2] { " · 最高 {0} {1}", " · top {0} {1}" });
             messages.Add("rep.brief", new string[2] { "{0} · {1} · 压制 {2} 个后台", "{0} · {1} · {2} background processes" });
@@ -195,7 +195,7 @@ namespace PaviseApp
             messages.Add("t.systemauditverdicts.14", new string[2] { "建议换连接方式", "Recommend switching connection type" });
             messages.Add("t.systemauditverdicts.15", new string[2] { "实测蓝牙 10.4ms，2.4G 3.6ms。改用 2.4G 或有线；无软件解法。", "Measured: Bluetooth 10.4 ms, 2.4G 3.6 ms. Use 2.4G or wired; no software fix." });
             messages.Add("t.systemauditverdicts.24", new string[2] { "建议开启", "Recommend enabling" });
-            messages.Add("t.systemauditverdicts.25", new string[2] { "合成台架六轮配对：1% Low 中位提升 90.7%，且未随时间恶化。", "Six paired synthetic runs: median 1% low improved 90.7%, with no time-based degradation." });
+            messages.Add("t.systemauditverdicts.25", new string[2] { "六轮配对合成测试：1% Low 中位提升 90.7%，且未随时间恶化。", "Six paired synthetic runs: median 1% low improved 90.7%, with no time-based degradation." });
             messages.Add("t.systemauditverdicts.60", new string[2] { "本次体检", "This audit" });
             messages.Add("t.systemauditverdicts.61", new string[2] { "各项检查均未发现需要处理的问题；上方分区仍列出实测状态供参考。", "No check found anything that needs action; the sections above still list the measured state for reference." });
             messages.Add("t.systemauditverdicts.62", new string[2] { "没有需要处理的项", "Nothing needs action" });

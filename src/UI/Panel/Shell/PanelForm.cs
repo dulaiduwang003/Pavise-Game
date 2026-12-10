@@ -126,6 +126,14 @@ namespace PaviseApp
 
             internal bool GlobalTimerOwned;
 
+            internal bool WindowedReadable;
+
+            internal bool WindowedSupported;
+
+            internal bool WindowedOn;
+
+            internal bool WindowedOwned;
+
             internal EnvironmentTuningObservation Tuning;
         }
 
@@ -1014,6 +1022,10 @@ namespace PaviseApp
         private Toggle swEnvironmentGameDvr;
 
         private SettingCard cardEnvironmentGameDvr;
+
+        private Toggle swEnvironmentWindowed;
+
+        private SettingCard cardEnvironmentWindowed;
 
         private GameCardDetailsButton systemEnhancementAdjust;
 

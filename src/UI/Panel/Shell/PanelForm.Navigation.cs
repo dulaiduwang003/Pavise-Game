@@ -289,7 +289,6 @@ namespace PaviseApp
         protected override void DestroyHandle()
         {
             StopMcp();
-            StopBench();
             System.Windows.Forms.Timer timer = fitTimer;
             fitTimer = null;
             if (timer != null)

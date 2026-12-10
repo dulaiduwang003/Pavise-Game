@@ -3,19 +3,15 @@ using System.Runtime.InteropServices;
 
 namespace PaviseApp
 {
-    // 后台资源 Job 的系统调用
+    // 后台资源 Job 的系统调用 收核并限磁盘带宽
     // 目标进程保留只读锚点 崩溃后按名称解除限额
     // 子进程静默脱离 启动器拉起的游戏不会继承资源限制
     internal sealed class BackgroundResourceJobPlatform : IResourceJobPlatform
     {
         private const uint SilentBreakaway = 0x1000;
-        private const uint PriorityLimit = 0x20;
-        private const uint IdlePriorityClass = 0x40;
-        private const uint CpuRateEnable = 0x1;
-        private const uint CpuRateHardCap = 0x4;
+        private const uint AffinityLimit = 0x10;
         private const uint IoRateEnable = 0x1;
         private const int ExtendedLimitInformation = 9;
-        private const int CpuRateControlInformation = 15;
         private const uint JobAssignProcess = 0x0001;
         private const uint JobSetAttributes = 0x0002;
         private const uint JobQuery = 0x0004;
@@ -41,13 +37,6 @@ namespace PaviseApp
             internal UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct CpuRate
-        {
-            internal uint ControlFlags;
-            internal uint Value;
-        }
-
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct IoRate
         {
@@ -64,10 +53,6 @@ namespace PaviseApp
         private static extern bool SetInformationJobObject(IntPtr job, int info, ref ExtendedLimits value, uint size);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool QueryInformationJobObject(IntPtr job, int info, out ExtendedLimits value, uint size, IntPtr returned);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetInformationJobObject(IntPtr job, int info, ref CpuRate value, uint size);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool QueryInformationJobObject(IntPtr job, int info, out CpuRate value, uint size, IntPtr returned);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern uint SetIoRateControlInformationJobObject(IntPtr job, ref IoRate info);
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -133,29 +118,6 @@ namespace PaviseApp
             return false;
         }
 
-        public uint ReadPriority(IntPtr process) { return Native.GetPriorityClass(process); }
-
-        public bool RestoreIdlePriority(int pid, long creation, uint priority, out bool restored)
-        {
-            restored = false;
-            IntPtr process = Native.OpenProcess(0x1200, false, pid);
-            if (process == IntPtr.Zero) return Probe(pid, creation) == 1;
-            try
-            {
-                long actualCreation, cpu;
-                ulong io;
-                if (!Native.StillActive(process)) return true;
-                if (!Native.QueryProcessSample(process, out actualCreation, out cpu, out io)) return false;
-                if (actualCreation != creation) return true;
-                uint current = Native.GetPriorityClass(process);
-                if (current == 0) return false;
-                if (current != IdlePriorityClass || priority == IdlePriorityClass) return true;
-                restored = Native.SetPriorityClass(process, priority) && Native.GetPriorityClass(process) == priority;
-                return restored;
-            }
-            finally { Native.CloseHandle(process); }
-        }
-
         public IntPtr Open(string name, out int error)
         {
             IntPtr job = OpenJobObject(JobQuery | JobSetAttributes | JobAssignProcess, false, name);
@@ -166,23 +128,12 @@ namespace PaviseApp
         public bool Apply(IntPtr job, IntPtr process, ResourceJobLimits limits, out string reason)
         {
             reason = null;
-            if (limits == null) { reason = "limits"; return false; }
+            if (limits == null || limits.Affinity == 0) { reason = "limits"; return false; }
             var basic = new ExtendedLimits();
-            basic.Basic.Flags = SilentBreakaway | (limits.LockIdle ? PriorityLimit : 0);
-            basic.Basic.Priority = limits.LockIdle ? IdlePriorityClass : 0;
+            basic.Basic.Flags = SilentBreakaway | AffinityLimit;
+            basic.Basic.Affinity = (UIntPtr)limits.Affinity;
             if (!SetInformationJobObject(job, ExtendedLimitInformation, ref basic, (uint)Marshal.SizeOf(typeof(ExtendedLimits))))
             { reason = "job-flags:" + Marshal.GetLastWin32Error(); return false; }
-            // 要写的 CPU 上限是 0 时 系统不接受在从没开过上限的 Job 上写关闭 会报错误 87
-            // 所以先读一下 已经是关的就不写
-            CpuRate current;
-            bool alreadyOff = limits.CpuRate == 0 && QueryInformationJobObject(job, CpuRateControlInformation, out current, (uint)Marshal.SizeOf(typeof(CpuRate)), IntPtr.Zero)
-                && (current.ControlFlags & CpuRateEnable) == 0;
-            if (!alreadyOff)
-            {
-                var cpu = new CpuRate { ControlFlags = limits.CpuRate > 0 ? CpuRateEnable | CpuRateHardCap : 0, Value = limits.CpuRate };
-                if (!SetInformationJobObject(job, CpuRateControlInformation, ref cpu, (uint)Marshal.SizeOf(typeof(CpuRate))))
-                { reason = "cpu:" + Marshal.GetLastWin32Error(); return false; }
-            }
             bool member;
             if (!IsProcessInJob(process, job, out member)) { reason = "membership:" + Marshal.GetLastWin32Error(); return false; }
             if (!member && !AssignProcessToJobObject(job, process)) { reason = "assign:" + Marshal.GetLastWin32Error(); return false; }
@@ -195,47 +146,28 @@ namespace PaviseApp
             ExtendedLimits basic;
             if (!QueryInformationJobObject(job, ExtendedLimitInformation, out basic, (uint)Marshal.SizeOf(typeof(ExtendedLimits)), IntPtr.Zero))
             { reason = "verify-read:" + Marshal.GetLastWin32Error(); return false; }
-            if (basic.Basic.Flags != (SilentBreakaway | (limits.LockIdle ? PriorityLimit : 0))
-                || (limits.LockIdle && basic.Basic.Priority != IdlePriorityClass))
+            if (basic.Basic.Flags != (SilentBreakaway | AffinityLimit) || (ulong)basic.Basic.Affinity != limits.Affinity)
             { reason = "verify-job-flags"; return false; }
-            CpuRate cpu;
-            if (!QueryInformationJobObject(job, CpuRateControlInformation, out cpu, (uint)Marshal.SizeOf(typeof(CpuRate)), IntPtr.Zero))
-            { reason = "verify-cpu-read:" + Marshal.GetLastWin32Error(); return false; }
-            uint expectedFlags = limits.CpuRate > 0 ? CpuRateEnable | CpuRateHardCap : 0;
-            if (cpu.ControlFlags != expectedFlags || (limits.CpuRate > 0 && cpu.Value != limits.CpuRate))
-            { reason = "verify-cpu"; return false; }
             bool member;
             if (!IsProcessInJob(process, job, out member) || !member) { reason = "verify-membership"; return false; }
-            if (limits.LockIdle && Native.GetPriorityClass(process) != IdlePriorityClass)
-            { reason = "verify-process-priority"; return false; }
+            // 加入后进程亲和性随 Job 收到同一组核
+            if (Native.QueryAffinity(process) != limits.Affinity)
+            { reason = "verify-process-affinity"; return false; }
             return true;
         }
 
         public bool Clear(IntPtr job, out string reason)
         {
             reason = null;
+            // 只留静默脱离 核心限制一并解除 进程亲和性由恢复流程按原值写回
             var basic = new ExtendedLimits();
             basic.Basic.Flags = SilentBreakaway;
             if (!SetInformationJobObject(job, ExtendedLimitInformation, ref basic, (uint)Marshal.SizeOf(typeof(ExtendedLimits))))
-            { reason = "clear-priority:" + Marshal.GetLastWin32Error(); return false; }
-            // Job 从没开过 CPU 上限时 再写关闭会被系统拒绝 报错误 87 导致恢复卡住 已经是关的就跳过
-            CpuRate before;
-            bool cpuAlreadyOff = QueryInformationJobObject(job, CpuRateControlInformation, out before, (uint)Marshal.SizeOf(typeof(CpuRate)), IntPtr.Zero)
-                && (before.ControlFlags & CpuRateEnable) == 0;
-            if (!cpuAlreadyOff)
-            {
-                var cpu = new CpuRate();
-                if (!SetInformationJobObject(job, CpuRateControlInformation, ref cpu, (uint)Marshal.SizeOf(typeof(CpuRate))))
-                { reason = "clear-cpu:" + Marshal.GetLastWin32Error(); return false; }
-            }
+            { reason = "clear-flags:" + Marshal.GetLastWin32Error(); return false; }
             ExtendedLimits check;
-            CpuRate cpuCheck;
             if (!QueryInformationJobObject(job, ExtendedLimitInformation, out check, (uint)Marshal.SizeOf(typeof(ExtendedLimits)), IntPtr.Zero)
                 || check.Basic.Flags != SilentBreakaway)
             { reason = "clear-unconfirmed"; return false; }
-            if (!QueryInformationJobObject(job, CpuRateControlInformation, out cpuCheck, (uint)Marshal.SizeOf(typeof(CpuRate)), IntPtr.Zero)
-                || (cpuCheck.ControlFlags & CpuRateEnable) != 0)
-            { reason = "clear-cpu-unconfirmed"; return false; }
             return true;
         }
 

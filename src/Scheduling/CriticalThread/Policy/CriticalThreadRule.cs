@@ -52,8 +52,6 @@ namespace PaviseApp
 
         internal bool IsDependencyBoost { get { return FormalStrategy && Strategy == SchedulingStrategy.DependencyBoost; } }
 
-        internal bool IsRenderCoreStrategy { get { return FormalStrategy && (Strategy == SchedulingStrategy.RenderCore || Strategy == SchedulingStrategy.RenderCoreTimeCritical); } }
-
         internal bool IsTimeCriticalRender { get { return FormalStrategy && Strategy == SchedulingStrategy.RenderCoreTimeCritical; } }
 
         // 旧存档里的逐游戏“游戏优先” 只保留读取兼容 运行时按关闭处理
@@ -68,8 +66,7 @@ namespace PaviseApp
 
         internal bool SupportsClearCore { get { return FormalStrategy && !IsDependencyBoost && !IsGamePriority || IsManualPin; } }
 
-        // 自动双核已移除 旧档里的自动规则运行时关闭 只有手动规则固定渲染线程
-        internal bool PinsRenderThread { get { return IsManualPin; } }
+        internal bool PinsRenderThread { get { return FormalStrategy && (Strategy == SchedulingStrategy.RenderCore || Strategy == SchedulingStrategy.RenderCoreTimeCritical) || IsManualPin; } }
 
         // 整核避让允许移动其他游戏线程
         internal bool WritesOtherThreadRanges { get { return !IsOrchestration && ClearCore && SupportsClearCore; } }
@@ -147,6 +144,12 @@ namespace PaviseApp
         internal static CriticalThreadRule UnifiedAuto()
         {
             return new CriticalThreadRule(false, CriticalThreadLayout.Unified);
+        }
+
+        // 显式开启且没有可用规则时使用的模式
+        internal static CriticalThreadRule UnifiedDefault()
+        {
+            return UnifiedStrategy(SchedulingStrategy.RenderCore, false);
         }
 
         private CriticalThreadRule(SchedulingStrategy strategy, bool clearCore)
@@ -535,12 +538,12 @@ namespace PaviseApp
         // 保存时要求清核后至少剩两颗物理核 运行期容量不足仅停用清核
         internal string ClearCoreCapacityError(ulong all, ulong[] physical, ulong allowed, ulong reserved, bool topologyTrusted)
         {
-            if (!ClearCore || !IsManualPin) return null;
+            if (!ClearCore || !FormalStrategy) return null;
             if (!topologyTrusted || physical == null || physical.Length == 0 || all == 0)
                 return PerformancePolicy.Text("处理器拓扑不可验证，暂不能打开清核", "CPU topology could not be verified; clear core is unavailable");
             ulong usable = allowed & ~AutoCores.WholeCores(reserved, physical);
-            // 渲染线程占一颗 其他线程至少留两颗
-            if (physical.Count(core => (core & usable) != 0) < 3)
+            // 自动双核占两颗 手动按一颗算 其他线程都至少留两颗
+            if (physical.Count(core => (core & usable) != 0) < (IsManualPin ? 3 : 4))
                 return PerformancePolicy.Text("清核后其他线程至少需要两颗物理核，请扩大游戏核心范围或关闭清核",
                     "Clearing a core leaves fewer than two physical cores for other threads; widen the game's CPU range or turn clear core off");
             return null;

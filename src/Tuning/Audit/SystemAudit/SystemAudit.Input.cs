@@ -59,7 +59,7 @@ namespace PaviseApp
                     Name = Lang.T("audit.input.devices"),
                     Value = ((inputSummaryResult == null) ? "" : (Lang.T("t.systemaudit.102") + inputSummaryResult)) + ((inputSummaryResult != null && inputSummaryResult2 != null) ? "   " : "") + ((inputSummaryResult2 == null) ? "" : (Lang.T("t.systemaudit.103") + inputSummaryResult2)),
                     Note = (requiresBluetooth ? Lang.T("t.systemaudit.104") : (hasBluetooth ? Lang.T("t.systemaudit.105") : Lang.T("t.systemaudit.106"))),
-                    Evidence = (hasBluetooth ? "台架实测" : "本机实测"),
+                    Evidence = (hasBluetooth ? EvMeasuredControlled : "本机实测"),
                     Warn = requiresBluetooth
                 });
             }

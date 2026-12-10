@@ -35,8 +35,8 @@ namespace PaviseApp {
                 && hypervisor.Contains("Reinicie o computador após aplicar ou restaurar"),
                 "The Portuguese hypervisor option must explain where to adjust it, the side effects and the restart");
             string affinity = features.Split('\n').Single(line => line.Contains("[GmGameSchedulingV1]"));
-            Check(affinity.Contains("um a quatro processadores lógicos") && !affinity.Contains("Núcleo duplo automático") && !affinity.Contains("Automático"),
-                "Portuguese affinity catalog must describe only manual CPU selection");
+            Check(affinity.Contains("Núcleo duplo automático") && affinity.Contains("Manual") && !affinity.Contains("Automático"),
+                "Portuguese affinity catalog must list the supported modes");
             Check(affinity.Contains("sessão reservada de rastreamento completo do sistema")
                 && affinity.Contains("Se todas as vagas estiverem ocupadas, a captura recomeça quando a reserva for recuperada"),
                 "Portuguese affinity catalog must describe reserved full sampling and retry after reservation recovery");
@@ -44,21 +44,22 @@ namespace PaviseApp {
             Check(threadBoost.Contains("reserva uma sessão de rastreamento do sistema ao iniciar")
                 && threadBoost.Contains("coleta leve em primeiro plano"),
                 "Portuguese thread boost catalog must describe reserved lightweight foreground sampling");
-            string[] currentNotes = { "AI 可以通过 MCP 自己跑台架验证调优效果，还能帮你检查外设驱动有没有被压制、游戏库和白名单有没有设错。", "AI tools can run the bench over MCP to verify their tuning, and can check whether peripheral drivers are being governed or the library and whitelist are set up wrong.", "Ferramentas de IA podem rodar a bancada pelo MCP para confirmar o ajuste e verificar se drivers de periféricos estão sendo controlados ou se a biblioteca e a lista de permissões estão configuradas errado." };
+            string[] currentNotes = { "启动时按恢复记录还原已下架功能留下的系统改动（前台时间片、NTFS 最后访问时间、视觉效果、8.3 短文件名、Defender 扫描排除、NVIDIA 后台限帧）；记录已丢失的前台时间片和最后访问时间，如果仍是 Pavise 写过的值，就改回 Windows 默认。", "On startup Pavise restores system changes left by retired features (foreground quantum, NTFS last-access updates, visual effects, 8.3 short names, Defender scan exclusions, NVIDIA background frame cap) from their recovery records; where the records are gone and foreground quantum or last-access updates still hold a value Pavise wrote, they are set back to the Windows default.", "Ao iniciar, o Pavise restaura pelos registros de recuperação as alterações do sistema deixadas por recursos descontinuados (quantum de primeiro plano, atualização do último acesso NTFS, efeitos visuais, nomes curtos 8.3, exclusões de verificação do Defender, limite de quadros em segundo plano da NVIDIA); quando os registros se perderam e o quantum de primeiro plano ou o último acesso ainda têm um valor escrito pelo Pavise, eles voltam ao padrão do Windows." };
+            const int expectedNoteCount = 5;
             int[] noteLanguages = { Lang.Chinese, Lang.English, Lang.Portuguese };
             string[] newEnglishNotes;
             using (Lang.Override(Lang.English))
-                newEnglishNotes = Enumerable.Range(0, 7).Select(ReleaseNotes.Current.Item).ToArray();
+                newEnglishNotes = Enumerable.Range(0, expectedNoteCount).Select(ReleaseNotes.Current.Item).ToArray();
             for (int i = 0; i < noteLanguages.Length; i++)
                 using (Lang.Override(noteLanguages[i]))
                 {
                     ReleaseNote current = ReleaseNotes.Current;
-                    Check(current.Count == 7, "The current release must show all seven notes");
-                    Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The bench MCP note is missing a translation");
+                    Check(current.Count == expectedNoteCount, "The current release must show the expected notes");
+                    Check(Enumerable.Range(0, current.Count).Any(item => current.Item(item) == currentNotes[i]), "The retired feature restore note is missing a translation");
                     if (noteLanguages[i] == Lang.Portuguese)
                         for (int item = 0; item < newEnglishNotes.Length; item++)
                             Check(!string.IsNullOrWhiteSpace(current.Item(item)) && current.Item(item) != newEnglishNotes[item],
-                                "Every 3.3.2.2 note must have a PT-BR translation: " + item);
+                                "Every 3.3.2.3 note must have a PT-BR translation: " + item);
                     for (int item = 0; noteLanguages[i] != Lang.Chinese && item < current.Count; item++)
                         Check(!current.Item(item).Any(c => c >= '一' && c <= '鿿'), "The current release note is missing a translation: " + item);
                 }

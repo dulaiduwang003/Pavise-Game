@@ -218,7 +218,7 @@ namespace PaviseApp
 
         private static bool PlacementIsProtected(Entry e)
         {
-            if (e.BackgroundJobPlacement || e.AntiCheatPlacementExternal)
+            if (e.BackgroundJobPlacement || e.AntiCheatPlacementExternal || e.ResourceJobAffinity != 0)
             {
                 return true;
             }

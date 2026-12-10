@@ -134,9 +134,8 @@ namespace PaviseApp
             }
             HashSet<int> rendererDescendants = FamilyBoundary.CollectRendererDescendants(all, rendererPid, rendererCreation, selfPid, selfSession, rendererDescendantBirths);
             bool governanceEnabled = effectivePolicy.SuppressBackground;
-            // 老版本重点压制留下的限额在这里释放 保存的名单清掉一次
+            // 老版本重点压制保存的名单清掉一次 留下的限额随下面下发资源 Job 档位时释放
             ClearRetiredFocusRules();
-            if (!RunBackgroundPolicy(epoch, () => core.ReleaseRetiredResourceJobs())) return;
             HashSet<int> userFacingFamily = (wideScope ? EmptyPidSet : CollectUserFacingFamily(foregroundPid, whitelist, (!protectGameFamily) ? rendererPid : 0));
             if (!protectGameFamily)
                 FamilyBoundary.FilterUserFacingGameFamily(userFacingFamily, activeProfile, all, rendererPid, selfPid, selfSession, gamePids, gameDescendants, rendererAncestors, FamilyEvidence);
@@ -389,6 +388,9 @@ namespace PaviseApp
                     }
                 }
             }
+            // 游戏在前台时前台家族就是游戏本身 不另行豁免 免得把启动器整棵树带出 Job
+            int switchedTo = foregroundPid == rendererPid || (gamePids != null && gamePids.Contains(foregroundPid)) ? 0 : foregroundPid;
+            if (!RunBackgroundPolicy(epoch, () => PushResourceJobPolicy(all, governanceEnabled, switchedTo))) return;
             SuppressionCore.BatchResult batchResult = null;
             if (!RunBackgroundPolicy(epoch, delegate
             {
@@ -424,6 +426,7 @@ namespace PaviseApp
                 }
             }
             if (!RunBackgroundPolicy(epoch, () => core.EndBackgroundJournalRound(true))) return;
+            core.LogResourceJobSummary();
             foreach (BackgroundRequest request in pending)
             {
                 if ((request.Result == AcquireResult.NewlyThrottled || request.Result == AcquireResult.AlreadyThrottled) && (batchResult == null || !batchResult.WasApplied(request.Pid)))

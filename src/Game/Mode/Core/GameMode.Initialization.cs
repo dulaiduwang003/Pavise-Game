@@ -24,7 +24,7 @@ namespace PaviseApp
             "NvSmoothMotion",
             "GmCacheWarmV2",
             "NvLowLat", "GameLowLatencyOn", "NvUllUnsupDrv", "NvFailStreak_prerender", "ActionFailure_Migrated_NvFailStreak_prerender",
-            "DirectXOwned_SwapEffectUpgradeEnable", "DirectXOwned_VRROptimizeEnable",
+            "DirectXOwned_VRROptimizeEnable",
             "PrivacySetting_EnvPrivacyBackgroundGlobalV1", "PrivacySetting_EnvPrivacyBackgroundGlobalV1Phase"
         };
 
@@ -143,8 +143,6 @@ namespace PaviseApp
             Settings.Remove("GmAudioLowLatV1");
             // 实验室音频低缓冲已删除 不留系统状态 只清掉开关值
             Settings.Remove("LabAudioLowBufferV1");
-            // 禁止 CPU 空闲这一档已去掉 存过这个值的按跟随原策略处理 恢复由电源日志负责
-            if (Settings.LoadStr(LaboratoryPower.IdleKey, "") == "disabled") Settings.Remove(LaboratoryPower.IdleKey);
             amdAfmf = Settings.Load("AmdAfmf", false);
             rsrOn = Settings.Load("GmRsr", false);
             autoAddOn = Settings.Load("GmAutoAdd", false);

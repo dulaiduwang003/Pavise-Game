@@ -77,8 +77,11 @@ namespace PaviseApp
             CriticalThreadAllowedRange scope = CriticalThreadAllowedRange.FromProfile(profile, all, physical, allocated, AutoCores.Supported, trusted);
             if (scope.Error != null) return 0;
             ulong allowed = scope.Mask & ~AutoCores.WholeCores(allocated, physical);
-            return rule.Topology == ManualCorePlan.Stamp(all, physical) && (rule.ManualMask & allowed) == rule.ManualMask
-                && RenderTargetShapeError(rule, rule.ManualMask) == null ? rule.ManualMask : 0;
+            if (rule.IsManualPin)
+                return rule.Topology == ManualCorePlan.Stamp(all, physical) && (rule.ManualMask & allowed) == rule.ManualMask
+                    && RenderTargetShapeError(rule, rule.ManualMask) == null ? rule.ManualMask : 0;
+            string reason;
+            return ChooseDualRenderCores(allowed, physical, out reason);
         }
 
         private void CaptureSessionCorePreferencesLocked(GameProfile profile, PolicySnapshot policy)

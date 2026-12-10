@@ -48,8 +48,7 @@ namespace PaviseApp
 #endif
         private void StartAudit()
         {
-            // 台架运行时不能体检 台架会让 Pavise 进入对局状态 体检遇到对局会自行取消
-            if (runtimeShutdownBusy || base.IsDisposed || (benchRunner != null && benchRunner.Running) || Interlocked.CompareExchange(ref auditBusy, 1, 0) != 0)
+            if (runtimeShutdownBusy || base.IsDisposed || Interlocked.CompareExchange(ref auditBusy, 1, 0) != 0)
             {
                 return;
             }
@@ -381,6 +380,22 @@ namespace PaviseApp
             {
                 PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
             }
+        }
+        private void OnEnvironmentWindowedToggle(object sender, EventArgs e)
+        {
+            if (!ApplyWindowedOptimization(swEnvironmentWindowed.Checked))
+            {
+                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.windowed.failed"));
+            }
+        }
+        // 环境页开关和 MCP 共用 写完重新读一遍系统状态
+        internal bool ApplyWindowedOptimization(bool on)
+        {
+            bool changed = WindowedOptimization.Current.Set(on);
+            Logger.Info(() => Logger.Format("窗口化游戏优化 请求={0} 成功={1}", "Windowed game optimizations requested={0} succeeded={1}", on, changed));
+            QueueEnvironmentObservation(true);
+            SyncEnvironmentWindowed();
+            return changed;
         }
         // 环境页开关和 MCP 共用
         internal bool ApplyGameDvrSuppression(bool on)

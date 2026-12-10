@@ -8,24 +8,20 @@ namespace PaviseApp
 
         public static readonly ReleaseNote[] All = new ReleaseNote[1]
         {
-            new ReleaseNote("3.3.2.2", "2026-12-08",
+            new ReleaseNote("3.3.2.3", "2026-12-10",
                 new[] { "Pavise 免费开源，只有 Windows 版，可以继续用自己喜欢的版本。唯一官网是 https://pavise.club/ ，pavise.com.cn 等仿冒网站在分发带毒盗版，谨防银狐木马。运行时 CPU 一直 100% 请全盘杀毒。笔记本使用时如果卡顿，建议先清灰再用。", "Pavise is free, open source and Windows-only, and you can keep using whichever version you like. The only official site is https://pavise.club/; fake sites such as pavise.com.cn spread pirated copies with malware, so beware of the Silver Fox trojan. If CPU stays at 100% while Pavise runs, do a full antivirus scan. If your laptop stutters while using it, clean out the dust first." },
                 new string[][]
                 {
-                    new[] { "重大更新：新增性能台架。在「系统体检」页切到「性能台架」，对比 Pavise 接管与不接管时的帧率、1% Low、卡顿和输入延迟，结果自动保存。",
-                        "Major update: new performance bench. Switch to \"Performance bench\" on the System Checkup page to compare frame rate, 1% low, stutter and input latency with and without Pavise; results are saved automatically." },
-                    new[] { "AI 可以通过 MCP 自己跑台架验证调优效果，还能帮你检查外设驱动有没有被压制、游戏库和白名单有没有设错。",
-                        "AI tools can run the bench over MCP to verify their tuning, and can check whether peripheral drivers are being governed or the library and whitelist are set up wrong." },
-                    new[] { "线程提优开局 3 秒就开始识别，不用再等 2 分钟；稳定后还会找出主逻辑线程一并提优。",
-                        "Thread boosting starts identifying threads 3 seconds into a game instead of after 2 minutes, and once stable it also finds and boosts the main logic thread." },
-                    new[] { "后台压制更快更省：对局中新启动的后台程序约 2 秒就被压住，以前要 5 到 6 秒，Pavise 自身的开销也更低。",
-                        "Background suppression is faster and lighter: a background program started during a game is suppressed in about 2 seconds instead of 5 to 6, and Pavise's own overhead is lower." },
-                    new[] { "游戏库每个游戏只留一张卡片，已有的重复卡片点一下就能选保留哪张；改过的游戏名不会再被改回去。",
-                        "The library keeps one card per game, and existing duplicates can be resolved with one click; renamed games are no longer renamed back." },
-                    new[] { "修复 Intel 12 到 14 代、Ultra 等大小核处理器上电源计划把后台程序挤到性能核的问题，i9-13900K 开着后台负载时帧率从 214 回到 250。",
-                        "Fixed the power plan on Intel hybrid processors (12th to 14th gen, Core Ultra) pushing background programs onto the performance cores; with background load an i9-13900K went from 214 back to 250 FPS." },
-                    new[] { "修复 Pavise 中途被关闭后，电源计划一直显示「已停止」、不再接管的问题。",
-                        "Fixed the power plan staying \"stopped\" and no longer taking over after Pavise was closed partway through applying it." }
+                    new[] { "新增「提优范围」：可以只提优关键线程，也可以整个游戏一起提优（默认）；游戏 CPU 实时优先级档位已去掉，最高为高优先级。",
+                        "New Boost scope: boost only the key threads, or the whole game (default); the real-time game CPU priority option has been removed, and the highest is now high priority." },
+                    new[] { "后台治理把普通后台锁在 3 个逻辑核上并限制磁盘读写，后台重时帧率和 1% Low 都更高，键鼠钩子不受影响；下架「重点压制」和 ACE 压制，反作弊统一只保护。",
+                        "Background governance now confines ordinary background programs to 3 logical CPUs and limits their disk I/O, raising frame rate and 1% low under heavy background load without affecting keyboard and mouse hooks; focused suppression and ACE suppression have been retired, and anti-cheats are always protected only." },
+                    new[] { "渲染亲和性恢复自动双核，手动选核打开时会预选推荐的核心；固定了亲和性的渲染线程也会按提优范围提优。新增「窗口化游戏优化」开关和 CPU 空闲策略的「禁止空闲」档（只适合锁定全核频率的超频平台）。",
+                        "Render affinity brings back automatic dual-core alongside manual selection, which preselects the recommended core; a pinned render thread is also boosted according to Boost scope. Added the Windows optimizations for windowed games switch and a Disable idle CPU idle strategy (only for overclocked platforms with a fixed all-core clock)." },
+                    new[] { "启动时按恢复记录还原已下架功能留下的系统改动（前台时间片、NTFS 最后访问时间、视觉效果、8.3 短文件名、Defender 扫描排除、NVIDIA 后台限帧）；记录已丢失的前台时间片和最后访问时间，如果仍是 Pavise 写过的值，就改回 Windows 默认。",
+                        "On startup Pavise restores system changes left by retired features (foreground quantum, NTFS last-access updates, visual effects, 8.3 short names, Defender scan exclusions, NVIDIA background frame cap) from their recovery records; where the records are gone and foreground quantum or last-access updates still hold a value Pavise wrote, they are set back to the Windows default." },
+                    new[] { "内置保护补充国内外常用输入法和同方模具笔记本控制中心，避免被后台压制。",
+                        "Built-in protection now covers common input methods and the Tongfang laptop control center so they are not suppressed." }
                 }),
 
         };

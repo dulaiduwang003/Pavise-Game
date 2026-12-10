@@ -28,7 +28,7 @@ namespace PaviseApp
             CriticalThreadRule initial = CriticalThreadRule.ParseForRuntime(expected);
             using (var dialog = new RenderAffinityDialog(profile, initial,
                 (rule, resource) => ApplyRenderAffinityRule(profile.Id, expected, expectedResource, expectedResourceEnabled, rule, resource), null, RenderAffinityDisabledStatus(profile),
-                gameMode.LastSchedulingEvidence(profile.Id),
+                gameMode.LastSchedulingEvidence(profile.Id, false), gameMode.LastSchedulingEvidence(profile.Id, true),
                 (rule, allocated) => gameMode.ReadCorePlacementMarkers(FindLibraryProfile(profile.Id), rule, true, allocated)))
                 ShowRenderAffinityEditor(dialog);
             ReloadCriticalThreadEditor(profile.Id);
@@ -79,12 +79,12 @@ namespace PaviseApp
             profile.Overrides.TryGetValue(PolicyCatalog.KeyBoost, out expectedResource);
             bool expectedResourceEnabled = PolicyResolver.For(profile).BoostGame;
             CriticalThreadRule initial = CriticalThreadRule.Parse(expectedRule);
-            string explanation = ThreadUi("新核心范围和渲染线程亲和性已选的 CPU 冲突。请在下面重新选核，或关闭渲染线程亲和性后保存。\n", "The new CPU range conflicts with the CPUs chosen for render thread affinity. Choose other CPUs below, or turn render thread affinity off to save.\n") + Lang.T(conflict);
+            string explanation = ThreadUi("新核心范围和渲染线程亲和性已选的 CPU 冲突。请在下面重新选核、改为自动双核，或关闭渲染线程亲和性后保存。\n", "The new CPU range conflicts with the CPUs chosen for render thread affinity. Choose other CPUs below, switch to Auto dual core, or turn render thread affinity off to save.\n") + Lang.T(conflict);
             using (var dialog = new RenderAffinityDialog(draft, initial, (rule, resource) =>
                 RecordSchedulingSave(profile.Id, PolicyCatalog.KeyAutoCores,
                     gameMode.SaveCoreConfiguration(profile.Id, expectedPlan, expectedRule, expectedEnabled, plan, enabled, rule,
                         expectedResource, expectedResourceEnabled, resource, switchDraft)), explanation, RenderAffinityDisabledStatus(draft),
-                gameMode.LastSchedulingEvidence(profile.Id),
+                gameMode.LastSchedulingEvidence(profile.Id, false), gameMode.LastSchedulingEvidence(profile.Id, true),
                 (rule, allocated) => gameMode.ReadCorePlacementMarkers(FindLibraryProfile(profile.Id) == null ? null : draft, rule, true, allocated)))
             {
                 if (ShowRenderAffinityEditor(dialog) != DialogResult.OK)
