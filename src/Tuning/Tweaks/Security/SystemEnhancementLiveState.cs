@@ -13,9 +13,6 @@ namespace PaviseApp
         private const int KernelVaShadowClass = 196, SpeculationControlClass = 201;
         private const uint HvciKmciEnabled = 0x400, BpbEnabled = 0x1, KvaShadowEnabled = 0x1, SsbdSystemWide = 0x400;
 
-        private static readonly object gate = new object();
-        private static EnhancementLiveEffect[] cached;
-
 #if PAVISE_SELFTEST
         internal static Func<SystemEnhancementPart, EnhancementLiveEffect> ReadForTest;
 #endif
@@ -23,24 +20,14 @@ namespace PaviseApp
         [DllImport("ntdll.dll")]
         private static extern int NtQuerySystemInformation(int infoClass, byte[] buffer, int length, out int returned);
 
-        // 这几项在本次开机内不会变 读一次缓存到进程退出
-        internal static EnhancementLiveEffect Read(SystemEnhancementPart part)
+        // 每次状态汇总重新取样 休眠恢复后不能沿用旧的内核读数
+        internal static EnhancementLiveEffect[] ReadSnapshot()
         {
+            var result = new EnhancementLiveEffect[(int)SystemEnhancementPart.CpuExpanded + 1];
 #if PAVISE_SELFTEST
-            return ReadForTest == null ? EnhancementLiveEffect.Unknown : ReadForTest(part);
+            if (ReadForTest != null)
+                for (int i = 0; i < result.Length; i++) result[i] = ReadForTest((SystemEnhancementPart)i);
 #else
-            lock (gate)
-            {
-                if (cached == null) cached = Probe();
-                int index = (int)part;
-                return index >= 0 && index < cached.Length ? cached[index] : EnhancementLiveEffect.Unknown;
-            }
-#endif
-        }
-
-        private static EnhancementLiveEffect[] Probe()
-        {
-            var result = new EnhancementLiveEffect[Enum.GetValues(typeof(SystemEnhancementPart)).Length];
             uint value;
             if (QueryCodeIntegrity(out value))
                 result[(int)SystemEnhancementPart.MemoryIntegrity] = (value & HvciKmciEnabled) != 0 ? EnhancementLiveEffect.Inactive : EnhancementLiveEffect.Active;
@@ -60,6 +47,7 @@ namespace PaviseApp
                 result[(int)SystemEnhancementPart.CpuBasic] = basic ? EnhancementLiveEffect.Active : EnhancementLiveEffect.Inactive;
                 result[(int)SystemEnhancementPart.CpuExpanded] = basic && (flags & SsbdSystemWide) == 0 ? EnhancementLiveEffect.Active : EnhancementLiveEffect.Inactive;
             }
+#endif
             return result;
         }
 

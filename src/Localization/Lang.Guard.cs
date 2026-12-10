@@ -54,8 +54,8 @@ namespace PaviseApp
             messages.Add("standbycleaner.options.title", new string[2] { "待机内存清理参数", "Standby cleanup parameters" });
             messages.Add("standbycleaner.options.hint", new string[2] { "参数由所有游戏共用，保存后不会自动开启或立即清理。\r\n对局中开启时检查，以下两项阈值须同时满足：", "Shared by all games. Saving does not enable or run cleanup.\r\nChecks while enabled during matches; both thresholds must pass:" });
             messages.Add("standbycleaner.options.repair", new string[2] { "原参数损坏，暂显示默认值。请核对保存，再手动关闭并重新开启清理。", "Stored parameters are invalid; defaults are shown. Review and save, then turn cleanup off and on." });
-            messages.Add("standbycleaner.options.list", new string[2] { "缓存列表 ≥（MB）", "Cache list >= (MB)" });
-            messages.Add("standbycleaner.options.list.sub", new string[2] { "列表 = 待机缓存 + 系统工作集（SystemCache），不是仅待机缓存。", "List = standby cache + system working set (SystemCache), not standby alone." });
+            messages.Add("standbycleaner.options.list", new string[2] { "待机列表 ≥（MB）", "Standby list >= (MB)" });
+            messages.Add("standbycleaner.options.list.sub", new string[2] { "待机列表统计优先级 0–7 的待机缓存页。", "The standby list includes cached pages with priorities 0–7." });
             messages.Add("standbycleaner.options.free", new string[2] { "空闲内存 <（MB）", "Free memory < (MB)" });
             messages.Add("standbycleaner.options.free.sub", new string[2] { "空闲 = 空闲页 + 零页，不含待机缓存；不是任务管理器中的“可用”。", "Free = free + zeroed pages, excluding standby; this is not Task Manager's Available value." });
             messages.Add("standbycleaner.options.poll", new string[2] { "检查间隔（毫秒）", "Check interval (ms)" });

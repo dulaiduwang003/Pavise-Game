@@ -1323,6 +1323,11 @@ namespace PaviseApp
             {
                 return true;
             }
+            if (string.Equals(name, WhitelistRule.NormalizeName(Path.GetFileName(imagePath2)), StringComparison.OrdinalIgnoreCase)
+                && (PeripheralCatalog.IsAudioInputPackage(imagePath2) || IsWindowsInputOrShellPackage(name, imagePath2)))
+            {
+                return true;
+            }
             if (string.Equals(name, "wslservice", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "vmmem", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "vmmemwsl", StringComparison.OrdinalIgnoreCase))
             {
                 string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -1342,6 +1347,30 @@ namespace PaviseApp
             }
             return false;
         }
+
+        private static bool IsWindowsInputOrShellPackage(string name, string path)
+        {
+            string package = PeripheralCatalog.WindowsAppsPackageFamily(path, false);
+            if (package == null) return false;
+            switch (name.ToLowerInvariant())
+            {
+                case "textinputhost":
+                case "runtimebroker":
+                case "applicationframehost":
+                    return string.Equals(package, "MicrosoftWindows.Client.Core_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(package, "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                case "searchhost":
+                    return string.Equals(package, "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(package, "Microsoft.Windows.Search_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                case "shellexperiencehost":
+                    return string.Equals(package, "Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                case "startmenuexperiencehost":
+                    return string.Equals(package, "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                default:
+                    return false;
+            }
+        }
+
         private static Dictionary<int, long> CaptureStoppedProcessIdentity(IEnumerable<int> pids)
         {
             Dictionary<int, long> dictionary = new Dictionary<int, long>();

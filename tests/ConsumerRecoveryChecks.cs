@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Threading;
 
@@ -396,11 +397,163 @@ namespace PaviseApp
                 "Reset restore did not finish after the fault cleared");
         }
 
+        private sealed class FakeStandbyNative : IStandbyMemoryNative
+        {
+            private const uint PagesPerMb = 256;
+            internal uint StandbyMb, FreeMb, SystemCacheMb;
+            internal int Purges, ReleasedPrivileges;
+
+            public bool TryGetPerformanceInfo(out StandbyPerformanceInformation information)
+            {
+                information = new StandbyPerformanceInformation
+                {
+                    Size = (uint)Marshal.SizeOf(typeof(StandbyPerformanceInformation)),
+                    PageSize = new UIntPtr(4096),
+                    PhysicalTotal = new UIntPtr(8192 * PagesPerMb),
+                    PhysicalAvailable = new UIntPtr((FreeMb + StandbyMb) * PagesPerMb),
+                    SystemCache = new UIntPtr(SystemCacheMb * PagesPerMb)
+                };
+                return true;
+            }
+
+            public int QueryMemoryList(out StandbyMemoryListInformation information, out int returnedBytes)
+            {
+                information = new StandbyMemoryListInformation
+                {
+                    FreePageCount = new UIntPtr(FreeMb * PagesPerMb),
+                    PageCountByPriority = new UIntPtr[8],
+                    RepurposedPagesByPriority = new UIntPtr[8]
+                };
+                information.PageCountByPriority[0] = new UIntPtr((StandbyMb - 1) * PagesPerMb);
+                information.PageCountByPriority[7] = new UIntPtr(PagesPerMb);
+                returnedBytes = Marshal.SizeOf(typeof(StandbyMemoryListInformation));
+                return 0;
+            }
+
+            public bool TryAcquirePurgePrivilege(out IDisposable lease)
+            {
+                lease = new StandbyPrivilege(this);
+                return true;
+            }
+
+            public int SetSystemInformation(int informationClass, ref int command, int length)
+            {
+                Check(informationClass == 80 && command == 4 && length == 4, "Unexpected standby purge command");
+                Purges++;
+                return 0;
+            }
+
+            private sealed class StandbyPrivilege : IDisposable
+            {
+                private readonly FakeStandbyNative owner;
+                internal StandbyPrivilege(FakeStandbyNative owner) { this.owner = owner; }
+                public void Dispose() { owner.ReleasedPrivileges++; }
+            }
+        }
+
+        private static void StandbyThresholdUsesStandbyPages()
+        {
+            var native = new FakeStandbyNative { StandbyMb = 200, FreeMb = 100, SystemCacheMb = 6000 };
+            var cleaner = new StandbyCleanerEngine(new StandbyMemoryControl(native));
+            var options = new StandbyCleanerOptions(1024, 1024, 4000);
+            StandbyMemorySnapshot snapshot;
+            int status;
+
+            Check(cleaner.Poll(options, () => true, out snapshot, out status) == StandbyCleanerResult.BelowThreshold
+                && snapshot.StandbyBytes == (200UL << 20) && native.Purges == 0, "System cache incorrectly admitted a standby purge");
+
+            native.StandbyMb = 1024;
+            native.SystemCacheMb = 50;
+            Check(cleaner.Poll(options, () => true, out snapshot, out status) == StandbyCleanerResult.Purged
+                && snapshot.StandbyBytes == (1024UL << 20) && status == 0 && native.Purges == 1 && native.ReleasedPrivileges == 1,
+                "Standby page threshold or existing purge lifecycle changed");
+
+            native.FreeMb = 1024;
+            Check(cleaner.Poll(options, () => true, out snapshot, out status) == StandbyCleanerResult.BelowThreshold
+                && native.Purges == 1, "Standby purge ignored the separate free memory threshold");
+        }
+
+        private static void GpuIrqUsesProcessorEvidence()
+        {
+            var device = new IrqDevice
+            {
+                InstanceId = "fixture-gpu",
+                Service = "fixture",
+                Bus = "PCI",
+                ClassGuid = "{4d36e968-e325-11ce-bfc1-08002be10318}",
+                ConfigurationKnown = true
+            };
+            var driver = new DriverInterrupt { Driver = "fixture.sys", Dpc = GpuIrqCheck.MinEvents };
+            driver.Processors.Record(65);
+            var devices = new List<IrqDevice> { device };
+            var drivers = new List<DriverInterrupt> { driver };
+            GpuIrqSample sample = GpuIrqCheck.PickGpu(devices, drivers, null);
+            string reason;
+
+            Check(sample != null && sample.HasProcessorEvidence && sample.Seen == 0 && sample.ObservedProcessorText() == "65",
+                "The GPU diagnostic discarded a sample with only higher processor indices");
+            Check(GpuIrqCheck.Evaluate(sample, 1UL << 4, 1UL << 5, out reason) == GpuIrqOutcome.Skipped
+                && reason == "irq.exact.unsupported", "Out-of-mask evidence was allowed to modify GPU interrupt affinity");
+
+            driver.Processors.Record(5);
+            sample = GpuIrqCheck.PickGpu(devices, drivers, null);
+            Check(sample.ObservedProcessorText() == "5,65" && !GpuIrqCheck.Verify(sample, new GpuIrqState { Target = 1UL << 5 }, false, out reason)
+                && reason == "irqcheck.reason.ignored", "Verification ignored delivery beyond the single-group target");
+        }
+
+        private static void SystemEnhancementLiveEvidence()
+        {
+            Check(VbsTweak.ClassifyBlockedState(VbsParts.MemoryIntegrity, null, 2, null, null, null) == "policy-forced",
+                "An enforced HVCI policy did not block disabling memory integrity");
+            Check(VbsTweak.ClassifyBlockedState(VbsParts.Hypervisor, null, null, 3, null, null) == "policy-forced",
+                "Enforced platform security did not block disabling the hypervisor");
+            Check(VbsTweak.ClassifyBlockedState(VbsParts.MemoryIntegrity, null, 3, null, null, null) == null,
+                "An unconfigured HVCI policy blocked a change");
+            Check(VbsTweak.ClassifyBlockedState(VbsParts.Hypervisor, null, null, null, null, 1) == "uefi-locked",
+                "Disabling the hypervisor ignored the memory integrity firmware lock");
+
+            Settings.UseTransientStoreForCurrentProcess();
+            string boot = BootSessionIdentity.Create(new Guid("1ec7eb08-532d-471b-85df-05a281fac086"), 1);
+            PerformanceTuning.BootForTest = () => boot;
+            PerformanceTuning.CpuMitigationsSupportedForTest = () => true;
+            var effect = EnhancementLiveEffect.Active;
+            SystemEnhancementLiveState.ReadForTest = part => part == SystemEnhancementPart.MemoryIntegrity ? effect : EnhancementLiveEffect.Inactive;
+            try
+            {
+                const string id = "EnvEnhancementV1.MemoryIntegrity";
+                Settings.Save(PerformanceTuning.EnvironmentVbsKey, false);
+                Settings.SaveStr(id + "State", "restored");
+                Settings.SaveStr(id + "Boot", boot);
+                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restore-pending-reboot",
+                    "Restoration completed while the old state was still effective");
+                effect = EnhancementLiveEffect.Unknown;
+                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restore-pending-reboot",
+                    "An unknown live reading was treated as restoration");
+                effect = EnhancementLiveEffect.Inactive;
+                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restored",
+                    "The same boot stamp hid that the kernel reported successful restoration");
+
+                const string cpuId = "EnvEnhancementV1.CpuExpanded";
+                Settings.Save(PerformanceActionCatalog.CpuMitigations, false);
+                Settings.SaveStr(cpuId + "State", "restored");
+                Settings.SaveStr(cpuId + "Boot", boot);
+                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.CpuExpanded).State == "restore-pending-reboot",
+                    "A partial CPU mitigation reading was treated as proof of full restoration");
+            }
+            finally
+            {
+                SystemEnhancementLiveState.ReadForTest = null;
+                PerformanceTuning.BootForTest = null;
+                PerformanceTuning.CpuMitigationsSupportedForTest = null;
+                Settings.UseTransientStoreForCurrentProcess();
+            }
+        }
+
         private static int Main()
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
                 SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
-                UserRestoreBudget();
+                UserRestoreBudget(); StandbyThresholdUsesStandbyPages(); GpuIrqUsesProcessorEvidence(); SystemEnhancementLiveEvidence();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }

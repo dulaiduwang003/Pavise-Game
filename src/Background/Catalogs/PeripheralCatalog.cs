@@ -91,6 +91,47 @@ namespace PaviseApp
 
         private static readonly Dictionary<string, string> infoCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        private static readonly HashSet<string> AudioInputPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "RealtekSemiconductorCorp.RealtekAudioControl_dt26b99r8h8gj",
+            "DolbyLaboratories.DolbyAccess_rz1tebttyb220",
+            "DTSInc.DTSSoundUnbound_t5j2fzbtdg37r",
+            "A-Volute.Nahimic_w2gh52qy24etm",
+            "Microsoft.XboxDevices_8wekyb3d8bbwe",
+            "Microsoft.XboxAccessories_8wekyb3d8bbwe"
+        };
+
+        private static readonly string ProgramFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        private static readonly string ProgramFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+        internal static string WindowsAppsPackageFamily(string path, bool allowOtherVolumes)
+        {
+            const string windowsApps = "\\WindowsApps\\";
+            if (string.IsNullOrEmpty(path) || path.IndexOf("WindowsApps", StringComparison.OrdinalIgnoreCase) < 0) return null;
+            string image = WhitelistRule.NormalizeImagePath(path);
+            if (image.Length < 3 || image[1] != ':' || !image.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+            int apps = image.IndexOf(windowsApps, StringComparison.OrdinalIgnoreCase);
+            if (apps < 2) return null;
+            string parent = image.Substring(0, apps);
+            if (!(allowOtherVolumes && apps == 2)
+                && !string.Equals(parent, ProgramFiles, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(parent, ProgramFilesX86, StringComparison.OrdinalIgnoreCase)) return null;
+            int packageStart = apps + windowsApps.Length;
+            int packageEnd = image.IndexOf('\\', packageStart);
+            if (packageEnd <= packageStart) return null;
+            string[] fields = image.Substring(packageStart, packageEnd - packageStart).Split('_');
+            Version version;
+            if (fields.Length != 5 || !Version.TryParse(fields[1], out version) || version.Revision < 0
+                || fields[2].Length == 0 || fields[4].Length != 13) return null;
+            return fields[0] + "_" + fields[4];
+        }
+
+        // 硬件支持应用的执行文件可能是通用名 也可能读不到版本信息 按确切的包名和发布者识别
+        internal static bool IsAudioInputPackage(string path)
+        {
+            return AudioInputPackages.Contains(WindowsAppsPackageFamily(path, true));
+        }
+
         internal static bool IsInputChainProcess(string name, string path)
         {
             if (IsAmdNoiseSuppressionProcess(name, path))
@@ -98,6 +139,10 @@ namespace PaviseApp
                 return true;
             }
             if (IsInputAudioLike(name))
+            {
+                return true;
+            }
+            if (IsAudioInputPackage(path))
             {
                 return true;
             }

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
 namespace PaviseApp
@@ -12,23 +14,87 @@ namespace PaviseApp
         {
             public int WiredIndex = -1;
 
+            public Guid WiredAdapter;
+
             public bool DefaultRouteWireless;
         }
 
         private const string ReceiptKey = "LinkMetricReceipt";
-
+        private const uint WiredMetric = 5;
 
         private static readonly object lk = new object();
 
-        private static readonly string ApplyScript = string.Join("\r\n", "$ErrorActionPreference = 'SilentlyContinue'", "$i = [int]$env:PAVISE_LM_INDEX", "$m = [int]$env:PAVISE_LM_METRIC", "if ($null -eq (Get-NetAdapter -InterfaceIndex $i -ErrorAction SilentlyContinue)) { Write-Output 'APPLYFAIL'; exit }", "try { Set-NetIPInterface -InterfaceIndex $i -InterfaceMetric $m -ErrorAction Stop } catch { Write-Output 'APPLYFAIL'; exit }", "$chk = Get-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -ErrorAction SilentlyContinue", "if ($null -ne $chk -and $chk.InterfaceMetric -eq $m) { Write-Output 'APPLYOK' } else { Write-Output 'APPLYFAIL' }");
+        private const string ReadV4Script = @"
+$ErrorActionPreference = 'Stop'
+$guid = [guid]$env:PAVISE_LM_GUID
+$adapter = @(Get-NetAdapter -IncludeHidden | Where-Object { [guid]$_.InterfaceGuid -eq $guid })
+if ($adapter.Count -eq 0) { 'ADAPTER_MISSING'; exit }
+if ($adapter.Count -ne 1) { throw 'Multiple interfaces match the saved adapter' }
+$index = $adapter[0].InterfaceIndex
+function ReadV4 {
+    $row = @(Get-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4)
+    if ($row.Count -ne 1) { throw 'Could not identify one IPv4 interface' }
+    $row[0]
+}
+function MatchMetric($row, $automatic, $metric) {
+    return ($row.AutomaticMetric -eq $automatic -and ($automatic -eq 'Enabled' -or $row.InterfaceMetric -eq $metric))
+}
+$row = ReadV4
+";
 
-        private static readonly string RestoreScript = string.Join("\r\n", "$ErrorActionPreference = 'SilentlyContinue'", "$i = [int]$env:PAVISE_LM_INDEX", "if ($null -eq (Get-NetAdapter -InterfaceIndex $i -ErrorAction SilentlyContinue)) { Write-Output 'RESTOREOK'; exit }", "try { Set-NetIPInterface -InterfaceIndex $i -AutomaticMetric Enabled -ErrorAction Stop; Write-Output 'RESTOREOK' } catch { Write-Output 'RESTOREFAIL' }");
+        private const string QueryScript = ReadV4Script + @"
+if ($row.AutomaticMetric -ne 'Enabled' -and $row.AutomaticMetric -ne 'Disabled') { throw 'Unknown automatic metric state' }
+$automatic = if ($row.AutomaticMetric -eq 'Enabled') { '1' } else { '0' }
+'STATE|' + $automatic + '|' + $row.InterfaceMetric.ToString([cultureinfo]::InvariantCulture)
+";
+
+        private const string SetV4Script = ReadV4Script + @"
+$original = if ($env:PAVISE_LM_AUTO -eq '1') { 'Enabled' } else { 'Disabled' }
+$originalMetric = [uint32]$env:PAVISE_LM_ORIGINAL
+$wanted = [uint32]$env:PAVISE_LM_METRIC
+if ($env:PAVISE_LM_RESTORE -eq '1') {
+    if (!(MatchMetric $row 'Disabled' $wanted)) { 'METRIC_OK'; exit }
+    if ($original -eq 'Enabled') {
+        Set-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 -AutomaticMetric Enabled
+    } else {
+        Set-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric $originalMetric
+    }
+    $expected = $original
+    $expectedMetric = $originalMetric
+} else {
+    if (MatchMetric $row 'Disabled' $wanted) { 'METRIC_OK'; exit }
+    if (!(MatchMetric $row $original $originalMetric)) { throw 'Interface metric changed before apply' }
+    Set-NetIPInterface -InterfaceIndex $index -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric $wanted
+    $expected = 'Disabled'
+    $expectedMetric = $wanted
+}
+if (MatchMetric (ReadV4) $expected $expectedMetric) { 'METRIC_OK' }
+";
+
+        private const string RestoreLegacyScript = @"
+$ErrorActionPreference = 'Stop'
+$index = [int]$env:PAVISE_LM_INDEX
+$wanted = [uint32]$env:PAVISE_LM_METRIC
+$adapter = @(Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceIndex -eq $index })
+if ($adapter.Count -eq 0) { 'METRIC_OK'; exit }
+if ($adapter.Count -ne 1) { throw 'Multiple interfaces match the saved index' }
+$families = @(Get-NetIPInterface | Where-Object { $_.InterfaceIndex -eq $index } | Select-Object -ExpandProperty AddressFamily -Unique)
+foreach ($family in $families) {
+    $row = @(Get-NetIPInterface -InterfaceIndex $index -AddressFamily $family)
+    if ($row.Count -ne 1) { exit 1 }
+    if ($row[0].AutomaticMetric -ne 'Disabled' -or $row[0].InterfaceMetric -ne $wanted) { continue }
+    Set-NetIPInterface -InterfaceIndex $index -AddressFamily $family -AutomaticMetric Enabled
+    $verified = @(Get-NetIPInterface -InterfaceIndex $index -AddressFamily $family)
+    if ($verified.Count -ne 1 -or $verified[0].AutomaticMetric -ne 'Enabled') { exit 1 }
+}
+'METRIC_OK'
+";
 
         public static bool RepairedByPavise
         {
             get
             {
-                return Settings.LoadStr("LinkMetricReceipt", "").Length > 0;
+                return Settings.LoadStr(ReceiptKey, "").Length > 0;
             }
         }
 
@@ -64,7 +130,8 @@ namespace PaviseApp
                     IPInterfaceProperties iPProperties = networkInterface.GetIPProperties();
                     foreach (GatewayIPAddressInformation gatewayAddress in iPProperties.GatewayAddresses)
                     {
-                        if (gatewayAddress != null && gatewayAddress.Address != null && !gatewayAddress.Address.Equals(IPAddress.Any))
+                        if (gatewayAddress != null && gatewayAddress.Address != null && gatewayAddress.Address.AddressFamily == AddressFamily.InterNetwork
+                            && !gatewayAddress.Address.Equals(IPAddress.Any))
                         {
                             hasGateway = true;
                             break;
@@ -97,13 +164,16 @@ namespace PaviseApp
                 case NetworkInterfaceType.FastEthernetT:
                 case NetworkInterfaceType.FastEthernetFx:
                 case NetworkInterfaceType.GigabitEthernet:
+                    Guid adapter;
+                    if (wiredIndexValue <= 0 || !Guid.TryParse(networkInterface.Id, out adapter) || adapter == Guid.Empty) break;
                     if (probe.WiredIndex > 0)
                     {
                         probe.WiredIndex = -2;
                     }
-                    else
+                    else if (probe.WiredIndex == -1)
                     {
                         probe.WiredIndex = wiredIndexValue;
+                        probe.WiredAdapter = adapter;
                     }
                     break;
                 }
@@ -176,9 +246,17 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                if (RepairedByPavise)
+                string existing;
+                if (!Settings.TryLoadStr(ReceiptKey, out existing)) return false;
+                if (existing.Length != 0)
                 {
-                    return true;
+                    Guid existingAdapter;
+                    bool existingAutomatic;
+                    uint existingMetric;
+                    int legacyIndex;
+                    if (TryParseReceipt(existing, out existingAdapter, out existingAutomatic, out existingMetric))
+                        return Settings.SaveStrDurable(ReceiptKey, existing) && ApplyRecordedMetric(existingAdapter, existingAutomatic, existingMetric);
+                    return TryParseLegacyIndex(existing, out legacyIndex);
                 }
                 Probe probe;
                 try
@@ -193,25 +271,34 @@ namespace PaviseApp
                 {
                     return true;
                 }
-                Dictionary<string, string> dictionary = new Dictionary<string, string>();
-                dictionary.Add("PAVISE_LM_INDEX", probe.WiredIndex.ToString());
-                dictionary.Add("PAVISE_LM_METRIC", 5.ToString());
-                Dictionary<string, string> args = dictionary;
+                var args = new Dictionary<string, string> { { "PAVISE_LM_GUID", probe.WiredAdapter.ToString("D") } };
                 string stdout;
-                if (!PsRunner.Run(ApplyScript, "link-metric-apply", 30000, args, out stdout) || stdout.IndexOf("APPLYOK", StringComparison.Ordinal) < 0)
+                bool automatic;
+                uint metric;
+                if (!PsRunner.Run(QueryScript, "link-metric-query", 30000, args, out stdout)
+                    || !TryParseMetric(stdout.Trim(), out automatic, out metric))
                 {
                     Logger.Error(() => Lang.T("log.linkmetric.1"));
                     return false;
                 }
-                Settings.SaveStr("LinkMetricReceipt", probe.WiredIndex.ToString());
-                if (Settings.LoadStr("LinkMetricReceipt", "") != probe.WiredIndex.ToString())
-                {
-                    RestoreIndex(probe.WiredIndex);
-                    return false;
-                }
+                if (!automatic && metric == WiredMetric) return true;
+                string receipt = "v2|" + (automatic ? "1" : "0") + "|" + metric.ToString(CultureInfo.InvariantCulture) + "|" + probe.WiredAdapter.ToString("D");
+                // 写入前持久化原值 即使系统调用超时也能沿用同一条恢复记录
+                return Settings.SaveStrDurable(ReceiptKey, receipt) && ApplyRecordedMetric(probe.WiredAdapter, automatic, metric);
+            }
+        }
+
+        private static bool ApplyRecordedMetric(Guid adapter, bool automatic, uint metric)
+        {
+            if (SetV4(adapter, automatic, metric, false))
+            {
                 Logger.Success(() => Lang.T("log.linkmetric.2"));
                 return true;
             }
+            // 超时时运行器仍持有上个操作 恢复也会报未完成 记录留给后续处理
+            if (SetV4(adapter, automatic, metric, true)) Settings.SaveStrDurable(ReceiptKey, "");
+            Logger.Error(() => Lang.T("log.linkmetric.1"));
+            return false;
         }
 
         public static bool Restore()
@@ -219,7 +306,7 @@ namespace PaviseApp
             lock (lk)
             {
                 string linkMetricReceiptValue;
-                if (!Settings.TryLoadStr("LinkMetricReceipt", out linkMetricReceiptValue))
+                if (!Settings.TryLoadStr(ReceiptKey, out linkMetricReceiptValue))
                 {
                     Logger.Warn(() => Lang.T("log.linkmetric.3"));
                     return false;
@@ -228,29 +315,76 @@ namespace PaviseApp
                 {
                     return true;
                 }
-                int result;
-                if (int.TryParse(linkMetricReceiptValue, out result) && !RestoreIndex(result))
+                if (!RestoreReceipt(linkMetricReceiptValue) || !Settings.SaveStrDurable(ReceiptKey, ""))
                 {
                     Logger.Warn(() => Lang.T("log.linkmetric.3"));
                     return false;
                 }
-                Settings.SaveStr("LinkMetricReceipt", "");
                 Logger.Success(() => Lang.T("log.linkmetric.4"));
                 return true;
             }
         }
 
-        private static bool RestoreIndex(int index)
+        private static bool RestoreReceipt(string receipt)
         {
-            Dictionary<string, string> dictionary = new Dictionary<string, string>();
-            dictionary.Add("PAVISE_LM_INDEX", index.ToString());
-            Dictionary<string, string> args = dictionary;
-            string stdout;
-            if (PsRunner.Run(RestoreScript, "link-metric-restore", 30000, args, out stdout))
+            Guid adapter;
+            bool automatic;
+            uint metric;
+            if (TryParseReceipt(receipt, out adapter, out automatic, out metric))
             {
-                return stdout.IndexOf("RESTOREOK", StringComparison.Ordinal) >= 0;
+                return SetV4(adapter, automatic, metric, true);
             }
-            return false;
+            int index;
+            if (!TryParseLegacyIndex(receipt, out index)) return false;
+            // 旧记录只保存接口索引 当年会修改两个地址族
+            var args = new Dictionary<string, string>
+            {
+                { "PAVISE_LM_INDEX", index.ToString(CultureInfo.InvariantCulture) },
+                { "PAVISE_LM_METRIC", WiredMetric.ToString(CultureInfo.InvariantCulture) }
+            };
+            string stdout;
+            return PsRunner.Run(RestoreLegacyScript, "link-metric-restore-legacy", 30000, args, out stdout) && stdout.Trim() == "METRIC_OK";
+        }
+
+        private static bool TryParseMetric(string text, out bool automatic, out uint metric)
+        {
+            string[] parts = text.Split('|');
+            automatic = parts.Length == 3 && parts[1] == "1";
+            metric = 0;
+            return parts.Length == 3 && parts[0] == "STATE" && (automatic || parts[1] == "0")
+                && uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out metric);
+        }
+
+        private static bool TryParseReceipt(string receipt, out Guid adapter, out bool automatic, out uint metric)
+        {
+            string[] parts = receipt.Split('|');
+            adapter = Guid.Empty;
+            automatic = parts.Length == 4 && parts[1] == "1";
+            metric = 0;
+            return parts.Length == 4 && parts[0] == "v2" && (automatic || parts[1] == "0")
+                && uint.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out metric)
+                && Guid.TryParseExact(parts[3], "D", out adapter) && adapter != Guid.Empty;
+        }
+
+        private static bool TryParseLegacyIndex(string receipt, out int index)
+        {
+            return int.TryParse(receipt, NumberStyles.None, CultureInfo.InvariantCulture, out index) && index > 0;
+        }
+
+        private static bool SetV4(Guid adapter, bool automatic, uint metric, bool restore)
+        {
+            var args = new Dictionary<string, string>
+            {
+                { "PAVISE_LM_GUID", adapter.ToString("D") },
+                { "PAVISE_LM_AUTO", automatic ? "1" : "0" },
+                { "PAVISE_LM_ORIGINAL", metric.ToString(CultureInfo.InvariantCulture) },
+                { "PAVISE_LM_METRIC", WiredMetric.ToString(CultureInfo.InvariantCulture) },
+                { "PAVISE_LM_RESTORE", restore ? "1" : "0" }
+            };
+            string stdout;
+            if (!PsRunner.Run(SetV4Script, restore ? "link-metric-restore" : "link-metric-apply", 30000, args, out stdout)) return false;
+            string status = stdout.Trim();
+            return status == "METRIC_OK" || (restore && status == "ADAPTER_MISSING");
         }
     }
 }

@@ -224,6 +224,16 @@ namespace PaviseApp
             public IntPtr UserData;
 
             public IntPtr UserContext;
+
+            internal int ProcessorIndex
+            {
+                get
+                {
+                    // 旧事件的第二字节是对齐字段 扩展事件才用完整的 16 位索引
+                    const ushort processorIndexFlag = 0x0200;
+                    return (int)(BufferContext & ((EventHeader.Flags & processorIndexFlag) != 0 ? 0xFFFFu : 0xFFu));
+                }
+            }
         }
 
         public struct EnableTraceParameters

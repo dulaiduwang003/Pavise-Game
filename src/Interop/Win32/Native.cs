@@ -464,7 +464,13 @@ namespace PaviseApp
 
         public static string ImageName(IntPtr h)
         {
-            string imagePathResult = ImagePath(h);
+            string imagePath;
+            return ImageName(h, out imagePath);
+        }
+
+        internal static string ImageName(IntPtr h, out string imagePathResult)
+        {
+            imagePathResult = ImagePath(h);
             if (imagePathResult == null)
             {
                 return null;

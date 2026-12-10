@@ -75,13 +75,18 @@ namespace PaviseApp
         private static ScriptOwner ownedProcess;
         private static bool runnerBusy;
 
+        private static bool DrainSettled(PipeCapture pipe)
+        {
+            return Volatile.Read(ref pipe.Ended) != 0 || Volatile.Read(ref pipe.Failed) != 0;
+        }
+
         private static bool ReleaseExitedOwnerLocked()
         {
             if (ownedProcess == null) return true;
             try { if (!ownedProcess.Process.HasExited) return false; }
             catch { return false; }
-            // 继承管道可能比父进程存活更久 两个读取者都到达 EOF 后才释放运行器
-            if (Volatile.Read(ref ownedProcess.Output.Ended) == 0 || Volatile.Read(ref ownedProcess.Error.Ended) == 0) return false;
+            // 继承管道可能比父进程存活更久 两路读取都到达 EOF 或已异常结束才能释放运行器
+            if (!DrainSettled(ownedProcess.Output) || !DrainSettled(ownedProcess.Error)) return false;
             Process exited = ownedProcess.Process;
             ownedProcess = null;
             try { exited.Dispose(); } catch { }
@@ -158,8 +163,8 @@ namespace PaviseApp
                     failure = label + ": PowerShell output did not complete after exit";
                     return false;
                 }
-                                if (Volatile.Read(ref owner.Output.Failed) != 0 || Volatile.Read(ref owner.Error.Failed) != 0)
-                { failure = label + ": PowerShell output reader failed; ownership retained"; return false; }
+                if (Volatile.Read(ref owner.Output.Failed) != 0 || Volatile.Read(ref owner.Error.Failed) != 0)
+                { failure = label + ": PowerShell output reader failed"; return false; }
                 if (Volatile.Read(ref owner.Output.Overflow) != 0 || Volatile.Read(ref owner.Error.Overflow) != 0)
                 { failure = label + ": PowerShell output exceeded capture limit"; return false; }
                 lock (owner.Output.Gate) stdout = owner.Output.Text.ToString();

@@ -26,7 +26,7 @@ namespace PaviseApp
             { "LOL插件检查/删除", "Verificar ou remover componentes adicionais do LOL" },
             { "LoL借壳启动", "Inicialização do LoL por processo intermediário" },
             { "LoL对局真无头", "Fechar o lobby do LoL durante a partida" },
-            { "MB，可用内存=", "MB, memória disponível =" },
+            { "MB，空闲内存=", "MB, memória livre =" },
             { "MB，轮询=", "MB; intervalo de verificação=" },
             { "NVIDIA最高性能偏好", "Preferência NVIDIA de desempenho máximo" },
             { "NVIDIA着色器缓存无上限", "Cache de shader NVIDIA ilimitado" },

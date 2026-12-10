@@ -610,6 +610,7 @@ namespace PaviseApp
                 return whitelistEvaluation;
             }
             ProcEntry[] entries = all.Entries;
+            Func<int, ProcEntry> find = all.Find;
             foreach (ProcEntry procEntry in entries)
             {
                 try
@@ -627,12 +628,21 @@ namespace PaviseApp
                     info.Creation = procEntry.Creation;
                     whitelistEvaluation.Creations[pid] = info.Creation;
 
-                    ProcEntry parent = all.Find(procEntry.ParentPid);
-                    if (procEntry.Path == null || (parent != null && parent.Path == null && parent.Session == selfSession && parent.Creation > 0))
+                    ProcEntry recoveredParent = FamilyBoundary.ResolveLiveParent(find, procEntry, 0, selfSession, true);
+                    if (recoveredParent != null)
                     {
-                        if (parent == null || parent.Session != selfSession || parent.Creation <= 0 || info.Creation <= parent.Creation) continue;
+                        info.Parent = recoveredParent.Pid;
                     }
-                    info.Parent = procEntry.ParentPid;
+                    else
+                    {
+                        // 已知映像仍可用原始父 PID 识别跨会话服务拉起的后台进程
+                        ProcEntry parent = all.Find(procEntry.ParentPid);
+                        if (procEntry.Path == null || (parent != null && parent.Path == null && parent.Session == selfSession && parent.Creation > 0))
+                        {
+                            if (parent == null || parent.Session != selfSession || parent.Creation <= 0 || info.Creation <= parent.Creation) continue;
+                        }
+                        info.Parent = procEntry.ParentPid;
+                    }
                     whitelistEvaluation.Parents[pid] = info.Parent;
                 }
                 catch

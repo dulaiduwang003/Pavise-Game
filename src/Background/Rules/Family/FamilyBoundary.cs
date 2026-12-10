@@ -278,11 +278,64 @@ namespace PaviseApp
             string normalized = WhitelistRule.NormalizeName(name);
             // 这些后端会创建游戏进程并承担会话和网络工作 其界面渲染进程仍可独立纳入家族治理
 
-            if (!string.Equals(normalized, "LeagueClient", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(normalized, "RiotClientServices", StringComparison.OrdinalIgnoreCase)) return false;
-            if (string.IsNullOrEmpty(path)) return true;
+            bool riot = string.Equals(normalized, "LeagueClient", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(normalized, "RiotClientServices", StringComparison.OrdinalIgnoreCase);
+            bool xbox = string.Equals(normalized, "gamelaunchhelper", StringComparison.OrdinalIgnoreCase);
+            bool epic = string.Equals(normalized, "EOSBootstrapper", StringComparison.OrdinalIgnoreCase);
+            if (!riot && !xbox && !epic) return false;
+            if (string.IsNullOrEmpty(path)) return riot;
             string image = WhitelistRule.NormalizeImagePath(path);
-            return image.Length > 0 && string.Equals(normalized, WhitelistRule.NormalizeName(Path.GetFileName(image)), StringComparison.OrdinalIgnoreCase);
+            if (image.Length == 0 || !string.Equals(normalized, WhitelistRule.NormalizeName(Path.GetFileName(image)), StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (riot) return true;
+
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (xbox)
+            {
+                string drive = Path.GetPathRoot(image);
+                return (!string.IsNullOrEmpty(programFiles) && UnderRoot(image, Path.Combine(programFiles, "WindowsApps")))
+                    || (drive != null && drive.Length == 3 && UnderRoot(image, Path.Combine(drive, "XboxGames")));
+            }
+            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            return (!string.IsNullOrEmpty(programFiles) && UnderRoot(image, Path.Combine(programFiles, "Epic Games")))
+                || (!string.IsNullOrEmpty(programFilesX86) && UnderRoot(image, Path.Combine(programFilesX86, "Epic Games")));
+        }
+
+        private static bool OlderThan(ProcEntry parent, long childCreation, bool strict)
+        {
+            return parent != null && parent.Creation > 0
+                && (strict ? parent.Creation < childCreation : parent.Creation <= childCreation);
+        }
+
+        internal static ProcEntry ResolveLiveParent(Func<int, ProcEntry> find, ProcEntry child, int selfPid, int ownerSession, bool strict)
+        {
+            if (child.ParentPid <= 4 || child.ParentPid == selfPid || child.ParentPid == child.Pid || child.Creation <= 0) return null;
+            ProcEntry parent = find(child.ParentPid);
+            if (OlderThan(parent, child.Creation, strict))
+                return parent.Session == ownerSession ? parent : null;
+
+            // 缺失的启动器边要同时对上出生时间 会话和序列号 不靠已退出进程的 PID 猜测
+            ProcessStartAncestry.Start start;
+            if (!ProcessStartAncestry.TryGet(child.Pid, out start) || start.Creation != child.Creation
+                || start.Session != ownerSession || start.ParentPid != child.ParentPid) return null;
+            for (int depth = 0; depth < 8; depth++)
+            {
+                if (start.ParentPid <= 4 || start.ParentPid == selfPid || start.ParentPid == child.Pid) return null;
+                parent = find(start.ParentPid);
+                ProcessStartAncestry.Start previous;
+                bool observed = ProcessStartAncestry.TryGet(start.ParentPid, out previous);
+                if (OlderThan(parent, start.Creation, true))
+                {
+                    if (parent.Session != ownerSession
+                        || (observed && previous.Creation == parent.Creation && previous.Sequence != start.ParentSequence))
+                        return null;
+                    return parent;
+                }
+                if (!observed || previous.Sequence != start.ParentSequence || previous.Session != ownerSession
+                    || previous.Creation >= start.Creation) return null;
+                start = previous;
+            }
+            return null;
         }
 
         internal sealed class SweepIndex
@@ -310,11 +363,11 @@ namespace PaviseApp
             {
                 if (parents != null) return parents;
                 parents = new Dictionary<int, int>();
+                Func<int, ProcEntry> find = snapshot.Find;
                 foreach (ProcEntry process in Entries)
                 {
-                    ProcEntry parent = snapshot.Find(process.ParentPid);
-                    if (parent != null && parent.Pid > 4 && parent.Pid != selfPid && parent.Pid != process.Pid
-                        && parent.Session == ownerSession && parent.Creation > 0 && parent.Creation <= process.Creation)
+                    ProcEntry parent = ResolveLiveParent(find, process, selfPid, ownerSession, false);
+                    if (parent != null)
                         parents[process.Pid] = parent.Pid;
                 }
                 return parents;
@@ -346,6 +399,11 @@ namespace PaviseApp
                 foreach (ProcEntry process in snapshot.Entries) IndexCreationProcess(process, processes, duplicates);
             }
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            Func<int, ProcEntry> find = pid =>
+            {
+                ProcEntry process;
+                return processes.TryGetValue(pid, out process) ? process : null;
+            };
             foreach (int game in games)
             {
                 ProcEntry child;
@@ -354,9 +412,8 @@ namespace PaviseApp
                 for (int depth = 0; depth < 24 && visited.Add(child.Pid); depth++)
                 {
                     if (SystemProcessCatalog.IsShellProcess(child.Name) || SystemProcessCatalog.IsCoreSystemProcess(child.Name, child.Path, windows)) break;
-                    ProcEntry parent;
-                    if (child.ParentPid <= 4 || child.ParentPid == selfPid || !processes.TryGetValue(child.ParentPid, out parent)
-                        || parent.Session != ownerSession || parent.Creation <= 0 || parent.Creation > child.Creation || visited.Contains(parent.Pid)) break;
+                    ProcEntry parent = ResolveLiveParent(find, child, selfPid, ownerSession, false);
+                    if (parent == null || visited.Contains(parent.Pid)) break;
                     if (SystemProcessCatalog.IsShellProcess(parent.Name) || SystemProcessCatalog.IsCoreSystemProcess(parent.Name, parent.Path, windows)) break;
                     result.Add(parent.Pid);
                     child = parent;
@@ -406,6 +463,7 @@ namespace PaviseApp
                 hashSet3.UnionWith(familyEvidence.MatchingProcesses(configured, snapshot, selfPid, ownerSession, forceFamilyProtection, index == null ? null : index.Entries));
             LibraryRootLookup rootLookup = list.Count == 0 ? null : LookupForRoots(list);
             ProcEntry[] entries = index == null ? snapshot.Entries : index.Entries;
+            Func<int, ProcEntry> find = snapshot.Find;
             foreach (ProcEntry procEntry in entries)
             {
                 if (procEntry.Pid <= 4 || procEntry.Pid == selfPid || procEntry.Session != ownerSession || procEntry.Creation <= 0)
@@ -419,8 +477,8 @@ namespace PaviseApp
                 }
                 if (!exactExecutablesOnly && index == null)
                 {
-                    ProcEntry procEntry2 = snapshot.Find(procEntry.ParentPid);
-                    if (procEntry2 != null && procEntry2.Pid > 4 && procEntry2.Pid != selfPid && procEntry2.Pid != procEntry.Pid && procEntry2.Session == ownerSession && procEntry2.Creation > 0 && procEntry2.Creation <= procEntry.Creation)
+                    ProcEntry procEntry2 = ResolveLiveParent(find, procEntry, selfPid, ownerSession, false);
+                    if (procEntry2 != null)
                     {
                         dictionary[procEntry.Pid] = procEntry2.Pid;
                     }
@@ -616,14 +674,19 @@ namespace PaviseApp
             bool safeFamilyDirSucceeded = SafeFamilyDir(profile.Root);
             HashSet<int> hashSet2 = new HashSet<int>();
             Dictionary<int, int> dictionary2 = new Dictionary<int, int>();
+            Func<int, ProcEntry> find = pid =>
+            {
+                ProcEntry process;
+                return dictionary.TryGetValue(pid, out process) ? process : null;
+            };
             foreach (ProcEntry value2 in dictionary.Values)
             {
                 if (string.Equals(value2.Path, profile.ExecutablePath, StringComparison.OrdinalIgnoreCase) || (safeFamilyDirSucceeded && UnderRoot(value2.Path, profile.Root)) || (familyEvidence != null && familyEvidence.Contains(profile, value2.Pid, value2.Creation, value2.Path)))
                 {
                     hashSet2.Add(value2.Pid);
                 }
-                ProcEntry value;
-                if (value2.ParentPid != value2.Pid && dictionary.TryGetValue(value2.ParentPid, out value) && value.Creation <= value2.Creation)
+                ProcEntry value = ResolveLiveParent(find, value2, selfPid, ownerSession, false);
+                if (value != null)
                 {
                     dictionary2.Add(value2.Pid, value.Pid);
                 }
@@ -699,11 +762,12 @@ namespace PaviseApp
 
             // 创建时间和会话足以核验快照中的父子边 不要求读到图像路径
             var parents = new Dictionary<int, int>();
+            Func<int, ProcEntry> find = snapshot.Find;
             foreach (ProcEntry child in snapshot.ByPid.Values)
             {
                 if (child.Pid <= 4 || child.Pid == selfPid || child.Session != ownerSession || child.Creation <= 0) continue;
-                ProcEntry parent = snapshot.Find(child.ParentPid);
-                if (parent != null && parent.Session == ownerSession && parent.Creation > 0 && parent.Creation < child.Creation)
+                ProcEntry parent = ResolveLiveParent(find, child, selfPid, ownerSession, true);
+                if (parent != null)
                     parents.Add(child.Pid, parent.Pid);
             }
             var index = new DescendantIndex(parents);

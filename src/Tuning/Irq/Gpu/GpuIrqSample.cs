@@ -10,7 +10,18 @@ namespace PaviseApp
 
         public string DriverVersion = "";
 
-        public ulong Seen;
+        internal InterruptCpuSet ObservedProcessors;
+
+        internal ulong Seen { get { return ObservedProcessors == null ? 0UL : ObservedProcessors.LowMask; } }
+
+        internal bool SeenBeyondMask { get { return ObservedProcessors != null && ObservedProcessors.HasHigherProcessors; } }
+
+        internal bool HasProcessorEvidence { get { return Seen != 0 || SeenBeyondMask; } }
+
+        internal string ObservedProcessorText()
+        {
+            return ObservedProcessors == null ? "?" : ObservedProcessors.Format();
+        }
 
         public long Events;
 

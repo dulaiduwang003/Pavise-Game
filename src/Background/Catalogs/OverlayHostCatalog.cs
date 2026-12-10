@@ -16,6 +16,11 @@ namespace PaviseApp
             "NahimicSvc64", "fraps"
         };
 
+        private static readonly HashSet<string> TimerHelperNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "EOSOverlayRenderer-Win32-Shipping", "EOSOverlayRenderer-Win64-Shipping"
+        };
+
         internal static string[] ProcessNamesForDisplay()
         {
             List<string> list = new List<string>(ProcessNames);
@@ -38,6 +43,19 @@ namespace PaviseApp
             {
                 return false;
             }
+            return ImageMatches(name2, imagePath);
+        }
+
+        // 用户关闭覆盖层保护后 仍允许帧率挂钩的辅助进程申请高精度定时器
+        internal static bool IsOverlayHelperProcess(string name, string imagePath)
+        {
+            string normalized = WhitelistRule.NormalizeName(name);
+            return (ProcessNames.Contains(normalized) || GamePlatformProcessNames.Contains(normalized) || TimerHelperNames.Contains(normalized))
+                && ImageMatches(normalized, imagePath);
+        }
+
+        private static bool ImageMatches(string name2, string imagePath)
+        {
             string imagePath2 = WhitelistRule.NormalizeImagePath(imagePath);
             if (imagePath2.Length == 0)
             {

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Security;
 using Microsoft.Win32;
 
 namespace PaviseApp
@@ -36,88 +38,43 @@ namespace PaviseApp
 
         public static List<Candidate> Scan()
         {
-            List<Candidate> list = new List<Candidate>();
-            HashSet<string> hashSet;
-            try
+            var candidates = new List<Candidate>();
+            List<string> present;
+            try { present = PresentDevices.ByClass(new Guid("4d36e968-e325-11ce-bfc1-08002be10318")); }
+            catch { return candidates; }
+
+            // 已由 SetupAPI 按 Display 类 GUID 核验 不依赖枚举项中的 Class 文本
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string id in present)
             {
-                hashSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (string item2 in PresentDevices.ByClass(new Guid("4d36e968-e325-11ce-bfc1-08002be10318")))
+                if (string.IsNullOrEmpty(id) || !id.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase) || !seen.Add(id))
+                    continue;
+                try
                 {
-                    if (!string.IsNullOrEmpty(item2))
+                    using (RegistryKey device = Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Enum\\" + id))
                     {
-                        hashSet.Add(item2);
-                    }
-                }
-            }
-            catch
-            {
-                return list;
-            }
-            if (hashSet.Count == 0)
-            {
-                return list;
-            }
-            try
-            {
-                using (RegistryKey registryKey = Registry.LocalMachine.OpenSubKey("SYSTEM\\CurrentControlSet\\Enum\\PCI"))
-                {
-                    if (registryKey == null)
-                    {
-                        return list;
-                    }
-                    string[] subKeyNames = registryKey.GetSubKeyNames();
-                    foreach (string entryKey in subKeyNames)
-                    {
-                        using (RegistryKey registryKey2 = registryKey.OpenSubKey(entryKey))
+                        if (device == null) continue;
+                        string description = device.GetValue("FriendlyName") as string;
+                        if (string.IsNullOrWhiteSpace(description)) description = device.GetValue("DeviceDesc") as string;
+                        if (!string.IsNullOrEmpty(description)) description = description.Substring(description.LastIndexOf(';') + 1).Trim();
+                        using (RegistryKey msi = device.OpenSubKey(MsiLeaf))
                         {
-                            if (registryKey2 == null)
+                            object value = msi == null ? null : msi.GetValue("MSISupported");
+                            candidates.Add(new Candidate
                             {
-                                continue;
-                            }
-                            string[] subKeyNames2 = registryKey2.GetSubKeyNames();
-                            foreach (string entryKey2 in subKeyNames2)
-                            {
-                                using (RegistryKey registryKey3 = registryKey2.OpenSubKey(entryKey2))
-                                {
-                                    if (registryKey3 == null)
-                                    {
-                                        continue;
-                                    }
-                                    string a = registryKey3.GetValue("Class") as string;
-                                    if (!string.Equals(a, "Display", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        continue;
-                                    }
-                                    string instanceIdValue = "PCI\\" + entryKey + "\\" + entryKey2;
-                                    if (hashSet.Contains(instanceIdValue))
-                                    {
-                                        Candidate candidate = default(Candidate);
-                                        candidate.InstanceId = instanceIdValue;
-                                        candidate.Description = (registryKey3.GetValue("DeviceDesc") as string) ?? instanceIdValue;
-                                        Candidate item = candidate;
-                                        int matchIndex = item.Description.LastIndexOf(';');
-                                        if (matchIndex >= 0)
-                                        {
-                                            item.Description = item.Description.Substring(matchIndex + 1);
-                                        }
-                                        using (RegistryKey registryKey4 = registryKey3.OpenSubKey(MsiLeaf))
-                                        {
-                                            item.HasKey = registryKey4 != null;
-                                            object value = ((registryKey4 == null) ? null : registryKey4.GetValue("MSISupported"));
-                                            item.Value = ((value is int) ? new int?((int)value) : null);
-                                        }
-                                        list.Add(item);
-                                    }
-                                }
-                            }
+                                InstanceId = id,
+                                Description = string.IsNullOrWhiteSpace(description) ? id : description,
+                                HasKey = msi != null,
+                                Value = value as int?
+                            });
                         }
                     }
                 }
+                catch (UnauthorizedAccessException) { }
+                catch (SecurityException) { }
+                catch (IOException) { }
             }
-            catch
-            {
-            }
-            return list;
+            return candidates;
         }
 
         public static List<Candidate> Disabled()

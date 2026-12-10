@@ -33,14 +33,17 @@ namespace PaviseApp
         private readonly List<McpPrompt> prompts = new List<McpPrompt>();
         private readonly string serverVersion;
         private readonly string instructions;
+        private readonly object toolGate;
 
         // 每次调用工具后通知外部 用于写日志和显示最近调用
         internal Action<McpTool, bool> Called;
+        internal Func<McpTool, McpArgs, object> InvokeTool { get; set; }
 
-        internal McpProtocol(string serverVersion, string instructions, IEnumerable<McpTool> toolList, IEnumerable<McpPrompt> promptList = null)
+        internal McpProtocol(string serverVersion, string instructions, IEnumerable<McpTool> toolList, IEnumerable<McpPrompt> promptList = null, object toolGate = null)
         {
             this.serverVersion = serverVersion ?? "";
             this.instructions = instructions ?? "";
+            this.toolGate = toolGate ?? new object();
             foreach (McpTool tool in toolList)
             {
                 if (tools.ContainsKey(tool.Name)) throw new ArgumentException("Duplicate MCP tool " + tool.Name);
@@ -57,18 +60,33 @@ namespace PaviseApp
 
         internal IList<McpTool> Tools { get { return order.AsReadOnly(); } }
 
-        internal string Handle(string body)
+        internal string Handle(string body, Func<bool> mayCallTool = null)
         {
             object message;
             try { message = McpJson.Parse(body); }
             catch (FormatException) { return McpJson.Write(Error(null, ParseError, "Parse error")); }
             var batch = message as List<object>;
-            if (batch == null) return Serialize(HandleOne(message));
+            if (batch == null) return Serialize(HandleOne(message, mayCallTool));
             if (batch.Count == 0) return McpJson.Write(Error(null, InvalidRequest, "Empty batch"));
+            // 有工具调用的批次与其它工具互斥 保留批次内部的执行顺序
+            if (batch.Exists(IsToolCall))
+            {
+                lock (toolGate) return HandleBatch(batch, mayCallTool);
+            }
+            return HandleBatch(batch, mayCallTool);
+        }
+
+        private static bool IsToolCall(object message)
+        {
+            return Equals(Get(message as Dictionary<string, object>, "method"), "tools/call");
+        }
+
+        private string HandleBatch(List<object> batch, Func<bool> mayCallTool)
+        {
             var responses = new List<object>();
             foreach (object item in batch)
             {
-                object response = HandleOne(item);
+                object response = HandleOne(item, mayCallTool);
                 if (response != null) responses.Add(response);
             }
             return responses.Count == 0 ? null : McpJson.Write(responses);
@@ -76,7 +94,7 @@ namespace PaviseApp
 
         private static string Serialize(object response) { return response == null ? null : McpJson.Write(response); }
 
-        private object HandleOne(object message)
+        private object HandleOne(object message, Func<bool> mayCallTool)
         {
             var request = message as Dictionary<string, object>;
             if (request == null || !Equals(Get(request, "jsonrpc"), "2.0")) return Error(null, InvalidRequest, "Invalid request");
@@ -95,7 +113,12 @@ namespace PaviseApp
                 case "initialize": return Result(id, Initialize(parameters));
                 case "ping": return Result(id, new Dictionary<string, object>(StringComparer.Ordinal));
                 case "tools/list": return Result(id, ListTools());
-                case "tools/call": return CallTool(id, parameters);
+                case "tools/call":
+                    lock (toolGate)
+                    {
+                        if (mayCallTool != null && !mayCallTool()) return Error(id, InternalError, "MCP server is stopping");
+                        return CallTool(id, parameters);
+                    }
                 case "prompts/list": return Result(id, ListPrompts());
                 case "prompts/get": return GetPrompt(id, parameters);
                 default: return Error(id, MethodNotFound, "Method not found: " + method);
@@ -169,7 +192,12 @@ namespace PaviseApp
             var arguments = rawArguments as Dictionary<string, object>;
             string invalid = tool.Validate(arguments);
             if (invalid != null) { value = invalid; failed = true; }
-            else try { value = tool.Run(new McpArgs(arguments)); }
+            else try
+            {
+                var input = new McpArgs(arguments);
+                Func<McpTool, McpArgs, object> invoke = InvokeTool;
+                value = invoke != null ? invoke(tool, input) : tool.Run(input);
+            }
             catch (McpToolException error) { value = error.Message; failed = true; }
             catch (Exception error) { value = error.GetType().Name + ": " + error.Message; failed = true; }
             Action<McpTool, bool> called = Called;

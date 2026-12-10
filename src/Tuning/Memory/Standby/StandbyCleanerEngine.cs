@@ -88,9 +88,9 @@ namespace PaviseApp
                 nativeStatus = -1073741823;
                 return StandbyCleanerResult.QueryFailed;
             }
-            ulong scaledListMegabytes = (ulong)options.ListMegabytes * 1048576uL;
-            ulong scaledFreeMegabytes = (ulong)options.FreeMegabytes * 1048576uL;
-            if (snapshot.ListBytes < scaledListMegabytes || snapshot.FreeBytes >= scaledFreeMegabytes)
+            ulong standbyThresholdBytes = (ulong)options.ListMegabytes * 1048576uL;
+            ulong freeThresholdBytes = (ulong)options.FreeMegabytes * 1048576uL;
+            if (snapshot.StandbyBytes < standbyThresholdBytes || snapshot.FreeBytes >= freeThresholdBytes)
             {
                 return StandbyCleanerResult.BelowThreshold;
             }
@@ -135,7 +135,7 @@ namespace PaviseApp
                 return false;
             }
             ulong totalBytes = snapshot.TotalBytes;
-            if (snapshot.AvailableBytes <= totalBytes && snapshot.FreeBytes <= totalBytes && snapshot.StandbyBytes <= totalBytes && snapshot.ListBytes <= totalBytes)
+            if (snapshot.AvailableBytes <= totalBytes && snapshot.FreeBytes <= totalBytes && snapshot.StandbyBytes <= totalBytes)
             {
                 return snapshot.FreeBytes <= totalBytes - snapshot.StandbyBytes;
             }

@@ -203,7 +203,7 @@ namespace PaviseApp
         internal static string IrqResultText(GpuIrqResult r, out DlgKind kind)
         {
             kind = DlgKind.Info;
-            string maskTextResult = ((r.Gpu == null) ? "—" : GpuIrqCheck.MaskText(r.Gpu.Seen));
+            string maskTextResult = ((r.Gpu == null) ? "—" : r.Gpu.ObservedProcessorText());
             string irqcheckOutFailedText;
             switch (r.Outcome)
             {

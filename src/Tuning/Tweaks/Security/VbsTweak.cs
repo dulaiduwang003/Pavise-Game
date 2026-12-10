@@ -132,29 +132,52 @@ namespace PaviseApp
             if (BlockedStateForTest == null) throw new InvalidOperationException("Unmocked VBS policy query");
             return BlockedStateForTest(parts);
 #else
-            bool changesVbs = (parts & (VbsParts.VirtualizationSecurity | VbsParts.Hypervisor)) != 0;
-            if (changesVbs && ReadDword("SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard", VbsValue) == 1) return "policy-forced";
-            return (changesVbs && ReadDword(DgKey, "Locked") == 1) || ReadDword(HvciKey, "Locked") == 1 ? "uefi-locked" : null;
+            const string policyKey = "SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard";
+            bool changesVbs = ChangesVbs(parts);
+            int? vbs = null, platform = null, vbsLock = null, hvci, hvciLock;
+            if (parts == VbsParts.None) return null;
+            bool known = TryReadDword(policyKey, "HypervisorEnforcedCodeIntegrity", out hvci);
+            known &= TryReadDword(HvciKey, "Locked", out hvciLock);
+            if (changesVbs)
+            {
+                known &= TryReadDword(policyKey, VbsValue, out vbs);
+                known &= TryReadDword(policyKey, "RequirePlatformSecurityFeatures", out platform);
+                known &= TryReadDword(DgKey, "Locked", out vbsLock);
+            }
+            return ClassifyBlockedState(parts, vbs, hvci, platform, vbsLock, hvciLock) ?? (known ? null : "unverified");
 #endif
         }
 
-        private static int ReadDword(string path, string name)
+        private static bool ChangesVbs(VbsParts parts)
         {
+            return (parts & (VbsParts.VirtualizationSecurity | VbsParts.Hypervisor)) != 0;
+        }
+
+        internal static string ClassifyBlockedState(VbsParts parts, int? vbs, int? hvci, int? platform, int? vbsLock, int? hvciLock)
+        {
+            if (parts == VbsParts.None) return null;
+            bool changesVbs = ChangesVbs(parts);
+            if ((changesVbs && (vbs == 1 || (vbs != 0 && platform.GetValueOrDefault() > 0)))
+                || hvci == 1 || hvci == 2)
+                return "policy-forced";
+            return (changesVbs && vbsLock == 1) || hvciLock == 1 ? "uefi-locked" : null;
+        }
+
+        private static bool TryReadDword(string path, string name, out int? result)
+        {
+            result = null;
             try
             {
-                using (RegistryKey registryKey = Registry.LocalMachine.OpenSubKey(path))
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(path))
                 {
-                    if (registryKey == null)
-                    {
-                        return -1;
-                    }
-                    object value = registryKey.GetValue(name);
-                    return (value is int) ? ((int)value) : (-1);
+                    object value = key == null ? null : key.GetValue(name);
+                    result = value as int?;
+                    return value == null || result.HasValue;
                 }
             }
             catch
             {
-                return -1;
+                return false;
             }
         }
 

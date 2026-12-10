@@ -9,7 +9,11 @@ namespace PaviseApp
     {
         private const int McpUiTimeoutMs = 30000;
 
+        private readonly object mcpToolGate = new object();
         private McpServer mcpServer;
+        private int mcpGeneration;
+        [ThreadStatic]
+        private static int? mcpInvokingGeneration;
         private string mcpLastError;
         private long mcpLastCallTicks;
         private string mcpLastCallName;
@@ -41,7 +45,9 @@ namespace PaviseApp
 
         internal McpProtocol CreateMcpProtocol()
         {
-            var protocol = new McpProtocol(App.Version, McpInstructions, McpTools(), McpPromptPreset.Prompts);
+            var protocol = new McpProtocol(App.Version, McpInstructions, McpTools(), McpPromptPreset.Prompts, mcpToolGate);
+            int generation = Volatile.Read(ref mcpGeneration);
+            protocol.InvokeTool = (tool, args) => InvokeMcpTool(generation, tool, args);
             protocol.Called = (tool, succeeded) =>
             {
                 mcpLastCallName = tool.Name;
@@ -52,6 +58,16 @@ namespace PaviseApp
                     Logger.Info(Logger.Format("MCP 调用 {0}{1}", "MCP call {0}{1}", tool.Name, succeeded ? "" : Logger.Text("（失败）", " (failed)")));
             };
             return protocol;
+        }
+
+        // 记录调用来自哪次服务启动 关停前已分派的请求不能转到新一轮服务执行
+        private object InvokeMcpTool(int generation, McpTool tool, McpArgs args)
+        {
+            if (generation != Volatile.Read(ref mcpGeneration)) throw new McpToolException("MCP server is stopping");
+            int? previous = mcpInvokingGeneration;
+            mcpInvokingGeneration = generation;
+            try { return tool.Run(args); }
+            finally { mcpInvokingGeneration = previous; }
         }
 
         // 客户端连上时先收到这段介绍 get_tuning_context 开头也带上 写清楚一切都能回滚 免得 AI 把 Pavise 当成一次性改系统的工具
@@ -105,6 +121,7 @@ namespace PaviseApp
 
         internal void StopMcp()
         {
+            Interlocked.Increment(ref mcpGeneration);
             McpServer server = mcpServer;
             mcpServer = null;
             if (server == null) return;
@@ -117,26 +134,40 @@ namespace PaviseApp
             if (mcpServer == null && McpSettings.Enabled) StartMcp();
         }
 
-        // 在界面线程执行并等待结果 界面忙超过 30 秒时返回失败 不让客户端一直挂着
+        // 只取消超时而尚未开始的操作 已开始的工作仍等到实际结果
         private T OnUi<T>(Func<T> work)
         {
-            if (IsDisposed || Disposing) throw new McpToolException("Pavise is closing");
+            int generation = mcpInvokingGeneration ?? Volatile.Read(ref mcpGeneration);
+            if (IsDisposed || Disposing || generation != Volatile.Read(ref mcpGeneration)) throw new McpToolException("Pavise is closing");
             if (!InvokeRequired) return work();
             T result = default(T);
             Exception failure = null;
+            const int Pending = 0, Running = 1, Cancelled = 2;
+            int state = Pending;
             using (var done = new ManualResetEvent(false))
             {
                 try
                 {
                     BeginInvoke((Action)delegate
                     {
-                        try { result = work(); }
+                        if (Interlocked.CompareExchange(ref state, Running, Pending) != Pending) return;
+                        try
+                        {
+                            if (IsDisposed || Disposing || generation != Volatile.Read(ref mcpGeneration))
+                                throw new McpToolException("Pavise is closing");
+                            result = work();
+                        }
                         catch (Exception error) { failure = error; }
-                        finally { try { done.Set(); } catch (ObjectDisposedException) { } }
+                        finally { done.Set(); }
                     });
                 }
                 catch (InvalidOperationException) { throw new McpToolException("Pavise window is not ready"); }
-                if (!done.WaitOne(McpUiTimeoutMs)) throw new McpToolException("Pavise UI did not respond within 30 seconds");
+                if (!done.WaitOne(McpUiTimeoutMs))
+                {
+                    if (Interlocked.CompareExchange(ref state, Cancelled, Pending) == Pending)
+                        throw new McpToolException("Pavise UI did not respond within 30 seconds");
+                    done.WaitOne();
+                }
             }
             if (failure is McpToolException) throw failure;
             if (failure != null) throw new McpToolException(failure.GetType().Name + ": " + failure.Message);

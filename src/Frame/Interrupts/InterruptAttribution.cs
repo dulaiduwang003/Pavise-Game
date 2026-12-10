@@ -18,9 +18,7 @@ namespace PaviseApp
 
             public long BadDuration;
 
-            public ulong CpuMask;
-
-            public bool CpuMaskTruncated;
+            public readonly InterruptCpuSet Processors = new InterruptCpuSet();
 
             public readonly long[] Buckets = new long[13];
         }
@@ -449,16 +447,12 @@ namespace PaviseApp
                     value = (byMod[driverValue] = driverInterrupt);
                 }
                 RoutineStat value2 = hit.Value;
-                if (dpc)
-                {
-                    value.CpuMask |= value2.CpuMask;
-                    value.CpuMaskTruncated |= value2.CpuMaskTruncated;
-                }
                 value.BadDuration += value2.BadDuration;
                 double dpcTotalUsValue = (double)value2.TotalTicks * usPerTick;
                 double dpcMaxUsValue = (double)value2.MaxTicks * usPerTick;
                 if (dpc)
                 {
+                    value.Processors.Merge(value2.Processors);
                     value.Dpc += value2.Count;
                     value.DpcTotalUs += dpcTotalUsValue;
                     if (dpcMaxUsValue > value.DpcMaxUs)
@@ -529,15 +523,7 @@ namespace PaviseApp
                 value = (dictionary[key] = new RoutineStat());
             }
             value.Count++;
-            ushort processorIndex = (ushort)record.BufferContext;
-            if (processorIndex < 64)
-            {
-                value.CpuMask |= (ulong)(1L << (int)processorIndex);
-            }
-            else
-            {
-                value.CpuMaskTruncated = true;
-            }
+            if (isDpc) value.Processors.Record(record.ProcessorIndex);
             if (!validDuration)
             {
                 value.BadDuration++;

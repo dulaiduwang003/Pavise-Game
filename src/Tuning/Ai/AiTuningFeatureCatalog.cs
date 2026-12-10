@@ -402,7 +402,7 @@ namespace PaviseApp
                     text.AppendLine("  [GmManualCorePlanV2] " + (plan == null ? T("未保存有效手动核心计划") : T("逻辑处理器掩码=0x") + plan.GameMask.ToString("X", CultureInfo.InvariantCulture) + T("；后台核心隔离=") + OnOff(plan.Isolation) + T("；硬亲和性=") + OnOff(plan.HardAffinity)) + T("；本机拓扑适用性未核验。"));
                 }
                 StandbyCleanerOptions cleaner = mode.StandbyCleaningOptions;
-                if (cleaner != null) text.AppendLine(T("[GmStandbyCleanerOptionsV1] 保存阈值：待机列表=") + cleaner.ListMegabytes + T("MB，可用内存=") + cleaner.FreeMegabytes + T("MB，轮询=") + cleaner.PollingMilliseconds + T("ms；是否实际已触发清理未核验。"));
+                if (cleaner != null) text.AppendLine(T("[GmStandbyCleanerOptionsV1] 保存阈值：待机列表=") + cleaner.ListMegabytes + T("MB，空闲内存=") + cleaner.FreeMegabytes + T("MB，轮询=") + cleaner.PollingMilliseconds + T("ms；是否实际已触发清理未核验。"));
             }
             catch { text.AppendLine(T("部分游戏配置读取失败，未核验；不能按无配置处理。")); }
         }

@@ -41,6 +41,8 @@ namespace PaviseApp
             messages.Add("log.program.8", new string[2] { "启动检查更新 已是最新版本 ", "Startup update check: already the latest version " });
             messages.Add("log.program.9", new string[2] { "启动检查更新失败 ", "Startup update check failed " });
             messages.Add("log.program.10", new string[2] { "系统通知区域不可用 托盘图标无处显示 已改为直接打开主面板 否则本次启动将没有任何入口", "The system notification area is unavailable and the tray icon has nowhere to appear, so the main panel was opened directly; otherwise this session would have had no entry point at all" });
+            messages.Add("log.program.recovery.pending", new string[3] { "恢复未结清 阶段={0} 项={1}", "Recovery pending phase={0} item={1}", "復元保留 フェーズ={0} 項目={1}" });
+            messages.Add("log.program.recovery.failed", new string[3] { "恢复失败 阶段={0} 项={1} 错误={2}", "Recovery failed phase={0} item={1} error={2}", "復元失敗 フェーズ={0} 項目={1} エラー={2}" });
             messages.Add("log.program.autostart.traywaiting", new string[3] { "登录自启已进入后台，通知区域暂未就绪，保持界面隐藏。", "Autostart is running in the background; the notification area is not ready, so the panel stays hidden.", "自動起動はバックグラウンドで動作中。通知領域の準備を待ち、画面は表示しません。" });
             messages.Add("log.program.11", new string[2] { "系统版本低于运行门槛 已还原历史改动并退出 当前内部版本 ", "The OS version is below the required baseline; historical changes were restored and startup was aborted. Current build " });
             messages.Add("log.crashguard.1", new string[2] { "检测到上次异常退出 按 PID 创建时间 映像名恢复 ", "Detected abnormal exit last time; recovering by PID, creation time and image name: " });

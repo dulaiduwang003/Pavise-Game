@@ -226,6 +226,11 @@ namespace PaviseApp
                 {
                     return false;
                 }
+                if (squeezeAffValue != 0 && reason == SuppressReason.Background
+                    && PeripheralCatalog.IsInputChainProcess(name, Native.ImagePath(processHandle)))
+                {
+                    return false;
+                }
                 lock (sync)
                 {
                     Entry currentEntry;

@@ -212,13 +212,32 @@ namespace PaviseApp
             private double Number()
             {
                 int start = at;
-                if (text[at] == '-') at++;
-                while (!End && "0123456789.eE+-".IndexOf(text[at]) >= 0) at++;
+                Take('-');
+                if (Take('0'))
+                {
+                    if (!End && Digit(text[at])) throw new FormatException("Bad JSON number");
+                }
+                else RequireDigits();
+                if (Take('.')) RequireDigits();
+                if (Take('e') || Take('E'))
+                {
+                    if (!Take('+')) Take('-');
+                    RequireDigits();
+                }
                 double number;
-                if (!double.TryParse(text.Substring(start, at - start), NumberStyles.Float, CultureInfo.InvariantCulture, out number))
+                if (!double.TryParse(text.Substring(start, at - start), NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                    || double.IsNaN(number) || double.IsInfinity(number))
                     throw new FormatException("Bad JSON number");
                 return number;
             }
+
+            private void RequireDigits()
+            {
+                if (End || !Digit(text[at])) throw new FormatException("Bad JSON number");
+                do { at++; } while (!End && Digit(text[at]));
+            }
+
+            private static bool Digit(char c) { return c >= '0' && c <= '9'; }
 
             private void Word(string word)
             {
@@ -228,8 +247,14 @@ namespace PaviseApp
 
             private void Expect(char c)
             {
-                if (End || text[at] != c) throw new FormatException("Expected " + c + " in JSON");
+                if (!Take(c)) throw new FormatException("Expected " + c + " in JSON");
+            }
+
+            private bool Take(char c)
+            {
+                if (End || text[at] != c) return false;
                 at++;
+                return true;
             }
         }
     }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
-using System.Text;
 using System.Threading;
 
 namespace PaviseApp
@@ -40,37 +39,7 @@ namespace PaviseApp
 
         internal static string MaskText(ulong mask)
         {
-            if (mask == 0)
-            {
-                return "?";
-            }
-            StringBuilder stringBuilder = new StringBuilder();
-            int rangeStart = -1;
-            for (int i = 0; i <= 64; i++)
-            {
-                bool selected = i < 64 && (mask & (ulong)(1L << i)) != 0;
-                if (selected && rangeStart < 0)
-                {
-                    rangeStart = i;
-                }
-                else if (!selected && rangeStart >= 0)
-                {
-                    if (stringBuilder.Length > 0)
-                    {
-                        stringBuilder.Append(',');
-                    }
-                    if (i - 1 == rangeStart)
-                    {
-                        stringBuilder.Append(rangeStart);
-                    }
-                    else
-                    {
-                        stringBuilder.Append(rangeStart).Append('-').Append(i - 1);
-                    }
-                    rangeStart = -1;
-                }
-            }
-            return stringBuilder.ToString();
+            return InterruptCpuSet.FormatMask(mask);
         }
 
         public static GpuIrqState LoadState()
@@ -140,9 +109,14 @@ namespace PaviseApp
         internal static GpuIrqOutcome Evaluate(GpuIrqSample gpu, ulong region, ulong target, out string reason)
         {
             reason = "";
-            if (gpu == null || gpu.Events < 300 || gpu.Seen == 0)
+            if (gpu == null || gpu.Events < MinEvents || !gpu.HasProcessorEvidence)
             {
                 return GpuIrqOutcome.NoEvidence;
+            }
+            if (gpu.SeenBeyondMask)
+            {
+                reason = "irq.exact.unsupported";
+                return GpuIrqOutcome.Skipped;
             }
             if (region == 0)
             {
@@ -181,7 +155,7 @@ namespace PaviseApp
                 reason = "irqcheck.reason.reset";
                 return false;
             }
-            if ((gpu.Seen & ~state.Target) != 0)
+            if (gpu.SeenBeyondMask || (gpu.Seen & ~state.Target) != 0)
             {
                 reason = "irqcheck.reason.ignored";
                 return false;
@@ -236,7 +210,7 @@ namespace PaviseApp
                     gpuIrqSample2.Name = device.Name;
                     gpuIrqSample2.Driver = driverInterrupt.Driver ?? "";
                     gpuIrqSample2.DriverVersion = device.DriverVersion ?? "";
-                    gpuIrqSample2.Seen = (driverInterrupt.CpuMaskTruncated ? 0 : driverInterrupt.CpuMask);
+                    gpuIrqSample2.ObservedProcessors = driverInterrupt.Processors;
                     gpuIrqSample2.Events = driverInterrupt.Dpc;
                     gpuIrqSample2.P99Us = IrqPercentile.ApproxUs(driverInterrupt.DpcBuckets, driverInterrupt.DpcMaxUs, 0.99);
                     gpuIrqSample2.MaxUs = driverInterrupt.DpcMaxUs;
@@ -366,13 +340,10 @@ namespace PaviseApp
                     gpuIrqResult.Detail = Lang.T("irqcheck.needadmin");
                     return gpuIrqResult;
                 }
-                if (CpuTopology.MultiGroup)
-                {
-                    gpuIrqResult.Detail = Lang.T("irq.exact.unsupported");
-                    return gpuIrqResult;
-                }
+                // 多处理器组仍可采样诊断 亲和策略仅支持写入单组掩码
+                bool supportsPlacement = !CpuTopology.MultiGroup;
                 GpuIrqState gpuIrqState = LoadState();
-                if (gpuIrqState.Phase == GpuIrqPhase.Pending)
+                if (supportsPlacement && gpuIrqState.Phase == GpuIrqPhase.Pending)
                 {
                     gpuIrqResult.Outcome = (AwaitingReboot(gpuIrqState) ? GpuIrqOutcome.AwaitingReboot : GpuIrqOutcome.NeedsVerification);
                     return gpuIrqResult;
@@ -393,6 +364,12 @@ namespace PaviseApp
                 List<IrqDevice> devices = Devices();
                 gpuIrqResult.Slow = SlowDrivers(interruptAttributionResult.Drivers, devices);
                 gpuIrqResult.Gpu = PickGpu(devices, interruptAttributionResult.Drivers, (gpuIrqState.Phase == GpuIrqPhase.Applied) ? gpuIrqState.DeviceId : null);
+                if (!supportsPlacement)
+                {
+                    gpuIrqResult.Outcome = GpuIrqOutcome.Skipped;
+                    gpuIrqResult.Detail = Lang.T("irq.exact.unsupported");
+                    return gpuIrqResult;
+                }
                 ulong allMask = CpuTopology.AllMask;
                 gpuIrqResult.Region = GameRegion(Plan(), allMask, CpuTopology.PhysicalCoreMasks());
                 gpuIrqResult.Target = TargetFor(gpuIrqResult.Region, allMask, CpuTopology.PerfMask, CpuTopology.Hybrid);
@@ -514,7 +491,7 @@ namespace PaviseApp
                 gpuIrqState.CheckedTicks = ticks;
                 if (gpuIrqState.Phase == GpuIrqPhase.Pending)
                 {
-                    if (!SameDevice(gpuIrqSample, gpuIrqState) || gpuIrqSample.Events < 300 || gpuIrqSample.Seen == 0)
+                    if (!SameDevice(gpuIrqSample, gpuIrqState) || gpuIrqSample.Events < MinEvents || !gpuIrqSample.HasProcessorEvidence)
                     {
                         Save(gpuIrqState);
                         gpuIrqResult.Outcome = GpuIrqOutcome.NoEvidence;
@@ -579,7 +556,7 @@ namespace PaviseApp
                     gpuIrqState.Target = gpuIrqResult.Target;
                     gpuIrqState.BaselineP99 = gpuIrqSample.P99Us;
                     gpuIrqState.Reason = "";
-                    Logger.Warn(() => string.Format(Lang.T("log.irqcheck.scheduled"), gpuIrqSample.Name, GpuIrqCheck.MaskText(gpuIrqSample.Seen), GpuIrqCheck.MaskText(gpuIrqResult.Target)));
+                    Logger.Warn(() => string.Format(Lang.T("log.irqcheck.scheduled"), gpuIrqSample.Name, gpuIrqSample.ObservedProcessorText(), GpuIrqCheck.MaskText(gpuIrqResult.Target)));
                     break;
                 }
                 case GpuIrqOutcome.NoRegion:

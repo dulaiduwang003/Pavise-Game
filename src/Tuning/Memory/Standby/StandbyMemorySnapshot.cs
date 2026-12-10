@@ -9,7 +9,5 @@ namespace PaviseApp
         public ulong FreeBytes;
 
         public ulong StandbyBytes;
-
-        public ulong ListBytes;
     }
 }

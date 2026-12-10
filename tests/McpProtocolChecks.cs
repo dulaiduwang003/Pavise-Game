@@ -4,6 +4,8 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace PaviseApp
 {
@@ -11,7 +13,7 @@ namespace PaviseApp
     internal static class McpProtocolChecks
     {
         private static int checks;
-        private static void Check(bool ok, string why) { checks++; if (!ok) throw new InvalidOperationException(why); }
+        private static void Check(bool ok, string why) { Interlocked.Increment(ref checks); if (!ok) throw new InvalidOperationException(why); }
 
         private static bool Throws(Action action)
         {
@@ -30,8 +32,9 @@ namespace PaviseApp
             Check(McpJson.Write("a\u0001b\u2028") == "\"a\\u0001b\\u2028\"", "control and separator characters are escaped");
             Check(McpJson.Write(new Dictionary<string, object> { { "n", 3 }, { "f", 0.5 }, { "nan", double.NaN }, { "e", PerformanceProbe.Alpha } })
                 == "{\"n\":3,\"f\":0.5,\"nan\":null,\"e\":\"Alpha\"}", "numbers, NaN and enums");
-            foreach (string bad in new[] { "", "{", "[1,]", "{\"a\" 1}", "\"\\x\"", "tru", "{} x", "\"a\nb\"", "01x" })
+            foreach (string bad in new[] { "", "{", "[1,]", "{\"a\" 1}", "\"\\x\"", "tru", "{} x", "\"a\nb\"", "01", "-01", "1.", "1.e2", "-.5", "2e+", "1e400" })
                 Check(Throws(() => McpJson.Parse(bad)), "malformed JSON accepted: " + bad);
+            Check((double)McpJson.Parse("0") == 0 && (double)McpJson.Parse("-0.25e+2") == -25, "zero and a signed exponent are valid");
             Check(Throws(() => McpJson.Parse(new string('[', 70) + new string(']', 70))), "deep nesting accepted");
         }
 
@@ -149,18 +152,23 @@ namespace PaviseApp
         {
             const string token = "0123456789abcdef0123456789abcdef";
             string bearer = "Bearer " + token;
-            Check(McpServer.Admit("POST", "/mcp", bearer, null, token) == 200, "valid request admitted");
-            Check(McpServer.Admit("POST", "/mcp/", bearer, "http://127.0.0.1:6274", token) == 200, "local origin admitted");
-            Check(McpServer.Admit("POST", "/mcp", bearer, "http://localhost", token) == 200, "localhost origin admitted");
-            Check(McpServer.Admit("POST", "/other", bearer, null, token) == 404, "other paths rejected");
-            Check(McpServer.Admit("POST", "/mcp", bearer, "https://evil.example", token) == 403, "remote origin rejected");
-            Check(McpServer.Admit("POST", "/mcp", bearer, "http://127.0.0.1.evil.example", token) == 403, "lookalike origin rejected");
-            Check(McpServer.Admit("POST", "/mcp", bearer, "null", token) == 403, "opaque origin rejected");
-            Check(McpServer.Admit("POST", "/mcp", null, null, token) == 401, "missing token rejected");
-            Check(McpServer.Admit("POST", "/mcp", "Bearer " + token + "x", null, token) == 401, "longer token rejected");
-            Check(McpServer.Admit("POST", "/mcp", "Bearer " + token.Substring(1), null, token) == 401, "shorter token rejected");
-            Check(McpServer.Admit("POST", "/mcp", "Basic " + token, null, token) == 401, "other schemes rejected");
-            Check(McpServer.Admit("GET", "/mcp", bearer, null, token) == 405, "GET has no stream");
+            const string host = "127.0.0.1:47863";
+            Check(McpServer.Admit("POST", "/mcp", bearer, null, host, token) == 200, "valid request admitted");
+            Check(McpServer.Admit("POST", "/mcp/", bearer, "http://127.0.0.1:6274", host, token) == 200, "local origin admitted");
+            Check(McpServer.Admit("POST", "/mcp", bearer, "http://localhost", host, token) == 200, "localhost origin admitted");
+            Check(McpServer.Admit("POST", "/other", bearer, null, host, token) == 404, "other paths rejected");
+            Check(McpServer.Admit("POST", "/mcp", bearer, "https://evil.example", host, token) == 403, "remote origin rejected");
+            Check(McpServer.Admit("POST", "/mcp", bearer, "http://127.0.0.1.evil.example", host, token) == 403, "lookalike origin rejected");
+            Check(McpServer.Admit("POST", "/mcp", bearer, "null", host, token) == 403, "opaque origin rejected");
+            Check(McpServer.Admit("POST", "/mcp", null, null, host, token) == 401, "missing token rejected");
+            Check(McpServer.Admit("POST", "/mcp", "Bearer " + token + "x", null, host, token) == 401, "longer token rejected");
+            Check(McpServer.Admit("POST", "/mcp", "Bearer " + token.Substring(1), null, host, token) == 401, "shorter token rejected");
+            Check(McpServer.Admit("POST", "/mcp", "Basic " + token, null, host, token) == 401, "other schemes rejected");
+            Check(McpServer.Admit("GET", "/mcp", bearer, null, host, token) == 405, "GET has no stream");
+            foreach (string accepted in new[] { "127.0.0.1", "LOCALHOST:1234", "[::1]:65535" })
+                Check(McpServer.Admit("POST", "/mcp", bearer, null, accepted, token) == 200, "loopback Host rejected");
+            foreach (string invalid in new[] { null, "localhost.example", "localhost:", "localhost:65536", "[::1]abc", "[::1" })
+                Check(McpServer.Admit("POST", "/mcp", bearer, null, invalid, token) == 403, "invalid Host admitted");
             Check(!McpServer.TokenMatches(bearer, ""), "empty server token never matches");
             string fresh = McpServer.NewToken();
             Check(fresh.Length >= 43 && fresh.IndexOfAny(new[] { '+', '/', '=' }) < 0 && fresh != McpServer.NewToken(), "new tokens are random and URL-safe");
@@ -233,11 +241,75 @@ namespace PaviseApp
             Check(closed, "server stops listening after dispose");
         }
 
+        private sealed class PendingBody : MemoryStream
+        {
+            internal readonly TaskCompletionSource<int> Pending = new TaskCompletionSource<int>();
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            {
+                return Pending.Task;
+            }
+        }
+
+        private static void BodyDeadline()
+        {
+            bool timedOut;
+            using (var body = new PendingBody())
+            {
+                Check(McpServer.ReadBody(body, -1, 20, out timedOut) == null && timedOut, "body deadline not enforced");
+                body.Pending.SetResult(0);
+            }
+        }
+
+        private static void RequestIsolation(bool http)
+        {
+            const string slow = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"slow\"}}";
+            const string ping = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}";
+            int port = http ? FreePort() : 0;
+            string token = McpServer.NewToken();
+
+            using (var started = new ManualResetEventSlim())
+            using (var release = new ManualResetEventSlim())
+            {
+                int writes = 0;
+                var protocol = new McpProtocol("test", "", new[] { new McpTool("slow", "", null, false, args =>
+                {
+                    if (Interlocked.Increment(ref writes) == 1)
+                    {
+                        started.Set();
+                        if (!release.Wait(5000)) throw new InvalidOperationException("fixture was not released");
+                    }
+                    return "done";
+                }) });
+                using (var server = http ? new McpServer(protocol, port, token) : null)
+                {
+                    if (server != null) server.Start();
+                    Func<string, string> invoke = body =>
+                    {
+                        if (!http) return protocol.Handle(body);
+                        string answer;
+                        return Post(port, "/mcp", token, null, "POST", body, out answer) == 200 ? answer : "";
+                    };
+                    var first = Task.Factory.StartNew(() => invoke(slow));
+                    try
+                    {
+                        Check(started.Wait(3000), "first tool did not start");
+                        var second = Task.Factory.StartNew(() => protocol.Handle(slow, () => false).Contains("stopping"));
+                        Check(invoke(ping).Contains("\"id\":2") && !first.IsCompleted, "slow tool blocked ping");
+                        release.Set();
+                        Check(first.Wait(3000) && first.Result.Contains("done"), "slow tool did not complete");
+                        Check(second.Wait(3000) && second.Result && writes == 1, "stopped server dispatched a queued tool");
+                    }
+                    finally { release.Set(); }
+                }
+            }
+        }
+
         private static int Main()
         {
             try
             {
-                Json(); Protocol(); Prompts(); Admission(); Http();
+                Json(); Protocol(); Prompts(); Admission(); BodyDeadline(); RequestIsolation(false); Http(); RequestIsolation(true);
                 Console.WriteLine("PASS MCP protocol checks=" + checks + "; loopback HTTP only; Pavise not started");
                 return 0;
             }

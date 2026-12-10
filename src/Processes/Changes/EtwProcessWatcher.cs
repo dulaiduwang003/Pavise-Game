@@ -209,6 +209,12 @@ namespace PaviseApp
                 try
                 {
                     arg = Marshal.ReadInt32(record.UserData);
+                    ProcessStartAncestry.Start start;
+                    if (record.EventHeader.ProviderId == KernelProcessProvider
+                        && ProcessStartAncestry.TryRead(record.EventHeader.EventDescriptor.Version, record.UserData, record.UserDataLength, out start))
+                    {
+                        ProcessStartAncestry.Observe(start);
+                    }
                 }
                 catch
                 {

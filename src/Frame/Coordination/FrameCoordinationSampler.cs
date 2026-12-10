@@ -870,7 +870,7 @@ namespace PaviseApp
         internal static readonly Guid KernelThread = new Guid("3d6fa8d1-fe05-11d0-9dda-00c04fd7ba7c");
 
         internal static int ProcessorIndex(ref Native.EventRecord record)
-        { return (int)(record.BufferContext & ((record.EventHeader.Flags & 0x0200) != 0 ? 0xFFFFu : 0xFFu)); }
+        { return record.ProcessorIndex; }
 
         [DllImport("tdh.dll")]
         private static extern uint TdhGetProperty(ref Native.EventRecord record, uint contextCount, IntPtr context, uint count, ref Property property, uint bytes, byte[] data);

@@ -802,7 +802,7 @@ namespace PaviseApp
         {
             if (LaptopPerformance.WorkerBusy) return false;
             if (LaboratoryPower.HasResidue || LaboratoryGpu.HasResidue || Laboratory.SessionUnrestored) return false;
-            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue)
+            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue || MaintenancePause.HasResidue)
             {
                 return false;
             }
@@ -892,6 +892,16 @@ namespace PaviseApp
             {
                 gameNvRecoveryStopped = stopping;
             }
+        }
+        internal bool RestoreNvidiaProfilesOnSystemExit()
+        {
+            if (!Monitor.TryEnter(driverStageGate)) return false;
+            try
+            {
+                // 新版驱动归还尚有待办时 由现有会话恢复按顺序处理
+                return !NvDrsTweaks.HasGameResidue || (!GameNvDeliveryPending && NvDrsTweaks.RestoreAllGames());
+            }
+            finally { Monitor.Exit(driverStageGate); }
         }
         private bool RestoreGameNvDelivery()
         {

@@ -159,8 +159,7 @@ namespace PaviseApp
                         TotalBytes = information.PhysicalTotal.ToUInt64() * toUInt64Result,
                         AvailableBytes = information.PhysicalAvailable.ToUInt64() * toUInt64Result,
                         FreeBytes = (information2.ZeroPageCount.ToUInt64() + information2.FreePageCount.ToUInt64()) * toUInt64Result,
-                        StandbyBytes = numericValue * toUInt64Result,
-                        ListBytes = information.SystemCache.ToUInt64() * toUInt64Result
+                        StandbyBytes = numericValue * toUInt64Result
                     };
                     if (StandbyCleanerEngine.ValidSnapshot(snapshot))
                     {

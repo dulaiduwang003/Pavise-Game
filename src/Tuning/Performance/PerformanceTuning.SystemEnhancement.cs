@@ -124,6 +124,7 @@ namespace PaviseApp
             bool expanded = CpuMitigationsExpanded;
             bool audio = LegacyEnhancementRequested(PerformanceActionCatalog.AudioIdle);
             RecheckVbsProblems(vbs);
+            EnhancementLiveEffect[] live = null;
             lock (gate)
             {
                 foreach (SystemEnhancementPart part in SystemEnhancementParts)
@@ -151,7 +152,13 @@ namespace PaviseApp
                     if (string.IsNullOrEmpty(state)) state = requested ? "unverified" : "off";
                     if (!requested && (state == "pending-reboot" || state == "ready")) state = "restore-failed";
                     if (requested && (state == "off" || state == "restored" || state == "restore-pending-reboot")) state = "unverified";
-                    if (requested && supported && !working) state = LiveEnhancementState(part, state);
+                    if (supported && !working && part <= SystemEnhancementPart.CpuExpanded
+                        && (requested ? state == "pending-reboot" || state == "ready" || state == "unverified"
+                            : state == "restore-pending-reboot" && part <= SystemEnhancementPart.VirtualizationSecurity))
+                    {
+                        if (live == null) live = SystemEnhancementLiveState.ReadSnapshot();
+                        state = ResolveEnhancementLiveState(state, requested, live[(int)part]);
+                    }
                     if (working) state = applying ? "working" : "restoring";
                     else if (!supported) state = "unsupported";
                     result[(int)part] = new SystemEnhancementObservation
@@ -161,12 +168,11 @@ namespace PaviseApp
             return result;
         }
 
-        // 快速启动和还原软件会让启动标识停在旧值 读得到实际状态的项以实际状态为准
-        // 实际已生效就算生效 启动标识显示重启过却仍未生效 说明被还原或被系统强制
-        private static string LiveEnhancementState(SystemEnhancementPart part, string state)
+        // 内核读回可提前确认生效或还原 唤醒和服务运行本身不证明配置已重载
+        private static string ResolveEnhancementLiveState(string state, bool requested, EnhancementLiveEffect live)
         {
-            if (state != "pending-reboot" && state != "ready" && state != "unverified") return state;
-            EnhancementLiveEffect live = SystemEnhancementLiveState.Read(part);
+            if (!requested)
+                return state == "restore-pending-reboot" && live == EnhancementLiveEffect.Inactive ? "restored" : state;
             if (live == EnhancementLiveEffect.Active) return "ready";
             if (live == EnhancementLiveEffect.Inactive && state == "ready") return "not-effective";
             return state;

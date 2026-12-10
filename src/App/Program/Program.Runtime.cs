@@ -10,6 +10,20 @@ namespace PaviseApp
 {
     internal static partial class Program
     {
+        private static bool TryRuntimeRecovery(string phase, string item, Func<bool> work)
+        {
+            try
+            {
+                if (work()) return true;
+                Logger.Warn(Lang.F("log.program.recovery.pending", phase, item));
+            }
+            catch (Exception error)
+            {
+                Logger.Warn(Lang.F("log.program.recovery.failed", phase, item, error.GetType().Name));
+            }
+            return false;
+        }
+
         private static void RunPrimaryInstance(string[] args, Mutex mutex, bool isAutostart)
         {
             bool createdNew;
@@ -114,42 +128,14 @@ namespace PaviseApp
                 Logger.Log(() => Lang.T("log.program.1"));
             }
             Settings.Remove("EvidenceMode");
-            LaboratorySession.Recover();
-            if (!LaboratoryManualActions.RecoverStartup()) Logger.Warn(Logger.Text("手动实验室恢复仍未完成", "Manual laboratory recovery remains pending"));
-            PowerPlan.HealFromCrash();
-            try
-            {
-                PowerPlan.SweepUntrackedManagedPlansOnce();
-            }
-            catch (Exception sweepError)
-            {
-                Logger.InfoFormat("电源 事件=遗留清理 失败详情={0}", "POWER event=orphan-sweep failure={0}", sweepError.GetType().Name);
-            }
-            try
-            {
-                if (PowerPlan.HasParkResidue())
-                {
-                    PowerPlan.RestoreParkState();
-                }
-            }
-            catch
-            {
-            }
-            try
-            {
-                UpdatePause.HealFromCrash();
-            }
-            catch
-            {
-            }
-            try
-            {
-                MaintenancePause.HealFromCrash();
-            }
-            catch
-            {
-            }
-            GameDvr.HealFromCrash();
+            TryRuntimeRecovery("startup", "laboratory", LaboratorySession.Recover);
+            TryRuntimeRecovery("startup", "laboratory-manual", () => LaboratoryManualActions.RecoverStartup());
+            TryRuntimeRecovery("startup", "power-plan", delegate { PowerPlan.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "power-plan-orphans", delegate { PowerPlan.SweepUntrackedManagedPlansOnce(); return true; });
+            TryRuntimeRecovery("startup", "power-parking", () => !PowerPlan.HasParkResidue() || PowerPlan.RestoreParkState());
+            TryRuntimeRecovery("startup", "windows-update", delegate { UpdatePause.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "maintenance", delegate { MaintenancePause.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "game-dvr", delegate { GameDvr.HealFromCrash(); return true; });
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
@@ -160,85 +146,52 @@ namespace PaviseApp
                 {
                 }
             });
-            try
-            {
-                PresenceQos.HealFromCrash();
-            }
-            catch
-            {
-            }
-            try
-            {
-                PowerOverlay.HealFromCrash();
-            }
-            catch
-            {
-            }
-            try
-            {
-                LaptopPerfMode.HealFromCrash();
-            }
-            catch
-            {
-            }
-            try
-            {
-                AdlxTweaks.HealFromCrash();
-            }
-            catch
-            {
-            }
-            try
-            {
-                InterruptAttribution.CleanupStaleSession();
-            }
-            catch
-            {
-            }
-            RenderLane.HealFromCrash();
-            try
-            {
-                FrameCoordination.HealFromCrash(false);
-            }
-            catch
-            {
-            }
-            try
-            {
-                AppGpuPreferences.HealFromCrash();
-            }
-            catch
-            {
-            }
-            if (!CoreIsolationRecovery.Recover(new CoreIsolationSettingsStore()))
-            {
-                Logger.Warn(Lang.T("schedule.isolation.pending"));
-            }
+            TryRuntimeRecovery("startup", "presence-qos", delegate { PresenceQos.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "power-overlay", delegate { PowerOverlay.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "laptop", delegate { LaptopPerfMode.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "amd-driver", delegate { AdlxTweaks.HealFromCrash(); return true; });
+            // 新版驱动恢复回执仍由游戏模式持有 有回执时让它先归还
+            TryRuntimeRecovery("startup", "nvidia-profiles", () => !NvDrsTweaks.HasGameResidue
+                || (GameNvCanonicalStore.RootConfirmedAbsent(dir) && NvDrsTweaks.RestoreAllGames()));
+            TryRuntimeRecovery("startup", "interrupt-trace", delegate { InterruptAttribution.CleanupStaleSession(); return true; });
+            TryRuntimeRecovery("startup", "render-lane", delegate { RenderLane.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "frame-coordination", () => FrameCoordination.HealFromCrash(false));
+            TryRuntimeRecovery("startup", "app-gpu-preferences", AppGpuPreferences.HealFromCrash);
+            TryRuntimeRecovery("startup", "core-isolation", () => CoreIsolationRecovery.Recover(new CoreIsolationSettingsStore()));
             // 线程回执要在 Job 亲和性恢复之前结清 进程亲和性写入会重置线程亲和性
-            HardThreadStorageDomain.SettleHistorical(dir);
-            string jobAffinityRecoveryReason;
-            bool jobAffinityRecovered = GameAffinityJobLease.Recover(out jobAffinityRecoveryReason);
-            if (!jobAffinityRecovered) Logger.Warn(Logger.Format("游戏亲和性 Job 等待恢复： {0}", "Game affinity Job recovery pending: {0}", jobAffinityRecoveryReason));
+            bool threadAffinityRecovered = TryRuntimeRecovery("startup", "thread-affinity", () => HardThreadStorageDomain.SettleHistorical(dir));
+            bool jobAffinityRecovered = TryRuntimeRecovery("startup", "game-affinity-job", delegate
+            {
+                string reason;
+                if (GameAffinityJobLease.Recover(out reason)) return true;
+                Logger.Warn(Logger.Format("游戏亲和性 Job 等待恢复： {0}", "Game affinity Job recovery pending: {0}", reason));
+                return false;
+            });
             // 后台资源 Job 的系统调用在这里注入 崩溃恢复要按名字解除上次留下的限制
             SuppressionCore.ResourceJobPlatform = new BackgroundResourceJobPlatform();
             SuppressionCore.AntiCheatJobs = new AntiCheatJobPlatform();
             // 释放时按进程快照找出继承了压制值的子孙
             SuppressionCore.InheritanceCandidates = InheritedDescendants.Find;
-            NativeEtw.RetireExtractedFiles();
+            TryRuntimeRecovery("startup", "native-etw-files", delegate { NativeEtw.RetireExtractedFiles(); return true; });
             if (jobAffinityRecovered)
             {
-                int suppressionRestored = SuppressionCore.HealFromCrash(Path.Combine(dir, "Pavise.suppression.state"));
-                if (suppressionRestored > 0) Logger.Log(() => Lang.T("log.program.2") + suppressionRestored + Lang.T("log.program.3"));
+                TryRuntimeRecovery("startup", "background", delegate
+                {
+                    int restored = SuppressionCore.HealFromCrash(Path.Combine(dir, "Pavise.suppression.state"));
+                    if (restored > 0) Logger.Log(() => Lang.T("log.program.2") + restored + Lang.T("log.program.3"));
+                    return true;
+                });
+                TryRuntimeRecovery("startup", "retired-anti-cheat-affinity", delegate { RetiredAntiCheatAffinity.Recover(); return true; });
             }
-            if (jobAffinityRecovered) RetiredAntiCheatAffinity.Recover();
-            if (jobAffinityRecovered && !HardThreadFileStore.CanonicalRootHasRecoveryDebt(Path.Combine(dir, HardThreadStorageDomain.StoreDirectory)))
-            {
-                CrashGuard.HealFromCrash();
-            }
+            if (threadAffinityRecovered && jobAffinityRecovered)
+                TryRuntimeRecovery("startup", "process-affinity", delegate
+                {
+                    if (HardThreadFileStore.CanonicalRootHasRecoveryDebt(Path.Combine(dir, HardThreadStorageDomain.StoreDirectory))) return false;
+                    CrashGuard.HealFromCrash();
+                    return true;
+                });
             else
-            {
                 Logger.Warn(Logger.Text("线程或 Job 亲和性恢复尚未结清，保留进程亲和性恢复记录", "Thread or Job affinity restore is unresolved; process-affinity restore records were retained"));
-            }
             if (BlockIfOsTooOld(dir))
             {
                 return;
@@ -885,51 +838,25 @@ namespace PaviseApp
             {
                 lock (startGate) exiting = true;
                 FrameCaptureReservation.RequestStopRuntime();
-                try { gameMode.Enabled = false; } catch { }
-                bool labClosed = false;
-                try { labClosed = gameMode.Laboratory.Close(8000); } catch { }
-                try
+                TryRuntimeRecovery("session-ended", "game-mode", delegate { gameMode.Enabled = false; return true; });
+                bool labClosed = TryRuntimeRecovery("session-ended", "laboratory", () => gameMode.Laboratory.Close(8000));
+                TryRuntimeRecovery("session-ended", "delivery-optimization", DoTweak.Restore);
+                TryRuntimeRecovery("session-ended", "windows-update", UpdatePause.Restore);
+                TryRuntimeRecovery("session-ended", "maintenance", MaintenancePause.Restore);
+                TryRuntimeRecovery("session-ended", "optional-services", OptionalServicePause.Restore);
+                TryRuntimeRecovery("session-ended", "laptop", LaptopPerfMode.Restore);
+                if (labClosed)
                 {
-                    OptionalServicePause.Restore();
+                    TryRuntimeRecovery("session-ended", "power-plan", PowerPlan.Restore);
+                    TryRuntimeRecovery("session-ended", "amd-afmf", AdlxTweaks.RestoreAfmf);
+                    TryRuntimeRecovery("session-ended", "amd-rsr", AdlxTweaks.RestoreRsr);
                 }
-                catch
-                {
-                }
-                try
-                {
-                    LaptopPerfMode.Restore();
-                }
-                catch
-                {
-                }
-                try
-                {
-                    if (labClosed) PowerPlan.Restore();
-                }
-                catch
-                {
-                }
-                try
-                {
-                    GameDvr.Restore();
-                }
-                catch
-                {
-                }
-                try
-                {
-                    PresenceQos.Restore();
-                }
-                catch
-                {
-                }
-                try
-                {
-                    PowerOverlay.Restore();
-                }
-                catch
-                {
-                }
+                TryRuntimeRecovery("session-ended", "game-dvr", GameDvr.Restore);
+                TryRuntimeRecovery("session-ended", "presence-qos", PresenceQos.Restore);
+                TryRuntimeRecovery("session-ended", "power-overlay", PowerOverlay.Restore);
+                TryRuntimeRecovery("session-ended", "nvidia-profiles", gameMode.RestoreNvidiaProfilesOnSystemExit);
+                TryRuntimeRecovery("session-ended", "app-gpu-preferences", AppGpuPreferences.RestoreAll);
+                TryRuntimeRecovery("session-ended", "frame-generation", () => FrameGenerationService.WaitForStop(3000));
             };
             gameMode.SessionEnded += delegate(string msg)
             {

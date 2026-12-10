@@ -60,7 +60,8 @@ namespace PaviseApp
             }
             try
             {
-                string processName = Native.ImageName(processHandle);
+                string imagePath;
+                string processName = Native.ImageName(processHandle, out imagePath);
                 if (processName == null || !SameName(processName, name))
                 {
                     return AcquireResult.AlreadyProtected;
@@ -77,9 +78,15 @@ namespace PaviseApp
                 {
                     if (reason == SuppressReason.Background
                         && PeripheralCatalog.IsAmdNoiseSuppressionName(processName)
-                        && PeripheralCatalog.IsAmdNoiseSuppressionProcess(processName, Native.ImagePath(processHandle)))
+                        && PeripheralCatalog.IsAmdNoiseSuppressionProcess(processName, imagePath))
                     {
                         ReleaseBackgroundForRenderer(pid, creation, processName);
+                        return AcquireResult.AlreadyProtected;
+                    }
+                    if (reason == SuppressReason.Background && !PeripheralCatalog.IsAmdNoiseSuppressionName(processName)
+                        && PeripheralCatalog.IsInputChainProcess(processName, imagePath))
+                    {
+                        ReleaseIfCreation(pid, reason, creation);
                         return AcquireResult.AlreadyProtected;
                     }
                     lock (sync)
@@ -710,14 +717,24 @@ namespace PaviseApp
                         entry.OrigQoSControl = sampled ? control : -1;
                         entry.OrigQoSState = sampled ? state : -1;
                     }
-                    if (AccountBackgroundWrite(entry, Native.ApplyEcoQoS(handle, true)))
-                        entry.OrdinaryTimerOwned = Native.EcoQoSWantMask(true) == 5;
+                    bool sealTimer = !AvoidBackgroundTimerSeal(entry.Name, Native.ImagePath(handle));
+                    if (AccountBackgroundWrite(entry, Native.ApplyEcoQoS(handle, sealTimer)))
+                        entry.OrdinaryTimerOwned = Native.EcoQoSWantMask(sealTimer) == 5;
                     else
                         LogSkippedOrdinaryField(entry, "timer-write", System.Runtime.InteropServices.Marshal.GetLastWin32Error());
                 }
                 entry.OrdinaryOwnershipJournalPending |= entry.OrdinaryPriorityOwned || entry.OrdinaryTimerOwned;
                 SavePendingOrdinaryOwnershipJournal(entry);
             }
+        }
+
+        internal static bool AvoidBackgroundTimerSeal(string name, string path)
+        {
+            return OverlayHostCatalog.IsOverlayHelperProcess(name, path)
+                || VoiceChatCatalog.IsVoiceChatProcess(name, path)
+                || StreamingToolCatalog.IsStreamingToolProcess(name, path)
+                || HardwareControlCatalog.IsHardwareControlProcess(name)
+                || PeripheralCatalog.IsInputChainProcess(name, path);
         }
 
         // 普通后台的 Idle 每局只设一次 浏览器等程序切标签时会把优先级改回普通 压制随之失效

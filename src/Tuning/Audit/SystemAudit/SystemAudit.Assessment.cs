@@ -168,7 +168,7 @@ namespace PaviseApp
             }
             if (gpuIrq.Gpu != null)
             {
-                auditIrqProposalText = auditIrqProposalText + " " + Lang.F("audit.irq.sample", gpuIrq.Gpu.Name, GpuIrqCheck.MaskText(gpuIrq.Gpu.Seen), gpuIrq.Gpu.Events, gpuIrq.Gpu.P99Us.ToString("F0"));
+                auditIrqProposalText = auditIrqProposalText + " " + Lang.F("audit.irq.sample", gpuIrq.Gpu.Name, gpuIrq.Gpu.ObservedProcessorText(), gpuIrq.Gpu.Events, gpuIrq.Gpu.P99Us.ToString("F0"));
             }
             report.Machine.Add(new AuditRow
             {
@@ -177,7 +177,7 @@ namespace PaviseApp
                 Note = auditIrqProposalText,
                 Warn = warn,
                 FixKey = "gpuirq",
-                Evidence = ((gpuIrq.Gpu != null && gpuIrq.Gpu.Events >= 300 && gpuIrq.Gpu.Seen != 0) ? "本机实测" : "未验证")
+                Evidence = ((gpuIrq.Gpu != null && gpuIrq.Gpu.Events >= GpuIrqCheck.MinEvents && gpuIrq.Gpu.HasProcessorEvidence) ? "本机实测" : "未验证")
             });
             foreach (SlowDriver item in gpuIrq.Slow)
             {

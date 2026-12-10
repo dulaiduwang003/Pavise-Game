@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace PaviseApp
 {
@@ -396,6 +399,145 @@ namespace PaviseApp
             return original;
         }
 
+        private static void CheckPackagedHelpers()
+        {
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string store = Path.Combine(programFiles, "WindowsApps");
+            string realtek = Path.Combine(store, "RealtekSemiconductorCorp.RealtekAudioControl_1.45.310.0_x64__dt26b99r8h8gj", "Worker.exe");
+            const string nahimic = @"D:\WindowsApps\A-Volute.Nahimic_1.9.0.0_x64__w2gh52qy24etm\Service.exe";
+            string textInput = Path.Combine(store, "MicrosoftWindows.Client.Core_1.0.0.0_x64__cw5n1h2txyewy", "TextInputHost.exe");
+            Check(PeripheralCatalog.IsInputChainProcess("Worker", realtek), "Realtek 包内通用进程漏保护");
+            Check(PeripheralCatalog.IsInputChainProcess("Service", nahimic), "副卷的 Nahimic 包漏保护");
+            Check(!PeripheralCatalog.IsAudioInputPackage(nahimic.Replace("w2gh52qy24etm", "aaaaaaaaaaaaa")), "同名异发布者包获得豁免");
+            Check(!PeripheralCatalog.IsAudioInputPackage(nahimic.Replace(@"D:\WindowsApps", @"D:\Downloads\WindowsApps")), "非安装根下仿冒包路径获得豁免");
+            Check(GameMode.IsTrustedPresetProcessPath("textinputhost", textInput), "WindowsApps 输入宿主未通过预设路径");
+            Check(!GameMode.IsTrustedPresetProcessPath("textinputhost", textInput.Replace("cw5n1h2txyewy", "aaaaaaaaaaaaa")), "预设放过异发布者包");
+            Check(!GameMode.IsTrustedPresetProcessPath("textinputhost", textInput.Replace("TextInputHost", "Other")), "预设放过文件名不符的输入宿主");
+            Check(SuppressionCore.AvoidBackgroundTimerSeal("EOSOverlayRenderer-Win64-Shipping", FixturePath("EOSOverlayRenderer-Win64-Shipping")),
+                "未单独保护的覆盖层仍会封锁定时器");
+            Check(!SuppressionCore.AvoidBackgroundTimerSeal("EOSOverlayRendererFake", FixturePath("EOSOverlayRendererFake")),
+                "任意覆盖层前缀进程获得定时器豁免");
+        }
+
+        private static void CheckLaunchAncestry()
+        {
+            const int launcherPid = 71010, splashPid = 71011, gamePid = 71012;
+            var launcher = new ProcEntry { Pid = launcherPid, Session = 1, Creation = 100, Name = "Launcher", Path = FixturePath("Launcher") };
+            var game = new ProcEntry { Pid = gamePid, ParentPid = splashPid, Session = 1, Creation = 300, Name = "Game", Path = FixturePath("Game") };
+            IntPtr payload = Marshal.AllocHGlobal(36);
+            try
+            {
+                Marshal.WriteInt32(payload, 0, gamePid);
+                Marshal.WriteInt64(payload, 4, 30L);
+                Marshal.WriteInt64(payload, 12, 300L);
+                Marshal.WriteInt32(payload, 20, splashPid);
+                Marshal.WriteInt64(payload, 24, 20L);
+                Marshal.WriteInt32(payload, 32, 1);
+                ProcessStartAncestry.Start start;
+                Check(!ProcessStartAncestry.TryRead(2, payload, 36, out start), "无序列号的旧布局用于回溯");
+                Check(!ProcessStartAncestry.TryRead(3, payload, 35, out start), "接收了截断的 ETW 记录");
+                Check(ProcessStartAncestry.TryRead(3, payload, 36, out start) && start.Pid == gamePid
+                    && start.ParentPid == splashPid && start.Creation == 300 && start.ParentSequence == 20 && start.Session == 1,
+                    "未读取 ETW 进程出生与父级身份");
+                ProcessStartAncestry.Observe(start);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(payload);
+            }
+            var snapshot = new ProcessSnapshot(new[] { launcher, game });
+            var games = new HashSet<int> { gamePid };
+            Check(FamilyBoundary.CollectGameCreationHosts(snapshot, games, 0, 1).Count == 0, "缺少启动证据时跨越了空 PID");
+            var splash = new ProcessStartAncestry.Start { Pid = splashPid, ParentPid = launcherPid, Creation = 200, Sequence = 20, ParentSequence = 10, Session = 1 };
+            ProcessStartAncestry.Observe(splash);
+            Check(FamilyBoundary.CollectGameCreationHosts(snapshot, games, 0, 1).Contains(launcherPid), "退出的闪屏未连回仍存活的启动器");
+            var reused = new ProcEntry { Pid = splashPid, Session = 1, Creation = 400 };
+            var reusedSnapshot = new ProcessSnapshot(new[] { launcher, game, reused });
+            HashSet<int> hosts = FamilyBoundary.CollectGameCreationHosts(reusedSnapshot, games, 0, 1);
+            Check(hosts.Contains(launcherPid) && !hosts.Contains(splashPid), "PID 复用后的进程获得原启动器豁免");
+            splash.Creation = 400;
+            splash.Sequence = 40;
+            ProcessStartAncestry.Observe(splash);
+            Check(FamilyBoundary.CollectGameCreationHosts(reusedSnapshot, games, 0, 1).Count == 0, "把旧游戏接到复用后的启动记录");
+            game.Creation = 301;
+            Check(FamilyBoundary.ResolveLiveParent(reusedSnapshot.Find, game, 0, 1, true) == null, "未匹配子进程出生时间");
+        }
+
+        private static void CheckGameManifests()
+        {
+            string fixture = Path.Combine(Environment.CurrentDirectory, "GameScanFixtures");
+            string library = Path.Combine(fixture, "OtherXboxLib");
+            string game = Path.Combine(library, "Title", "Content");
+            Directory.CreateDirectory(game);
+            string xboxRoot = Path.Combine(fixture, ".GamingRoot");
+            WriteXboxRoot(xboxRoot, @"\OtherXboxLib");
+            Check(GameScan.ReadXboxLibrary(fixture) == library, "自定义 Xbox 库未从 .GamingRoot 读出");
+            WriteXboxRoot(xboxRoot, @"\..\OtherXboxLib");
+            Check(GameScan.ReadXboxLibrary(fixture) == null, "Xbox 库路径越出根目录");
+            WriteXboxRoot(xboxRoot, @"\.");
+            Check(GameScan.ReadXboxLibrary(fixture) == null, "Xbox 库退化为扫描整个卷");
+
+            CopyFixtureExe(game, "gamelaunchhelper.exe");
+            CopyFixtureExe(game, "Campaign.exe");
+            CopyFixtureExe(game, "Second & Game.exe");
+            File.WriteAllText(Path.Combine(game, "MicrosoftGame.config"),
+                "<Game><ShellVisuals DefaultDisplayName='Title &amp; Friends'/><ExecutableList><Executable Name='gamelaunchhelper.exe'/>"
+                + "<Executable Name='Campaign.exe'/><Executable Name='Second &amp; Game.exe'/></ExecutableList></Game>");
+            var hits = new List<ScanHit>();
+            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            GameScan.FromXboxLibrary(null, library, hits, roots, () => true);
+            Check(hits.Count == 0, "取消后仍枚举 Xbox 游戏");
+            GameScan.FromXboxLibrary(null, library, hits, roots, null);
+            Check(hits.Count == 2 && hits.TrueForAll(hit => hit.NeedsChoice && hit.Name == "Title & Friends")
+                && hits.Exists(hit => hit.Proc == "Second & Game"), "Xbox 没有保留全部真正的启动入口和解码后的标题");
+
+            string store = Path.Combine(fixture, "ModifiableWindowsApps", "StoreTitle");
+            Directory.CreateDirectory(store);
+            CopyFixtureExe(store, "Play.exe");
+            CopyFixtureExe(store, "Arcade.exe");
+            File.WriteAllText(Path.Combine(store, "xboxservices.config"), "{}");
+            File.WriteAllText(Path.Combine(store, "AppxManifest.xml"),
+                "<Package xmlns='urn:fixture'><Applications><Application Executable='Play.exe'/><Application Executable='Arcade.exe'/></Applications></Package>");
+            GameScan.AddStorePackage(null, store, "StoreTitle", hits, roots);
+            Check(hits.FindAll(hit => hit.Root == store && hit.NeedsChoice).Count == 2, "商店可修改包未读出两个应用入口");
+
+            string installData = Path.Combine(fixture, "InstallData");
+            string ea = Path.Combine(fixture, "EaTitle");
+            Directory.CreateDirectory(installData);
+            Directory.CreateDirectory(ea);
+            CopyFixtureExe(ea, "EaPlay.exe");
+            File.WriteAllText(Path.Combine(installData, "installerdata.xml"), "<game><gameTitle locale='en_US'>EA Title</gameTitle>"
+                + @"<filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\EaTitle\Install Dir]\EaPlay.exe</filePath></game>");
+            GameScan.FromEaInstallData(null, installData, hits, roots, null,
+                (key, name) => key == @"SOFTWARE\EA Games\EaTitle" && name == "Install Dir" ? ea : null);
+            Check(hits.Exists(hit => hit.Root == ea && hit.Name == "EA Title" && hit.Proc == "EaPlay"), "EA 安装清单路径没有落到游戏 exe");
+        }
+
+        private static void WriteXboxRoot(string path, string relative)
+        {
+            using (var stream = File.Create(path))
+            {
+                byte[] header = { (byte)'R', (byte)'G', (byte)'B', (byte)'X', 1, 0, 0, 0 };
+                stream.Write(header, 0, header.Length);
+                byte[] name = Encoding.Unicode.GetBytes(relative + "\0");
+                stream.Write(name, 0, name.Length);
+            }
+        }
+
+        private static void CopyFixtureExe(string path, string name)
+        {
+            File.Copy(Assembly.GetExecutingAssembly().Location, Path.Combine(path, name));
+        }
+
+        private static void CheckHybridCachePreference()
+        {
+            CpuTopology.FavoredMask = 2;
+            CpuTopology.InjectTopologyForTest(0x3f, new[] { 1UL, 2UL, 4UL, 8UL, 16UL, 32UL }, null, 0x0f, 0x30, 0x35, 0x0a, true, true);
+            Check(CpuTopology.CriticalPlacementPreferredMask == 0x05, "混合拓扑的缓存偏好让能效核混入建议");
+            CpuTopology.InjectTopologyForTest(0x3f, null, null, 0x0f, 0x30, 0x3f, 0x10, true, true);
+            Check(CpuTopology.CriticalPlacementPreferredMask == 2, "缓存大小无法区分性能核时丢失系统首选核");
+        }
+
         private static void RestoreSecurityRoots(string[] original)
         {
             FieldInfo field = typeof(SecurityProductCatalog).GetField("roots", BindingFlags.Static | BindingFlags.NonPublic);
@@ -422,6 +564,10 @@ namespace PaviseApp
                     CheckProtecting();
                     CheckOverrides();
                     CheckExemptLangKeys();
+                    CheckPackagedHelpers();
+                    CheckLaunchAncestry();
+                    CheckGameManifests();
+                    CheckHybridCachePreference();
                 }
                 finally
                 {
