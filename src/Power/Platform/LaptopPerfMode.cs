@@ -467,6 +467,7 @@ namespace PaviseApp
 
         public static void HealFromCrash()
         {
+            ClevoSmartSilentController.HealFromCrash();
             if (HasResidue && Restore())
             {
                 Logger.Log(() => Lang.T("log.laptopperf.7"));

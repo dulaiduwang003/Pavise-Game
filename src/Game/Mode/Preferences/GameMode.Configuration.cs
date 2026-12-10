@@ -121,6 +121,7 @@ namespace PaviseApp
                 }
                 preset = value;
             }
+            ClevoSmartSilentController.UpdateState(enabled && !ProfileStoreSaveFailed, value == PerformancePreset.Standard, active, stopping || panicReq);
             RequestPolicyApply("TrySetPreset");
             return true;
         }

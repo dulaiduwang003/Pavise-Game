@@ -16,8 +16,11 @@ namespace PaviseApp
         internal const int ModePerformance = 2;
         internal const int ModeEntertainment = 3;
 
+        private const int CmdGetFanInfo = 0x0C;
         private const int CmdGetSpecs = 0x0D;
+        private const int CmdFanDuty = 0x68;
         private const int CmdOption = 0x79;
+        private const uint OptFanMode = 0x01u;
         private const uint OptPerformanceProfile = 0x19u;
         private const int SpecBufferSize = 256;
 
@@ -25,8 +28,10 @@ namespace PaviseApp
         {
             bool IsAvailable(out string libraryPath);
             bool ReadSpec(byte[] buffer);
+            bool ReadFanBuffer(byte[] buffer);
             bool ReadAppSetting(int page, int offset, out byte value);
             bool WriteOption(uint subCommand, uint value);
+            bool WriteFanDuty(byte cpuDuty, byte gpuDuty);
             bool WriteAppSetting(int page, int offset, byte value);
             void Pause();
         }
@@ -66,7 +71,9 @@ namespace PaviseApp
                 }
                 if (marker.Length != 0) Settings.SaveStr(CallMarkerKey, "");
             }
-            return Settings.LoadCached(LaptopPerfMode.PreferenceKey, false) || LaptopPerfMode.HasResidue;
+            return Settings.LoadCached(LaptopPerfMode.PreferenceKey, false)
+                || LaptopPerfMode.HasResidue
+                || ClevoSmartSilentController.HasFanResidue;
         }
 
         // 功能关着时只看驱动库里有没有原厂 DLL 不加载 让设置里能显示开关 开启后再加载核验
@@ -153,6 +160,85 @@ namespace PaviseApp
             }
         }
 
+        internal static bool IsHardwareAvailable()
+        {
+            if (!Allowed()) return false;
+            IRuntime runtime = Runtime;
+            if (runtime == null) return false;
+            try
+            {
+                string libraryPath;
+                if (!runtime.IsAvailable(out libraryPath)) return false;
+                byte[] spec = new byte[SpecBufferSize];
+                return runtime.ReadSpec(spec) && HasNonZeroByte(spec);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool TryReadTemps(out int cpuTemp, out int gpuTemp)
+        {
+            cpuTemp = 0;
+            gpuTemp = 0;
+            if (!Allowed()) return false;
+            IRuntime runtime = Runtime;
+            if (runtime == null) return false;
+            try
+            {
+                string libraryPath;
+                if (!runtime.IsAvailable(out libraryPath)) return false;
+                byte[] buf = new byte[SpecBufferSize];
+                if (!runtime.ReadFanBuffer(buf)) return false;
+                cpuTemp = buf[18];
+                gpuTemp = buf[21];
+                return cpuTemp > 0 || gpuTemp > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool TrySetFanDuty(byte cpuDuty, byte gpuDuty)
+        {
+            if (!Allowed()) return false;
+            IRuntime runtime = Runtime;
+            if (runtime == null) return false;
+            try
+            {
+                string libraryPath;
+                if (!runtime.IsAvailable(out libraryPath)) return false;
+                return runtime.WriteFanDuty(cpuDuty, gpuDuty);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool RestoreAutoFan()
+        {
+            if (!Allowed()) return false;
+            IRuntime runtime = Runtime;
+            if (runtime == null) return false;
+            try
+            {
+                string libraryPath;
+                if (!runtime.IsAvailable(out libraryPath)) return false;
+                // 蓝天 EC 标准自动风扇复位序列：先发 Max(1) 间隔 150ms 再发 Auto(0)，确保退出直写占空比模式
+                bool ok1 = runtime.WriteOption(OptFanMode, 1u);
+                Thread.Sleep(150);
+                bool ok2 = runtime.WriteOption(OptFanMode, 0u);
+                return ok1 && ok2;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static bool HasNonZeroByte(byte[] buffer)
         {
             if (buffer == null) return false;
@@ -230,6 +316,31 @@ namespace PaviseApp
                 return ExecuteLocked(delegate
                 {
                     fn(CmdGetSpecs, buffer);
+                    return true;
+                });
+            }
+
+            public bool ReadFanBuffer(byte[] buffer)
+            {
+                if (buffer == null || buffer.Length < SpecBufferSize) return false;
+                GetDchuDataBufferFn fn = getDataBuffer;
+                if (fn == null) return false;
+                return ExecuteLocked(delegate
+                {
+                    fn(CmdGetFanInfo, buffer);
+                    return true;
+                });
+            }
+
+            public bool WriteFanDuty(byte cpuDuty, byte gpuDuty)
+            {
+                SetDchuDataFn fn = setData;
+                if (fn == null) return false;
+                uint payload = (uint)cpuDuty | ((uint)gpuDuty << 8);
+                byte[] bytes = BitConverter.GetBytes(payload);
+                return ExecuteLocked(delegate
+                {
+                    fn(CmdFanDuty, bytes, bytes.Length);
                     return true;
                 });
             }

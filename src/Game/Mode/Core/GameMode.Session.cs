@@ -369,6 +369,7 @@ namespace PaviseApp
                 () => { bool isolationClean = StopCoreIsolation(); bool backgroundClean = core.StopBackgroundAffinityJobs(); return coreAffinityJobs.Stop() && backgroundClean && isolationClean; }, RestoreAllHardPins, RestoreGuardScheduling);
             SelfYield.Release();
             bool frameGenerationClosed = FrameGenerationService.WaitForStop(RemainingShutdownMs(elapsed, 8000));
+            ClevoSmartSilentController.ShutdownRestore();
             return recovered && manualRestored && frameClosed && frameGenerationClosed && !SelfYield.HasResidue && !Volatile.Read(ref shutdownDeactivateFailed);
         }
         // 检测循环每轮最多等二十来秒 两分钟没转一圈就是卡住了 记一次当时的调用栈 免得下次只能抓转储
@@ -511,6 +512,7 @@ namespace PaviseApp
                         continue;
                     }
                     PrivacyControl.TryRestoreRetired(() => !active && !stopping && !panicReq);
+                    ClevoSmartSilentController.UpdateState(enabled && !ProfileStoreSaveFailed, Preset == PerformancePreset.Standard, active, stopping || panicReq);
                     var laboratoryReads = new LaboratorySelection.ReadScope();
                     Laboratory.Sync(laboratoryReads);
                     ExeLaunchSettings.Sync(false, -1L);
@@ -1041,6 +1043,7 @@ namespace PaviseApp
             }
             ResetSessionForeground();
             BeginRetrySession();
+            ClevoSmartSilentController.OnGameSessionStarting();
             LaptopPerformance.BeginSession();
             bool isolationClean = StopCoreIsolation();
             Interlocked.Increment(ref optionalServiceGeneration);
