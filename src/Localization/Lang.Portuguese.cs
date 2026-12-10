@@ -2542,7 +2542,7 @@ namespace PaviseApp
             { "set.intel.endurance.n", "Desativa o limite de quadro para economia de bateria da Intel durante o jogo e o restaura no final do jogo. Reduz a vida útil da bateria." },
             { "set.intel.none", "Nenhuma biblioteca de controle gráfico Intel compatível foi encontrada. Instale o driver gráfico Intel apropriado." },
             { "set.lang", "Idioma" },
-            { "set.lang.n", "O idioma da interface muda imediatamente. A seleção de português preserva o formato dos registros de diagnóstico." },
+            { "set.lang.n", "O idioma muda imediatamente. O chinês tradicional e o português do Brasil mantêm o formato dos registros de diagnóstico em chinês simplificado." },
             { "set.light", "Modo claro" },
             { "set.light.n", "Muda para a UI clara. Entra em vigor imediatamente; escuro é o padrão." },
             { "set.logwrites", "Gravar o log de execução" },

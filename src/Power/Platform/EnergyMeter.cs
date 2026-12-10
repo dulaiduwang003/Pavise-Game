@@ -90,6 +90,30 @@ namespace PaviseApp
             }
         }
 
+        internal static bool HasNamedPackageRail
+        {
+            get
+            {
+                lock (sync)
+                {
+                    EnsureProbedLocked();
+                    int index = railIndex[(int)EnergyRail.Package];
+                    if (devicePath == null || unreadable || index < 0 || index >= rawChannelNames.Length) return false;
+                    return IsCpuPackageChannel(rawChannelNames[index]);
+                }
+            }
+        }
+
+        internal static bool IsCpuPackageChannel(string name)
+        {
+            // 只认可明确的处理器封装通道 裸 Package、SoC 及图形封装都不能代替 CPU
+            string upper = (name ?? "").ToUpperInvariant();
+            return (Has(upper, "PACKAGE") || Has(upper, "PKG"))
+                && (Has(upper, "CPU") || Has(upper, "PROCESSOR") || Has(upper, "RAPL"))
+                && !Has(upper, "GPU") && !Has(upper, "GRAPHIC") && !Has(upper, "SOC")
+                && !Has(upper, "DRAM") && !Has(upper, "UNCORE");
+        }
+
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr SetupDiGetClassDevsW(ref Guid guid, IntPtr enumerator, IntPtr window, uint flags);
 

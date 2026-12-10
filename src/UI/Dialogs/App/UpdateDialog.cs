@@ -472,7 +472,7 @@ namespace PaviseApp
                     notice.SetBounds(Theme.S(12), Theme.S(11), inner - Theme.S(24), h - Theme.S(22));
                     y = lockPanel.Bottom + Theme.S(16);
                 }
-                int buttonWidth = Theme.S(Lang.Cur == 0 ? 126 : 164), buttonHeight = Theme.S(36);
+                int buttonWidth = Theme.S(Lang.IsChineseUi(Lang.Cur) ? 126 : 164), buttonHeight = Theme.S(36);
                 int footerHeight = Measure(footer.Text, footer.Font, inner);
                 footer.SetBounds(pad, Math.Max(y, ClientSize.Height - Theme.S(76) - footerHeight), inner, footerHeight);
                 int buttonY = footer.Bottom + Theme.S(14);

@@ -15,6 +15,8 @@ namespace PaviseApp
 
         internal string Detail = "";
 
+        private string displayDetail = "";
+
         internal double? Percent;
 
         internal Rectangle CaptionBounds;
@@ -73,7 +75,7 @@ namespace PaviseApp
             base.AccessibleRole = AccessibleRole.StaticText;
         }
 
-        internal void SetReading(string caption, string value, string detail, double? percent)
+        internal void SetReading(string caption, string value, string detail, double? percent, string supplementalDetail = null)
         {
             caption = caption ?? "";
             detail = detail ?? "";
@@ -86,26 +88,30 @@ namespace PaviseApp
                 percent = Math.Max(0.0, Math.Min(100.0, percent.Value));
             }
             value = (percent.HasValue ? (value ?? "--") : "--");
-            SetContent(caption, value, detail, percent);
+            // 状态文字保持独立 额外读数只在显示时随状态排版
+            string display = string.IsNullOrEmpty(supplementalDetail) ? detail
+                : detail.Length == 0 ? supplementalDetail : detail + "\r\n" + supplementalDetail;
+            SetContent(caption, value, detail, display, percent);
         }
 
         internal void SetStatus(string caption, string status)
         {
-            SetContent(caption ?? "", status ?? "--", "", null);
+            SetContent(caption ?? "", status ?? "--", "", "", null);
         }
 
-        private void SetContent(string caption, string value, string detail, double? percent)
+        private void SetContent(string caption, string value, string detail, string display, double? percent)
         {
-            if (Caption != caption || Value != value || Detail != detail || Percent != percent)
+            bool layoutChanged = Caption != caption || Value != value || displayDetail != display;
+            if (layoutChanged || Detail != detail || Percent != percent)
             {
-                bool contentChanged = Caption != caption || Value != value || Detail != detail;
                 Caption = caption;
                 Value = value;
                 Detail = detail;
+                displayDetail = display;
                 Percent = percent;
                 base.AccessibleName = Caption;
-                base.AccessibleDescription = Value + ((Detail.Length == 0) ? "" : ("\r\n" + Detail));
-                if (contentChanged)
+                base.AccessibleDescription = Value + ((displayDetail.Length == 0) ? "" : ("\r\n" + displayDetail));
+                if (layoutChanged)
                 {
                     Arrange();
                 }
@@ -131,7 +137,7 @@ namespace PaviseApp
             Font font = Theme.UI(Compact ? 8.5f : 9f, false);
             Font font2 = Theme.UI(Compact ? 9f : 9.5f, false);
             int scaledDimension2 = Theme.S(4);
-            int upperBound = ((Detail.Length != 0) ? Math.Min(lowerBound / 3, TextRenderer.MeasureText(Detail, font2, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + Theme.S(4)) : 0);
+            int upperBound = ((displayDetail.Length != 0) ? Math.Min(lowerBound / 3, TextRenderer.MeasureText(displayDetail, font2, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + Theme.S(4)) : 0);
             int lowerBound2 = Math.Max(1, lowerBound - ((upperBound != 0) ? (upperBound + Theme.S(8)) : 0));
             pointSize = (Compact ? 14f : 15f);
             while (pointSize > 13.5f && TextRenderer.MeasureText(Value, Theme.UI(pointSize, true), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width > lowerBound2)
@@ -141,7 +147,7 @@ namespace PaviseApp
             Font font3 = Theme.UI(pointSize, true);
             int textHeightResult = OverviewHudDrawing.TextHeight(Caption, font, lowerBound);
             int textHeightResult2 = OverviewHudDrawing.TextHeight(Value, font3, lowerBound2);
-            int textHeightResult3 = ((Detail.Length != 0) ? OverviewHudDrawing.TextHeight(Detail, font2, Math.Max(1, upperBound)) : 0);
+            int textHeightResult3 = ((displayDetail.Length != 0) ? OverviewHudDrawing.TextHeight(displayDetail, font2, Math.Max(1, upperBound)) : 0);
             int textHeightResult4 = OverviewHudDrawing.TextHeight("0", font3, lowerBound2);
             caption = new Rectangle(scaledDimension, scaledDimension2, lowerBound, textHeightResult);
             value = new Rectangle(scaledDimension, caption.Bottom + Theme.S(Compact ? 4 : 6), lowerBound2, textHeightResult2);
@@ -178,7 +184,7 @@ namespace PaviseApp
             OverviewHudDrawing.Text(graphics, Value, Theme.UI(valuePointSize, true), ValueBounds, Theme.Fg);
             if (DetailBounds.Width > 0 && DetailBounds.Height > 0)
             {
-                TextRenderer.DrawText(graphics, Detail, Theme.UI(Compact ? 9f : 9.5f, false), DetailBounds, Theme.Dim, TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(graphics, displayDetail, Theme.UI(Compact ? 9f : 9.5f, false), DetailBounds, Theme.Dim, TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
             }
             GraphicsState gstate = graphics.Save();
             try

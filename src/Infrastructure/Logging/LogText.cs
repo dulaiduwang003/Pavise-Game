@@ -693,6 +693,7 @@ namespace PaviseApp
 
         internal static string Module(string value, int language)
         {
+            if (language == Lang.TraditionalChinese) return Lang.ToTraditionalChinese(Module(value, Lang.Chinese));
             Vocabulary target = For(tables, language);
             string name;
             if (value != null && target.Modules.TryGetValue(value, out name)) return name;
@@ -705,6 +706,7 @@ namespace PaviseApp
         // 显示时这一行若就是界面语言写的原样显示 否则把字段名 状态 模块这些结构化部分换成界面语言 句子本身保持写入时的语言
         internal static string DisplayBody(string value, int language)
         {
+            if (language == Lang.TraditionalChinese) language = Lang.Chinese;
             Tables current = tables;
             value = value ?? "";
             DateTime timestamp;

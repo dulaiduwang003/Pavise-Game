@@ -1475,6 +1475,50 @@ namespace PaviseApp
             return result;
         }
 
+        internal static IntPtr FindDisplayWindow(int pid, long creation, bool foregroundOnly)
+        {
+            if (pid <= 4 || creation <= 0) return IntPtr.Zero;
+            try
+            {
+                IntPtr foreground = GetForegroundWindow();
+                if (DisplayWindowCurrent(foreground, pid, creation, true)) return foreground;
+                if (foregroundOnly) return IntPtr.Zero;
+                IntPtr found = IntPtr.Zero;
+                bool complete = EnumWindows(delegate(IntPtr window, IntPtr data)
+                {
+                    if (!IsDisplayWindow(window, pid) || GetWindow(window, GwOwner) != IntPtr.Zero) return true;
+                    // 同一渲染进程的多个可见窗口不能在失焦时猜哪一个代表游戏
+                    if (found != IntPtr.Zero) return false;
+                    found = window;
+                    return true;
+                }, IntPtr.Zero);
+                return complete && DisplayWindowCurrent(found, pid, creation, false) ? found : IntPtr.Zero;
+            }
+            catch { return IntPtr.Zero; }
+        }
+
+        internal static bool DisplayWindowCurrent(IntPtr window, int pid, long creation, bool foregroundOnly)
+        {
+            try
+            {
+                return (!foregroundOnly || GetForegroundWindow() == window) && IsDisplayWindow(window, pid)
+                    && IsLiveProcessCreation(pid, creation) && (!foregroundOnly || GetForegroundWindow() == window);
+            }
+            catch { return false; }
+        }
+
+        private static bool IsDisplayWindow(IntPtr window, int pid)
+        {
+            uint owner;
+            if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out owner) == 0 || owner != (uint)pid
+                || !IsWindowVisible(window) || IsIconic(window)
+                || ((uint)GetWindowLong(window, GwlExStyle) & WsExToolWindow) != 0) return false;
+            int cloaked;
+            if (DwmGetWindowAttribute(window, DwmwaCloaked, out cloaked, 4) == 0 && cloaked != 0) return false;
+            NativeRect rect;
+            return GetWindowRect(window, out rect) && rect.Right > rect.Left && rect.Bottom > rect.Top;
+        }
+
         internal static int ForegroundPid()
         {
             try

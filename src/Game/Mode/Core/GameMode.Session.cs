@@ -674,6 +674,7 @@ namespace PaviseApp
                 }
                 SyncFrameGeneration();
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
+                SyncGameDisplay();
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
                 Laboratory.Sync(laboratoryReads);
@@ -695,6 +696,7 @@ namespace PaviseApp
             }
             else if (active)
             {
+                ReleaseGameDisplay();
                 StepDisplayAwake(false);
                 long ticks = DateTime.UtcNow.Ticks;
                 if (gameGoneSinceTicks == 0)

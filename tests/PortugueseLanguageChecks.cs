@@ -18,7 +18,11 @@ namespace PaviseApp {
             try { string.Format(template, args); return true; }
             catch (FormatException) { return false; }
         }
-        public static void Main() {
+        public static int Main() {
+            try { Run(); return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+        }
+        private static void Run() {
             Check(Lang.IsRegistered(Lang.Portuguese), "PT-BR must be registered as a language");
             Check(Lang.IndexOf("pt-BR") == Lang.Portuguese, "PT-BR must resolve to its registered index");
             Check(!Lang.IsRegistered(2), "The retired Japanese index must remain unavailable");
@@ -84,13 +88,16 @@ namespace PaviseApp {
             }
             foreach (var entry in catalog) {
                 if (entry.Key.StartsWith("log.", StringComparison.Ordinal) || entry.Key.IndexOf(".log.", StringComparison.Ordinal) >= 0) continue;
-                Check(translated.ContainsKey(entry.Key), "Missing PT-BR translation: " + entry.Key);
+                string portuguese;
+                if (!translated.TryGetValue(entry.Key, out portuguese) && entry.Value.Length > Lang.Portuguese)
+                    portuguese = entry.Value[Lang.Portuguese];
+                Check(portuguese != null && Lang.Ui(entry.Key) == portuguese, "Missing PT-BR translation: " + entry.Key);
                 if (entry.Value.Length < 2) continue;
-                Check(entry.Value[1].Trim().Length == 0 || translated[entry.Key].Trim().Length > 0, "Empty PT-BR translation: " + entry.Key);
+                Check(entry.Value[1].Trim().Length == 0 || portuguese.Trim().Length > 0, "Empty PT-BR translation: " + entry.Key);
                 var source = Regex.Matches(entry.Value[1], @"\{\d+(?:[, :][^{}]*)?\}");
-                var target = Regex.Matches(translated[entry.Key], @"\{\d+(?:[, :][^{}]*)?\}");
+                var target = Regex.Matches(portuguese, @"\{\d+(?:[, :][^{}]*)?\}");
                 Check(source.Count == target.Count, "Placeholder count differs: " + entry.Key);
-                if (Formats(entry.Value[1])) Check(Formats(translated[entry.Key]), "Invalid .NET format: " + entry.Key);
+                if (Formats(entry.Value[1])) Check(Formats(portuguese), "Invalid .NET format: " + entry.Key);
                 var expected = new List<string>(); var actual = new List<string>();
                 foreach (Match item in source) expected.Add(item.Value);
                 foreach (Match item in target) actual.Add(item.Value);
@@ -116,6 +123,12 @@ namespace PaviseApp {
                 Check(pair.Key.Trim().Length == 0 || !string.IsNullOrWhiteSpace(pair.Value), "Empty prompt translation: " + pair.Key);
                 Check(pair.Key.Count(c => c == '\n') == pair.Value.Count(c => c == '\n'), "Prompt line breaks changed: " + pair.Key);
                 Check(!pair.Value.Contains("QPX") && !pair.Value.Contains("[PAVISE"), "Unresolved translation marker: " + pair.Key);
+            }
+            using (Lang.Override(Lang.TraditionalChinese))
+            {
+                Check(Lang.TranslateChinese("显示器刷新率、后台治理与后台程序 {0,7:复制} {{线程}}")
+                    == "顯示器更新率、背景治理與背景程式 {0,7:复制} {{執行緒}}", "Traditional Chinese terminology or formatting changed");
+                Check(Lang.F("set.exitgrace.seconds", 8) == "8 秒", "Traditional Chinese format failed");
             }
             Lang.Set(Lang.English); Check(Settings.LoadStr("Lang", "") == "en", "English setting changed");
             Check(Lang.TranslateChinese("未命名游戏") == "未命名游戏", "Other languages must preserve source prompt strings");

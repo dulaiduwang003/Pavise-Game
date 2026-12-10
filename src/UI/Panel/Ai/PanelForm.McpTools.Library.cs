@@ -128,6 +128,8 @@ namespace PaviseApp
                     return McpOk();
                 }));
 
+            foreach (McpTool preset in McpPortablePresetTools()) yield return preset;
+
             yield return new McpTool("rename_game", "Rename a game card; only the display name changes.",
                 new McpSchema().Str("game_id", "Game id from list_games.").Str("name", "New display name."), false,
                 args =>
@@ -200,6 +202,8 @@ namespace PaviseApp
                     .Bool("whole_core_avoidance", "Keep other game threads off the chosen cores (default false).", false)
                     .Bool("enabled", "Also turn the render thread affinity switch on or off.", false), false,
                 args => McpSetRenderAffinity(args));
+
+            foreach (McpTool tool in McpGameDisplayTools()) yield return tool;
 
             yield return new McpTool("set_auto_add",
                 "Turn automatic adding of detected fullscreen games to the library on or off.",
@@ -328,7 +332,7 @@ namespace PaviseApp
                     "wholeCoreAvoidance", stored != null && stored.ClearCore,
                     "globalSwitchOn", PolicyResolver.RawGlobalValue(PolicyCatalog.KeyGameScheduling) == "1",
                     "allowedCpus", McpCpus(allowed.Mask), "unavailableReason", allowed.Error == null ? null : McpLibraryText(allowed.Error)),
-                "boostScope", McpBoostScope(profile));
+                "boostScope", McpBoostScope(profile), "display", McpDisplaySettings(profile));
             if (running != null) game["running"] = RunningIn(running, profile.ExecutablePath);
             return game;
         }

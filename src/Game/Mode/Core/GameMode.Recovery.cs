@@ -679,6 +679,7 @@ namespace PaviseApp
             RunSessionRecoveryRoute("selfyield", delegate { SelfYield.Release(); return !SelfYield.HasResidue; });
             bool labClean = RunSessionRecoveryRoute("laboratory", () => Laboratory.Restore());
             bool operationsSucceeded = labClean && !SelfYield.HasResidue;
+            if (!RunSessionRecoveryRoute("game-display", GameDisplayLease.Current.ReleaseForRecovery)) operationsSucceeded = false;
             if (!RunSessionRecoveryRoute("critical", () => StopCriticalThreads(0, "RestoreEnv")))
             {
                 operationsSucceeded = false;
@@ -800,7 +801,7 @@ namespace PaviseApp
         }
         private bool EnvRestoreCompleted(bool operationsSucceeded)
         {
-            if (LaptopPerformance.WorkerBusy) return false;
+            if (LaptopPerformance.WorkerBusy || GameDisplayLease.Current.HasResidue) return false;
             if (LaboratoryPower.HasResidue || LaboratoryGpu.HasResidue || Laboratory.SessionUnrestored) return false;
             if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue || MaintenancePause.HasResidue)
             {

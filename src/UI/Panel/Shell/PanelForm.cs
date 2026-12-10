@@ -202,6 +202,7 @@ namespace PaviseApp
             private readonly TechSelect frameGenerationMultiplier;
 
             private readonly FamilySuppressionSwitch fullscreen;
+            private readonly LibraryDialogButton displaySettings;
 
             // 关闭 CFG 写进系统的逐程序设置 默认关 开启前确认风险
             private readonly FamilySuppressionSwitch controlFlowGuard;
@@ -253,6 +254,9 @@ namespace PaviseApp
                     new[] { "2×", "3×" }, (id, index) => form.SetGameFrameGenerationMultiplier(id, index + 2));
                 fullscreen = MakeOption("libraryFullscreenToggle", Lang.T("lib.fso"), false, form.ToggleGameFullscreenOptimizations);
                 controlFlowGuard = MakeOption("libraryCfgToggle", Lang.T("lib.cfg"), false, form.ToggleGameControlFlowGuard);
+                displaySettings = new LibraryDialogButton(Lang.T("lib.display.title"), false) { Name = "libraryDisplaySettings", TabIndex = 15 };
+                displaySettings.Click += delegate { ShowDisplayOptions(); };
+                Controls.Add(displaySettings);
                 core.IconKey = "core";
                 core.DetailsWidth = 62;
                 performance.IconKey = "core";
@@ -311,6 +315,20 @@ namespace PaviseApp
                 HandleCreated += delegate { failureTimer.Enabled = Visible; };
                 VisibleChanged += delegate { failureTimer.Enabled = Visible && IsHandleCreated && !Disposing; };
                 HandleDestroyed += delegate { failureTimer.Stop(); };
+            }
+
+            private void ShowDisplayOptions()
+            {
+                if (item == null || item.Profile == null) return;
+                GameProfile profile = owner.FindLibraryProfile(item.Profile.Id);
+                if (profile == null) return;
+                var policy = new GameDisplayPolicy(profile);
+                var capabilities = owner.gameMode.ReadGameDisplayCapabilities(profile.Id);
+                using (var dialog = new GameDisplaySettingsDialog(policy, capabilities,
+                    (refresh, resolution, hdr) => owner.gameMode.SetGameDisplayPolicy(profile.Id, refresh, resolution, hdr)))
+                {
+                    dialog.ShowDialog(FindForm() ?? owner);
+                }
             }
 
             internal static string CoreRangeSummary(ManualCorePlan plan)
@@ -376,10 +394,12 @@ namespace PaviseApp
                     ApplySchedulingStatus(null, null, null, null);
                     showLolOptimization = false;
                     family.Visible = family.TabStop = family.Checked = false;
+                    displaySettings.Enabled = false;
                     Arrange();
                     return;
                 }
                 GameProfile profile = item.Profile;
+                displaySettings.Enabled = !owner.gameMode.ProfileStoreSaveFailed;
                 showLolOptimization = FamilyBoundary.SupportsLolOptimization(profile.ExecutablePath);
                 // 压制家族进程放在英雄联盟卡片里 对局真无头右侧 这一行只保留状态不再显示
                 family.Visible = family.TabStop = false;
@@ -644,7 +664,8 @@ namespace PaviseApp
                         rowTop = row.Bottom + Theme.S(8);
                     }
                     ArrangeRowSelect(frameGeneration, frameGenerationMultiplier);
-                    int uOffset = Dpi.U(Math.Max(boostScopeRow.Bottom, controlFlowGuard.Bottom)) + 8;
+                    displaySettings.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(38));
+                    int uOffset = Dpi.U(Math.Max(boostScopeRow.Bottom, displaySettings.Bottom)) + 8;
                     extensionTitle.Visible = extension != null;
                     if (extension != null)
                     {

@@ -19,12 +19,21 @@ namespace PaviseApp
 
         private static string T(string chinese) { return Lang.TranslateChinese(chinese); }
 
-        private static string CatalogText(string key) { return Lang.T(key, IsPortuguese ? Lang.Portuguese : Lang.Chinese); }
+        private static int CatalogLocale
+        {
+            get
+            {
+                int language = Lang.Effective;
+                return language == Lang.Portuguese || language == Lang.TraditionalChinese ? language : Lang.Chinese;
+            }
+        }
 
-        // 目录文字和界面语言无关 中文或葡语 运行状态文案按同一语言取
+        private static string CatalogText(string key) { return Lang.T(key, CatalogLocale); }
+
+        // 英文界面仍用简体目录 运行状态与目录语言一致
         private static string CatalogLanguage(Func<string> text)
         {
-            using (Lang.Override(IsPortuguese ? Lang.Portuguese : Lang.Chinese)) return text();
+            using (Lang.Override(CatalogLocale)) return text();
         }
 
         // 目录里全部功能的键 与 Describe 的条目一一对应 MCP 覆盖检查按它核对
@@ -107,6 +116,7 @@ namespace PaviseApp
                 case "LolColumnCleanupEnabled": return T("开关+立即净化");
                 case "LolColumnHeadlessEnabled": return T("开关+恢复界面");
                 case "GpuSpoof": return Lang.T("env.gpu.spoof.ai.operation");
+                case "TuningCheckpoint": return Lang.T("checkpoint.operation");
                 case "LolAddonCleanup": case "ManualMemoryCleanup": case "Checkup":
                 case "ShaderCleanup": case "SettingsReset":
                 case "LogManagement": return T("刷新或清空日志、复制所选记录、导出完整诊断日志");
@@ -154,14 +164,14 @@ namespace PaviseApp
                 case PolicyCatalog.KeyGameFrameMultiplier: return F(key, CatalogText("lib.framegen.multiplier"), T("2× 在相邻原帧之间最多补 1 帧，3× 最多补 2 帧。倍率按游戏保存，运行中可切换。"), T("实际输出受核显性能和显示器刷新率限制。"));
                 case "NvMaxPerf": return F(key, T("NVIDIA最高性能偏好"), T("设置游戏驱动最大性能电源偏好，不超频"), T("降频/唤醒波动；可能增热，部分需重启游戏"));
                 case "NvShaderCache": return F(key, T("NVIDIA着色器缓存无上限"), T("调整驱动着色器缓存容量"), T("缓存淘汰导致重编译；占用磁盘，通常重启游戏"));
-                default: return F(key, IsPortuguese ? Lang.Ui(item.LangKey) : item.LangKey, T("当前策略项，详细用途未核验"), T("先核对该版本实现再建议"));
+                default: return F(key, CatalogLocale == Lang.Chinese ? item.LangKey : Lang.Ui(item.LangKey, CatalogLocale), T("当前策略项，详细用途未核验"), T("先核对该版本实现再建议"));
             }
         }
 
         private static Feature ActionFeature(PerformanceAction action)
         {
-            return F(action.Key, IsPortuguese ? action.Title : action.Zh,
-                IsPortuguese ? action.Detail : action.DetailZh, T("以本机支持情况为准"));
+            return F(action.Key, IsPortuguese ? action.Title : T(action.Zh),
+                IsPortuguese ? action.Detail : T(action.DetailZh), T("以本机支持情况为准"));
         }
 
         private static void AppendSystemEnhancements(StringBuilder text, ref int count)
@@ -196,6 +206,7 @@ namespace PaviseApp
                 F("GmPauseDl", T("传递优化下载让路"), T("后台治理开启后每局开局确认一次传递优化后台下载，仅确认后台下载活动时暂停（限带宽并停止DoSvc），未知/空闲/前台下载不触发，开局未检测到本局不再暂停，读取失败每局最多3次；智能切出恢复，竞技切出保留，停用或退局恢复"), T("DO争网或磁盘；仅处理此组件，不控制Steam等下载器")),
                 F("GmPauseMaintenanceV1", T("对局阻止自动维护"), T("后台治理开启时对局中阻止新的Windows自动维护开始，智能切出时恢复，竞技切出时保持，退局恢复"), T("维护任务竞争资源；不中止已在运行的维护")),
                 F("OverviewTelemetry", T("概览硬件/占用监控"), T("显示CPU/GPU/内存/显示器型号与CPU/GPU/内存占用；窗口前台且无对局每2秒刷新，对局中或失焦每10秒；GPU读取连续失败3次后本次运行暂停读取；隐藏或离页停止读取"), T("查看资源状态，不测游戏FPS，不采集游戏帧率")),
+                F("TuningCheckpoint", Lang.T("checkpoint.title"), Lang.T("checkpoint.description"), Lang.T("checkpoint.operation")),
                 F("ModeSmart", T("智能模式"), T("游戏前台期间完整范围治理（带窗口的应用也纳入）；切出释放并保护前台"), T("常切屏、兼顾浏览器/语音；切屏不全清优先级/绑核")),
                 F("ModeCompetitive", T("竞技模式"), T("较广治理，切出保留，合格软件前台不豁免；保护游戏、白名单、必要依赖"), T("后台争用；用户会话范围回归2223，不普压Session0服务")),
                 F("ManagedPower2223", T("托管电源"), T("核验台式机按CPU匹配新版预置，CPU/平台无法安全匹配保留原计划；笔记本、检测中或未知机型沿用3.1.1.0旧策略；不靠电池判机型，UPS不当笔记本；智能/竞技共用所选策略参数；无来源选择器，旧手选无效；复制标准模板，按AC/DC及架构规则逐项设置；对局中参数漂移原地写回，结构不符或被切走才重建，不设累计上限"), T("按厂商与设备型号自动识别掌机（含ROG Ally和GPD WIN系列）；掌机不切换，不创建/维护托管计划，指定已有计划也不接管，保留原选择偏好，交给系统和厂商软件管理；不把S0或带电池单独视为掌机；维护避开实验室持有参数，换计划先恢复实验室，退局还原；可能增耗增热")),
@@ -226,7 +237,7 @@ namespace PaviseApp
                 F("GameExitGrace", T("退出宽限"), T("游戏证据暂失后等0/2/5/8/15/30秒（默认8）再恢复会话策略，后台压制先解除不受等待影响"), T("避免短暂重启导致反复切换；0秒可能把进程交接误判退局；会延迟退局恢复")),
                 F("ShaderCleanup", T("着色器缓存清理"), T("手动删受支持的着色器缓存"), T("排查旧/坏缓存；重编译可能卡顿，不宜每局清")),
                 F("SettingsReset", T("重置设置"), T("清空设置、游戏库、白名单、忽略记录和日志后重开，保护原值恢复记录；对局中拒绝"), T("错误配置排障；先恢复已拥有的系统修改，会丢相应偏好")),
-                F("SettingsAppearance", T("视觉定制/窗口/托盘"), T("外观页顶部调整界面缩放（跟随Windows或100%–300%）；语言/明暗/背景图/背景浓度/模式配色；") + MotionCount() + T("款动效（") + (IsPortuguese ? CoreMotionCatalog.PortugueseChoices : CoreMotionCatalog.ChineseChoices) + T("）用静态缩略图选择，两模式可同选，选中即应用/恢复默认；概览动效开合/旋转/蓄能脉冲，配色随主题，失焦/隐藏/离页/对局停播；拖动/最小化/托盘开关"), T("界面可读性，不增帧")),
+                F("SettingsAppearance", T("视觉定制/窗口/托盘"), T("外观页顶部调整界面缩放（跟随Windows或100%–300%）；语言/明暗/背景图/背景浓度/模式配色；") + MotionCount() + T("款动效（") + (IsPortuguese ? CoreMotionCatalog.PortugueseChoices : T(CoreMotionCatalog.ChineseChoices)) + T("）用静态缩略图选择，两模式可同选，选中即应用/恢复默认；概览动效开合/旋转/蓄能脉冲，配色随主题，失焦/隐藏/离页/对局停播；拖动/最小化/托盘开关"), T("界面可读性，不增帧")),
                 F("LogWritesEnabled", T("写入日志"), T("启停Pavise运行日志写入"), T("减少日志写入或保留排障证据；关闭后记录不完整")),
                 F("LogManagement", T("诊断日志"), T("设置→维护→诊断日志。「异常」显示警告和错误，「普通信息」显示信息和成功记录。两个页签共用同一份诊断日志，清空会同时清除两页记录。可从任一页选择保存位置和文件名，导出完整原始日志。关闭写入后仍可导出已有记录。"), T("不重新采样或执行调度；记录不足不代表成功；清空不还原系统")),
                 F("SettingsLogsUninstall", T("版本/说明/支持/卸载"), T("版本说明/官网/源码/捐赠；卸载先恢复"), T("版本核验；说明仅展示一次")),
@@ -294,6 +305,7 @@ namespace PaviseApp
                     case "GameModeOn": return BoolConfiguration(key, true);
                     case "LogWritesEnabled": return BoolConfiguration(key, true);
                     case "OverviewTelemetry": return T("运行时只读显示");
+                    case "TuningCheckpoint": return Lang.T("checkpoint.operation");
                     case "SettingsAppearance": return T("智能动效=") + CoreMotionCatalog.Name(CoreMotionPreferences.Get(PerformancePreset.Standard)) + T("；电竞动效=") + CoreMotionCatalog.Name(CoreMotionPreferences.Get(PerformancePreset.Competitive));
                     case "GameForceTrigger": return T("逐游戏设置见下文");
                     case "ManagedPower2223": case "ManagedPowerDynamic": return PowerConfiguration();

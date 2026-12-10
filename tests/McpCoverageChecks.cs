@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Serialization;
@@ -79,6 +80,89 @@ namespace PaviseApp
                 }
         }
 
+        private static void CheckpointAndTelemetry()
+        {
+            string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "checkpoint-fixture-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            var profile = new GameProfile { Id = "checkpoint-game", Name = "Baseline", Root = @"C:\Fixture\Checkpoint", ExecutablePath = @"C:\Fixture\Checkpoint\Game.exe", ForceTrigger = true };
+            string autoDual = CriticalThreadRule.UnifiedDefault().Encode();
+            profile.Overrides[CriticalThreadRule.Key] = autoDual;
+            profile.Overrides[PolicyCatalog.KeyGameScheduling] = "1";
+            profile.Overrides[PolicyCatalog.KeyBoost] = "0";
+            var profiles = new List<GameProfile> { profile };
+            var profilesStore = new GameProfileStore(folder);
+            Check(profilesStore.Save(profiles), "Could not seed checkpoint fixture profiles");
+
+            var mode = (GameMode)FormatterServices.GetUninitializedObject(typeof(GameMode));
+            SetCheckpointField(mode, "sync", new object());
+            SetCheckpointField(mode, "familyPolicyGate", new object());
+            SetCheckpointField(mode, "profiles", profiles);
+            SetCheckpointField(mode, "profileStore", profilesStore);
+            SetCheckpointField(mode, "criticalThreadUi", new CriticalThreadUiState("", "off", "", false, false, false, 0,
+                0L, 0UL, null, null, false, false, CriticalThreadCoverageState.None, null, 0L, 0L, 0, 0L));
+
+            List<TuningCheckpointGame> savedGames;
+            Check(mode.TryReadCheckpointGames(out savedGames) && savedGames.Count == 1 && savedGames[0].BoostScope == null
+                && !savedGames[0].Overrides.ContainsKey(CriticalThreadRule.Key), "Checkpoint did not preserve inherited boost scope or captured machine affinity");
+            var checkpointStore = new TuningCheckpointStore(folder);
+            TuningCheckpoint checkpoint, loaded;
+            var globals = new Dictionary<string, string> { { "GameModeOn", "0" } };
+            Check(checkpointStore.TryCreate("Fixture", globals, savedGames, out checkpoint)
+                && checkpointStore.TryFind("latest", out loaded) && loaded.Id == checkpoint.Id && loaded.Games[0].BoostScope == null,
+                "Checkpoint was not saved and read back");
+            string checkpointPath = Path.Combine(folder, TuningCheckpointStore.FileName);
+            using (FileStream hold = File.Open(checkpointPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Check(!checkpointStore.TryCreate("Blocked", globals, savedGames, out loaded) && loaded == null,
+                    "Checkpoint reported success after file promotion was refused");
+            }
+            Check(checkpointStore.TryFind("latest", out loaded) && loaded.Id == checkpoint.Id, "Save failure lost the previous checkpoint");
+            Check(AppDataReset.IsUserDataFile(TuningCheckpointStore.FileName) && AppDataReset.IsUserDataFile(TuningCheckpointStore.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp"),
+                "Application reset would leave checkpoint data behind");
+
+            profile.Name = "Renamed after checkpoint";
+            profile.ForceTrigger = false;
+            profile.Overrides[PolicyCatalog.KeyBoost] = "1";
+            var other = new GameProfile { Id = "other-game", Name = "Added later", Root = @"C:\Fixture\Other", ExecutablePath = @"C:\Fixture\Other\Game.exe" };
+            profiles.Add(other);
+            Check(profilesStore.Save(profiles) && BoostScope.SaveGameChoice(profile.Id, BoostScope.Process), "Could not seed changes after checkpoint");
+            int commits = 0;
+            profilesStore.BeforeReplaceForTest = _ => commits++;
+            TuningCheckpointGameResult result = mode.RestoreProfileCheckpoint(loaded.Games[0]);
+            List<GameProfile> disk = new GameProfileStore(folder).LoadProfiles(false);
+            GameProfile restored = disk.Single(p => p.Id == profile.Id);
+            Check(result.ProfileChanged && result.ProfileError == null && result.BoostScopeChanged && result.BoostScopeError == null
+                && commits == 1 && BoostScope.GameChoice(profile.Id) == null, "Profile and inherited boost scope did not restore in one game commit");
+            Check(restored.Name == profile.Name && restored.ForceTrigger && restored.Overrides[PolicyCatalog.KeyBoost] == "0"
+                && restored.Overrides[CriticalThreadRule.Key] == autoDual && disk.Any(p => p.Id == other.Id), "Rollback lost new profile data or changed automatic dual-core affinity");
+
+            TuningCheckpointGame target = loaded.Games[0];
+            target.Overrides[PolicyCatalog.KeyBoost] = "1";
+            target.BoostScope = BoostScope.Threads;
+            Settings.BeforeStringWriteForTest = key => { if (key == BoostScope.GameChoiceKey(profile.Id)) throw new IOException("fixture boost-scope failure"); };
+            try { result = mode.RestoreProfileCheckpoint(target); }
+            finally { Settings.BeforeStringWriteForTest = null; }
+            Check(result.ProfileChanged && result.ProfileError == null && !result.BoostScopeChanged && result.BoostScopeError == "boost_scope_save_failed"
+                && BoostScope.GameChoice(profile.Id) == null && commits == 2, "Independent boost-scope failure hid the successful profile rollback");
+
+            Check(EnergyMeter.IsCpuPackageChannel("CPU Package") && EnergyMeter.IsCpuPackageChannel("RAPL PKG0")
+                && !EnergyMeter.IsCpuPackageChannel("Package") && !EnergyMeter.IsCpuPackageChannel("CPU GPU Package")
+                && !EnergyMeter.IsCpuPackageChannel("Processor SOC Package"), "An ambiguous EMI rail was labeled CPU package power");
+            var thermal = new OverviewThermalSnapshot();
+            thermal.Gpus.Add(new OverviewGpuSensors { Id = "nvml:0", Vendor = "NVIDIA", Name = "Fixture A", TemperatureCelsius = 54 });
+            thermal.Gpus.Add(new OverviewGpuSensors { Id = "nvml:1", Vendor = "NVIDIA", Name = "Fixture B", DevicePowerWatts = 175 });
+            var sensorMethod = typeof(PanelForm).GetMethod("McpGpuSensorReadings", BindingFlags.Static | BindingFlags.NonPublic);
+            var sensors = ((List<object>)sensorMethod.Invoke(null, new object[] { thermal })).Cast<Dictionary<string, object>>().ToList();
+            Check(sensors.Count == 2 && (string)sensors[0]["name"] == "Fixture A" && (double)sensors[0]["temperatureCelsius"] == 54
+                && sensors[0]["devicePowerWatts"] == null && (double)sensors[1]["devicePowerWatts"] == 175 && sensors[1]["temperatureCelsius"] == null
+                && !sensors[1].ContainsKey("boardPowerWatts") && !sensors[1].ContainsKey("asicPowerWatts"), "Device readings were mixed or assigned an unverified power domain");
+        }
+
+        private static void SetCheckpointField(GameMode mode, string name, object value)
+        {
+            typeof(GameMode).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(mode, value);
+        }
+
         private static int Main()
         {
             try
@@ -116,6 +200,7 @@ namespace PaviseApp
                 Check(listed.Contains("\"set_game_setting\"") && listed.Contains("\"list_running_processes\""), "tools/list misses core tools");
                 ClientPrompts();
                 PromptPresets(names);
+                CheckpointAndTelemetry();
                 Console.WriteLine("PASS MCP coverage features=" + keys.Count + " tools=" + tools.Count + " excluded=" + McpCoverage.Excluded.Count + " checks=" + checks);
                 return 0;
             }

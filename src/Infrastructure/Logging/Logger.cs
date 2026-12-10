@@ -149,7 +149,7 @@ namespace PaviseApp
         // 日志调用点用的中英双写 放在 Logger 上是因为只编部分源文件的测试都自带 Logger 替身 不带 Lang
         // 葡萄牙语界面仍使用原有中文技术记录
         internal static string Text(string chinese, string english)
-        { return Lang.Effective == Lang.Portuguese ? chinese : Lang.Text(chinese, english); }
+        { return Lang.DiagnosticLanguage == Lang.Chinese ? chinese : Lang.Text(chinese, english); }
 
         // 带参数的要传模板 先拼好再传的话其他语言查不到译文
         internal static string Format(string chinese, string english, params object[] args)

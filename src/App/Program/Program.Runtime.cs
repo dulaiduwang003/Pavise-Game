@@ -136,6 +136,7 @@ namespace PaviseApp
             TryRuntimeRecovery("startup", "windows-update", delegate { UpdatePause.HealFromCrash(); return true; });
             TryRuntimeRecovery("startup", "maintenance", delegate { MaintenancePause.HealFromCrash(); return true; });
             TryRuntimeRecovery("startup", "game-dvr", delegate { GameDvr.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "game-display", GameDisplayLease.Current.Restore);
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
@@ -852,6 +853,7 @@ namespace PaviseApp
                     TryRuntimeRecovery("session-ended", "amd-rsr", AdlxTweaks.RestoreRsr);
                 }
                 TryRuntimeRecovery("session-ended", "game-dvr", GameDvr.Restore);
+                TryRuntimeRecovery("session-ended", "game-display", GameDisplayLease.Current.Restore);
                 TryRuntimeRecovery("session-ended", "presence-qos", PresenceQos.Restore);
                 TryRuntimeRecovery("session-ended", "power-overlay", PowerOverlay.Restore);
                 TryRuntimeRecovery("session-ended", "nvidia-profiles", gameMode.RestoreNvidiaProfilesOnSystemExit);
@@ -1042,13 +1044,37 @@ namespace PaviseApp
             Application.Idle += acknowledgeUpdate;
             RegisteredWaitHandle panelShowWait = showEvt == null ? null : ThreadPool.RegisterWaitForSingleObject(showEvt,
                 delegate { uiDispatcher.PostPanelShow(panelRequestsStopping, panel.ShowPanel); }, null, Timeout.Infinite, false);
+            int displayRecoveryQueued = 0;
+            EventHandler displayTopologyChanged = delegate
+            {
+                if (Volatile.Read(ref exiting) || Interlocked.Exchange(ref displayRecoveryQueued, 1) != 0) return;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        // 等显示拓扑稳定后再处理仍有回执的屏幕 热插拔不占用窗口消息线程
+                        Thread.Sleep(350);
+                        if (!Volatile.Read(ref exiting) && GameDisplayLease.Current.HasResidue)
+                            TryRuntimeRecovery("display-change", "game-display", GameDisplayLease.Current.RestoreIfIdle);
+                    }
+                    finally { Volatile.Write(ref displayRecoveryQueued, 0); }
+                });
+            };
+            bool displayEventsRegistered = false;
             try
             {
+                try
+                {
+                    SystemEvents.DisplaySettingsChanged += displayTopologyChanged;
+                    displayEventsRegistered = true;
+                }
+                catch (Exception error) { Logger.LogFailure("DisplaySettingsChanged", error); }
                 Application.Run();
             }
             finally
             {
                 lock (startGate) exiting = true;
+                if (displayEventsRegistered) SystemEvents.DisplaySettingsChanged -= displayTopologyChanged;
                 if (panelShowWait != null) panelShowWait.Unregister(null);
                 if (Volatile.Read(ref runtimeStopped) == 0) FrameCaptureReservation.FinishAfterUiExit();
                 uiDispatcher.Dispose();

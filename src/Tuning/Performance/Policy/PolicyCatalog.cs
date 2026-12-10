@@ -165,6 +165,7 @@ namespace PaviseApp
 
         public static string Canonical(string key, string value)
         {
+            if (GameDisplayPolicy.IsKey(key)) return GameDisplayPolicy.Canonical(key, value);
             // 提优范围旧版本的自动档按整个游戏
             if (key == BoostScope.Key) return BoostScope.Normalize(value);
             if (key == "GameCriticalThreadHardRuleV1")

@@ -308,7 +308,7 @@ namespace PaviseApp
             {
                 if (CompactRow) return Theme.S(320);
                 TierPicker tierPicker = base.Hosted as TierPicker;
-                if (tierPicker == null || Lang.Cur == 0)
+                if (tierPicker == null || Lang.IsChineseUi(Lang.Cur))
                 {
                     return Theme.S(320);
                 }

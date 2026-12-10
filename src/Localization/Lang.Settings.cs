@@ -118,7 +118,10 @@ namespace PaviseApp
             messages.Add("set.exitgrace.seconds", new string[2] { "{0} 秒", "{0} s" });
             messages.Add("set.exitgrace.n", new string[2] { "默认 8 秒，修改立即生效。0 秒即刻退局，可能误判进程交接；后台压制先解除，不受等待时间影响。", "Default: 8 s; applies immediately. 0 s ends the session at once and may misread process handoffs. Background suppression is released before the wait." });
             messages.Add("set.exitgrace.fail", new string[2] { "退局等待时间保存失败，已保留原设置。", "Could not save the exit delay. The previous setting was retained." });
-            messages.Add("set.lang.n", new string[2] { "选择语言后立即生效 界面与新产生的日志提示一并切换", "Select a language to apply it immediately; the UI and newly written log messages switch together." });
+            messages.Add("set.lang.n", new[] { "选择语言后立即生效。繁体中文和葡萄牙语沿用简体中文诊断日志格式。", "The language applies immediately. Traditional Chinese and Brazilian Portuguese keep the Simplified Chinese diagnostic log format.", null, "O idioma muda imediatamente. O chinês tradicional e o português do Brasil mantêm o formato dos registros de diagnóstico em chinês simplificado.", "語言會立即套用。繁體中文與巴西葡萄牙文沿用簡體中文的診斷日誌格式。" });
+            messages.Add("set.lang.summary", new[] { "切换界面语言", "Change the UI language", null, "Alterar o idioma da interface", "切換介面語言" });
+            messages.Add("lang.zh-hans", new[] { "简体中文", "简体中文", null, "简体中文", "简体中文" });
+            messages.Add("lang.zh-hant", new[] { "繁體中文", "繁體中文", null, "繁體中文", "繁體中文" });
             messages.Add("lang.zh", new string[2] { "中文", "中文" });
             messages.Add("lang.en", new string[2] { "English", "English" });
         }

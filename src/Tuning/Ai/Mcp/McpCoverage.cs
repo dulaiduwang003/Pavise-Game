@@ -48,6 +48,7 @@ namespace PaviseApp
             { "GmPauseDl", new[] { "set_background_governance" } },
             { "GmPauseMaintenanceV1", new[] { "set_background_governance" } },
             { "OverviewTelemetry", new[] { "get_hardware_telemetry" } },
+            { "TuningCheckpoint", new[] { "create_tuning_checkpoint", "rollback_tuning_checkpoint" } },
             { "ModeSmart", new[] { "set_scene_mode" } },
             { "ModeCompetitive", new[] { "set_scene_mode" } },
             { "ManagedPower2223", new[] { "set_power_plan" } },
@@ -62,7 +63,7 @@ namespace PaviseApp
             { "GpuSpoof", new[] { "get_gpu_spoof", "set_gpu_spoof" } },
             // 白名单 游戏库
             { "Whitelist", new[] { "list_whitelist", "add_whitelist_program", "add_whitelist_keyword", "remove_whitelist_rule", "set_builtin_protection_group" } },
-            { "GameLibrary", new[] { "list_games", "list_running_processes", "add_game", "set_game_executable", "remove_game", "rename_game", "set_game_cover", "set_auto_add", "unignore_game" } },
+            { "GameLibrary", new[] { "list_games", "list_running_processes", "add_game", "set_game_executable", "remove_game", "rename_game", "set_game_cover", "set_auto_add", "unignore_game", "export_game_preset", "import_game_preset", "get_game_display_policy", "set_game_display_policy" } },
             { "GameForceTrigger", new[] { "set_force_takeover" } },
             { "GameCoreIsolation", new[] { "get_cpu_layout", "set_game_core_range" } },
             { "GameCriticalThreadHardRuleV1", new[] { "set_game_render_affinity" } },

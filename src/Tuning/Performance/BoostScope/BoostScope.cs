@@ -66,10 +66,17 @@ namespace PaviseApp
         // 这款游戏单独保存的选择 没有时返回空
         internal static string GameChoice(string profileId)
         {
-            if (string.IsNullOrEmpty(profileId)) return null;
+            string choice;
+            return TryReadGameChoice(profileId, out choice) ? choice : null;
+        }
+
+        internal static bool TryReadGameChoice(string profileId, out string choice)
+        {
+            choice = null;
             string raw;
-            if (!Settings.TryLoadStr(GameChoiceKey(profileId), out raw) || raw.Length == 0) return null;
-            return Normalize(raw);
+            if (string.IsNullOrEmpty(profileId) || !Settings.TryLoadStr(GameChoiceKey(profileId), out raw)) return false;
+            if (raw.Length != 0) choice = Normalize(raw);
+            return true;
         }
 
         internal static bool HasGameChoice(string profileId)
@@ -87,6 +94,16 @@ namespace PaviseApp
         internal static void ClearGameChoice(string profileId)
         {
             if (!string.IsNullOrEmpty(profileId)) Settings.Remove(GameChoiceKey(profileId));
+        }
+
+        // 检查点区分从全局继承与逐游戏明确设置 恢复后必须成功读回
+        internal static bool TryRestoreGameChoice(string profileId, string choice)
+        {
+            if (string.IsNullOrEmpty(profileId) || (choice != null && Array.IndexOf(Choices, choice) < 0)) return false;
+            string name = GameChoiceKey(profileId);
+            bool saved = choice == null ? Settings.TryRemove(name, true) : Settings.SaveStrDurable(name, choice);
+            string actual;
+            return saved && TryReadGameChoice(profileId, out actual) && actual == choice;
         }
 
         // 全局默认

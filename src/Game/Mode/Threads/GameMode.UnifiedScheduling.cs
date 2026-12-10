@@ -896,7 +896,9 @@ namespace PaviseApp
             unifiedNextUiPublish = now + TimeSpan.FromSeconds(2).Ticks;
             unifiedLastState = state;
             string uiDetail = detail;
-            if (Lang.Cur != 0)
+            if (Lang.Cur == Lang.TraditionalChinese)
+                uiDetail = Lang.ToTraditionalChinese(uiDetail);
+            else if (!Lang.IsChineseUi(Lang.Cur))
             {
                 uiDetail = state == "active" ? ThreadLayoutDescriptions.Text("", "Managed fields were read back. Saved rules remain under continuous correction.", "管理項目の読み戻しを確認しました。保存したルールを継続的に維持します。")
                     : state == "off" ? ThreadLayoutDescriptions.Text("", "Game scheduling is off; owned settings were restored.", "ゲームスケジューリングは無効で、所有する設定を復元しました。")

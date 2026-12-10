@@ -40,6 +40,7 @@ namespace PaviseApp
             tools.AddRange(McpProtectionTools());
             tools.AddRange(McpSystemTools());
             tools.AddRange(McpCheckupTools());
+            tools.AddRange(McpCheckpointTools());
             return tools;
         }
 

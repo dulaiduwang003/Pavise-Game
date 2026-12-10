@@ -62,6 +62,7 @@ namespace PaviseApp
             text.AppendLine(Lang.Text("3. 我的目标：", "3. My goal: ") + (goal.Length > 0 ? goal : Lang.Text("没有特别要求，按这台电脑的情况给出稳妥的调优。", "nothing specific; tune safely for this PC.")));
             text.Append(Lang.Text("4. 先告诉我你打算改什么、为什么，我同意后再改。改完调用 get_status 确认结果。跟我说话时用 Pavise 界面上的叫法（比如白名单），不要直接写工具名。",
                 "4. Tell me what you plan to change and why, and change it only after I agree. Afterwards call get_status to confirm the result. When talking to me, use the names shown in Pavise (such as whitelist), not tool names."));
+            if (Lang.Effective == Lang.TraditionalChinese) text.AppendLine().Append("請以繁體中文回答。");
             return text.ToString();
         }
     }

@@ -514,6 +514,7 @@ namespace PaviseApp
             using (GameConfigurationDialog dlg = new GameConfigurationDialog(gameLibraryItem, new LibraryGameConfiguration(this, gameLibraryItem), GameIcon(gameLibraryItem.Profile.ExecutablePath)))
             {
                 libraryConfigurationDialog = dlg;
+                dlg.SetPresetActions(() => ImportGamePreset(dlg, id), () => ExportGamePreset(dlg, id));
                 try
                 {
                     ShowDim(dlg);

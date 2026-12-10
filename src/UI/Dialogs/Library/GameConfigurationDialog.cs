@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    internal sealed class GameConfigurationDialog : Form
+    internal sealed partial class GameConfigurationDialog : Form
     {
         private const int PreferredDialogWidth = 944;
 
@@ -180,6 +180,7 @@ namespace PaviseApp
                 viewport.AutoScrollMinSize = new Size(0, heightOffset);
                 viewport.AutoScrollPosition = new Point(0, Math.Min(point.Y, Math.Max(0, heightOffset - viewport.ClientSize.Height)));
                 close.SetBounds(minLimit - left - Theme.S(112), valLimit - Theme.S(56), Theme.S(112), Theme.S(36));
+                ArrangePresetActions(left);
                 if (base.Visible)
                 {
                     base.Top = Math.Max(workingArea.Top, Math.Min(workingArea.Bottom - base.Height, topOffset - base.Height / 2));

@@ -12,9 +12,15 @@ namespace PaviseApp
         private const int MaxDepth = 64;
 
         internal static object Parse(string text)
+        { return Parse(text, false); }
+
+        internal static object ParseStrict(string text)
+        { return Parse(text, true); }
+
+        private static object Parse(string text, bool rejectDuplicateKeys)
         {
             if (text == null) throw new FormatException("Empty JSON");
-            var reader = new Reader(text);
+            var reader = new Reader(text, rejectDuplicateKeys);
             reader.SkipSpace();
             object value = reader.Value(0);
             reader.SkipSpace();
@@ -107,9 +113,11 @@ namespace PaviseApp
         private sealed class Reader
         {
             private readonly string text;
+            private readonly bool rejectDuplicateKeys;
             private int at;
 
-            internal Reader(string text) { this.text = text; }
+            internal Reader(string text, bool rejectDuplicateKeys)
+            { this.text = text; this.rejectDuplicateKeys = rejectDuplicateKeys; }
 
             internal bool End { get { return at >= text.Length; } }
 
@@ -147,6 +155,7 @@ namespace PaviseApp
                     SkipSpace();
                     Expect(':');
                     SkipSpace();
+                    if (rejectDuplicateKeys && map.ContainsKey(name)) throw new FormatException("Duplicate JSON property");
                     map[name] = Value(depth + 1);
                     SkipSpace();
                     if (End) throw new FormatException("Unterminated JSON object");

@@ -43,7 +43,7 @@ namespace PaviseApp
                 null, false, args => McpRunMemoryCleanup());
 
             yield return new McpTool("get_hardware_telemetry",
-                "Read the Overview hardware panel: CPU, GPU, memory and display model data plus current CPU, GPU (busiest 3D engine) and memory usage. Takes about one second to sample.",
+                "Read Overview hardware and usage, supported CPU package power, and device-specific GPU temperature and power. Takes about one second to sample.",
                 null, true, args => McpHardwareTelemetry());
 
             yield return new McpTool("get_general_settings",
@@ -52,7 +52,7 @@ namespace PaviseApp
 
             yield return new McpTool("set_general_setting",
                 "Change one general setting. Keys and values: autostart on/off (admin logon task, starts in the tray); auto_hide_on_game on/off (hide to tray 10 s after a game is detected); "
-                + "exit_grace_seconds 0, 2, 5, 8, 15 or 30 (wait before restoring after the game disappears, default 8); language zh, en or pt-BR (the window rebuilds); "
+                + "exit_grace_seconds 0, 2, 5, 8, 15 or 30 (wait before restoring after the game disappears, default 8); language zh, zh-TW (also zh-Hant), en or pt-BR (the window rebuilds); "
                 + "update_checks_off on/off (no automatic version checks or prompts); log_writes on/off (diagnostic log writing). Changes apply immediately.",
                 new McpSchema().Str("key", "Setting key.", true, new[] { "autostart", "auto_hide_on_game", "exit_grace_seconds", "language", "update_checks_off", "log_writes" })
                     .Str("value", "New value as listed for the key."),
@@ -280,9 +280,12 @@ namespace PaviseApp
                 Thread.Sleep(1000);
                 resources = reader.Sample() ?? new OverviewResourceSnapshot();
             }
+            OverviewThermalSnapshot thermal = resources.Thermal ?? new OverviewThermalSnapshot();
             return McpMap(
-                "cpu", McpMap("name", hardware.CpuName, "physicalCores", hardware.PhysicalCores, "logicalProcessors", hardware.LogicalProcessors),
+                "cpu", McpMap("name", hardware.CpuName, "physicalCores", hardware.PhysicalCores, "logicalProcessors", hardware.LogicalProcessors,
+                    "packagePowerWatts", McpTelemetryRound(thermal.CpuPackagePowerWatts)),
                 "gpu", McpMap("name", hardware.GpuName, "memoryBytes", hardware.GpuMemoryBytes),
+                "gpuSensors", McpGpuSensorReadings(thermal),
                 "memory", McpMap("installedBytes", hardware.InstalledMemoryBytes, "type", hardware.MemoryType, "speedMts", hardware.MemorySpeedMts),
                 "display", McpMap("width", hardware.DisplayWidth, "height", hardware.DisplayHeight, "refreshHz", hardware.DisplayRefreshRate),
                 "usage", McpMap(
@@ -291,6 +294,18 @@ namespace PaviseApp
                     "gpuStatus", string.IsNullOrEmpty(resources.GpuUsageStatus) ? null : resources.GpuUsageStatus,
                     "memoryUsedBytes", resources.UsedMemoryBytes,
                     "memoryTotalBytes", resources.TotalMemoryBytes));
+        }
+
+        private static List<object> McpGpuSensorReadings(OverviewThermalSnapshot thermal)
+        {
+            var readings = new List<object>();
+            foreach (OverviewGpuSensors gpu in thermal.Gpus)
+            {
+                readings.Add(McpMap("id", gpu.Id, "vendor", gpu.Vendor, "name", gpu.Name,
+                    "temperatureCelsius", McpTelemetryRound(gpu.TemperatureCelsius),
+                    "devicePowerWatts", McpTelemetryRound(gpu.DevicePowerWatts)));
+            }
+            return readings;
         }
 
         private static object McpTelemetryRound(double? value)
@@ -345,11 +360,8 @@ namespace PaviseApp
                 }
                 case "language":
                 {
-                    string code = (value ?? "").Trim();
-                    int language = -1;
-                    foreach (string known in new[] { "zh", "en", "pt-BR" })
-                        if (string.Equals(known, code, StringComparison.OrdinalIgnoreCase)) language = Lang.IndexOf(known);
-                    if (language < 0 || !Lang.IsRegistered(language)) throw new McpToolException("Invalid value; use zh, en or pt-BR");
+                    int language = Lang.IndexOf((value ?? "").Trim());
+                    if (language < 0) throw new McpToolException("Invalid value; use zh, zh-TW (or zh-Hant), en or pt-BR");
                     return OnUi(() =>
                     {
                         if (!ApplyLanguage(language)) throw new McpToolException("Saving the setting failed");

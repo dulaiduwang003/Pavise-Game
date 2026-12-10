@@ -266,22 +266,24 @@ namespace PaviseApp
             TierPicker tierPicker = new TierPicker();
             tierPicker.Name = "SettingsLanguagePicker";
             TierPicker tierPicker2 = tierPicker;
-            tierPicker2.Labels = new string[3]
+            int[] languages = { Lang.Chinese, Lang.TraditionalChinese, Lang.English, Lang.Portuguese };
+            tierPicker2.Labels = new[]
             {
-                Lang.T("lang.zh"),
+                Lang.T("lang.zh-hans"),
+                Lang.T("lang.zh-hant"),
                 Lang.T("lang.en"),
                 "PT-BR"
             };
-            tierPicker2.Index = Lang.Cur == Lang.Portuguese ? 2 : Lang.Cur;
-            tierPicker2.Size = new Size(Theme.S(232), Theme.S(40));
+            tierPicker2.Index = Math.Max(0, Array.IndexOf(languages, Lang.Cur));
+            tierPicker2.Size = new Size(Theme.S(296), Theme.S(40));
             tierPicker2.IndexChanged = delegate(int index)
             {
-                if (!ApplyLanguage(index == 2 ? Lang.Portuguese : index))
+                if (index >= 0 && index < languages.Length && !ApplyLanguage(languages[index]))
                 {
                     PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.performance.savefail"));
                 }
             };
-            AddSettingsTile(scroll, "SettingsLanguage", Lang.T("set.lang"), Lang.T("set.lang.n"), "language", tierPicker2).Summary = AutoText("界面与新日志一并切换", "Switch the UI and new log messages together");
+            AddSettingsTile(scroll, "SettingsLanguage", Lang.T("set.lang"), Lang.T("set.lang.n"), "language", tierPicker2).Summary = Lang.T("set.lang.summary");
             swUpdateOff = MakeSwitch(UpdateChecker.Disabled, OnUpdateOffToggle);
             AddSettingsTile(scroll, "SettingsUpdateOff", Lang.T("set.updateoff"), Lang.T("set.updateoff.n"), "update", swUpdateOff).Summary = AutoText("不检查新版本 不显示更新提示", "No version checks and no update prompts");
             // 维护项并入常规页

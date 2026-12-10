@@ -12,10 +12,10 @@ namespace PaviseApp
         private static readonly HashSet<string> UserFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn", "Pavise.log", "Pavise.log.old", "Pavise.preview.log",
-            "crash.log", "backdrop.img", "donate.png"
+            "crash.log", "backdrop.img", "donate.png", TuningCheckpointStore.FileName
         };
 
-        private static readonly string[] AtomicFiles = new string[7] { "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn" };
+        private static readonly string[] AtomicFiles = { "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn", TuningCheckpointStore.FileName };
 
 #if PAVISE_SELFTEST
         internal static Func<ResetDataReport> ClearUserPreferencesForTest;

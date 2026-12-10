@@ -50,7 +50,7 @@ namespace PaviseApp
             {
                 LaboratoryEppAvailability value = LaboratoryEppEligibility.Current;
                 return value.Available ? Lang.TranslateChinese("当前核验允许使用（笔记本、可核验电池及交流供电）")
-                    : Safe(Lang.Effective == Lang.Portuguese ? value.Detail : value.Chinese);
+                    : Safe(Lang.Effective == Lang.Portuguese ? value.Detail : Lang.TranslateChinese(value.Chinese));
             });
             stringBuilder.AppendLine(Lang.TranslateChinese("来源：现有缓存与Windows只读接口；缓存域不等于CCD，核显显存不等于独立显存。游戏设置、磁盘类型、温度、负载瓶颈和帧时间未采集，未知不代表关闭/不支持；未导出设备标识和路径。"));
             return stringBuilder.ToString();

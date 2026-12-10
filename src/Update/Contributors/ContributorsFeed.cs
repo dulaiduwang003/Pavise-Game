@@ -29,11 +29,12 @@ namespace PaviseApp
         {
             get
             {
-                bool chinese = Lang.Effective == Lang.Chinese;
+                int language = Lang.Effective;
+                bool chinese = Lang.IsChineseUi(language);
                 string note = chinese ? NoteZh : NoteEn;
-                if (!string.IsNullOrEmpty(note)) return note;
-                if (Kind == CreditKind.Creator) return chinese ? "作者" : "Author";
-                return chinese ? "贡献者" : "Contributor";
+                if (string.IsNullOrEmpty(note))
+                    note = Kind == CreditKind.Creator ? (chinese ? "作者" : "Author") : (chinese ? "贡献者" : "Contributor");
+                return language == Lang.TraditionalChinese ? Lang.ToTraditionalChinese(note) : note;
             }
         }
     }

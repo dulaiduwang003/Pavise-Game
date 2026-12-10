@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -323,6 +324,22 @@ namespace PaviseApp
             }
             return value.Value.ToString("0", CultureInfo.InvariantCulture) + "%";
         }
+
+        private static List<string> OverviewGpuSensorLines(OverviewThermalSnapshot thermal, bool includeModel)
+        {
+            var lines = new List<string>();
+            foreach (OverviewGpuSensors gpu in thermal.Gpus)
+            {
+                string device = gpu.Vendor + " " + (gpu.Index + 1).ToString(CultureInfo.InvariantCulture);
+                if (includeModel && !string.IsNullOrEmpty(gpu.Name)) device += " · " + gpu.Name;
+                var fields = new List<string> { device };
+                if (gpu.TemperatureCelsius.HasValue) fields.Add(gpu.TemperatureCelsius.Value.ToString("0", CultureInfo.InvariantCulture) + " °C");
+                if (gpu.DevicePowerWatts.HasValue) fields.Add(Lang.F("overview.thermal.devicePower", gpu.DevicePowerWatts.Value));
+                lines.Add(string.Join(" · ", fields));
+            }
+            return lines;
+        }
+
         private void PresentOverviewResources(OverviewResourceSnapshot resources)
         {
             overviewResources = resources;
@@ -336,12 +353,18 @@ namespace PaviseApp
                 }
                 double? overviewPercentResult = OverviewPercent(resources.CpuPercent);
                 double? overviewPercentResult2 = OverviewPercent(resources.GpuPercent);
-                overviewUsage[0].SetReading(PerformancePolicy.Text("CPU 占用", "CPU usage"), OverviewPercentText(overviewPercentResult), "", overviewPercentResult);
-                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), OverviewPercentText(overviewPercentResult2), overviewPercentResult2.HasValue ? "" : resources.GpuUsageStatus, overviewPercentResult2);
-                if (!string.IsNullOrEmpty(resources.GpuUsageDescription))
-                {
-                    overviewUsage[1].AccessibleDescription = overviewUsage[1].Value + "\r\n" + resources.GpuUsageDescription;
-                }
+                OverviewThermalSnapshot thermal = resources.Thermal ?? new OverviewThermalSnapshot();
+                string cpuDetail = thermal.CpuPackagePowerWatts.HasValue
+                    ? Lang.F("overview.thermal.packagePower", thermal.CpuPackagePowerWatts.Value) : "";
+                overviewUsage[0].SetReading(PerformancePolicy.Text("CPU 占用", "CPU usage"), OverviewPercentText(overviewPercentResult), cpuDetail, overviewPercentResult);
+                string gpuStatus = overviewPercentResult2.HasValue ? "" : resources.GpuUsageStatus;
+                string gpuSensors = string.Join("\r\n", OverviewGpuSensorLines(thermal, false));
+                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), OverviewPercentText(overviewPercentResult2), gpuStatus, overviewPercentResult2, gpuSensors);
+                var accessible = new List<string> { overviewUsage[1].Value };
+                if (!string.IsNullOrEmpty(resources.GpuUsageDescription)) accessible.Add(resources.GpuUsageDescription);
+                if (!string.IsNullOrEmpty(gpuStatus)) accessible.Add(gpuStatus);
+                accessible.AddRange(OverviewGpuSensorLines(thermal, true));
+                overviewUsage[1].AccessibleDescription = string.Join("\r\n", accessible);
                 double? nullable = ((resources.TotalMemoryBytes != 0 && resources.UsedMemoryBytes <= resources.TotalMemoryBytes) ? new double?((double)resources.UsedMemoryBytes * 100.0 / (double)resources.TotalMemoryBytes) : null);
                 string value = (nullable.HasValue ? (OverviewCapacity(resources.UsedMemoryBytes, "0.0") + " / " + OverviewCapacity(resources.TotalMemoryBytes, "0.#") + " GB") : "--");
                 overviewUsage[2].SetReading(PerformancePolicy.Text("内存", "Memory"), value, nullable.HasValue ? OverviewPercentText(nullable) : "", nullable);
