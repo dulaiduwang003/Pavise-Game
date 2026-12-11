@@ -129,10 +129,11 @@ namespace PaviseApp
             return list;
         }
 
-        // 和环境页一致 只有通用卡片和三个专用开关能在这里改 其余是电源计划或逐游戏设置
+        // 提优范围的全局默认仍可通过 MCP 设置
         private static string McpPolicyScope(string key)
         {
-            if (IsManualPolicyCard(key) || key == PolicyCatalog.KeySuppress || key == PolicyCatalog.KeyGlobalTimer || key == PolicyCatalog.KeyStandbyCleaner) return "global";
+            if (IsManualPolicyCard(key) || key == PolicyCatalog.KeyBoostScope || key == PolicyCatalog.KeySuppress
+                || key == PolicyCatalog.KeyGlobalTimer || key == PolicyCatalog.KeyStandbyCleaner) return "global";
             if (key == PolicyCatalog.KeyPowerPlan) return "power_plan";
             if (key == PolicyCatalog.KeyPreset) return "scene_mode";
             return "per_game";

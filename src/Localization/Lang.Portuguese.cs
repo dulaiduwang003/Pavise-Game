@@ -3273,7 +3273,6 @@ namespace PaviseApp
             { "boostscope.process", "Jogo inteiro" },
             { "boostscope.threads.detail", "Eleva somente as threads mais importantes do jogo e não altera o processo do jogo. Com a CPU no limite, os outros programas continuam funcionando normalmente. Indicado para CPUs de entrada e intermediárias e para jogos com carga alta." },
             { "boostscope.process.detail", "Eleva o processo do jogo inteiro para Alta e as threads principais para o nível máximo. Com a CPU no limite, os outros programas podem ter de esperar. Indicado para computadores com folga de CPU." },
-            { "boostscope.global.detail", "Alcance padrão para todos os jogos; cada jogo pode alterá-lo no ajuste avançado da Biblioteca. Jogo inteiro (padrão): eleva o processo para Alta e as threads principais para o nível máximo. Threads principais: eleva só as threads mais importantes e não altera o processo do jogo. Vale a partir da próxima sessão." },
         };
     }
 }

@@ -94,7 +94,7 @@ namespace PaviseApp
                 case "GmSuppress": return T("在顶部策略设置→游戏场景下方选择「后台治理」");
                 case "GmAwake": return T("内置自动行为，无独立开关");
                 case PolicyCatalog.KeyGameScheduling: return T("游戏卡片深度调优逐游戏开关，「调整」窗口选模式");
-                case BoostScope.Key: return T("游戏卡片深度调优逐游戏选择，全局默认在策略页");
+                case BoostScope.Key: return T("游戏卡片深度调优逐游戏选择");
                 case "GmBoost": case ThreadBoostSelection.Key: return T("游戏卡片深度调优逐游戏开关，默认开");
                 case PolicyCatalog.KeyStandbyCleaner: return T("环境页全局开关，「设置参数」调整阈值与轮询间隔");
                 case "GmPauseDl": case "GmPauseMaintenanceV1": return T("随「后台治理」，无独立开关");

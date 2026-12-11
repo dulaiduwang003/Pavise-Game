@@ -49,16 +49,23 @@ namespace PaviseApp
             return true;
         }
 
-        internal GameDisplayCapabilities ReadGameDisplayCapabilities(string profileId)
+        // 游戏没在跑时 先列出 Pavise 窗口所在屏幕的模式 不用手动输入
+        internal GameDisplayCapabilities ReadGameDisplayCapabilities(string profileId, IntPtr fallbackWindow)
         {
             GameDetection detection;
             lock (sync) detection = DisplayDetectionLocked(profileId, false);
-            if (detection == null) return new GameDisplayCapabilities();
-
-            int pid = detection.RendererPid;
-            long creation = detection.RendererCreation;
-            IntPtr window = GameSessionDetector.FindDisplayWindow(pid, creation, false);
-            return GameDisplayLease.Current.Capabilities(window, () => DisplayIdentityCurrent(profileId, pid, creation, window, false, null));
+            if (detection != null)
+            {
+                int pid = detection.RendererPid;
+                long creation = detection.RendererCreation;
+                IntPtr window = GameSessionDetector.FindDisplayWindow(pid, creation, false);
+                GameDisplayCapabilities found = GameDisplayLease.Current.Capabilities(window, () => DisplayIdentityCurrent(profileId, pid, creation, window, false, null));
+                if (found.State != "no-window") return found;
+            }
+            if (fallbackWindow == IntPtr.Zero) return new GameDisplayCapabilities();
+            GameDisplayCapabilities preview = GameDisplayLease.Current.Capabilities(fallbackWindow, () => true);
+            if (preview.State == "available") preview.State = "preview";
+            return preview;
         }
 
         private void SyncGameDisplay()

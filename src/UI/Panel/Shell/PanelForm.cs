@@ -202,7 +202,9 @@ namespace PaviseApp
             private readonly TechSelect frameGenerationMultiplier;
 
             private readonly FamilySuppressionSwitch fullscreen;
-            private readonly LibraryDialogButton displaySettings;
+            private readonly BoostScopeRow displayRow;
+
+            private readonly GameCardDetailsButton displaySettings;
 
             // 关闭 CFG 写进系统的逐程序设置 默认关 开启前确认风险
             private readonly FamilySuppressionSwitch controlFlowGuard;
@@ -254,7 +256,10 @@ namespace PaviseApp
                     new[] { "2×", "3×" }, (id, index) => form.SetGameFrameGenerationMultiplier(id, index + 2));
                 fullscreen = MakeOption("libraryFullscreenToggle", Lang.T("lib.fso"), false, form.ToggleGameFullscreenOptimizations);
                 controlFlowGuard = MakeOption("libraryCfgToggle", Lang.T("lib.cfg"), false, form.ToggleGameControlFlowGuard);
-                displaySettings = new LibraryDialogButton(Lang.T("lib.display.title"), false) { Name = "libraryDisplaySettings", TabIndex = 15 };
+                // 显示设置和其他行同一种行样式 右侧调整按钮打开弹窗
+                displayRow = new BoostScopeRow { Name = "libraryDisplayRow", Text = Lang.T("lib.display.title"), IconKey = "fullscreen" };
+                Controls.Add(displayRow);
+                displaySettings = new GameCardDetailsButton { Name = "libraryDisplaySettings", ShowAdjustLabel = true, AccessibleName = Lang.T("lib.display.title"), TabIndex = 15 };
                 displaySettings.Click += delegate { ShowDisplayOptions(); };
                 Controls.Add(displaySettings);
                 core.IconKey = "core";
@@ -323,7 +328,7 @@ namespace PaviseApp
                 GameProfile profile = owner.FindLibraryProfile(item.Profile.Id);
                 if (profile == null) return;
                 var policy = new GameDisplayPolicy(profile);
-                var capabilities = owner.gameMode.ReadGameDisplayCapabilities(profile.Id);
+                var capabilities = owner.gameMode.ReadGameDisplayCapabilities(profile.Id, owner.IsHandleCreated ? owner.Handle : IntPtr.Zero);
                 using (var dialog = new GameDisplaySettingsDialog(policy, capabilities,
                     (refresh, resolution, hdr) => owner.gameMode.SetGameDisplayPolicy(profile.Id, refresh, resolution, hdr)))
                 {
@@ -524,6 +529,8 @@ namespace PaviseApp
 
                 internal int SelectWidth;
 
+                internal string IconKey = "core";
+
                 protected override void OnTextChanged(EventArgs e)
                 {
                     base.OnTextChanged(e);
@@ -546,7 +553,7 @@ namespace PaviseApp
                         using (SolidBrush brush = new SolidBrush(Surface)) graphics.FillPath(brush, path);
                         using (Pen pen = new Pen(Theme.Stroke)) graphics.DrawPath(pen, path);
                     }
-                    GameTuningIcons.Draw(graphics, new Rectangle(Theme.S(10), (Height - Theme.S(14)) / 2, Theme.S(14), Theme.S(14)), "core", Theme.Dim);
+                    GameTuningIcons.Draw(graphics, new Rectangle(Theme.S(10), (Height - Theme.S(14)) / 2, Theme.S(14), Theme.S(14)), IconKey, Theme.Dim);
                     int left = Theme.S(32);
                     int right = Math.Max(left + 1, Width - SelectWidth - Theme.S(8));
                     TextRenderer.DrawText(graphics, Text, Theme.UI(8f, true), new Rectangle(left, 0, right - left, Height), Enabled ? Theme.Fg : Theme.Faint,
@@ -664,8 +671,12 @@ namespace PaviseApp
                         rowTop = row.Bottom + Theme.S(8);
                     }
                     ArrangeRowSelect(frameGeneration, frameGenerationMultiplier);
-                    displaySettings.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(38));
-                    int uOffset = Dpi.U(Math.Max(boostScopeRow.Bottom, displaySettings.Bottom)) + 8;
+                    displayRow.SelectWidth = Theme.S(68);
+                    displayRow.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(40));
+                    displaySettings.Bg = BoostScopeRow.Surface;
+                    displaySettings.SetBounds(displayRow.Right - Theme.S(65), displayRow.Top + Theme.S(2), Theme.S(64), Theme.S(36));
+                    displaySettings.BringToFront();
+                    int uOffset = Dpi.U(Math.Max(boostScopeRow.Bottom, displayRow.Bottom)) + 8;
                     extensionTitle.Visible = extension != null;
                     if (extension != null)
                     {

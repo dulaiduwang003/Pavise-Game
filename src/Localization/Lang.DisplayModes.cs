@@ -15,10 +15,14 @@ namespace PaviseApp
             messages.Add("lib.display.off", new[] { "关闭", "Off", null, "Desativar", "關閉" });
             messages.Add("lib.display.save", new[] { "保存", "Save", null, "Salvar", "儲存" });
             messages.Add("lib.display.cancel", new[] { "取消", "Cancel", null, "Cancelar", "取消" });
-            messages.Add("lib.display.noWindow", new[] { "有可确认的游戏窗口时，才会列出该屏幕的模式。可手动输入设置。",
-                "Modes appear when the game window can be identified. You can enter settings manually.", null,
-                "Os modos aparecem quando a janela do jogo pode ser identificada. Você pode inserir os valores manualmente.",
-                "能確認遊戲視窗時，才會列出該螢幕的模式。可手動輸入設定。" });
+            messages.Add("lib.display.noWindow", new[] { "有可确认的游戏窗口时，才会列出该屏幕的模式。",
+                "Modes appear when the game window can be identified.", null,
+                "Os modos aparecem quando a janela do jogo pode ser identificada.",
+                "能確認遊戲視窗時，才會列出該螢幕的模式。" });
+            messages.Add("lib.display.preview", new[] { "游戏未运行，先列出 {0} 的模式，开局按游戏所在屏幕生效",
+                "The game is not running; listing modes of the current display: {0}. They apply to the display showing the game window.", null,
+                "O jogo não está em execução; listando os modos da tela atual: {0}. Eles valem para a tela que exibe a janela do jogo.",
+                "遊戲未執行，先列出 {0} 的模式，開局依遊戲所在螢幕生效" });
             messages.Add("lib.display.ambiguous", new[] { "无法确认游戏窗口对应的唯一屏幕。镜像显示期间暂停切换。",
                 "The game window’s display could not be uniquely identified. Switching is paused while displays are mirrored.", null,
                 "Não foi possível identificar uma única tela para a janela do jogo. A troca fica pausada enquanto as telas estiverem espelhadas.",

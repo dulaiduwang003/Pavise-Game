@@ -1,38 +1,35 @@
 using System;
-using System.Drawing;
 using System.Windows.Forms;
 
 namespace PaviseApp
 {
     internal sealed partial class GameConfigurationDialog
     {
-        private LibraryDialogButton presetActions;
+        private LibraryDialogButton presetImport, presetExport;
 
+        // 导入导出各一个按钮 和关闭按钮同一排同一样式 不用弹出菜单
         internal void SetPresetActions(Action import, Action export)
         {
-            presetActions = new LibraryDialogButton(Lang.T("lib.portable.title") + " ▾", false)
-            {
-                Name = "LibraryConfigurationPresets",
-                AccessibleName = Lang.T("lib.portable.title"),
-                TabIndex = 3
-            };
-            presetActions.Click += delegate
-            {
-                var menu = new ContextMenuStrip { Font = Theme.UI(9f, false) };
-                menu.Items.Add(Lang.T("lib.portable.import"), null, delegate { import(); });
-                menu.Items.Add(Lang.T("lib.portable.export"), null, delegate { export(); });
-                menu.Closed += delegate { menu.Dispose(); };
-                menu.Show(presetActions, new Point(0, presetActions.Height));
-            };
-            Controls.Add(presetActions);
+            presetImport = PresetButton("LibraryConfigurationPresetImport", Lang.T("lib.portable.import"), 3, import);
+            presetExport = PresetButton("LibraryConfigurationPresetExport", Lang.T("lib.portable.export"), 4, export);
             ArrangeDialog();
+        }
+
+        private LibraryDialogButton PresetButton(string name, string text, int tab, Action action)
+        {
+            var button = new LibraryDialogButton(text, false) { Name = name, AccessibleName = text, TabIndex = tab };
+            button.Click += delegate { action(); };
+            Controls.Add(button);
+            return button;
         }
 
         private void ArrangePresetActions(int left)
         {
-            if (presetActions == null) return;
-            int available = Math.Max(1, close.Left - left - Theme.S(8));
-            presetActions.SetBounds(left, close.Top, Math.Min(Theme.S(172), available), close.Height);
+            if (presetImport == null || presetExport == null) return;
+            int gap = Theme.S(8);
+            int width = Math.Max(1, Math.Min(Theme.S(120), (close.Left - left - gap * 2) / 2));
+            presetImport.SetBounds(left, close.Top, width, close.Height);
+            presetExport.SetBounds(presetImport.Right + gap, close.Top, width, close.Height);
         }
     }
 }

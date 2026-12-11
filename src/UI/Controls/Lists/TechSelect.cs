@@ -149,7 +149,10 @@ namespace PaviseApp
             }
         }
 
-        protected virtual int MaximumVisibleItems { get { return Int32.MaxValue; } }
+        // 超过这么多项就改成带滚动条的列表 默认不限
+        internal int VisibleItemLimit = Int32.MaxValue;
+
+        protected virtual int MaximumVisibleItems { get { return VisibleItemLimit; } }
 
 
         public Rectangle TextBounds

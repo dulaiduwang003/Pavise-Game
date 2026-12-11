@@ -332,10 +332,12 @@ namespace PaviseApp
             {
                 string device = gpu.Vendor + " " + (gpu.Index + 1).ToString(CultureInfo.InvariantCulture);
                 if (includeModel && !string.IsNullOrEmpty(gpu.Name)) device += " · " + gpu.Name;
-                var fields = new List<string> { device };
+                // 只有一块显卡时界面上不再写厂商和序号 读屏照旧带全名
+                var fields = new List<string>();
+                if (includeModel || thermal.Gpus.Count > 1) fields.Add(device);
                 if (gpu.TemperatureCelsius.HasValue) fields.Add(gpu.TemperatureCelsius.Value.ToString("0", CultureInfo.InvariantCulture) + " °C");
                 if (gpu.DevicePowerWatts.HasValue) fields.Add(Lang.F("overview.thermal.devicePower", gpu.DevicePowerWatts.Value));
-                lines.Add(string.Join(" · ", fields));
+                if (fields.Count > 0) lines.Add(string.Join(" · ", fields));
             }
             return lines;
         }

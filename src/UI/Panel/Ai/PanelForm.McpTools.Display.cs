@@ -46,7 +46,7 @@ namespace PaviseApp
         private object McpReadGameDisplay(string id)
         {
             GameProfile profile = OnUi(() => McpRequireGame(id));
-            GameDisplayCapabilities display = gameMode.ReadGameDisplayCapabilities(profile.Id);
+            GameDisplayCapabilities display = gameMode.ReadGameDisplayCapabilities(profile.Id, IntPtr.Zero);
             var modes = new List<object>();
             foreach (KeyValuePair<string, SortedSet<int>> mode in display.RatesByResolution)
                 modes.Add(McpMap("resolution", mode.Key, "refreshHz", new List<int>(mode.Value)));

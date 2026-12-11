@@ -137,22 +137,28 @@ namespace PaviseApp
             Font font = Theme.UI(Compact ? 8.5f : 9f, false);
             Font font2 = Theme.UI(Compact ? 9f : 9.5f, false);
             int scaledDimension2 = Theme.S(4);
-            int upperBound = ((displayDetail.Length != 0) ? Math.Min(lowerBound / 3, TextRenderer.MeasureText(displayDetail, font2, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + Theme.S(4)) : 0);
-            int lowerBound2 = Math.Max(1, lowerBound - ((upperBound != 0) ? (upperBound + Theme.S(8)) : 0));
+            // 补充读数放在标题同一行右侧 每块显卡一行 不折行 读数用满整行宽
+            string[] detailLines = displayDetail.Length == 0 ? new string[0] : displayDetail.Replace("\r\n", "\n").Split('\n');
+            int widest = 0;
+            foreach (string line in detailLines)
+                widest = Math.Max(widest, TextRenderer.MeasureText(line, font2, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
+            int captionWidth = Math.Max(1, TextRenderer.MeasureText(Caption, font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
+            int upperBound = detailLines.Length == 0 ? 0 : Math.Max(1, Math.Min(lowerBound - captionWidth - Theme.S(12), widest + Theme.S(4)));
+            int lowerBound2 = lowerBound;
             pointSize = (Compact ? 14f : 15f);
             while (pointSize > 13.5f && TextRenderer.MeasureText(Value, Theme.UI(pointSize, true), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width > lowerBound2)
             {
                 pointSize -= 0.5f;
             }
             Font font3 = Theme.UI(pointSize, true);
-            int textHeightResult = OverviewHudDrawing.TextHeight(Caption, font, lowerBound);
+            int textHeightResult = OverviewHudDrawing.TextHeight(Caption, font, Math.Max(1, lowerBound - (upperBound == 0 ? 0 : upperBound + Theme.S(12))));
             int textHeightResult2 = OverviewHudDrawing.TextHeight(Value, font3, lowerBound2);
-            int textHeightResult3 = ((displayDetail.Length != 0) ? OverviewHudDrawing.TextHeight(displayDetail, font2, Math.Max(1, upperBound)) : 0);
+            int textHeightResult3 = detailLines.Length * TextRenderer.MeasureText("0", font2, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Height;
             int textHeightResult4 = OverviewHudDrawing.TextHeight("0", font3, lowerBound2);
-            caption = new Rectangle(scaledDimension, scaledDimension2, lowerBound, textHeightResult);
-            value = new Rectangle(scaledDimension, caption.Bottom + Theme.S(Compact ? 4 : 6), lowerBound2, textHeightResult2);
-            detail = new Rectangle(width - scaledDimension - upperBound, value.Top + Math.Max(0, textHeightResult4 - textHeightResult3 - Theme.S(3)), upperBound, textHeightResult3);
-            gauge = new Rectangle(scaledDimension, Math.Max(value.Bottom, detail.Bottom) + Theme.S(Compact ? 10 : 13), lowerBound, Math.Max(1, Theme.S(3)));
+            caption = new Rectangle(scaledDimension, scaledDimension2, Math.Max(1, lowerBound - (upperBound == 0 ? 0 : upperBound + Theme.S(12))), textHeightResult);
+            detail = new Rectangle(width - scaledDimension - upperBound, caption.Top, upperBound, textHeightResult3);
+            value = new Rectangle(scaledDimension, Math.Max(caption.Bottom, detail.Bottom) + Theme.S(Compact ? 4 : 6), lowerBound2, textHeightResult2);
+            gauge = new Rectangle(scaledDimension, value.Bottom + Theme.S(Compact ? 10 : 13), lowerBound, Math.Max(1, Theme.S(3)));
             return Math.Max(Theme.S(Compact ? 88 : 96), gauge.Bottom + Theme.S(21) + ((memoryAction != null) ? (memoryAction.MeasureHeight(lowerBound) + Theme.S(4)) : 0));
         }
 
@@ -184,7 +190,12 @@ namespace PaviseApp
             OverviewHudDrawing.Text(graphics, Value, Theme.UI(valuePointSize, true), ValueBounds, Theme.Fg);
             if (DetailBounds.Width > 0 && DetailBounds.Height > 0)
             {
-                TextRenderer.DrawText(graphics, displayDetail, Theme.UI(Compact ? 9f : 9.5f, false), DetailBounds, Theme.Dim, TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+                Font detailFont = Theme.UI(Compact ? 9f : 9.5f, false);
+                string[] lines = displayDetail.Replace("\r\n", "\n").Split('\n');
+                int lineHeight = lines.Length == 0 ? 0 : DetailBounds.Height / lines.Length;
+                for (int i = 0; i < lines.Length; i++)
+                    TextRenderer.DrawText(graphics, lines[i], detailFont, new Rectangle(DetailBounds.Left, DetailBounds.Top + i * lineHeight, DetailBounds.Width, lineHeight), Theme.Dim,
+                        TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
             }
             GraphicsState gstate = graphics.Save();
             try
