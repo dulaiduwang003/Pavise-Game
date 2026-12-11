@@ -72,7 +72,16 @@ namespace PaviseApp
                     int maxLimit = Math.Min(trackRectangle.Width, Math.Max(1, Theme.S(2)));
                     Rectangle bounds = new Rectangle(trackRectangle.Left + (trackRectangle.Width - maxLimit) / 2, trackRectangle.Top, maxLimit, trackRectangle.Height);
                     FillPill(graphics, bounds, Col.Lerp(BackColor, Theme.Stroke, 0.55f));
-                    Color color = (dragging ? Theme.Accent : (hot ? Col.Lerp(Theme.StrokeHi, Theme.Accent, 0.7f) : Theme.StrokeHi));
+                    Color color = Theme.StrokeHi;
+                    if (dragging)
+                    {
+                        color = Theme.Accent;
+                    }
+                    else if (hot)
+                    {
+                        color = Col.Lerp(Theme.StrokeHi, Theme.Accent, 0.7f);
+                        if (Theme.LightMode) color = Col.Lerp(color, Theme.Card, 0.35f);
+                    }
                     FillPill(graphics, thumbRectangle, color);
                 }
             }
@@ -247,6 +256,8 @@ namespace PaviseApp
 
         private bool scrollNeeded;
 
+        internal static int RailWidth { get { return Theme.S(14); } }
+
         internal int VisibleRows
         {
             get
@@ -296,7 +307,7 @@ namespace PaviseApp
             base.OnLayout(e);
             if (list != null && rail != null && !list.IsDisposed && list.Parent == this)
             {
-                int width = (scrollNeeded ? Math.Min(base.ClientSize.Width, Theme.S(14)) : 0);
+                int width = scrollNeeded ? Math.Min(base.ClientSize.Width, RailWidth) : 0;
                 list.SetBounds(0, 0, Math.Max(0, base.ClientSize.Width - width), base.ClientSize.Height);
                 rail.SetBounds(base.ClientSize.Width - width, 0, width, base.ClientSize.Height);
                 SyncViewport();

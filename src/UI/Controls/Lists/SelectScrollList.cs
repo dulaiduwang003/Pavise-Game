@@ -4,27 +4,25 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    internal sealed class SelectScrollList : ListBox
+    internal sealed class SelectScrollList : TechListBox
     {
         private readonly TechSelect owner;
         private string prefix = "";
         private int prefixTick;
-        private int wheelRemainder;
 
-        internal SelectScrollList(TechSelect owner, string[] choices, int width, int height)
+        internal SelectScrollList(TechSelect owner, string[] choices, int rowHeight)
         {
             this.owner = owner;
             BorderStyle = BorderStyle.None; IntegralHeight = false;
-            DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = Theme.S(34);
+            DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = rowHeight;
             BackColor = Theme.Card; ForeColor = Theme.Fg; Font = owner.Font;
-            Size = new Size(width, height); Margin = Padding.Empty;
-            ScrollAlwaysVisible = true; HorizontalScrollbar = false;
             AccessibleName = owner.AccessibleName; AccessibleRole = AccessibleRole.List;
             Items.AddRange(choices); SelectedIndex = owner.SelectedIndex;
+            DrawItem += DrawChoice;
             Click += delegate { if (SelectedIndex >= 0) owner.SelectIndex(SelectedIndex); };
         }
 
-        protected override void OnDrawItem(DrawItemEventArgs e)
+        private void DrawChoice(object sender, DrawItemEventArgs e)
         {
             if (e.Index < 0 || e.Index >= Items.Count) return;
             bool highlighted = (e.State & DrawItemState.Selected) != 0;
@@ -98,19 +96,6 @@ namespace PaviseApp
                 e.Handled = true; return;
             }
             base.OnKeyPress(e);
-        }
-
-        protected override void OnMouseWheel(MouseEventArgs e)
-        {
-            int visible = Math.Max(1, ClientSize.Height / ItemHeight);
-            int lines = SystemInformation.MouseWheelScrollLines;
-            int amount = lines < 0 ? visible : Math.Max(0, lines);
-            wheelRemainder += e.Delta;
-            int notches = wheelRemainder / 120; wheelRemainder %= 120;
-            int steps = Math.Abs(notches) * amount;
-            if (steps > 0) TopIndex = Math.Max(0, Math.Min(Math.Max(0, Items.Count - visible), TopIndex + (notches < 0 ? steps : -steps)));
-            var handled = e as HandledMouseEventArgs;
-            if (handled != null) handled.Handled = true;
         }
     }
 }

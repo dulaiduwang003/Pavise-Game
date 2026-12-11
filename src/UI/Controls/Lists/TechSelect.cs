@@ -279,44 +279,45 @@ namespace PaviseApp
                 popupWidth = Math.Max(popupWidth, TextRenderer.MeasureText(items[i], contextMenuStrip2.Font, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + badgeWidth + Theme.S(30));
             }
             Rectangle workingArea = Screen.FromControl(this).WorkingArea;
+            int rowHeight = Theme.S(34);
+            int heightLimit = Math.Max(1, workingArea.Height - Theme.S(20));
+            int contentHeightLimit = Math.Max(1, heightLimit - contextMenuStrip2.Padding.Vertical);
+            // 按完整行预留高度 滚动轨道单独占宽
+            int visibleRows = Math.Min(Math.Max(1, MaximumVisibleItems), Math.Max(1, contentHeightLimit / rowHeight));
+            bool scroll = items.Length > visibleRows;
+            if (scroll) popupWidth += TechListScrollHost.RailWidth;
             popupWidth = DsPopup.Fit(new Size(popupWidth, 1), workingArea, Theme.S(20), Theme.S(170)).Width;
-            if (items.Length > MaximumVisibleItems)
+            int contentWidth = Math.Max(1, popupWidth - contextMenuStrip2.Padding.Horizontal);
+            int contentHeight = Math.Min(contentHeightLimit, Math.Min(visibleRows, items.Length) * rowHeight);
+            if (scroll)
             {
-                popupWidth = DsPopup.Fit(new Size(popupWidth + SystemInformation.VerticalScrollBarWidth, 1), workingArea, Theme.S(20), Theme.S(170)).Width;
-                int height = Math.Min(Theme.S(34) * Math.Max(1, MaximumVisibleItems),
-                    Math.Max(1, workingArea.Height - Theme.S(20) - contextMenuStrip2.Padding.Vertical));
-                var list = new SelectScrollList(this, items, Math.Max(1, popupWidth - contextMenuStrip2.Padding.Horizontal), height);
-                var host = new ToolStripControlHost(list) { AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty, Size = list.Size };
-                contextMenuStrip2.Items.Add(host);
-                contextMenuStrip2.Size = new Size(popupWidth, height + contextMenuStrip2.Padding.Vertical);
-                contextMenuStrip2.Opened += delegate { if (!list.IsDisposed) { list.SelectedIndex = selectedIndex; list.Focus(); } };
-                contextMenuStrip2.PerformLayout();
-                using (var path = Theme.TechPath(new Rectangle(0, 0, contextMenuStrip2.Width, contextMenuStrip2.Height), Theme.S(8)))
-                    contextMenuStrip2.Region = new Region(path);
-                return contextMenuStrip2;
-            }
-            int vertical = contextMenuStrip2.Padding.Vertical;
-            for (int j = 0; j < items.Length; j++)
-            {
-                int index = j;
-                ToolStripMenuItem toolStripMenuItem = new ToolStripMenuItem(items[j]);
-                toolStripMenuItem.AutoSize = false;
-                toolStripMenuItem.Margin = Padding.Empty;
-                toolStripMenuItem.Size = new Size(Math.Max(1, popupWidth - contextMenuStrip2.Padding.Horizontal), Theme.S(34));
-                toolStripMenuItem.ForeColor = Theme.Fg;
-                toolStripMenuItem.Tag = BadgeFor(j);
-                ToolStripMenuItem toolStripMenuItem2 = toolStripMenuItem;
-                toolStripMenuItem2.Click += delegate
+                var list = new SelectScrollList(this, items, rowHeight);
+                var viewport = new TechListScrollHost(list) { Size = new Size(contentWidth, contentHeight) };
+                contextMenuStrip2.Items.Add(new ToolStripControlHost(viewport)
                 {
-                    SelectIndex(index);
+                    AutoSize = false, Margin = Padding.Empty, Padding = Padding.Empty, Size = viewport.Size
+                });
+                contextMenuStrip2.Opened += delegate
+                {
+                    list.SelectedIndex = selectedIndex;
+                    list.Focus();
                 };
-                contextMenuStrip2.Items.Add(toolStripMenuItem2);
-                vertical += toolStripMenuItem2.Height;
             }
-            int visibleRows = Math.Min(items.Length, Math.Max(1, MaximumVisibleItems));
-            int boundedHeight = Math.Min(vertical, contextMenuStrip2.Padding.Vertical + visibleRows * Theme.S(34));
-            boundedHeight = Math.Min(boundedHeight, Math.Max(1, workingArea.Height - Theme.S(20)));
-            contextMenuStrip2.Size = new Size(popupWidth, Math.Max(1, boundedHeight));
+            else
+            {
+                for (int j = 0; j < items.Length; j++)
+                {
+                    int index = j;
+                    var item = new ToolStripMenuItem(items[j])
+                    {
+                        AutoSize = false, Margin = Padding.Empty, Size = new Size(contentWidth, rowHeight),
+                        ForeColor = Theme.Fg, Tag = BadgeFor(j)
+                    };
+                    item.Click += delegate { SelectIndex(index); };
+                    contextMenuStrip2.Items.Add(item);
+                }
+            }
+            contextMenuStrip2.Size = new Size(popupWidth, Math.Min(heightLimit, contentHeight + contextMenuStrip2.Padding.Vertical));
             contextMenuStrip2.PerformLayout();
             using (GraphicsPath path = Theme.TechPath(new Rectangle(0, 0, contextMenuStrip2.Width, contextMenuStrip2.Height), Theme.S(8)))
             {
@@ -354,7 +355,8 @@ namespace PaviseApp
 #if PAVISE_SELFTEST
                 if (false)
 #endif
-                if (dropdown.Menu == contextMenuStrip && selectedIndex >= 0 && selectedIndex < contextMenuStrip.Items.Count)
+                if (dropdown.Menu == contextMenuStrip && selectedIndex >= 0 && selectedIndex < contextMenuStrip.Items.Count
+                    && contextMenuStrip.Items[selectedIndex] is ToolStripMenuItem)
                 {
                     contextMenuStrip.Items[selectedIndex].Select();
                 }
