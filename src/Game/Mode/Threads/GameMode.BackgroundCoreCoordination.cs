@@ -20,7 +20,8 @@ namespace PaviseApp
         }
 
         private BackgroundCoreReservation backgroundCoreReservation;
-        private ulong reconciledBackgroundReservation;
+        private ulong reconciledBackgroundGameScope, reconciledBackgroundReservation, reconciledBackgroundAllowed;
+        private bool backgroundJobPolicyChanged;
         private HashSet<int> backgroundCoreProtected = new HashSet<int>();
         private int backgroundCoreProtectionEpoch = -1;
 
@@ -57,12 +58,29 @@ namespace PaviseApp
             return ReservationSourceCurrent(reservation.Source) ? reservation.PhysicalMask : 0;
         }
 
-        // 后台共用的 3 个核 避开游戏渲染线程占用的物理核 开了核心隔离或预留时只在后台允许的范围里选
-        private ulong BackgroundJobAffinity()
+        // 全选即生效，子集从当前游戏已接管的亲和性取得。
+        private ulong GameBackgroundScope()
         {
-            ulong target = CoreBackgroundTarget();
-            return BackgroundGovernancePolicy.BackgroundCores(CpuTopology.AllMask, target != 0 ? target : CpuTopology.AllMask,
-                CpuTopology.EffMask, CpuTopology.Hybrid, CpuTopology.MultiGroup, GameBackgroundReservedCores());
+            lock (sync)
+            {
+                GameDetection detection = activeDetection;
+                if (!active || detection == null || !detection.RendererCandidateSelected
+                    || detection.RendererPid <= 0 || detection.RendererCreation <= 0) return 0;
+                if (coreRangeUnrestricted) return CpuTopology.AllMask;
+
+                HardPin pin;
+                if (!hardPins.TryGetValue(detection.RendererPid, out pin) || pin.Creation != detection.RendererCreation) return 0;
+                // 恢复待办和复查读回暂缺时继续保护仍可能在用的核。
+                if (pin.RestoreRequested || pin.RestoreInFlight) return pin.AppliedAffinity;
+                if (!coreEngaged || coreWatchPid != detection.RendererPid || coreWatchCreation != detection.RendererCreation) return 0;
+                return pin.AppliedAffinity | coreAffinityObserved;
+            }
+        }
+
+        private static ulong BackgroundJobAffinity(ulong game, ulong reserved, ulong allowed, out bool insufficientSafeCores)
+        {
+            return BackgroundGovernancePolicy.BackgroundCores(CpuTopology.AllMask, allowed, CpuTopology.EffMask,
+                CpuTopology.Hybrid, CpuTopology.MultiGroup, reserved, game, CpuTopology.PhysicalCoreMasks(), out insufficientSafeCores);
         }
 
         // 每轮扫描下发资源 Job 进不进 Job 只看是否已压到 Isolated 不另列豁免名单
@@ -71,7 +89,16 @@ namespace PaviseApp
         {
             var exempt = new HashSet<int>(ResourceJobFamilies.Build(all.Entries, selfSession, windowsPrefix).MembersOf(foregroundPid));
             if (foregroundPid > 4) exempt.Add(foregroundPid);
-            core.SetResourceJobPolicy(governanceEnabled, BackgroundJobAffinity(), exempt);
+            ulong game = GameBackgroundScope(), reserved = GameBackgroundReservedCores(), allowed = CoreBackgroundAllowed();
+            bool insufficientSafeCores;
+            core.SetResourceJobPolicy(governanceEnabled, BackgroundJobAffinity(game, reserved, allowed, out insufficientSafeCores),
+                exempt, insufficientSafeCores);
+            backgroundJobPolicyChanged = BackgroundCoreInputsChanged(game, reserved, allowed);
+        }
+
+        private bool BackgroundCoreInputsChanged(ulong game, ulong reserved, ulong allowed)
+        {
+            return game != reconciledBackgroundGameScope || reserved != reconciledBackgroundReservation || allowed != reconciledBackgroundAllowed;
         }
 
         // 预留只对发布它的那一局 那个渲染进程和那条规则有效
@@ -93,23 +120,29 @@ namespace PaviseApp
             }
         }
 
-        // 会话循环在游戏首次接管之后调用 仅预留发生变化时补齐同轮后台协调
-        // 后端仍沿用同一目标的失败与恢复账本 预留变化不提供新的尝试次数
-        private void ReconcileBackgroundCoreReservation(ProcessSnapshot snapshot, HashSet<int> gamePids, bool switchedOut)
+        // 游戏放置后在本轮更新后台范围，沿用原有的失败与恢复账本。
+        private void ReconcileBackgroundCoreReservation(bool switchedOut)
         {
+            ulong game = GameBackgroundScope();
             ulong reserved = GameBackgroundReservedCores();
-            if (reserved == reconciledBackgroundReservation) return;
-            reconciledBackgroundReservation = reserved;
+            ulong allowed = CoreBackgroundAllowed();
+            if (!backgroundJobPolicyChanged && !BackgroundCoreInputsChanged(game, reserved, allowed)) return;
             int epoch = backgroundCoreProtectionEpoch;
-            if (EffSuppress && !switchedOut && FamilyPolicyEpochCurrent(epoch))
-                RunBackgroundPolicy(epoch, delegate
-                {
-                    // 资源 Job 先换到新范围 收核再按新预留避让
-                    core.SetResourceJobAffinity(BackgroundJobAffinity());
-                    using (SuccessLogBatch.Begin("background-core-coordination session=" + AutomationSession))
-                        SyncCoreBackgroundImpl(backgroundCoreProtected, GameSessionDetector.ForegroundPid());
-                });
-            Logger.Info(Logger.Format("后台核心协调：已接管游戏关键物理核=0x{0}；后台仅在原允许范围内避让，余核不足时撤回本方收核，保留其他后台策略及恢复归属", "Background core coordination: game critical physical cores taken over=0x{0}; background only yields inside its original allowed range, our narrowing is withdrawn when spare cores run short, other background policies and restore ownership kept", reserved.ToString("X")));
+            if (!EffSuppress || switchedOut || !FamilyPolicyEpochCurrent(epoch)) return;
+            if (!RunBackgroundPolicy(epoch, delegate
+            {
+                bool insufficientSafeCores;
+                core.SetResourceJobAffinity(BackgroundJobAffinity(game, reserved, allowed, out insufficientSafeCores), insufficientSafeCores);
+                using (SuccessLogBatch.Begin("background-core-coordination session=" + AutomationSession))
+                    SyncCoreBackgroundImpl(backgroundCoreProtected, GameSessionDetector.ForegroundPid());
+                core.LogResourceJobSummary();
+                reconciledBackgroundGameScope = game;
+                reconciledBackgroundReservation = reserved;
+                reconciledBackgroundAllowed = allowed;
+                backgroundJobPolicyChanged = false;
+            })) return;
+            Logger.Info(Logger.Format("后台核心协调：游戏范围=0x{0} 渲染预留物理核=0x{1}",
+                "Background core coordination: game range=0x{0} reserved renderer physical cores=0x{1}", game.ToString("X"), reserved.ToString("X")));
         }
     }
 }

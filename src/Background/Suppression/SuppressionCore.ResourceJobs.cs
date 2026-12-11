@@ -14,6 +14,7 @@ namespace PaviseApp
         // 游戏模式每轮下发 后台治理关着时不用资源 Job
         private bool resourceJobsEnabled;
         private ulong resourceJobAffinity;
+        private bool resourceJobInsufficientSafeCores;
         private HashSet<int> resourceJobExempt = new HashSet<int>();
         private string resourceJobSummaryLogged;
 
@@ -64,8 +65,8 @@ namespace PaviseApp
             return TryReadResourceJobIdentity(name, out jobPid, out jobCreation) && jobPid == pid && jobCreation == creation;
         }
 
-        // 是否启用 后台共用的核心和不进 Job 的进程 不再需要的限额当场解除 已经生效的按新要求重写
-        internal void SetResourceJobPolicy(bool enabled, ulong affinity, ICollection<int> exempt)
+        // 每轮下发资源限额和进程豁免
+        internal void SetResourceJobPolicy(bool enabled, ulong affinity, ICollection<int> exempt, bool insufficientSafeCores = false)
         {
             lock (sync)
             {
@@ -74,19 +75,22 @@ namespace PaviseApp
                         enabled, affinity.ToString("X")));
                 resourceJobsEnabled = enabled;
                 resourceJobAffinity = affinity;
+                resourceJobInsufficientSafeCores = insufficientSafeCores;
+                if (!enabled) resourceJobSummaryLogged = null;
                 resourceJobExempt = exempt == null ? new HashSet<int>() : new HashSet<int>(exempt);
                 ReconcileResourceJobsLocked();
             }
         }
 
-        // 后台核心预留变化时只换后台核心
-        internal void SetResourceJobAffinity(ulong affinity)
+        // 游戏范围或预留变化时当场更新 Job
+        internal void SetResourceJobAffinity(ulong affinity, bool insufficientSafeCores = false)
         {
             lock (sync)
             {
-                if (affinity == resourceJobAffinity) return;
+                if (affinity == resourceJobAffinity && insufficientSafeCores == resourceJobInsufficientSafeCores) return;
                 Logger.Info(Logger.Format("后台资源 Job：后台核心=0x{0}", "Background resource Job: background cores=0x{0}", affinity.ToString("X")));
                 resourceJobAffinity = affinity;
+                resourceJobInsufficientSafeCores = insufficientSafeCores;
                 ReconcileResourceJobsLocked();
             }
         }
@@ -121,13 +125,15 @@ namespace PaviseApp
             if (changed) SaveBackgroundResourceCleanup();
         }
 
-        private enum ResourceJobKind { None, Exempt, AntiCheat, Affinity }
+        private enum ResourceJobKind { None, Exempt, AntiCheat, Governed }
 
         private ResourceJobLimits DesiredResourceLimits(Entry e, int pid)
         {
-            // 核太少或处理器组不止一个时不收核 也不单开磁盘限速 只调优先级
-            if (ClassifyResourceJob(e, pid) != ResourceJobKind.Affinity || resourceJobAffinity == 0 || AffinityOwnedElsewhere(e)) return null;
-            return new ResourceJobLimits { Affinity = resourceJobAffinity, IoBandwidth = BackgroundGovernancePolicy.IoBandwidth };
+            if (ClassifyResourceJob(e, pid) != ResourceJobKind.Governed) return null;
+            // 安全候选不足时只限磁盘
+            ulong affinity = resourceJobInsufficientSafeCores ? 0 : resourceJobAffinity;
+            if (!resourceJobInsufficientSafeCores && (affinity == 0 || AffinityOwnedElsewhere(e))) return null;
+            return new ResourceJobLimits { Affinity = affinity, IoBandwidth = BackgroundGovernancePolicy.IoBandwidth };
         }
 
         // 只有压到 Isolated 的普通后台才进 Job 本来就不压的进程不会走到这里
@@ -138,7 +144,7 @@ namespace PaviseApp
             // 反作弊不进资源 Job 扫描型反作弊会挂起游戏线程 它自己抢不到时间片 挂起就从几百毫秒拉长到秒级
             if (AntiCheatCatalog.IsAntiCheatLikeName(e.Name)) return ResourceJobKind.AntiCheat;
             // 切到前台的程序和它的整个家族不进 Job
-            return resourceJobExempt.Contains(pid) ? ResourceJobKind.Exempt : ResourceJobKind.Affinity;
+            return resourceJobExempt.Contains(pid) ? ResourceJobKind.Exempt : ResourceJobKind.Governed;
         }
 
         // 每轮扫描后的一行汇总 内容没变就不重复记
@@ -148,7 +154,7 @@ namespace PaviseApp
             lock (sync)
             {
                 if (!resourceJobsEnabled || ResourceJobPlatform == null) { resourceJobSummaryLogged = null; return; }
-                int affinity = 0, antiCheat = 0, exempt = 0, unusable = 0;
+                int affinity = 0, diskOnly = 0, antiCheat = 0, exempt = 0, unusable = 0;
                 foreach (KeyValuePair<int, Entry> item in map)
                 {
                     ResourceJobKind kind = ClassifyResourceJob(item.Value, item.Key);
@@ -158,10 +164,13 @@ namespace PaviseApp
                     if (!resourceJobs.TryGetValue(item.Key, out job) || job.Creation != item.Value.Creation) continue;
                     if (job.Unusable) unusable++;
                     else if (job.Applied != null && job.Applied.Affinity != 0) affinity++;
+                    else if (job.AcceptedIoBandwidth != 0) diskOnly++;
                 }
-                line = Logger.Format("后台资源 Job 汇总：限核心={0} 反作弊跳过={1} 豁免={2} 未生效={3}",
-                    "Background resource Job summary: affinity={0} skipped-anticheat={1} exempt={2} unusable={3}",
-                    affinity, antiCheat, exempt, unusable);
+                line = Logger.Format("后台资源 Job 汇总：限核心={0} 仅限磁盘={1} 反作弊跳过={2} 豁免={3} 未生效={4}",
+                    "Background resource Job summary: affinity={0} disk-only={1} skipped-anticheat={2} exempt={3} unusable={4}",
+                    affinity, diskOnly, antiCheat, exempt, unusable);
+                if (resourceJobInsufficientSafeCores)
+                    line += Logger.Text("；安全候选不足 3 个逻辑核，取消 Job 绑核", "; fewer than 3 safe logical processors, Job affinity disabled");
                 if (line == resourceJobSummaryLogged) return;
                 resourceJobSummaryLogged = line;
             }
@@ -249,11 +258,17 @@ namespace PaviseApp
                 string previousName = e.ResourceJobName;
                 bool previousDisk = e.ResourceJobMayHaveIo;
                 bool applyDisk = !job.SkipIo && job.AcceptedIoBandwidth != want.IoBandwidth;
+                IntPtr target = process;
+                process = IntPtr.Zero;
+                // 已有回执足以恢复 换核直接写入
+                if (job.Applied != null && previousName == job.Name && !applyDisk)
+                {
+                    ApplyPreparedResourceJob(platform, job, e, pid, target, want, previousDisk, false);
+                    return;
+                }
                 e.ResourceJobName = job.Name;
                 e.ResourceJobMayHaveIo = previousDisk || applyDisk;
                 job.Preparing = true;
-                IntPtr target = process;
-                process = IntPtr.Zero;
                 // Job 名字和磁盘回执先落盘 再写限额 崩溃后才能按名字解除
                 CommitBackgroundResource(
                     () => ApplyPreparedResourceJob(platform, job, e, pid, target, want, previousDisk, applyDisk),
@@ -290,9 +305,10 @@ namespace PaviseApp
                 entry.ResourceJobMayHaveIo = previousDisk;
                 if (job.Applied == null || job.Applied.Affinity != limits.Affinity)
                 {
+                    ulong previousAffinity = entry.ResourceJobAffinity;
                     job.Applied = null;
-                    // 写入前就当亲和性归 Job 管 写到一半失败也不会逐进程去改它
-                    entry.ResourceJobAffinity = limits.Affinity;
+                    // 核验解除前保留亲和性归属
+                    if (limits.Affinity != 0) entry.ResourceJobAffinity = limits.Affinity;
                     string failure;
                     if (!platform.Apply(job.Job, process, limits, out failure))
                     {
@@ -308,6 +324,17 @@ namespace PaviseApp
                         return;
                     }
                     job.Applied = limits;
+                    if (limits.Affinity == 0 && previousAffinity != 0)
+                    {
+                        DropResourceJobAffinity(entry);
+                        ulong originalAffinity = DesiredAffinityOf(entry);
+                        if (originalAffinity != previousAffinity && Native.QueryAffinity(process) == previousAffinity
+                            && (!AccountBackgroundWrite(entry, Native.SetProcessAffinityMask(process, (UIntPtr)originalAffinity))
+                                || Native.QueryAffinity(process) != originalAffinity)
+                            && resourceJobReasonsLogged.Add("restore-process-affinity"))
+                            Logger.Warn(Logger.Format("后台 Job 已解除绑核，等待复查原亲和性：进程={0}",
+                                "Background Job affinity cleared; original process affinity awaits reconciliation: process={0}", entry.Name));
+                    }
                 }
                 if (applyDisk) ApplyResourceIo(platform, job, entry, limits.IoBandwidth, previousDisk);
             }

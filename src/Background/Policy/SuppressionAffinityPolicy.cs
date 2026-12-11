@@ -2,6 +2,21 @@ namespace PaviseApp
 {
     internal static class SuppressionAffinityPolicy
     {
+        // 避开游戏和渲染占用的整颗物理核
+        internal static ulong SafeBackgroundCores(ulong allowed, ulong gameScope, ulong reserved, ulong[] physicalCores)
+        {
+            ulong excluded = gameScope | reserved;
+            if (excluded == 0) return allowed;
+            if (physicalCores == null) return 0;
+            ulong covered = 0;
+            foreach (ulong core in physicalCores)
+            {
+                covered |= core;
+                if ((core & excluded) != 0) allowed &= ~core;
+            }
+            return (excluded & ~covered) == 0 ? allowed & covered : 0;
+        }
+
         public static ulong SqueezeTarget(ulong squeezeMask, ulong originalAffinity, uint[] originalCpuSets, ulong allMask, bool multiGroup)
         {
             if (multiGroup || squeezeMask == 0 || allMask == 0)

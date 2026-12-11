@@ -1,6 +1,6 @@
 namespace PaviseApp
 {
-    // 后台治理开着时 压到 Isolated 的普通后台再进资源 Job 收到同一组 3 个逻辑核并限磁盘
+    // Isolated 后台共用资源 Job 限额
     internal static class BackgroundGovernancePolicy
     {
         // 每卷每秒 10 MiB
@@ -9,15 +9,21 @@ namespace PaviseApp
         // 逻辑核不超过 4 个时不收核 和 3.3.1.6 一样
         internal const int MinimumLogicalProcessors = 5;
 
-        // 后台共用的 3 个逻辑核 只在处理器组 0 内选
-        // 混合架构先取能效核 其余按编号从高到低 游戏渲染线程占用的核和后台不许用的核都避开 凑不满 3 个就不收核
-        internal static ulong BackgroundCores(ulong all, ulong allowed, ulong efficiency, bool hybrid, bool multiGroup, ulong reserved)
+        // 避开游戏与渲染预留的整颗物理核 混合架构优先选编号靠后的能效核
+        internal static ulong BackgroundCores(ulong all, ulong allowed, ulong efficiency, bool hybrid, bool multiGroup,
+            ulong reserved, ulong game, ulong[] physical, out bool insufficientSafeCores)
         {
-            if (multiGroup || CountBits(all) < MinimumLogicalProcessors) return 0;
-            ulong candidates = all & allowed & ~reserved;
+            insufficientSafeCores = false;
+            if (multiGroup) return 0;
+            ulong candidates = SuppressionAffinityPolicy.SafeBackgroundCores(all & allowed, game, reserved, physical);
+            if (CountBits(candidates) < BackgroundLogicalProcessors)
+            {
+                insufficientSafeCores = true;
+                return 0;
+            }
+            if (CountBits(all) < MinimumLogicalProcessors) return 0;
             ulong chosen = TakeHighest(hybrid ? candidates & efficiency : 0, BackgroundLogicalProcessors);
-            chosen |= TakeHighest(candidates & ~chosen, BackgroundLogicalProcessors - CountBits(chosen));
-            return CountBits(chosen) == BackgroundLogicalProcessors ? chosen : 0;
+            return chosen | TakeHighest(candidates & ~chosen, BackgroundLogicalProcessors - CountBits(chosen));
         }
 
         private static ulong TakeHighest(ulong mask, int count)

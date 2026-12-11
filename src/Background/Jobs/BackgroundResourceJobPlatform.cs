@@ -15,8 +15,8 @@ namespace PaviseApp
         private const uint JobAssignProcess = 0x0001;
         private const uint JobSetAttributes = 0x0002;
         private const uint JobQuery = 0x0004;
-        // 加入 Job 要 SET_QUOTA 和 TERMINATE 放锚点要 DUP_HANDLE 核对身份要 QUERY_LIMITED 和 SYNCHRONIZE 本类不终止目标
-        private const uint TargetAccess = 0x100000 | 0x1000 | 0x0100 | 0x0040 | 0x0001;
+        // 还原进程亲和性需要 SET_INFORMATION
+        private const uint TargetAccess = 0x100000 | 0x1000 | 0x0200 | 0x0100 | 0x0040 | 0x0001;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct BasicLimits
@@ -128,9 +128,9 @@ namespace PaviseApp
         public bool Apply(IntPtr job, IntPtr process, ResourceJobLimits limits, out string reason)
         {
             reason = null;
-            if (limits == null || limits.Affinity == 0) { reason = "limits"; return false; }
+            if (limits == null) { reason = "limits"; return false; }
             var basic = new ExtendedLimits();
-            basic.Basic.Flags = SilentBreakaway | AffinityLimit;
+            basic.Basic.Flags = FlagsFor(limits.Affinity);
             basic.Basic.Affinity = (UIntPtr)limits.Affinity;
             if (!SetInformationJobObject(job, ExtendedLimitInformation, ref basic, (uint)Marshal.SizeOf(typeof(ExtendedLimits))))
             { reason = "job-flags:" + Marshal.GetLastWin32Error(); return false; }
@@ -146,14 +146,20 @@ namespace PaviseApp
             ExtendedLimits basic;
             if (!QueryInformationJobObject(job, ExtendedLimitInformation, out basic, (uint)Marshal.SizeOf(typeof(ExtendedLimits)), IntPtr.Zero))
             { reason = "verify-read:" + Marshal.GetLastWin32Error(); return false; }
-            if (basic.Basic.Flags != (SilentBreakaway | AffinityLimit) || (ulong)basic.Basic.Affinity != limits.Affinity)
+            if (basic.Basic.Flags != FlagsFor(limits.Affinity)
+                || (limits.Affinity != 0 && (ulong)basic.Basic.Affinity != limits.Affinity))
             { reason = "verify-job-flags"; return false; }
             bool member;
             if (!IsProcessInJob(process, job, out member) || !member) { reason = "verify-membership"; return false; }
             // 加入后进程亲和性随 Job 收到同一组核
-            if (Native.QueryAffinity(process) != limits.Affinity)
+            if (limits.Affinity != 0 && Native.QueryAffinity(process) != limits.Affinity)
             { reason = "verify-process-affinity"; return false; }
             return true;
+        }
+
+        private static uint FlagsFor(ulong affinity)
+        {
+            return affinity == 0 ? SilentBreakaway : SilentBreakaway | AffinityLimit;
         }
 
         public bool Clear(IntPtr job, out string reason)

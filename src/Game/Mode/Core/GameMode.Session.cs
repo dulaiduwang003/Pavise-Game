@@ -692,7 +692,7 @@ namespace PaviseApp
                 SelfYield.Engage();
                 ApplyGameProcessActions(processSnapshot);
                 StepCriticalThreadRuntime();
-                ReconcileBackgroundCoreReservation(processSnapshot, gamePids, smartSceneSwitchedOut);
+                ReconcileBackgroundCoreReservation(smartSceneSwitchedOut);
             }
             else if (active)
             {
