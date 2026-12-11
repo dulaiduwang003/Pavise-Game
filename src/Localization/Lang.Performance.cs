@@ -11,6 +11,50 @@ namespace PaviseApp
 
         private static void AddPerformanceMessages(Dictionary<string, string[]> messages)
         {
+            messages.Add("retired.restore.title", new[] { "已还原旧版设置", "Legacy settings restored", null, "Configurações antigas restauradas", "已還原舊版設定" });
+            messages.Add("retired.restore.intro", new[] {
+                "以下设置曾被 Pavise 旧版功能改动，现已还原。这些功能已下架。",
+                "Pavise restored the settings below. They were changed by features that have since been removed.",
+                null,
+                "O Pavise restaurou as configurações abaixo. Elas haviam sido alteradas por recursos que foram removidos.",
+                "以下設定曾由 Pavise 舊版功能變更，目前已還原。這些功能已下架。"
+            });
+            messages.Add("retired.restore.item", new[] { "{0}（{1}）", "{0} ({1})", null, "{0} ({1})", "{0}（{1}）" });
+            messages.Add("retired.restore.afterRestart", new[] { "重启后生效", "takes effect after restart", null, "entra em vigor após reiniciar", "重新啟動後生效" });
+            messages.Add("retired.restore.applied", new[] { "已生效", "in effect", null, "em vigor", "已生效" });
+            messages.Add("retired.restore.noRestart", new[] { "无需重启", "no restart needed", null, "não precisa reiniciar", "無需重新啟動" });
+            messages.Add("retired.restore.recommend", new[] {
+                "建议重启电脑，让所有改动生效。",
+                "We recommend restarting your computer so all changes take effect.",
+                null,
+                "Recomendamos reiniciar o computador para que todas as alterações entrem em vigor.",
+                "建議重新啟動電腦，讓所有變更生效。"
+            });
+            messages.Add("retired.restore.restart", new[] { "立即重启", "Restart now", null, "Reiniciar agora", "立即重新啟動" });
+            messages.Add("retired.restore.later", new[] { "稍后", "Later", null, "Mais tarde", "稍後" });
+            messages.Add("retired.restore.confirmTitle", new[] { "重启电脑", "Restart computer", null, "Reiniciar o computador", "重新啟動電腦" });
+            messages.Add("retired.restore.confirmBody", new[] {
+                "确定现在重启电脑吗？请先保存正在处理的文件。",
+                "Restart the computer now? Save any open work first.",
+                null,
+                "Reiniciar o computador agora? Salve seu trabalho antes de continuar.",
+                "確定現在重新啟動電腦嗎？請先儲存處理中的檔案。"
+            });
+            messages.Add("retired.restore.restartFailed", new[] {
+                "Pavise 无法重启电脑，请从 Windows 开始菜单手动重启。",
+                "Pavise could not restart the computer. Restart it from the Windows Start menu.",
+                null,
+                "O Pavise não conseguiu reiniciar o computador. Reinicie pelo menu Iniciar do Windows.",
+                "Pavise 無法重新啟動電腦，請從 Windows 開始功能表手動重新啟動。"
+            });
+            messages.Add("retired.restore.EnvQuantumProfileV1", new[] { "前台时间片", "Foreground app time slice", null, "Fatia de tempo dos aplicativos em primeiro plano", "前景程式的時間片" });
+            messages.Add("retired.restore.EnvNtfsLastAccessV1", new[] { "NTFS 最后访问时间", "NTFS last access time", null, "Hora do último acesso no NTFS", "NTFS 上次存取時間" });
+            messages.Add("retired.restore.MatchVisualEffectsV1", new[] { "Windows 视觉效果", "Windows visual effects", null, "Efeitos visuais do Windows", "Windows 視覺效果" });
+            messages.Add("retired.restore.AutoBackgroundFpsV1", new[] { "NVIDIA 后台帧率限制", "NVIDIA background frame rate limit", null, "Limite de FPS em segundo plano da NVIDIA", "NVIDIA 背景畫面更新率上限" });
+            messages.Add("retired.restore.AutoDefenderResourcesV1", new[] { "Defender 游戏资源扫描排除", "Defender scan exclusions for game files", null, "Exclusões de verificação do Defender para arquivos de jogos", "Defender 遊戲檔案掃描排除項目" });
+            messages.Add("retired.restore.AutoDefenderSessionV1", new[] { "Defender 对局中暂停扫描", "Defender scan pauses during matches", null, "Pausa na verificação do Defender durante partidas", "Defender 對戰期間暫停掃描" });
+            messages.Add("retired.restore.AutoNtfsShortNamesV1", new[] { "NTFS 8.3 短文件名", "NTFS 8.3 short file names", null, "Nomes de arquivos curtos (8.3) do NTFS", "NTFS 8.3 短檔名" });
+
             messages.Add("tuning.intro.title", new string[2] { "环境设置使用提示", "About Environment settings" });
             messages.Add("tuning.intro.body", new string[2] {
                 "不熟悉这里的选项？保持默认即可，不调整也没关系。\n\nPavise 的核心功能会在游戏调度中按配置自动运行，包括对局中的资源编排与后台治理，无需在这里逐项设置。\n\n这里只是苍蝇再小也是肉，按需选择即可。",

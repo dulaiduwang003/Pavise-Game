@@ -29,6 +29,11 @@ namespace PaviseApp
             get { return false; }
         }
 
+        internal virtual bool RequiresRestart
+        {
+            get { return false; }
+        }
+
         // 恢复前先确认记录里的目标是这个功能当年会改的地方 防止被篡改的记录借恢复写别处
         internal virtual bool AcceptsTarget(string target)
         {

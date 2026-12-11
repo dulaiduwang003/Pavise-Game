@@ -26,9 +26,10 @@ namespace PaviseApp
 
         // 快的项同步做完再返回 旧版视觉效果记录不清掉的话 PerformanceActionStore.All 会读失败
         // 慢的项（PowerShell fsutil）放到后台线程
-        internal static void RunAtStartup()
+        internal static void RunAtStartup(Action<RetiredAction[]> onRestored = null)
         {
             HashSet<string> recordedTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var restored = new HashSet<RetiredAction>();
             bool slowPending = false;
             try
             {
@@ -39,24 +40,33 @@ namespace PaviseApp
                         if (record.Receipt != null) recordedTargets.Add(record.Receipt.Id + "\n" + record.Receipt.Target);
                         RetiredAction action = record.Receipt == null ? null : RetiredActionCatalog.Find(record.Receipt.Id);
                         if (action != null && action.Slow) { slowPending = true; continue; }
-                        Restore(record, false);
+                        Restore(record, action, false, restored);
                     }
-                    ApplyDefaults(recordedTargets);
+                    ApplyDefaults(recordedTargets, restored);
                 }
             }
             catch (Exception error)
             {
                 Logger.InfoFormat("已下架功能恢复 | 读取恢复记录失败 | {0}", "Retired feature restore | could not read recovery records | {0}", error.Message);
             }
-            if (!slowPending) return;
+            if (!slowPending)
+            {
+                Report(restored, onRestored);
+                return;
+            }
+            ThreadStart runSlow = delegate
+            {
+                RunSlow(restored);
+                Report(restored, onRestored);
+            };
 #if PAVISE_SELFTEST
-            if (SlowStarterForTest != null) { SlowStarterForTest(RunSlow); return; }
+            if (SlowStarterForTest != null) { SlowStarterForTest(runSlow); return; }
 #endif
-            Thread thread = new Thread(RunSlow) { IsBackground = true, Name = "Pavise retired restore", Priority = ThreadPriority.BelowNormal };
+            Thread thread = new Thread(runSlow) { IsBackground = true, Name = "Pavise retired restore", Priority = ThreadPriority.BelowNormal };
             thread.Start();
         }
 
-        private static void RunSlow()
+        private static void RunSlow(HashSet<RetiredAction> restored)
         {
             try
             {
@@ -65,7 +75,7 @@ namespace PaviseApp
                     foreach (PerformanceActionStore.StoredRecord record in PerformanceActionStore.RetiredRecords())
                     {
                         RetiredAction action = record.Receipt == null ? null : RetiredActionCatalog.Find(record.Receipt.Id);
-                        if (action != null && action.Slow) Restore(record, false);
+                        if (action != null && action.Slow) Restore(record, action, false, restored);
                     }
                 }
             }
@@ -75,21 +85,32 @@ namespace PaviseApp
             }
         }
 
+        private static void Report(HashSet<RetiredAction> restored, Action<RetiredAction[]> onRestored)
+        {
+            if (restored.Count == 0) return;
+            var actions = new RetiredAction[restored.Count];
+            restored.CopyTo(actions);
+            Logger.InfoFormat("已下架功能恢复 | 本次启动已还原 {0} 项 | {1}",
+                "Retired feature restore | restored {0} settings this startup | {1}",
+                actions.Length, string.Join(", ", Array.ConvertAll(actions, action => action.Name)));
+            if (onRestored != null) onRestored(actions);
+        }
+
         // 还原全部 卸载 重置时用 这是最后一次机会 做不了也清记录
         internal static bool RestoreForUninstall(PerformanceActionStore.Receipt receipt)
         {
             lock (gate)
             {
-                Outcome outcome = Restore(PerformanceActionStore.RecordOf(receipt), true);
+                Outcome outcome = Restore(PerformanceActionStore.RecordOf(receipt), RetiredActionCatalog.Find(receipt.Id), true);
                 return outcome != Outcome.Pending;
             }
         }
 
-        internal static Outcome Restore(PerformanceActionStore.StoredRecord record, bool lastChance)
+        private static Outcome Restore(PerformanceActionStore.StoredRecord record, RetiredAction action, bool lastChance,
+            HashSet<RetiredAction> restored = null)
         {
             lastChance |= record.LegacyFormat;
             PerformanceActionStore.Receipt receipt = record.Receipt;
-            RetiredAction action = receipt == null ? null : RetiredActionCatalog.Find(receipt.Id);
             // 解析不了的 只清记录的 旧版已恢复完的 不合法目标的 都只清记录
             if (action == null || action is RetiredRecordOnly || record.AlreadyRestored || !action.AcceptsTarget(receipt.Target))
                 return Finish(record, Outcome.RecordCleared, null);
@@ -100,7 +121,11 @@ namespace PaviseApp
                 if (current == receipt.Original) return Finish(record, Outcome.AlreadyOriginal, action);
                 if (current != receipt.Expected) return Finish(record, Outcome.ChangedExternally, action);
                 if (action.Write(receipt.Target, receipt.Original) && action.Read(receipt.Target) == receipt.Original)
+                {
+                    // 写回成功即计入 清记录失败会另行重试
+                    if (restored != null) restored.Add(action);
                     return Finish(record, Outcome.Restored, action);
+                }
                 return Retry(record, action, lastChance, Logger.Text("写回后复核不一致", "value did not match after writing"));
             }
             catch (Exception error)
@@ -135,7 +160,7 @@ namespace PaviseApp
         }
 
         // 恢复记录早已被丢弃（3.3.2.2 启动时直接丢弃过）的注册表项 只做一次
-        private static void ApplyDefaults(HashSet<string> recordedTargets)
+        private static void ApplyDefaults(HashSet<string> recordedTargets, HashSet<RetiredAction> restored)
         {
             if (Settings.LoadStr(DefaultsDoneKey, "") == "1") return;
             bool done = true;
@@ -148,9 +173,12 @@ namespace PaviseApp
                     string current = action.Read(fallback.Target);
                     if (current == fallback.WindowsDefault || !fallback.WrittenByPavise(current)) continue;
                     if (action.Write(fallback.Target, fallback.WindowsDefault) && action.Read(fallback.Target) == fallback.WindowsDefault)
+                    {
+                        restored.Add(action);
                         Logger.InfoFormat("已下架功能恢复 | {0} | 没有恢复记录 当前值 {1} 是 Pavise 写过的值 已改回 Windows 默认 {2}",
                             "Retired feature restore | {0} | no recovery record; current value {1} matches a value Pavise wrote; set back to the Windows default {2}",
                             action.Name, current, fallback.WindowsDefault);
+                    }
                     else done = false;
                 }
                 catch (Exception error)

@@ -579,7 +579,7 @@ namespace PaviseApp
             }
         }
 
-        private static DialogResult Run(IWin32Window owner, string title, string body, DlgKind kind, string okText, string cancelText)
+        internal static DialogResult Run(IWin32Window owner, string title, string body, DlgKind kind, string okText, string cancelText)
         {
             using (PaviseDialog paviseDialog = new PaviseDialog(title, body, kind, okText, cancelText, null, DlgW, owner))
             {

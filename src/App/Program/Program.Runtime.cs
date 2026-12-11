@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -217,7 +218,8 @@ namespace PaviseApp
             bool shouldShowStartupPanel = ShouldShowStartupPanel(isAutostart, requested, result2, DateTime.UtcNow.Ticks);
             RetiredBackgroundCpuCap.Retire();
             // 已下架功能留下的系统改动按恢复记录还原 慢的项在后台继续
-            try { RetiredActionRestore.RunAtStartup(); } catch { }
+            var retiredRestores = new TaskCompletionSource<RetiredAction[]>();
+            try { RetiredActionRestore.RunAtStartup(restored => retiredRestores.TrySetResult(restored)); } catch { }
             SuppressionCore core3 = new SuppressionCore(Path.Combine(dir, "Pavise.suppression.state"));
             PeripheralUserKeywords.Load();
             GameMode gameMode = new GameMode(dir, core3);
@@ -1069,6 +1071,17 @@ namespace PaviseApp
                     displayEventsRegistered = true;
                 }
                 catch (Exception error) { Logger.LogFailure("DisplaySettingsChanged", error); }
+                retiredRestores.Task.ContinueWith(completed =>
+                {
+                    uiDispatcher.Post(delegate
+                    {
+                        if (panelRequestsStopping()) return;
+                        RetiredRestoreDialog.ShowWhenVisible(panel, delegate
+                        {
+                            if (!panelRequestsStopping()) RetiredRestoreDialog.Show(panel, completed.Result);
+                        });
+                    });
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 Application.Run();
             }
             finally

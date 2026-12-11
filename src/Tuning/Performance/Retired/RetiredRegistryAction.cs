@@ -48,6 +48,11 @@ namespace PaviseApp
             get { return fallback; }
         }
 
+        internal override bool RequiresRestart
+        {
+            get { return true; }
+        }
+
         internal override bool AcceptsTarget(string target)
         {
             return string.Equals(target, Target, StringComparison.OrdinalIgnoreCase);
