@@ -18,8 +18,6 @@ namespace PaviseApp
             coreScrollPanel.Controls.Add(coreEditor);
             coreEditor.Name = "coreManualEditor";
             coreEditorTitle = CardLabel(coreEditor, "", 18, 12, w - 120, 26, 11f, true, Theme.Fg);
-            coreEditorHelp = CardLabel(coreEditor, "", 18, 46, w - 36, 40, 9f, false, Theme.Dim);
-            coreEditorHelp.AutoEllipsis = false;
             corePlanPreview = new PlanComparison
             {
                 Name = "CorePlanPreview",
@@ -171,6 +169,10 @@ namespace PaviseApp
             coreRightRail.Controls.Add(coreIsolationGlyph);
             coreIsolationInfo = CoreInfo(coreRightRail, "CoreIsolationInfo", Lang.T("schedule.manual.isolation"), () => Lang.T("schedule.manual.isolation"));
             coreIsolationHint = CardLabel(coreRightRail, PerformancePolicy.Text("至少保留两个完整物理核", "Keep at least two whole physical cores"), 0, 0, 200, 30, 8.5f, false, Theme.Dim);
+            coreSharedRangeHint = CardLabel(coreRightRail, "", 0, 0, 200, 30, 8.5f, false, Theme.Dim);
+            coreSharedRangeHint.Name = "coreSharedRangeHint";
+            coreSharedRangeHint.AutoEllipsis = false;
+            coreSharedRangeHint.Visible = false;
             coreStatusPanel = MakeConsolePanel(coreRightRail, 0, 0, 300, 80, false);
             coreStatusPanel.Name = "coreStatusPanel";
             lblCoreState = CardLabel(coreStatusPanel, "", 0, 0, 280, 26, 9.5f, true, Theme.Warning);

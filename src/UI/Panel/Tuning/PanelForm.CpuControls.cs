@@ -34,14 +34,14 @@ namespace PaviseApp
                 Isolation = coreIsolationToggle.Checked,
                 Baseline = coreDraftBaseline, EnabledValue = coreDraftEnabledValue };
         }
-        private bool CoreDraftBaselineMatches(GameProfile current)
+        private bool CoreDraftBaselineMatches(GameProfile current, string currentEnabledValue)
         {
             if (current == null || coreDraftBaseline == null || current.Id != coreDraftProfile) return false;
             string before, now;
             coreDraftBaseline.Overrides.TryGetValue(PolicyCatalog.KeyAutoCores, out before);
             current.Overrides.TryGetValue(PolicyCatalog.KeyAutoCores, out now);
             return ManualCorePlan.Raw(current) == coreDraftExpected && CriticalThreadRule.Raw(current) == CriticalThreadRule.Raw(coreDraftBaseline)
-                && before == now && PolicyResolver.For(current).ValueOf(PolicyCatalog.KeyAutoCores) == coreDraftEnabledValue;
+                && before == now && currentEnabledValue == coreDraftEnabledValue;
         }
         private void ReloadCoreDraft(GameProfile profile)
         {
@@ -60,7 +60,9 @@ namespace PaviseApp
             ManualCorePlan manualCorePlan = CoreDraftPlan();
             string validateCurrentResult = manualCorePlan.ValidateCurrent(coreEditMatrix.DisabledMask);
             bool draftChanged = CoreDraftHasChanges();
-            bool conflict = !CoreDraftBaselineMatches(FindLibraryProfile(coreDraftProfile));
+            GameProfile current = FindLibraryProfile(coreDraftProfile);
+            string currentEnabledValue = current == null ? "0" : PolicyResolver.For(current).ValueOf(PolicyCatalog.KeyAutoCores);
+            bool conflict = !CoreDraftBaselineMatches(current, currentEnabledValue);
             if (conflict) coreSaveError = "schedule.manual.changed";
             coreEditorResult.Text = coreSaveError != null ? Lang.F("schedule.manual.autofailed", Lang.T(coreSaveError))
                 : validateCurrentResult != null ? Lang.F("schedule.manual.unsaved", Lang.T(validateCurrentResult))
@@ -70,7 +72,10 @@ namespace PaviseApp
             coreSaveButton.Enabled = draftChanged && validateCurrentResult == null;
             coreSaveButton.Kind = coreSaveButton.Enabled ? BtnKind.Primary : BtnKind.Normal;
             coreResetButton.Enabled = draftChanged || conflict || coreSaveError != null;
-            coreEditorHelp.Text = Lang.T("schedule.manual.help");
+            bool sharedRange = validateCurrentResult == null
+                && !manualCorePlan.Isolation && !manualCorePlan.IsUnrestricted(CpuTopology.AllMask);
+            coreSharedRangeHint.Text = sharedRange ? Lang.T("schedule.manual.sharedrange") : "";
+            coreSharedRangeHint.Visible = sharedRange;
             SyncCoreRuntimePresentation();
             coreIsolationToggle.Enabled = coreIsolationToggle.Checked || new ManualCorePlan(coreEditMatrix.Selected, true, coreDraftTopology).ValidateCurrent(coreEditMatrix.DisabledMask) == null;
             SyncCoreShortcuts();
@@ -408,7 +413,9 @@ namespace PaviseApp
         private string CoreWorkspaceLayoutKey()
         {
             AutoCoreStatus status = AutoCores.Status;
-            return string.Concat(pageCoreScheduling.ClientSize, "|", Dpi.Scale, "|", coreDraftProfile, "|", coreEditMatrix.Selected, "|", coreEditorResult.Visible, "|", coreEditorResult.Text, "|", corePlanPreview.Height, "|", status.Pending, "|", status.Blocked, "|", CoreIsolationClient.State, "|", lblCoreReason.Text, "|", lblCoreReserved.Text);
+            return string.Concat(pageCoreScheduling.ClientSize, "|", Dpi.Scale, "|", coreDraftProfile, "|", coreEditMatrix.Selected,
+                "|", coreEditorResult.Visible, "|", coreEditorResult.Text, "|", coreSharedRangeHint.Text, "|", corePlanPreview.Height,
+                "|", status.Pending, "|", status.Blocked, "|", CoreIsolationClient.State, "|", lblCoreReason.Text, "|", lblCoreReserved.Text);
         }
         private void RevealCoreCell(Rectangle cell)
         {

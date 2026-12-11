@@ -909,7 +909,6 @@ namespace PaviseApp
 
         private Label coreEditorTitle;
 
-        private Label coreEditorHelp;
 
         private Label coreEditorIsolation;
 
@@ -1015,6 +1014,7 @@ namespace PaviseApp
         private Label coreTopologyCount;
 
         private Label coreIsolationHint;
+        private Label coreSharedRangeHint;
 
         private PerformanceInfoButton coreRangeInfo;
 

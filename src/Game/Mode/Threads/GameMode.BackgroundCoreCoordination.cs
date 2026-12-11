@@ -77,8 +77,12 @@ namespace PaviseApp
             }
         }
 
-        private static ulong BackgroundJobAffinity(ulong game, ulong reserved, ulong allowed, out bool insufficientSafeCores)
+        private ulong BackgroundJobAffinity(ulong game, ulong reserved, ulong allowed, out bool insufficientSafeCores)
         {
+            // 开局先避开本局已解析的范围。
+            if (active && coreManual != null && !coreObservationOnly && !coreRangeUnrestricted
+                && corePlan != null && corePlan.Available)
+                game |= coreManual.GameMask;
             return BackgroundGovernancePolicy.BackgroundCores(CpuTopology.AllMask, allowed, CpuTopology.EffMask,
                 CpuTopology.Hybrid, CpuTopology.MultiGroup, reserved, game, CpuTopology.PhysicalCoreMasks(), out insufficientSafeCores);
         }

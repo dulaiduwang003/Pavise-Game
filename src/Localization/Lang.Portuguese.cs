@@ -2490,6 +2490,7 @@ namespace PaviseApp
             { "schedule.manual.savefailed", "Não foi possível salvar a configuração. Por favor, tente novamente." },
             { "schedule.manual.select", "Selecione núcleos de jogo" },
             { "schedule.manual.selected", "Selecionado" },
+            { "schedule.manual.sharedrange", "Programas em segundo plano ainda podem usar os núcleos selecionados para o jogo. O jogo pode engasgar quando houver muita atividade em segundo plano. Ative o isolamento de núcleos para evitar isso." },
             { "schedule.manual.spare", "Deixe pelo menos dois núcleos físicos disponíveis fora do isolamento. Selecione menos núcleos." },
             { "schedule.manual.topology", "A topologia da CPU foi alterada ou não pôde ser verificada. Selecione os núcleos novamente." },
             { "schedule.manual.unsaved", "Seleção não salva: {0} As alterações são perdidas ao sair." },

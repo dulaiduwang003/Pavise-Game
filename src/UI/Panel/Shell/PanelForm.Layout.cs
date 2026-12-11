@@ -388,7 +388,6 @@ namespace PaviseApp
                 coreMatrixViewport.AutoScrollMinSize = new Size(0, coreEditMatrix.Height);
                 coreMatrixViewport.AutoScroll = true;
                 coreMatrixViewport.AutoScrollPosition = new Point(0, Math.Max(0, -autoScrollPosition.Y));
-                coreEditorHelp.Visible = false;
                 int lowerBound = Math.Max(1, coreRightRail.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
                 int width6 = Math.Max(1, lowerBound - left2 * 2);
                 coreIsolationGlyph.SetBounds(left2, Theme.S(27), Theme.S(28), Theme.S(28));
@@ -397,12 +396,21 @@ namespace PaviseApp
                 int scaledDimension2 = ((!compactEditor) ? Theme.S(44) : 0);
                 coreIsolationGlyph.Visible = !compactEditor;
                 coreEditorIsolation.SetBounds(left2 + scaledDimension2, Theme.S(24), Math.Max(1, width6 - scaledDimension2 - Theme.S(compactEditor ? 32 : 88)), Theme.S(30));
-                coreEditorIsolation.Height = Math.Max(Theme.S(30), WrappedHeight(coreEditorIsolation));
+                // 宽布局时标题按文字高度排 说明紧贴标题
+                coreEditorIsolation.Height = compactEditor ? Math.Max(Theme.S(30), WrappedHeight(coreEditorIsolation)) : WrappedHeight(coreEditorIsolation);
+                if (!compactEditor) coreEditorIsolation.Top = Theme.S(28);
                 coreIsolationInfo.SetBounds(lowerBound - left2 - Theme.S(compactEditor ? 28 : 88), Theme.S(24), Theme.S(28), Theme.S(32));
                 coreIsolationToggle.SetBounds(lowerBound - left2 - Theme.S(46), compactEditor ? (coreEditorIsolation.Bottom + Theme.S(8)) : Theme.S(25), Theme.S(46), Theme.S(30));
-                coreIsolationHint.SetBounds(left2 + scaledDimension2, Math.Max(Theme.S(64), Math.Max(coreEditorIsolation.Bottom, coreIsolationToggle.Bottom) + Theme.S(8)), Math.Max(1, width6 - scaledDimension2), Theme.S(24));
+                coreIsolationHint.SetBounds(left2 + scaledDimension2, compactEditor ? Math.Max(coreEditorIsolation.Bottom, coreIsolationToggle.Bottom) + Theme.S(8) : coreEditorIsolation.Bottom + Theme.S(2), Math.Max(1, width6 - scaledDimension2), Theme.S(24));
                 coreIsolationHint.Height = WrappedHeight(coreIsolationHint);
-                int top = coreIsolationHint.Bottom + Theme.S(20);
+                int top = coreIsolationHint.Bottom;
+                if (coreSharedRangeHint.Text.Length > 0)
+                {
+                    coreSharedRangeHint.SetBounds(left2 + scaledDimension2, Math.Max(top, coreIsolationGlyph.Visible ? coreIsolationGlyph.Bottom : 0) + Theme.S(10), Math.Max(1, width6 - scaledDimension2), Theme.S(24));
+                    coreSharedRangeHint.Height = WrappedHeight(coreSharedRangeHint);
+                    top = coreSharedRangeHint.Bottom;
+                }
+                top += Theme.S(20);
                 ((CoreWorkspaceSurface)coreRightRail).Divider1 = top - Theme.S(10);
                 ((CoreWorkspaceSurface)coreRightRail).Divider2 = 0;
                 corePlanPreview.SetBounds(left2, top, width6, corePlanPreview.Height);

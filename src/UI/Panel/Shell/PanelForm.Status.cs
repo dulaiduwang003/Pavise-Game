@@ -230,6 +230,8 @@ namespace PaviseApp
                 coreDraftBaseline = null;
                 coreRebuildDraft = null;
                 coreSaveButton.Enabled = coreResetButton.Enabled = false;
+                coreSharedRangeHint.Text = "";
+                coreSharedRangeHint.Visible = false;
                 return;
             }
             if (coreRebuildDraft != null)

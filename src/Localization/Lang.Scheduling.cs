@@ -18,6 +18,7 @@ namespace PaviseApp
             messages.Add("schedule.manual.select", new string[3] { "选择游戏核心", "Select game cores", "ゲームコアを選択" });
             messages.Add("schedule.manual.isolation", new string[3] { "核心隔离 · 为系统保留至少两个物理核心", "Core isolation · Leave at least two physical cores for the system", "コア分離 · システム用に物理コアを2つ以上残す" });
             messages.Add("schedule.manual.help", new string[3] { "点击数字选线程，点击 C 编号选整核。隔离包含同核线程，须在范围外留下两颗完整物理核心。方向键移动，空格选择。", "Click a number for a thread or C for a whole core. Isolation includes sibling threads and must leave two whole cores outside. Arrow keys move; Space selects.", "数字で論理CPU、C番号で物理コア全体を選択。分離は同一コアのスレッドを含み、対象外に物理コアを2つ残す必要があります。CPU 0のコアも選択できます。矢印キーで移動、スペースで選択。" });
+            messages.Add("schedule.manual.sharedrange", new string[2] { "后台程序仍可使用游戏所选核心，后台繁忙时游戏可能变卡，可开启核心隔离。", "Background programs can still use the cores selected for the game; the game may stutter when the background is busy. Turn on core isolation to avoid this." });
             messages.Add("schedule.manual.save", new string[2] { "保存", "Save" });
             messages.Add("schedule.manual.reset", new string[2] { "恢复已保存", "Reload saved" });
             messages.Add("schedule.manual.draft", new string[2] { "修改未保存，离开会丢失；保存后下次启动游戏生效。", "Unsaved changes are lost when leaving. Save to apply on the next game launch." });
