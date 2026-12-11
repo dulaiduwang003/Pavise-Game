@@ -624,7 +624,7 @@ namespace PaviseApp
             return false;
         }
 
-        private static string PlanLabelOf(string id)
+        internal static string PlanLabelOf(string id)
         {
             Guid g;
             if (!TryGuid(id, out g))

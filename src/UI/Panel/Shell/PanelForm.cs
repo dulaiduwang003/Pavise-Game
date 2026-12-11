@@ -1661,6 +1661,7 @@ namespace PaviseApp
         {
             gameMode = gm;
             elevated = isElevated;
+            InitializeConfigurationPresets();
             appIcon = (Icon)icon.Clone();
             lastAdvancedPage = LoadLastAdvancedPage();
             visualMode = gameMode.ActivePreset;

@@ -731,6 +731,7 @@ namespace PaviseApp
 
         // 只供识别循环读取 档案写入都在 sync 下提交 读者可以继续用手上的旧副本
         private List<GameProfile> detectionProfiles;
+        internal Action<IList<GameProfile>> ConfigurationPresetProfilesSaved;
         private List<GameProfile> DetectionProfilesLocked()
         {
             return detectionProfiles ?? (detectionProfiles = CloneProfilesLocked());
@@ -754,6 +755,8 @@ namespace PaviseApp
             if (profileStore.Save(next, () => !stopping && (canCommit == null || canCommit())))
             {
                 detectionProfiles = null;
+                var observe = ConfigurationPresetProfilesSaved;
+                if (observe != null) observe(next);
                 return true;
             }
             persistenceFailed = !profileStore.SaveCanceled && (profileStore.RetryableSaveFailure || profileStore.SaveFailed);

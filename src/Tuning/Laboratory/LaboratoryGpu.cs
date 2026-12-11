@@ -276,6 +276,13 @@ namespace PaviseApp
             if (!Save(c.Receipt, "")) { Status(c, "设置已恢复，记录清理待重试", "Setting restored; record cleanup pending"); return false; }
             c.Active = false; Status(c, "关闭", "Off"); return true;
         }
+        internal static string PreferenceBlock(string key)
+        {
+            Sample sample;
+            string reason;
+            return Probe(key, null, out sample, out reason) ? null : reason;
+        }
+
         private static bool Probe(string key, Sample wanted, out Sample sample, out string reason)
         {
 #if PAVISE_LAB_GPU_CHECKS

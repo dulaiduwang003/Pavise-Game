@@ -238,6 +238,7 @@ namespace PaviseApp
             if (setEnvironmentPreferenceSucceeded)
             {
                 environmentPreferenceOverrides[key] = on;
+                ObserveConfigurationPresetPreference(key);
             }
             QueueEnvironmentObservation(true);
             SyncEnvironmentPerformanceOptions();
@@ -279,8 +280,24 @@ namespace PaviseApp
         private bool SubmitSystemEnhancement(SystemEnhancementPart part, bool on,
             Action<bool, PerformanceTuning.SystemEnhancementObservation[]> completed)
         {
+            return SubmitSystemEnhancement(part, on, completed, true);
+        }
+
+        private bool SubmitSystemEnhancement(SystemEnhancementPart part, bool on,
+            Action<bool, PerformanceTuning.SystemEnhancementObservation[]> completed, bool manual)
+        {
+            bool watchExpansion = manual && on && part == SystemEnhancementPart.CpuExpanded;
+            bool previousExpansion = watchExpansion && PerformanceTuning.SystemEnhancementRequested(part);
             return PerformanceTuning.SetSystemEnhancement(part, on, delegate(bool succeeded)
             {
+                ObserveConfigurationPresetPreference(Lang.SystemEnhancementKey(part.ToString()));
+                if (part == SystemEnhancementPart.CpuExpanded || part == SystemEnhancementPart.CpuBasic)
+                {
+                    SystemEnhancementPart paired = part == SystemEnhancementPart.CpuExpanded ? SystemEnhancementPart.CpuBasic : SystemEnhancementPart.CpuExpanded;
+                    ObserveConfigurationPresetPreference(Lang.SystemEnhancementKey(paired.ToString()));
+                }
+                if (watchExpansion && !previousExpansion && configurationPresetBackend != null && PerformanceTuning.SystemEnhancementRequested(part))
+                    configurationPresetBackend.ObserveManualCpuExpansion();
                 EnvironmentTuningObservation observed = null;
                 int generation = Settings.MutationGeneration;
                 try { observed = SummarizeSystemEnhancement(PerformanceTuning.ReadSystemEnhancements()); }

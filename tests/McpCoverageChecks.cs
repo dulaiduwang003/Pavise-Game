@@ -163,6 +163,25 @@ namespace PaviseApp
             typeof(GameMode).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(mode, value);
         }
 
+        private static void ConfigurationPresets(List<McpTool> tools)
+        {
+            string[] presetTools = { "list_configuration_presets", "preview_configuration_preset", "apply_configuration_preset", "undo_configuration_preset" };
+            Check(McpCoverage.Exposed["ConfigurationPresets"].SequenceEqual(presetTools), "configuration preset tools are missing from coverage");
+            Check(tools.Single(t => t.Name == presetTools[0]).ReadOnly && tools.Single(t => t.Name == presetTools[1]).ReadOnly
+                && !tools.Single(t => t.Name == presetTools[2]).ReadOnly && !tools.Single(t => t.Name == presetTools[3]).ReadOnly,
+                "configuration preset tools advertise incorrect effects");
+            var apply = tools.Single(t => t.Name == presetTools[2]);
+            Check(((string[])apply.InputSchema["required"]).SequenceEqual(new[] { "preset", "preview_token", "confirmed" }),
+                "applying presets must require an approved preview");
+            foreach (int language in new[] { Lang.Chinese, Lang.English, Lang.Portuguese, Lang.TraditionalChinese })
+                using (Lang.Override(language))
+                {
+                    string catalog = AiTuningFeatureCatalog.Describe(null);
+                    Check(catalog.Contains("[ConfigurationPresets]"),
+                        "AI catalog omitted configuration presets: " + language);
+                }
+        }
+
         private static int Main()
         {
             try
@@ -201,6 +220,7 @@ namespace PaviseApp
                 ClientPrompts();
                 PromptPresets(names);
                 CheckpointAndTelemetry();
+                ConfigurationPresets(tools);
                 Console.WriteLine("PASS MCP coverage features=" + keys.Count + " tools=" + tools.Count + " excluded=" + McpCoverage.Excluded.Count + " checks=" + checks);
                 return 0;
             }

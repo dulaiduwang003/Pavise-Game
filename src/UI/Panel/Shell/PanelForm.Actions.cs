@@ -392,6 +392,7 @@ namespace PaviseApp
         internal bool ApplyWindowedOptimization(bool on)
         {
             bool changed = WindowedOptimization.Current.Set(on);
+            ObserveConfigurationPresetPreference(ConfigurationPresetCatalog.Windowed);
             Logger.Info(() => Logger.Format("窗口化游戏优化 请求={0} 成功={1}", "Windowed game optimizations requested={0} succeeded={1}", on, changed));
             QueueEnvironmentObservation(true);
             SyncEnvironmentWindowed();
@@ -401,6 +402,7 @@ namespace PaviseApp
         internal bool ApplyGameDvrSuppression(bool on)
         {
             bool setGameDvrSuppressionSucceeded = gameMode.SetGameDvrSuppression(on);
+            if (setGameDvrSuppressionSucceeded) ObserveConfigurationPresetPreference(ConfigurationPresetCatalog.GameDvr);
             SyncEnvironmentGameDvr();
             return setGameDvrSuppressionSucceeded;
         }

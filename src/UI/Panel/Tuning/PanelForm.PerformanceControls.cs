@@ -192,6 +192,7 @@ namespace PaviseApp
             bool saveSucceeded = ((item.Key == "GmThreadBoostStrategyV1") ? ThreadBoostSelection.Save(canonicalResult) : ((item.Kind == PolicyValueKind.Bool) ? Settings.Save(item.Key, canonicalResult == "1") : Settings.SaveStr(item.Key, canonicalResult)));
             if (saveSucceeded)
             {
+                ObserveConfigurationPresetPreference(item.Key);
                 gameMode.RefreshAutomaticPreferences();
                 RefreshAutomationPage();
             }

@@ -38,6 +38,7 @@ namespace PaviseApp
             hashSet.Add("TameOn");
             hashSet.Add("AcModeV1");
             hashSet.Add("GameDvrOff");
+            hashSet.Add(ConfigurationPresetUndoStore.Key);
             hashSet.Add("GmAutoAdd");
             hashSet.Add("GmAudioLowLatV1");
             hashSet.Add("LabAudioLowBufferV1");

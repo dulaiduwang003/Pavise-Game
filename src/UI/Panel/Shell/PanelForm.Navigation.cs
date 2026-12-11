@@ -237,6 +237,7 @@ namespace PaviseApp
             {
                 return PowerPlanChoice.Failed;
             }
+            ObserveConfigurationPresetPreference(ConfigurationPresetCatalog.Power);
             gameMode.RefreshAutomaticPreferences();
             SetPowerFlyout(false);
             RefreshStrategyControls();

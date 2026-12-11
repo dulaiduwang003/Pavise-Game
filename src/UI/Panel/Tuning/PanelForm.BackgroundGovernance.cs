@@ -17,6 +17,7 @@ namespace PaviseApp
         internal bool ApplyBackgroundGovernance(bool on)
         {
             bool ok = gameMode.TrySetBackgroundGovernanceSelection(on ? 1 : 0);
+            if (ok) ObserveConfigurationPresetPreference(PolicyCatalog.KeySuppress);
             RefreshStrategyControls();
             RefreshAutomationPage();
             return ok;

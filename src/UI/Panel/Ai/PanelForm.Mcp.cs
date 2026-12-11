@@ -36,6 +36,7 @@ namespace PaviseApp
             var tools = new List<McpTool>();
             tools.AddRange(McpStatusTools());
             tools.AddRange(McpStrategyTools());
+            tools.AddRange(McpConfigurationPresetTools());
             tools.AddRange(McpLibraryTools());
             tools.AddRange(McpProtectionTools());
             tools.AddRange(McpSystemTools());
@@ -83,6 +84,7 @@ namespace PaviseApp
             + "Pavise does not track or restore such changes, and it stops managing values that something else changed.\n"
             + "- If a request reports that a value was changed externally and ownership was released, request it again once; Pavise takes it over again.\n"
             + "- Results say when a restart is needed (for example system enhancements). Per-game settings usually apply from the next game session.\n"
+            + "- For one-click configuration, use preview_configuration_preset and show the changes to the user before applying the approved preview. Both presets can turn off Windows security protections. Undo the latest preset with undo_configuration_preset.\n"
             + "- Add only real games to the library; use list_running_processes to pick the process that actually renders, and remove anything you added only for testing.\n"
             + "- Talk to the user in plain words with the names shown in Pavise (status, whitelist, game library, power plan). Never show tool names such as get_status to the user.\n"
             + "Tuning checklist - always give a recommendation for each of these, even when the user's goal is narrow:\n"

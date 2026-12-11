@@ -87,6 +87,7 @@ namespace PaviseApp
             AddCheckpointMessages(messages);
             AddPortablePresetMessages(messages);
             AddDisplayModeMessages(messages);
+            AddConfigurationPresetMessages(messages);
             return messages;
         }
 

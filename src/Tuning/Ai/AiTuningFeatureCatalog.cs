@@ -76,7 +76,7 @@ namespace PaviseApp
                 AppendProfiles(stringBuilder, mode);
             }
             stringBuilder.AppendLine(T("功能条目：") + count.ToString(CultureInfo.InvariantCulture));
-            stringBuilder.AppendLine(T("已下线不可开启：通用/手动LOL脱壳、文件过滤/计时修复/音效减负、全局ETW、网络旁路/统一限速、后台全冻结/工作集修剪、旧极限档、AMD Anti-Lag、桌面合成调度、游戏高性能显卡预选、游戏内存优先级、独立反作弊引擎/强度/弱核绑定、独立游戏线程提优开关、计时器恒定节拍、NTFS缓存池、实验室音频低缓冲、CPU空闲策略的禁止空闲档（实测或公开测试无可测收益）；缓存预热、限制Windows应用后台任务、Windows可变刷新率、窗口化游戏优化已整项删除，旧记录直接丢弃；ACE反作弊压制已删除，ACE与其他反作弊一样仅保护；其余3.x已下线功能的旧记录按归属恢复，1.x/2.x遗留及旧微软后台Job写入不再恢复；反作弊回执按原记录恢复。"));
+            stringBuilder.AppendLine(T("已下线不可开启：通用/手动LOL脱壳、文件过滤/计时修复/音效减负、全局ETW、网络旁路/统一限速、后台全冻结/工作集修剪、旧极限档、AMD Anti-Lag、桌面合成调度、游戏高性能显卡预选、游戏内存优先级、独立反作弊引擎/强度/弱核绑定、独立游戏线程提优开关、计时器恒定节拍、NTFS缓存池、实验室音频低缓冲、CPU空闲策略的禁止空闲档（实测或公开测试无可测收益）；缓存预热、限制Windows应用后台任务、Windows可变刷新率已整项删除，旧记录直接丢弃；ACE反作弊压制已删除，ACE与其他反作弊一样仅保护；其余3.x已下线功能的旧记录按归属恢复，1.x/2.x遗留及旧微软后台Job写入不再恢复；反作弊回执按原记录恢复。"));
             return stringBuilder.ToString();
         }
 
@@ -117,6 +117,7 @@ namespace PaviseApp
                 case "LolColumnHeadlessEnabled": return T("开关+恢复界面");
                 case "GpuSpoof": return Lang.T("env.gpu.spoof.ai.operation");
                 case "TuningCheckpoint": return Lang.T("checkpoint.operation");
+                case "ConfigurationPresets": return T("环境页选择预设，确认逐项变动和重启提示后应用，可撤销本次改动");
                 case "LolAddonCleanup": case "ManualMemoryCleanup": case "Checkup":
                 case "ShaderCleanup": case "SettingsReset":
                 case "LogManagement": return T("刷新或清空日志、复制所选记录、导出完整诊断日志");
@@ -214,6 +215,7 @@ namespace PaviseApp
                 F("AutoLaptopPerformanceV2", T("笔记本厂商性能模式"), T("在顶部策略设置→对局电源下方开启；仅在已核验支持的笔记本显示，检测中及台式机等不支持设备隐藏；联想 SmartFan 核验原档，ASUS 通过运行中的 G-Helper 前五个配置档切 Turbo，蓝天 (Clevo) 开启后才加载原厂 InsydeDCHU 驱动切性能档，退局恢复原档（档位读自厂商设置记录，无法直接从 EC 读回）"), T("默认关；交流供电、游戏会话且电源非不切换；ASUS DSTS 仅用于接口识别，保留已有自定义 Turbo/全速；外部改档让出，增热/噪声，不等于Windows电源计划")),
                 F("GameDvrOff", T("关闭Game DVR与Xbox后台录制"), T("守护开启期间关闭Windows后台游戏录制，即时回放与录制热键不可用"), T("录制占编码/GPU/磁盘；关开关、停守护或退出还原；需要录屏时关闭")),
                 F("WindowedOptimizations", T("窗口化游戏优化"), T("开启/关闭窗口与无边框DX10/11游戏的翻转呈现优化；直接写Windows显卡设置，同一设置里的其他项不动"), T("Win11≥22H2；更改后重启游戏；退出保留，卸载或清除数据按记录还原")),
+                F("ConfigurationPresets", T("一键配置"), T("预览并依次应用推荐或极限预设，逐项报告结果和跳过原因；撤销保留之后手动修改的设置"), T("两个预设都可能降低部分系统防护，部分改动需要重启")),
                 F("LabEppYieldV1", T("实验室·EPP功耗让路"), T("实际自主性能模式支持且GPU忙/CPU有余量时调EPP让共享功耗，验证失败回退"), T("插电笔记本+托管+可读功耗；台式/电池不执行，可能转CPU瓶颈；换计划/空闲策略先恢复后重采样")),
                 F("LabGpuClockMaxV1", T("实验室·GPU频率锁最大值"), T("支持绝对频率调节的 AMD 独显将频率下限提高到当前设定的上限，NVIDIA 请求锁定最高核心频率"), T("需独显驱动支持，实际频率受温度和功耗限制。关闭或退局时 AMD 恢复原下限，NVIDIA 回到自动调频并清除原锁频")),
                 F("LabGpuPowerMaxV1", T("实验室·GPU功耗墙拉满"), T("向支持的 AMD 或 NVIDIA 独显请求驱动允许的最高功耗上限，不改电压"), T("适用于 GPU 受功耗限制的负载，可能增热增耗。关闭或退局时恢复原上限，保留外部后续修改")),

@@ -8,9 +8,11 @@ namespace PaviseApp
 {
     internal sealed class TechListScrollHost : Panel
     {
-        private sealed class ScrollRail : Control
+        internal sealed class ScrollRail : Control
         {
-            private readonly TechListScrollHost owner;
+            private readonly Func<int> viewportLength, maximumOffset, offset;
+            private readonly Action<int> scroll;
+            private readonly Action<MouseEventArgs> wheel;
 
             private bool hot;
 
@@ -32,25 +34,28 @@ namespace PaviseApp
                 get
                 {
                     Rectangle trackRectangle = TrackRectangle;
-                    if (!owner.ScrollNeeded || trackRectangle.Width <= 0 || trackRectangle.Height <= 0)
+                    int limit = maximumOffset(), viewport = viewportLength();
+                    if (limit <= 0 || trackRectangle.Width <= 0 || trackRectangle.Height <= 0)
                     {
                         return Rectangle.Empty;
                     }
-                    int thumbHeight = (int)Math.Round((double)trackRectangle.Height * (double)owner.VisibleRows / (double)Math.Max(1, owner.list.Items.Count));
+                    int thumbHeight = (int)Math.Round((double)trackRectangle.Height * viewport / (viewport + limit));
                     thumbHeight = Math.Min(trackRectangle.Height, Math.Max(Theme.S(32), thumbHeight));
-                    int minLimit = Math.Max(0, Math.Min(owner.MaximumTop, owner.list.TopIndex));
-                    int topOffset = trackRectangle.Top + (int)Math.Round((double)(trackRectangle.Height - thumbHeight) * (double)minLimit / (double)Math.Max(1, owner.MaximumTop));
+                    int minLimit = Math.Max(0, Math.Min(limit, offset()));
+                    int topOffset = trackRectangle.Top + (int)Math.Round((double)(trackRectangle.Height - thumbHeight) * minLimit / limit);
                     int sLimit = Math.Min(trackRectangle.Width, Theme.S((hot || dragging) ? 8 : 6));
                     return new Rectangle(trackRectangle.Left + (trackRectangle.Width - sLimit) / 2, topOffset, sLimit, thumbHeight);
                 }
             }
 
-            [DllImport("user32.dll")]
-            private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
-
-            internal ScrollRail(TechListScrollHost owner)
+            internal ScrollRail(Func<int> viewportLength, Func<int> maximumOffset, Func<int> offset,
+                Action<int> scroll, Action<MouseEventArgs> wheel)
             {
-                this.owner = owner;
+                this.viewportLength = viewportLength;
+                this.maximumOffset = maximumOffset;
+                this.offset = offset;
+                this.scroll = scroll;
+                this.wheel = wheel;
                 SetStyle(ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
                 SetStyle(ControlStyles.Selectable, false);
                 base.TabStop = false;
@@ -122,7 +127,7 @@ namespace PaviseApp
             protected override void OnMouseDown(MouseEventArgs e)
             {
                 base.OnMouseDown(e);
-                if (e.Button != MouseButtons.Left || !owner.ScrollNeeded)
+                if (e.Button != MouseButtons.Left || maximumOffset() <= 0)
                 {
                     return;
                 }
@@ -136,7 +141,7 @@ namespace PaviseApp
                     }
                     else
                     {
-                        owner.ScrollTo(owner.list.TopIndex + ((e.Y < thumbRectangle.Top) ? (-owner.VisibleRows) : owner.VisibleRows));
+                        scroll(offset() + (e.Y < thumbRectangle.Top ? -viewportLength() : viewportLength()));
                     }
                 }
             }
@@ -171,7 +176,7 @@ namespace PaviseApp
                     if (remainingHeight > 0)
                     {
                         int minLimit = Math.Max(0, Math.Min(remainingHeight, mouseY - dragOffset - trackRectangle.Top));
-                        owner.ScrollTo((int)Math.Round((double)minLimit * (double)owner.MaximumTop / (double)remainingHeight));
+                        scroll((int)Math.Round((double)minLimit * maximumOffset() / remainingHeight));
                     }
                 }
             }
@@ -222,10 +227,7 @@ namespace PaviseApp
 
             protected override void OnMouseWheel(MouseEventArgs e)
             {
-                if (owner.list.IsHandleCreated && !owner.list.IsDisposed)
-                {
-                    SendMessage(owner.list.Handle, 522, (IntPtr)((ushort)e.Delta << 16), IntPtr.Zero);
-                }
+                wheel(e);
                 HandledMouseEventArgs handledMouseEventArgs = e as HandledMouseEventArgs;
                 if (handledMouseEventArgs != null)
                 {
@@ -245,6 +247,9 @@ namespace PaviseApp
         }
 
         private readonly TechListBox list;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
         private readonly ScrollRail rail;
 
@@ -294,12 +299,18 @@ namespace PaviseApp
             BackColor = list.BackColor;
             list.Dock = DockStyle.None;
             list.ExternalScrollBar = true;
-            rail = new ScrollRail(this);
+            rail = new ScrollRail(() => VisibleRows, () => MaximumTop, () => list.TopIndex, ScrollTo, WheelList);
             base.Controls.Add(list);
             base.Controls.Add(rail);
             list.ViewportChanged += OnViewportChanged;
             list.BackColorChanged += OnViewportChanged;
             SyncViewport();
+        }
+
+        private void WheelList(MouseEventArgs e)
+        {
+            if (list.IsHandleCreated && !list.IsDisposed)
+                SendMessage(list.Handle, 522, (IntPtr)((ushort)e.Delta << 16), IntPtr.Zero);
         }
 
         protected override void OnLayout(LayoutEventArgs e)

@@ -58,6 +58,7 @@ namespace PaviseApp
         {
             if (runtimeShutdownBusy || wipeBusy != 0 || !LaboratorySelection.IsPreference(key)) return false;
             if (!Settings.SaveStrDurable(key, value) || Settings.LoadStr(key, "") != value) return false;
+            ObserveConfigurationPresetPreference(key);
             gameMode.Poke();
             return true;
         }

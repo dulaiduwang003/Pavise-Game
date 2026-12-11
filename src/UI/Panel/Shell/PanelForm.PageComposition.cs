@@ -166,6 +166,7 @@ namespace PaviseApp
             pagePolicy.Controls.Add(performanceGrid);
             LayoutPerformanceViewport();
 
+            BuildConfigurationPresetCard(performanceGrid);
             int y = 2;
             BuildStandbyCleanerTuningCard(performanceGrid, ref y);
             foreach (PolicyItem item in PolicyCatalog.All)
