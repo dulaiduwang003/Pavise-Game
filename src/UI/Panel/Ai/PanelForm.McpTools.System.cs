@@ -276,11 +276,13 @@ namespace PaviseApp
             using (var reader = new OverviewTelemetryReader())
             {
                 hardware = reader.ReadHardware(display) ?? new OverviewHardwareInfo();
-                reader.Sample();
+                reader.Sample(gameMode != null && gameMode.IsActive);
                 Thread.Sleep(1000);
-                resources = reader.Sample() ?? new OverviewResourceSnapshot();
+                resources = reader.Sample(gameMode != null && gameMode.IsActive) ?? new OverviewResourceSnapshot();
             }
             OverviewThermalSnapshot thermal = resources.Thermal ?? new OverviewThermalSnapshot();
+            string gpuStatus = resources.GpuPercent.HasValue ? null : Lang.T(resources.GpuLastKnownPercent.HasValue
+                ? "overview.gpu.lastReading" : "overview.gpu.sampling");
             return McpMap(
                 "cpu", McpMap("name", hardware.CpuName, "physicalCores", hardware.PhysicalCores, "logicalProcessors", hardware.LogicalProcessors,
                     "packagePowerWatts", McpTelemetryRound(thermal.CpuPackagePowerWatts)),
@@ -290,8 +292,8 @@ namespace PaviseApp
                 "display", McpMap("width", hardware.DisplayWidth, "height", hardware.DisplayHeight, "refreshHz", hardware.DisplayRefreshRate),
                 "usage", McpMap(
                     "cpuPercent", McpTelemetryRound(OverviewPercent(resources.CpuPercent)),
-                    "gpuPercent", McpTelemetryRound(OverviewPercent(resources.GpuPercent)),
-                    "gpuStatus", string.IsNullOrEmpty(resources.GpuUsageStatus) ? null : resources.GpuUsageStatus,
+                    "gpuPercent", McpTelemetryRound(OverviewPercent(resources.GpuPercent ?? resources.GpuLastKnownPercent)),
+                    "gpuStatus", gpuStatus,
                     "memoryUsedBytes", resources.UsedMemoryBytes,
                     "memoryTotalBytes", resources.TotalMemoryBytes));
         }

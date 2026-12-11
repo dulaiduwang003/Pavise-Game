@@ -354,17 +354,19 @@ namespace PaviseApp
                     integerValues[i] = overviewUsage[i].MeasureHeight(overviewUsage[i].Width);
                 }
                 double? overviewPercentResult = OverviewPercent(resources.CpuPercent);
-                double? overviewPercentResult2 = OverviewPercent(resources.GpuPercent);
+                double? currentGpuPercent = OverviewPercent(resources.GpuPercent);
+                double? gpuPercent = currentGpuPercent ?? OverviewPercent(resources.GpuLastKnownPercent);
                 OverviewThermalSnapshot thermal = resources.Thermal ?? new OverviewThermalSnapshot();
                 string cpuDetail = thermal.CpuPackagePowerWatts.HasValue
                     ? Lang.F("overview.thermal.packagePower", thermal.CpuPackagePowerWatts.Value) : "";
                 overviewUsage[0].SetReading(PerformancePolicy.Text("CPU 占用", "CPU usage"), OverviewPercentText(overviewPercentResult), cpuDetail, overviewPercentResult);
-                string gpuStatus = overviewPercentResult2.HasValue ? "" : resources.GpuUsageStatus;
+                string gpuValue = gpuPercent.HasValue ? OverviewPercentText(gpuPercent) : Lang.T("overview.gpu.sampling");
+                string gpuDetail = !currentGpuPercent.HasValue && gpuPercent.HasValue ? Lang.T("overview.gpu.lastReading") : "";
                 string gpuSensors = string.Join("\r\n", OverviewGpuSensorLines(thermal, false));
-                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), OverviewPercentText(overviewPercentResult2), gpuStatus, overviewPercentResult2, gpuSensors);
-                var accessible = new List<string> { overviewUsage[1].Value };
+                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), gpuValue, gpuDetail, gpuPercent, gpuSensors);
+                var accessible = new List<string> { gpuValue };
+                if (gpuDetail.Length > 0) accessible.Add(gpuDetail);
                 if (!string.IsNullOrEmpty(resources.GpuUsageDescription)) accessible.Add(resources.GpuUsageDescription);
-                if (!string.IsNullOrEmpty(gpuStatus)) accessible.Add(gpuStatus);
                 accessible.AddRange(OverviewGpuSensorLines(thermal, true));
                 overviewUsage[1].AccessibleDescription = string.Join("\r\n", accessible);
                 double? nullable = ((resources.TotalMemoryBytes != 0 && resources.UsedMemoryBytes <= resources.TotalMemoryBytes) ? new double?((double)resources.UsedMemoryBytes * 100.0 / (double)resources.TotalMemoryBytes) : null);
@@ -484,8 +486,12 @@ namespace PaviseApp
                     overviewNextTelemetry = 0L;
                     if (!active)
                     {
-                        overviewResources = null;
-                        PresentOverviewResources(null);
+                        OverviewResourceSnapshot previous = overviewResources;
+                        PresentOverviewResources(previous == null ? null : new OverviewResourceSnapshot
+                        {
+                            GpuLastKnownPercent = previous.GpuPercent ?? previous.GpuLastKnownPercent,
+                            GpuUsageDescription = previous.GpuUsageDescription
+                        });
                         ReleaseOverviewTelemetryReader();
                     }
                 }
@@ -560,7 +566,7 @@ namespace PaviseApp
                             }
                             hardware = overviewReader.ReadHardware(display);
                             if (!OverviewTelemetryRequestCurrent(generation)) return;
-                            resources = overviewReader.Sample();
+                            resources = overviewReader.Sample(gameMode != null && gameMode.IsActive);
                         }
                         if (OverviewTelemetryRequestCurrent(generation) && base.IsHandleCreated)
                         {

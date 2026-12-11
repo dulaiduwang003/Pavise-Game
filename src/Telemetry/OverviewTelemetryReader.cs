@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Management;
 using System.Runtime.InteropServices;
@@ -55,6 +55,21 @@ namespace PaviseApp
             internal PdhValue Value;
         }
 #pragma warning restore 0649
+
+        private sealed class GpuReadFailure
+        {
+            internal readonly string Stage;
+            internal readonly string Error;
+            internal readonly bool Deterministic;
+            internal readonly bool MissingData;
+
+            internal GpuReadFailure(string stage, string error, bool deterministic = false)
+            { Stage = stage; Error = error; Deterministic = deterministic; }
+
+            internal GpuReadFailure(string stage, uint status)
+                : this(stage, "0x" + status.ToString("X8"), IsDeterministicGpuError(status))
+            { MissingData = IsMissingGpuData(status); }
+        }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct DisplayMode
@@ -124,11 +139,9 @@ namespace PaviseApp
 
         internal const string GpuScopeDescription = "Busiest 3D engine across all adapters";
 
-        private const uint PdhMoreData = 2147485650u;
-
-        private const uint PdhNoData = 0x800007D5u;
-
         private const uint PdhNoInstance = 0x800007D1u;
+        private const uint PdhMoreData = 0x800007D2u;
+        private const uint PdhNoData = 0x800007D5u;
 
         private const uint PdhDouble = 512u;
 
@@ -148,9 +161,9 @@ namespace PaviseApp
 
         private readonly OverviewGpuSamplingBudget gpuBudget;
 
-        private string gpuUsageStatus, gpuUsageDetail;
 
         private bool gpuPrimed;
+        private bool gpuQueryNeedsRebuild;
 
         private ulong previousIdle;
 
@@ -213,13 +226,12 @@ namespace PaviseApp
             return overviewHardwareInfo;
         }
 
-        internal OverviewResourceSnapshot Sample()
+        internal OverviewResourceSnapshot Sample(bool gameActive)
         {
             lock (gate)
             {
                 ThrowIfDisposed();
                 OverviewResourceSnapshot overviewResourceSnapshot = new OverviewResourceSnapshot();
-                overviewResourceSnapshot.GpuUsageDescription = "Busiest 3D engine across all adapters";
                 OverviewResourceSnapshot overviewResourceSnapshot2 = overviewResourceSnapshot;
                 overviewResourceSnapshot2.CpuPercent = SampleCpu();
                 try
@@ -235,9 +247,7 @@ namespace PaviseApp
                 catch
                 {
                 }
-                overviewResourceSnapshot2.GpuPercent = SampleGpu();
-                overviewResourceSnapshot2.GpuUsageStatus = gpuUsageStatus;
-                if (!string.IsNullOrEmpty(gpuUsageDetail)) overviewResourceSnapshot2.GpuUsageDescription += "\r\n" + gpuUsageDetail;
+                SampleGpu(overviewResourceSnapshot2, gameActive);
                 overviewResourceSnapshot2.Thermal = thermalProbe.Sample();
                 return overviewResourceSnapshot2;
             }
@@ -302,86 +312,175 @@ namespace PaviseApp
             return Math.Max(0.0, Math.Min(100.0, 100.0 * (1.0 - (double)idleDelta / (double)kernelDeltaOffset)));
         }
 
-        private double? SampleGpu()
+        private void SampleGpu(OverviewResourceSnapshot snapshot, bool gameActive)
         {
-            // 同一预算的页面实例串行查询 离页重建既不重填失败次数 也不制造并行 PDH 读取
+            // 概况和 MCP 串行采样，共用失败次数。
             lock (gpuBudget.Sync)
             {
-                gpuUsageStatus = gpuUsageDetail = null;
-                bool stopped;
-                if (!gpuBudget.CanSample(gpuQuery == IntPtr.Zero, out gpuUsageDetail, out stopped))
+                snapshot.GpuUsageDescription = GpuScopeDescription;
+                if (gpuBudget.CanSample() && (!gameActive || gpuQuery != IntPtr.Zero))
                 {
-                    gpuUsageStatus = stopped ? PerformancePolicy.Text("读取暂停", "Sampling paused") : PerformancePolicy.Text("等待重试", "Retry pending");
-                    return null;
-                }
-                gpuUsageDetail = null;
-                bool initializing = gpuQuery == IntPtr.Zero;
-                string stage = "PdhOpenQuery";
-                try
-                {
-                    uint status;
-                    if (initializing)
+                    if (!gameActive && gpuQueryNeedsRebuild) CloseGpuQuery();
+                    GpuReadFailure failure;
+                    snapshot.GpuPercent = ReadGpuSample(out failure);
+                    if (snapshot.GpuPercent.HasValue)
                     {
-                        status = PdhOpenQueryW(null, IntPtr.Zero, out gpuQuery);
-                        if (status != 0 || gpuQuery == IntPtr.Zero)
-                            return GpuReadFailed(true, stage, status == 0 ? "empty-query" : "0x" + status.ToString("X8"));
-                        stage = "PdhAddEnglishCounter";
-                        status = PdhAddEnglishCounterW(gpuQuery, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", IntPtr.Zero, out gpuCounter);
-                        if (status != 0 || gpuCounter == IntPtr.Zero)
-                            return GpuReadFailed(true, stage, status == 0 ? "empty-counter" : "0x" + status.ToString("X8"));
+                        gpuBudget.Succeeded(snapshot.GpuPercent.Value);
+                        return;
                     }
-                    initializing = false;
-                    stage = "PdhCollectQueryData";
-                    status = PdhCollectQueryData(gpuQuery);
-                    if (status == PdhNoData || status == PdhNoInstance)
+                    if (failure != null)
                     {
-                        gpuPrimed = false;
-                        gpuUsageDetail = PerformancePolicy.Text("当前没有可用的 GPU 3D 实例数据", "No GPU 3D instance data is currently available");
-                        return null;
+                        gpuBudget.Failed(failure.Stage, failure.Error, failure.Deterministic);
+                        if (gameActive)
+                        {
+                            // 对局中保留现有查询，退局后重建。
+                            gpuQueryNeedsRebuild = true;
+                        }
+                        else
+                        {
+                            CloseGpuQuery();
+                            if (!failure.Deterministic) PrimeGpuRetry();
+                        }
                     }
-                    if (status != 0) return GpuReadFailed(false, stage, "0x" + status.ToString("X8"));
-                    if (!gpuPrimed)
-                    {
-                        gpuPrimed = true;
-                        gpuUsageDetail = PerformancePolicy.Text("正在等待相邻 GPU 样本", "Waiting for the next GPU sample");
-                        return null;
-                    }
-                    stage = "PdhGetFormattedCounterArray";
-                    return ReadGpuArray();
                 }
-                catch (Exception error)
-                {
-                    return GpuReadFailed(initializing, stage, error.GetType().Name);
-                }
+
+                snapshot.GpuLastKnownPercent = gpuBudget.LastKnownPercent;
+                if (gpuBudget.LastError != null) snapshot.GpuUsageDescription += "\r\n" + gpuBudget.LastError;
             }
         }
 
-        private double? GpuReadFailed(bool initializing, string stage, string error)
+        private double? ReadGpuSample(out GpuReadFailure failure)
         {
-            gpuPrimed = false;
-            if (initializing || error == "0xC0000BBC") CloseGpuQuery();
-            gpuBudget.Failed(initializing, stage, error);
-            bool stopped;
-            gpuBudget.CanSample(initializing, out gpuUsageDetail, out stopped);
-            gpuUsageStatus = stopped ? PerformancePolicy.Text("读取暂停", "Sampling paused") : PerformancePolicy.Text("读取失败", "Read failed");
+            string stage = "PdhOpenQuery";
+            try
+            {
+                failure = OpenGpuQuery(ref stage);
+                if (failure != null)
+                {
+                    if (failure.MissingData)
+                    {
+                        CloseGpuQuery();
+                        gpuBudget.ResetFailures();
+                        failure = null;
+                    }
+                    return null;
+                }
+
+                stage = "PdhCollectQueryData";
+                uint status = PdhCollectQueryData(gpuQuery);
+                if (IsMissingGpuData(status))
+                {
+                    gpuPrimed = false;
+                    gpuBudget.ResetFailures();
+                    return null;
+                }
+                if (status != 0)
+                {
+                    failure = new GpuReadFailure(stage, status);
+                    return null;
+                }
+                if (!gpuPrimed)
+                {
+                    gpuPrimed = true;
+                    return null;
+                }
+                stage = "PdhGetFormattedCounterArray";
+                return ReadGpuArray(out failure);
+            }
+            catch (Exception error)
+            {
+                failure = new GpuReadFailure(stage, error.GetType().Name,
+                    error is DllNotFoundException || error is EntryPointNotFoundException);
+                return null;
+            }
+        }
+
+        private GpuReadFailure OpenGpuQuery(ref string stage)
+        {
+            if (gpuQuery != IntPtr.Zero) return null;
+            uint status = PdhOpenQueryW(null, IntPtr.Zero, out gpuQuery);
+            if (status != 0) return new GpuReadFailure(stage, status);
+            if (gpuQuery == IntPtr.Zero) return new GpuReadFailure(stage, "empty-query", true);
+
+            stage = "PdhAddEnglishCounter";
+            status = PdhAddEnglishCounterW(gpuQuery, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", IntPtr.Zero, out gpuCounter);
+            if (status != 0) return new GpuReadFailure(stage, status);
+            if (gpuCounter == IntPtr.Zero) return new GpuReadFailure(stage, "empty-counter", true);
             return null;
         }
 
-        private double? ReadGpuArray()
+        private void PrimeGpuRetry()
         {
-            uint bytes = 0u, count = 0u;
+            // 先留一个原始样本，下次采样再读百分比。
+            string stage = "PdhOpenQuery";
+            try
+            {
+                if (OpenGpuQuery(ref stage) == null && PdhCollectQueryData(gpuQuery) == 0)
+                {
+                    gpuPrimed = true;
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+            }
+            CloseGpuQuery();
+        }
+
+        private static bool IsMissingGpuData(uint status)
+        {
+            return status == PdhNoInstance || status == PdhNoData;
+        }
+
+        private static bool IsDeterministicGpuError(uint status)
+        {
+            // 只有已知的配置或接口错误才计入退避。
+            switch (status)
+            {
+                case 5u: // ERROR_ACCESS_DENIED
+                case 0xC0000BDBu: // PDH_ACCESS_DENIED
+                case 0xC0000BB8u: // PDH_CSTATUS_NO_OBJECT
+                case 0xC0000BB9u: // PDH_CSTATUS_NO_COUNTER
+                case 0xC0000BBEu: // PDH_FUNCTION_NOT_FOUND
+                case 0xC0000BD3u: // PDH_NOT_IMPLEMENTED
+                case 0xC0000BBDu: // PDH_INVALID_ARGUMENT
+                case 0xC0000BC4u: // PDH_INVALID_PATH
+                    return true;
+                default:
+                    // PDH_CSTATUS_INVALID_DATA (0xC0000BBA) 等可在相邻样本间自行恢复。
+                    return false;
+            }
+        }
+
+        private double? ReadGpuArray(out GpuReadFailure failure)
+        {
+            const string sizeStage = "PdhGetFormattedCounterArray.size";
+            const string readStage = "PdhGetFormattedCounterArray.read";
+            failure = null;
+            uint bytes = 0, count = 0;
             for (int i = 0; i < 2; i++)
             {
                 uint status;
-                // 首轮或缓冲不足时才询问长度 MORE_DATA 返回的长度不可靠 重新查询后才扩容
+                // MORE_DATA 返回的长度不可靠，重新查询再扩容。
                 if (gpuBuffer == IntPtr.Zero || i > 0)
                 {
                     bytes = count = 0;
                     status = PdhGetFormattedCounterArrayW(gpuCounter, PdhDouble | PdhNoCap100, ref bytes, ref count, IntPtr.Zero);
-                    if (status == PdhNoData || status == PdhNoInstance || (status == 0 && count == 0)) return null;
-                    if (status != PdhMoreData) return GpuReadFailed(false, "PdhGetFormattedCounterArray.size", "0x" + status.ToString("X8"));
-                    if (bytes == 0 || bytes > MaximumGpuBuffer)
-                        return GpuReadFailed(false, "PdhGetFormattedCounterArray.size", "invalid-size:" + bytes);
+                    if (IsMissingGpuData(status) || (status == 0 && count == 0))
+                    {
+                        gpuBudget.ResetFailures();
+                        return null;
+                    }
+                    if (status != 0 && status != PdhMoreData)
+                    {
+                        failure = new GpuReadFailure(sizeStage, status);
+                        return null;
+                    }
+                    if (status == 0 || bytes == 0 || bytes > MaximumGpuBuffer)
+                    {
+                        failure = new GpuReadFailure(sizeStage, "invalid-size:" + bytes, true);
+                        return null;
+                    }
                     if (bytes > gpuBufferCapacity)
                     {
                         IntPtr buffer = Marshal.AllocHGlobal((int)bytes);
@@ -393,31 +492,45 @@ namespace PaviseApp
                 bytes = gpuBufferCapacity;
                 status = PdhGetFormattedCounterArrayW(gpuCounter, PdhDouble | PdhNoCap100, ref bytes, ref count, gpuBuffer);
                 if (status == PdhMoreData) continue;
-                if (status == PdhNoData || status == PdhNoInstance) return null;
-                if (status != 0) return GpuReadFailed(false, "PdhGetFormattedCounterArray.read", "0x" + status.ToString("X8"));
+                if (IsMissingGpuData(status) || (status == 0 && count == 0))
+                {
+                    gpuBudget.ResetFailures();
+                    return null;
+                }
+                if (status != 0)
+                {
+                    failure = new GpuReadFailure(readStage, status);
+                    return null;
+                }
                 int sizeOfResult = Marshal.SizeOf(typeof(PdhValueItem));
-                if (count == 0) return null;
-                // 成功返回的 bytes 是本轮实际使用长度 不能把复用缓冲区的旧尾区当作有效数组
-                if (bytes == 0 || bytes > gpuBufferCapacity || (ulong)(count * sizeOfResult) > bytes)
-                    return GpuReadFailed(false, "PdhGetFormattedCounterArray.read", "invalid-layout:bytes=" + bytes + ",count=" + count);
+                // 按本轮有效长度校验，排除缓冲区的旧数据。
+                if (bytes > gpuBufferCapacity || (ulong)count * (uint)sizeOfResult > bytes)
+                {
+                    failure = new GpuReadFailure(readStage, "invalid-layout:bytes=" + bytes + ",count=" + count, true);
+                    return null;
+                }
                 gpuEngineTotals.Clear();
                 double? value = null;
-                uint failedStatus = 0;
-                for (uint iterationIndex = 0u; iterationIndex < count; iterationIndex++)
+                uint firstBadStatus = 0;
+                for (uint iterationIndex = 0; iterationIndex < count; iterationIndex++)
                 {
-                    PdhValueItem pdhValueItem = (PdhValueItem)Marshal.PtrToStructure(new IntPtr(gpuBuffer.ToInt64() + iterationIndex * sizeOfResult), typeof(PdhValueItem));
-                    if (pdhValueItem.Value.Status <= 1 && pdhValueItem.Name != IntPtr.Zero)
-                    {
-                        value = AccumulateGpuInstance(Marshal.PtrToStringUni(pdhValueItem.Name), pdhValueItem.Value.Value, value);
-                    }
-                    else if (pdhValueItem.Value.Status > 1 && pdhValueItem.Value.Status != PdhNoData && pdhValueItem.Value.Status != PdhNoInstance)
-                        failedStatus = pdhValueItem.Value.Status;
+                    PdhValueItem item = (PdhValueItem)Marshal.PtrToStructure(new IntPtr(gpuBuffer.ToInt64() + iterationIndex * sizeOfResult), typeof(PdhValueItem));
+                    if (item.Value.Status <= 1 && item.Name != IntPtr.Zero)
+                        value = AccumulateGpuInstance(Marshal.PtrToStringUni(item.Name), item.Value.Value, value);
+                    else if (item.Value.Status > 1 && !IsMissingGpuData(item.Value.Status) && firstBadStatus == 0)
+                        firstBadStatus = item.Value.Status;
                 }
-                // 单个退出或坏实例不影响其他健康实例 整批没有可用数据时才计一次真实状态失败
-                if (!value.HasValue && failedStatus != 0)
-                    return GpuReadFailed(false, "PdhGetFormattedCounterArray.CStatus", "0x" + failedStatus.ToString("X8"));
+                // 跳过失效实例，只有整批不可用才重试。
+                if (!value.HasValue)
+                {
+                    if (firstBadStatus != 0)
+                        failure = new GpuReadFailure("PdhGetFormattedCounterArray.CStatus", "0x" + firstBadStatus.ToString("X8"), true);
+                    else
+                        gpuBudget.ResetFailures();
+                }
                 return value;
             }
+            gpuBudget.ResetFailures();
             return null;
         }
 
@@ -772,6 +885,7 @@ namespace PaviseApp
             }
             gpuQuery = (gpuCounter = IntPtr.Zero);
             gpuPrimed = false;
+            gpuQueryNeedsRebuild = false;
         }
 
         public void Dispose()

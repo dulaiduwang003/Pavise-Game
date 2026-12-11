@@ -8,21 +8,21 @@ namespace PaviseApp
     {
         internal readonly MemoryCleanupButton CleanButton;
 
-        private readonly ToolTip tips = new ToolTip();
-
         private string status;
-        private bool gameProtected;
-        internal void SetGamePolicy(bool protect)
+        private bool sessionActive;
+        private bool paviseMemoryStep;
+        internal void SetGamePolicy(bool active)
         {
-            if (gameProtected == protect) return;
-            gameProtected = protect;
-            CleanButton.AccessibleDescription = protect ? ManualMemoryText.GameHint : ManualMemoryText.Hint;
-            tips.SetToolTip(CleanButton, CleanButton.AccessibleDescription);
-            if (!CleanButton.Busy)
+            if (sessionActive == active) return;
+            sessionActive = active;
+            CleanButton.AccessibleDescription = active ? ManualMemoryText.GameHint : ManualMemoryText.Hint;
+            if (CleanButton.Busy)
             {
-                CleanButton.Text = protect ? ManualMemoryText.GameButton : ManualMemoryText.Button;
-                SetStatus(protect ? ManualMemoryText.GameHint : ManualMemoryText.Hint);
+                if (paviseMemoryStep) ShowProgress(1, ManualMemoryStep.PaviseMemory);
+                return;
             }
+            CleanButton.Text = active ? ManualMemoryText.GameButton : ManualMemoryText.Button;
+            SetStatus(active ? ManualMemoryText.GameHint : ManualMemoryText.Hint);
         }
 
         internal Rectangle StatusBounds;
@@ -63,7 +63,6 @@ namespace PaviseApp
             };
             cleanButton.Click += value;
             base.Controls.Add(CleanButton);
-            tips.SetToolTip(CleanButton, ManualMemoryText.Hint);
             SetStatus(elevated ? ManualMemoryText.Hint : ManualMemoryText.Permission);
         }
 
@@ -95,23 +94,23 @@ namespace PaviseApp
         internal void ShowProgress(int number, ManualMemoryStep step)
         {
             CleanButton.Busy = true;
-            if (step == ManualMemoryStep.PaviseMemory) SetGamePolicy(true);
+            paviseMemoryStep = step == ManualMemoryStep.PaviseMemory;
             CleanButton.Text = ManualMemoryText.T("清理中…", "Cleaning…", "解放中…");
-            SetStatus(number + "/" + (step == ManualMemoryStep.PaviseMemory ? 1 : ManualMemoryCleaner.OrderedSteps.Length) + " " + ManualMemoryText.Stage(step));
+            string stage = paviseMemoryStep && sessionActive ? ManualMemoryText.GameHint : ManualMemoryText.Stage(step);
+            SetStatus(number + "/" + (paviseMemoryStep ? 1 : ManualMemoryCleaner.OrderedSteps.Length) + " " + stage);
         }
 
         internal void ShowReport(ManualMemoryReport report)
         {
             CleanButton.Busy = false;
-            SetGamePolicy(report.GameProtected);
-            CleanButton.Text = gameProtected ? ManualMemoryText.GameButton : ManualMemoryText.Button;
+            CleanButton.Text = sessionActive ? ManualMemoryText.GameButton : ManualMemoryText.Button;
             SetStatus(ManualMemoryText.Summary(report));
         }
 
         internal void ShowError(string message)
         {
             CleanButton.Busy = false;
-            CleanButton.Text = gameProtected ? ManualMemoryText.GameButton : ManualMemoryText.Button;
+            CleanButton.Text = sessionActive ? ManualMemoryText.GameButton : ManualMemoryText.Button;
             SetStatus(message);
         }
 
@@ -133,15 +132,6 @@ namespace PaviseApp
         {
             base.OnPaint(e);
             OverviewHudDrawing.Text(e.Graphics, status, Theme.UI(8f, false), StatusBounds, Theme.Dim);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                tips.Dispose();
-            }
-            base.Dispose(disposing);
         }
     }
 }

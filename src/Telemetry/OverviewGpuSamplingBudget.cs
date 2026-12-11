@@ -1,11 +1,15 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 
 namespace PaviseApp
 {
-    // 页面销毁只关闭句柄 真实 API 失败账按运行会话保留 成功和预热均不补次数
+    // 概况读者共用重试状态，调用方持有 Sync。
     internal sealed class OverviewGpuSamplingBudget
     {
+        private const int FailureLimit = 3;
+        private const int BackoffSeconds = 30;
+        private const int TransientLogInterval = 30000;
+
         internal static readonly OverviewGpuSamplingBudget Shared = new OverviewGpuSamplingBudget(
             delegate { return PerformanceTuning.RecoveryCycleSerial; },
             delegate { return Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency); }, Logger.Info);
@@ -15,47 +19,71 @@ namespace PaviseApp
         private readonly Func<double> clockMilliseconds;
         private readonly Action<string> log;
         private long cycle = -1;
-        private int initializationFailures, samplingFailures;
+        private int consecutiveFailures;
         private double nextAttempt;
-        private string lastError;
+        private double nextTransientLog;
+
+        private bool InBackoff { get { return consecutiveFailures >= FailureLimit; } }
+        internal double? LastKnownPercent { get; private set; }
+        internal string LastError { get; private set; }
 
         internal OverviewGpuSamplingBudget(Func<long> readCycle, Func<double> clockMilliseconds, Action<string> log)
         { this.readCycle = readCycle; this.clockMilliseconds = clockMilliseconds; this.log = log; }
 
-        internal bool CanSample(bool initializing, out string detail, out bool stopped)
+        internal bool CanSample()
         {
-            lock (Sync)
+            long current = readCycle();
+            if (current > cycle)
             {
-                long current = readCycle();
-                if (current > cycle)
-                {
-                    cycle = current;
-                    initializationFailures = samplingFailures = 0;
-                    nextAttempt = 0;
-                    lastError = null;
-                }
-                stopped = samplingFailures >= 3 || (initializing && initializationFailures >= 3);
-                detail = lastError;
-                if (stopped)
-                {
-                    detail = PerformancePolicy.Text("本次运行会话 GPU 占用读取已暂停：", "GPU usage sampling paused for this session: ") + lastError;
-                    return false;
-                }
-                return clockMilliseconds() >= nextAttempt;
+                cycle = current;
+                ResetFailures();
+                nextTransientLog = 0;
             }
+            if (clockMilliseconds() < nextAttempt) return false;
+            if (InBackoff) consecutiveFailures = 0;
+            return true;
         }
 
-        internal void Failed(bool initializing, string stage, string error)
+        internal void Succeeded(double value)
         {
-            lock (Sync)
+            ResetFailures();
+            LastKnownPercent = value;
+        }
+
+        internal void Failed(string stage, string error, bool deterministic)
+        {
+            double now = clockMilliseconds();
+            string detail = stage + " " + error;
+            if (!deterministic)
             {
-                int failures = initializing ? ++initializationFailures : ++samplingFailures;
-                lastError = stage + " " + error + " (" + failures + "/3)";
-                nextAttempt = clockMilliseconds() + (failures == 1 ? 2000 : 4000);
-                if (log != null) log(Logger.Text("概览 GPU 占用读取失败，阶段=", "Overview GPU usage read failed phase=") + stage + Logger.Text(" 错误=", " error=") + error
-                    + Logger.Text(" 次数=", " failures=") + failures + Logger.Text("/3 会话=", "/3 session=") + cycle
-                    + (failures >= 3 ? Logger.Text("；本次运行会话暂停该阶段读取", "; reads for this phase paused for this run session") : Logger.Text("；等待后续采样重试", "; waiting for a later sampling retry")));
+                ResetFailures();
+                LastError = detail;
+                if (now >= nextTransientLog)
+                {
+                    nextTransientLog = now + TransientLogInterval;
+                    if (log != null) log(Logger.Format("概览 GPU 占用暂不可用，阶段={0} 错误={1}，下次采样重试",
+                        "Overview GPU usage temporarily unavailable, phase={0} error={1}, retrying on the next sample", stage, error));
+                }
+                return;
             }
+
+            consecutiveFailures = LastError == detail ? consecutiveFailures + 1 : 1;
+            LastError = detail;
+            nextAttempt = now + (InBackoff ? BackoffSeconds * 1000 : consecutiveFailures == 1 ? 2000 : 4000);
+            if (log != null) log(Logger.Format(InBackoff
+                    ? "概览 GPU 占用连续读取失败，阶段={0} 错误={1} 次数={2}/{3}，暂停 {4} 秒后自动重试"
+                    : "概览 GPU 占用读取失败，阶段={0} 错误={1} 次数={2}/{3}，等待后续采样重试",
+                InBackoff
+                    ? "Overview GPU usage repeatedly failed, phase={0} error={1} failures={2}/{3}, retrying after a {4}-second pause"
+                    : "Overview GPU usage read failed, phase={0} error={1} failures={2}/{3}, waiting for a later sampling retry",
+                stage, error, consecutiveFailures, FailureLimit, BackoffSeconds));
+        }
+
+        internal void ResetFailures()
+        {
+            consecutiveFailures = 0;
+            nextAttempt = 0;
+            LastError = null;
         }
     }
 }

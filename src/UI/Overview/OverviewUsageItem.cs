@@ -87,20 +87,10 @@ namespace PaviseApp
             {
                 percent = Math.Max(0.0, Math.Min(100.0, percent.Value));
             }
-            value = (percent.HasValue ? (value ?? "--") : "--");
-            // 状态文字保持独立 额外读数只在显示时随状态排版
+            value = value ?? "--";
+            // 状态和额外读数共用标题右侧。
             string display = string.IsNullOrEmpty(supplementalDetail) ? detail
                 : detail.Length == 0 ? supplementalDetail : detail + "\r\n" + supplementalDetail;
-            SetContent(caption, value, detail, display, percent);
-        }
-
-        internal void SetStatus(string caption, string status)
-        {
-            SetContent(caption ?? "", status ?? "--", "", "", null);
-        }
-
-        private void SetContent(string caption, string value, string detail, string display, double? percent)
-        {
             bool layoutChanged = Caption != caption || Value != value || displayDetail != display;
             if (layoutChanged || Detail != detail || Percent != percent)
             {
@@ -110,7 +100,7 @@ namespace PaviseApp
                 displayDetail = display;
                 Percent = percent;
                 base.AccessibleName = Caption;
-                base.AccessibleDescription = Value + ((displayDetail.Length == 0) ? "" : ("\r\n" + displayDetail));
+                base.AccessibleDescription = Value + (displayDetail.Length == 0 ? "" : "\r\n" + displayDetail);
                 if (layoutChanged)
                 {
                     Arrange();
@@ -154,7 +144,6 @@ namespace PaviseApp
             int textHeightResult = OverviewHudDrawing.TextHeight(Caption, font, Math.Max(1, lowerBound - (upperBound == 0 ? 0 : upperBound + Theme.S(12))));
             int textHeightResult2 = OverviewHudDrawing.TextHeight(Value, font3, lowerBound2);
             int textHeightResult3 = detailLines.Length * TextRenderer.MeasureText("0", font2, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Height;
-            int textHeightResult4 = OverviewHudDrawing.TextHeight("0", font3, lowerBound2);
             caption = new Rectangle(scaledDimension, scaledDimension2, Math.Max(1, lowerBound - (upperBound == 0 ? 0 : upperBound + Theme.S(12))), textHeightResult);
             detail = new Rectangle(width - scaledDimension - upperBound, caption.Top, upperBound, textHeightResult3);
             value = new Rectangle(scaledDimension, Math.Max(caption.Bottom, detail.Bottom) + Theme.S(Compact ? 4 : 6), lowerBound2, textHeightResult2);

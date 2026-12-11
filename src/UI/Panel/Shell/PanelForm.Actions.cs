@@ -604,38 +604,40 @@ namespace PaviseApp
             {
                 return false;
             }
-            int gameProtection = gameMode == null || gameMode.IsActive ? 1 : 0;
+            bool inGame = gameMode.IsActive;
+            int gameProtection = inGame ? 1 : 0;
+            // 一旦遇到活动会话，本次清理保持轻量模式
             Func<bool> gamePresent = delegate
             {
                 if (Volatile.Read(ref gameProtection) != 0) return true;
-                bool protect;
-                try { protect = gameMode == null || gameMode.MemoryCleanupGamePresent(); }
-                catch { protect = true; }
-                if (protect) Interlocked.Exchange(ref gameProtection, 1);
-                return protect;
+                if (!gameMode.IsActive) return false;
+                Interlocked.Exchange(ref gameProtection, 1);
+                return true;
             };
             IManualMemoryNative native = new WindowsManualMemoryNative(gamePresent);
-            Action<int> wait = null;
             manualMemoryReport = null;
             manualMemoryProgressNumber = 1;
-            manualMemoryProgressStep = gameMode.IsActive ? ManualMemoryStep.PaviseMemory : ManualMemoryCleaner.OrderedSteps[0];
-            overviewMemoryCleanup.ShowProgress(1, manualMemoryProgressStep);
+            manualMemoryProgressStep = inGame ? ManualMemoryStep.PaviseMemory : ManualMemoryCleaner.OrderedSteps[0];
+            overviewMemoryCleanup.SetGamePolicy(inGame);
+            overviewMemoryCleanup.ShowProgress(manualMemoryProgressNumber, manualMemoryProgressStep);
             Action work = delegate
             {
                 try
                 {
-                    ManualMemoryReport report = new ManualMemoryCleaner(native, wait, gamePresent).Run(() => !manualMemoryDisposed, delegate(int number, ManualMemoryStep step)
+                    ManualMemoryReport report = new ManualMemoryCleaner(native, gamePresent: gamePresent).Run(() => !manualMemoryDisposed, delegate(int number, ManualMemoryStep step)
                     {
                         PostManualMemoryUi(delegate
                         {
                             manualMemoryProgressNumber = number;
                             manualMemoryProgressStep = step;
+                            overviewMemoryCleanup.SetGamePolicy(gameMode.IsActive);
                             overviewMemoryCleanup.ShowProgress(number, step);
                         });
                     });
                     PostManualMemoryUi(delegate
                     {
                         manualMemoryReport = report;
+                        overviewMemoryCleanup.SetGamePolicy(gameMode.IsActive);
                         overviewMemoryCleanup.ShowReport(report);
                         Interlocked.Exchange(ref manualMemoryPending, 0);
                         overviewNextTelemetry = 0L;
