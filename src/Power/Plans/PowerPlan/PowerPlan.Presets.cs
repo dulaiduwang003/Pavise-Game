@@ -408,11 +408,11 @@ namespace PaviseApp
         // 保留非性能类 AC 偏好及全部可读 DC 值 包括来源中没有的 OEM 设置
         private static bool PreserveBaseAc(Guid sub, Guid setting, bool preserveParking)
         {
+            if (FollowsBasePlan(sub)) return true;
             if (sub == SubProcessor) return preserveParking && IsPresetParkingOrScheduling(setting);
             if (preserveParking && sub == new Guid("48672f38-7a9a-4bb2-8bf8-3d85be19de4e")) return true;
             if (sub == SubNone) return false;
-            return sub != SubDisk && sub != SubUsb && sub != SubPcie && sub != SubWireless
-                && sub != SubIntelGfx && sub != SubSwitchGfx && sub != new Guid("48672f38-7a9a-4bb2-8bf8-3d85be19de4e");
+            return sub != SubIntelGfx && sub != SubSwitchGfx && sub != new Guid("48672f38-7a9a-4bb2-8bf8-3d85be19de4e");
         }
 
         private static bool IsPresetParkingOrScheduling(Guid setting)

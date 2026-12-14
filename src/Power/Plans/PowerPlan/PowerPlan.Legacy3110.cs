@@ -231,6 +231,11 @@ namespace PaviseApp
                 && value == expected;
         }
 
+        internal static bool FollowsBasePlan(Guid sub)
+        {
+            return sub == SubDisk || sub == SubUsb || sub == SubPcie || sub == SubWireless;
+        }
+
         internal static bool ArenaAcRelaxed(Guid setting)
         { return Array.IndexOf(Legacy3110Tables.ArenaAcRelaxOnLaptop, setting) >= 0; }
 
@@ -280,9 +285,11 @@ namespace PaviseApp
 
         private static IEnumerable<Knob> Legacy3110Knobs(Legacy3110Context context)
         {
-            foreach (Knob knob in Legacy3110Tables.CoreKnobs) yield return knob;
+            foreach (Knob knob in Legacy3110Tables.CoreKnobs)
+                if (!FollowsBasePlan(knob.Sub)) yield return knob;
             // 掌机跳过策略下 不启用旧版 Intel GPU 覆盖设置
-            foreach (Knob knob in Legacy3110Tables.OptionalKnobs) yield return knob;
+            foreach (Knob knob in Legacy3110Tables.OptionalKnobs)
+                if (!FollowsBasePlan(knob.Sub)) yield return knob;
             if (context.Hybrid && context.Profile.WriteHetero)
                 foreach (Knob knob in Legacy3110Tables.HybridKnobs)
                     yield return knob.Setting == SchedPolicy || knob.Setting == ShortSchedPolicy
@@ -391,14 +398,20 @@ namespace PaviseApp
                 Guid? current = plans.Current();
                 if (source == Guid.Empty || source == destination || !plans.Exists(source) || !plans.Exists(destination)
                     || !plans.IsOwned(destination) || !current.HasValue || current.Value == destination) return false;
-                foreach (Guid setting in new[] { VideoBrightness, VideoDimBrightness, VideoAdaptive })
+                var followed = new List<Guid[]>();
+                foreach (Guid setting in new[] { VideoBrightness, VideoDimBrightness, VideoAdaptive }) followed.Add(new[] { SubVideo, setting });
+                foreach (Knob[] table in new[] { Legacy3110Tables.CoreKnobs, Legacy3110Tables.OptionalKnobs })
+                    foreach (Knob knob in table)
+                        if (FollowsBasePlan(knob.Sub)) followed.Add(new[] { knob.Sub, knob.Setting });
+                foreach (Guid[] item in followed)
                     foreach (bool ac in new[] { true, false })
                     {
+                        Guid sub = item[0], setting = item[1];
                         uint value;
-                        ManagedPowerReadState state = ReadLegacy3110Value(plans, source, SubVideo, setting, ac, out value, true);
+                        ManagedPowerReadState state = ReadLegacy3110Value(plans, source, sub, setting, ac, out value, true);
                         if (state == ManagedPowerReadState.ConfirmedUnregistered) continue;
                         if (state != ManagedPowerReadState.Value
-                            || !WriteLegacy3110Verified(plans, destination, SubVideo, setting, ac, value))
+                            || !WriteLegacy3110Verified(plans, destination, sub, setting, ac, value))
                             return PresetPreparationFailed("legacy3110 display preference read/write failed " + setting.ToString("D"));
                     }
                 return true;
