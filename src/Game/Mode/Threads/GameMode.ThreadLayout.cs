@@ -44,6 +44,9 @@ namespace PaviseApp
                     }
                     return null;
                 }
+                GameDetection detection = activeDetection;
+                bool captureLogic = !source.Rule.IsManualPin && detection != null && detection.Profile != null
+                    && detection.Profile.Id == source.Profile && !ClassicThreadBoostWanted();
                 request = new ThreadLayoutCaptureRequest(source.Pid, source.Birth, identity, AutoCores.NowTicks,
                     delegate(string stage, string detail, bool usable)
                     {
@@ -51,7 +54,7 @@ namespace PaviseApp
                             + Logger.Text(" 创建=", " birth=") + source.Birth + Logger.Text(" 阶段=", " phase=") + stage + Logger.Text("；", "; ") + detail;
                         // 识别失败会自动重试 不算警告
                         Logger.Info(line);
-                    });
+                    }, captureLogic ? FrameLayoutCapture.Render : FrameLayoutCapture.Presenter);
                 threadLayoutCapturePhases.Add(identity, request);
             }
             threadLayoutCapture = request;

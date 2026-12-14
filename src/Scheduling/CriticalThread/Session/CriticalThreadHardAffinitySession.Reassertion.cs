@@ -9,6 +9,7 @@ namespace PaviseApp
         private int runtimeMaskRunning;
         private readonly ThreadRuntimeCorrectionPolicy runtimeMaskPolicy = new ThreadRuntimeCorrectionPolicy();
         private volatile bool runtimeThreadHasExited;
+        internal bool MainLogicExited { get; private set; }
         private volatile string lastRuntimeDetail = "";
         private readonly HashSet<string> exitedClearWorkers = new HashSet<string>(StringComparer.Ordinal);
         private WorkerReclamation workerReclamation;
@@ -76,7 +77,7 @@ namespace PaviseApp
                         if (PendingWorkerWrite(row.Thread) != null) continue;
                         if (!RuntimeReceiptValid(row, true) || !identities.Add(row.Thread.Key))
                             return RuntimePending(Logger.Text("运行期持久收据尚未结清或身份不符", "runtime durable receipt not settled or identity mismatch"));
-                        bool exited = exitedClearWorkers.Contains(row.Thread.Key);
+                        bool exited = exitedClearWorkers.Contains(row.Thread.Key) || MainLogicExited && plan.IsMainLogic(row.Thread);
                         var fact = new RuntimeMaskFact { Row = row, Owned = true, ExitedWorker = exited, Verified = exited };
                         if (independentRenderPlacement && plan.IsCandidate(row.Thread)) renderer = fact;
                         else facts.Add(fact);
@@ -144,6 +145,12 @@ namespace PaviseApp
                         if (observed != null && observed.Read == HardThreadRead.Gone)
                         {
                             Forget(row.Thread);
+                            if (plan.IsMainLogic(row.Thread))
+                            {
+                                MainLogicExited = true;
+                                fact.ExitedWorker = fact.Verified = true;
+                                continue;
+                            }
                             if (plan.RequireWorkerCoverage && !plan.IsCandidate(row.Thread) && !plan.IsWorkerPlacement(row.Thread))
                             {
                                 // 已确认退出后停止轮询 持久提交完成前仍保留句柄
@@ -407,12 +414,16 @@ namespace PaviseApp
         private string CorrectRuntimeOwned(HardThreadReceipt row, HardThreadObserved current, out bool attempted)
         {
             attempted = false;
+            if (plan.IsMainLogic(row.Thread) && !RendererPlacementVerified(plan))
+                return Logger.Text("渲染线程待核验，暂停主逻辑线程纠正", "Main thread correction paused until the renderer is verified");
             // 已有持久归属覆盖这次纠正 外部后写值不成为新的原值 也不消耗首次准入预算
             HardThreadObserved runtimePreflight = native.ReadThread(row.Thread);
             string failure = RuntimePlacementReadFailure(row, runtimePreflight);
             if (failure != null || runtimePreflight.Mask != current.Mask)
                 return Logger.Text("纠正前线程范围变化或暂不可读；", "thread scope changed or temporarily unreadable before correction; ") + (failure ?? Logger.Text("掩码再次变化", "mask changed again"));
-            if (!RuntimeScopeKnown(ReadWriteScope())) return Logger.Text("纠正前实时核心范围不再包含冻结目标", "live core scope before correction no longer contains the frozen target");
+            HardThreadMachine scope = ReadWriteScope();
+            if (!RuntimeScopeKnown(scope) || (scope.ProcessMask & row.Applied) != row.Applied)
+                return Logger.Text("纠正前实时核心范围不再包含冻结目标", "live core scope before correction no longer contains the frozen target");
             RequireForwardAuthority();
             attempted = true;
             lastOperationNativeAttempt = true;

@@ -129,6 +129,33 @@ namespace PaviseApp
         private static readonly Dictionary<string, long> restartedAfterRestore =
             new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
+        private static List<GpuRestartBlocker> lastRestartBlockers = new List<GpuRestartBlocker>();
+
+        internal static List<GpuRestartBlocker> LastRestartBlockers
+        {
+            get { lock (sync) return new List<GpuRestartBlocker>(lastRestartBlockers); }
+        }
+
+#if PAVISE_SELFTEST
+        internal static Func<string, DateTime, List<GpuRestartBlocker>> BlockersForTest;
+
+        private static List<GpuRestartBlocker> FindBlockers(string instanceId, DateTime sinceUtc)
+        {
+            return BlockersForTest == null ? new List<GpuRestartBlocker>() : BlockersForTest(instanceId, sinceUtc);
+        }
+#else
+        private static List<GpuRestartBlocker> FindBlockers(string instanceId, DateTime sinceUtc)
+        {
+            List<GpuRestartBlocker> found = GpuRestartBlockers.Find(instanceId, sinceUtc);
+            if (found.Count == 0)
+            {
+                System.Threading.Thread.Sleep(800);
+                found = GpuRestartBlockers.Find(instanceId, sinceUtc);
+            }
+            return found;
+        }
+#endif
+
 #if PAVISE_SELFTEST
         internal static IGpuNameStore StoreForTest;
 
@@ -699,15 +726,26 @@ namespace PaviseApp
             ref string error, Func<bool> sessionBlocked)
         {
             rebootRequired = false;
+            lastRestartBlockers = new List<GpuRestartBlocker>();
             if (ids.Count == 0) return true;
             GpuInventory.BeginAdapterRestart();
+            bool overclocked = OverclockBeforeRestart();
             try
             {
                 foreach (string id in ids)
                 {
                     if (GameBlocksChange(ref error, sessionBlocked)) return false;
                     bool needsReboot;
+                    DateTime started = DateTime.UtcNow.AddSeconds(-2);
                     Store.RestartDevice(id, out needsReboot);
+                    if (needsReboot)
+                    {
+                        List<GpuRestartBlocker> blockers = FindBlockers(id, started);
+                        lastRestartBlockers.AddRange(blockers);
+                        foreach (GpuRestartBlocker blocker in blockers)
+                            Logger.Warn(Logger.Format("显卡伪装 显卡设备被占用，无法重启 {0} {1}", "GPU name spoof: the GPU device is held and cannot restart {0} {1}",
+                                blocker.ImagePath, blocker.VirtualMachine ? "vm=" + blocker.VmName : "pid=" + blocker.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    }
                     rebootRequired |= needsReboot;
                     if (restarted != null && !needsReboot) restarted.Add(id);
                     if (!needsReboot && restartedAfterRestore.ContainsKey(id))
@@ -722,7 +760,20 @@ namespace PaviseApp
             finally
             {
                 GpuInventory.EndAdapterRestart();
+                OverclockAfterRestart(overclocked);
             }
+        }
+
+        private static bool OverclockBeforeRestart()
+        {
+            try { return GpuOverclock.SuspendForDeviceRestart(); }
+            catch { return false; }
+        }
+
+        private static void OverclockAfterRestart(bool overclocked)
+        {
+            try { GpuOverclock.ResumeAfterDeviceRestart(overclocked); }
+            catch { }
         }
 
         public static bool HasResidue()

@@ -1355,6 +1355,7 @@ namespace PaviseApp
             {
                 SetOverviewTelemetryActive(false);
                 if (gpuSpoofCard != null) gpuSpoofCard.SetPageActive(false);
+                SetGpuOcPageActive(false);
 
                 if (uiTimer != null)
                 {

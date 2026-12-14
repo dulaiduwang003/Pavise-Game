@@ -89,8 +89,10 @@ namespace PaviseApp
             if (key == CriticalThreadRule.Key)
             {
                 CriticalThreadRule rule = CriticalThreadRule.Parse(raw);
-                return rule != null && (rule.IsOff || rule.IsUnified && rule.PinsRenderThread
-                    && !rule.ManualTarget && rule.Strategy == SchedulingStrategy.RenderCore) ? rule.Encode() : null;
+                if (rule == null) return null;
+                if (rule.IsOff) return rule.Encode();
+                return rule.IsUnified && rule.PinsRenderThread && !rule.ManualTarget && rule.Strategy == SchedulingStrategy.RenderCore
+                    ? CriticalThreadRule.UnifiedDefault().Encode() : null;
             }
             PolicyItem item = PolicyCatalog.ItemOf(key);
             string value = raw.Trim();

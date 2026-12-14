@@ -62,6 +62,7 @@ namespace PaviseApp
             { "LabGpuPowerMaxV1", new[] { "set_laboratory" } },
             { "LabCpuIdleStrategyV1", new[] { "set_laboratory" } },
             { "GpuSpoof", new[] { "get_gpu_spoof", "set_gpu_spoof" } },
+            { "GpuOverclock", new[] { "get_gpu_overclock", "set_gpu_overclock", "reset_gpu_overclock", "set_gpu_overclock_options", "gpu_overclock_profile" } },
             // 白名单 游戏库
             { "Whitelist", new[] { "list_whitelist", "add_whitelist_program", "add_whitelist_keyword", "remove_whitelist_rule", "set_builtin_protection_group" } },
             { "GameLibrary", new[] { "list_games", "list_running_processes", "add_game", "set_game_executable", "remove_game", "rename_game", "set_game_cover", "set_auto_add", "unignore_game", "export_game_preset", "import_game_preset", "get_game_display_policy", "set_game_display_policy" } },

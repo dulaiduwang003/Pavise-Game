@@ -131,6 +131,7 @@ namespace PaviseApp
             Settings.Remove("EvidenceMode");
             TryRuntimeRecovery("startup", "laboratory", LaboratorySession.Recover);
             TryRuntimeRecovery("startup", "laboratory-manual", () => LaboratoryManualActions.RecoverStartup());
+            TryRuntimeRecovery("startup", "gpu-overclock", GpuOverclock.RecoverAtStartup);
             TryRuntimeRecovery("startup", "power-plan", delegate { PowerPlan.HealFromCrash(); return true; });
             TryRuntimeRecovery("startup", "power-plan-orphans", delegate { PowerPlan.SweepUntrackedManagedPlansOnce(); return true; });
             TryRuntimeRecovery("startup", "power-parking", () => !PowerPlan.HasParkResidue() || PowerPlan.RestoreParkState());
@@ -198,6 +199,7 @@ namespace PaviseApp
             {
                 return;
             }
+            GpuOverclock.Start();
             bool requested = Settings.Load("ShowPanelOnNextStart", false);
             long result2;
             long.TryParse(Settings.LoadStr("ShowPanelRequestUtcTicks", ""), out result2);
@@ -478,6 +480,17 @@ namespace PaviseApp
                     succeeded = false;
                 }
 
+                try
+                {
+                    if (!GpuOverclock.Stop())
+                    {
+                        succeeded = false;
+                    }
+                }
+                catch
+                {
+                    succeeded = false;
+                }
                 try
                 {
                     if (!PerformanceTuning.CloseEnvironmentWork(8000))
@@ -848,6 +861,7 @@ namespace PaviseApp
                 TryRuntimeRecovery("session-ended", "maintenance", MaintenancePause.Restore);
                 TryRuntimeRecovery("session-ended", "optional-services", OptionalServicePause.Restore);
                 TryRuntimeRecovery("session-ended", "laptop", LaptopPerfMode.Restore);
+                TryRuntimeRecovery("session-ended", "gpu-overclock", GpuOverclock.Stop);
                 if (labClosed)
                 {
                     TryRuntimeRecovery("session-ended", "power-plan", PowerPlan.Restore);

@@ -567,10 +567,41 @@ namespace PaviseApp
             writer.WriteAttributeString(key, Convert.ToString(value, CultureInfo.InvariantCulture));
         }
 
+        private static void WriteReceipt(XmlWriter writer, HardThreadReceipt row)
+        {
+            writer.WriteStartElement("thread");
+            writer.WriteAttributeString("tid", row.Thread.Tid.ToString(CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("birth", row.Thread.Creation.ToString(CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("group", row.Group.ToString(CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("captured", row.Captured.ToString(CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("applied", row.Applied.ToString(CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("previousGroup", row.PreviousGroup.ToString(CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("previous", row.Previous.ToString(CultureInfo.InvariantCulture));
+            Attribute(writer, "previousKnown", row.PreviousKnown ? "1" : "0");
+            writer.WriteAttributeString("restoreGroup", row.RestorePreviousGroup.ToString(CultureInfo.InvariantCulture));
+            writer.WriteAttributeString("restorePrevious", row.RestorePrevious.ToString(CultureInfo.InvariantCulture));
+            Attribute(writer, "restoreKnown", row.RestorePreviousKnown ? "1" : "0");
+            Attribute(writer, "phase", row.Phase.ToString());
+            Attribute(writer, "detail", row.Detail ?? "");
+            writer.WriteEndElement();
+        }
+
         private void WriteCachedReceipt(XmlWriter writer, HardThreadReceipt row, int index)
         {
             EncodedReceipt encoded = index < encodedReceipts.Count ? encodedReceipts[index] : null;
             if (encoded == null || !encoded.Matches(row))
+            {
+                WriteReceipt(writer, row);
+                if (encoded == null)
+                {
+                    encoded = new EncodedReceipt();
+                    encodedReceipts.Add(encoded);
+                }
+                encoded.Snapshot = row.Clone();
+                encoded.Xml = null;
+                return;
+            }
+            if (encoded.Xml == null)
             {
                 try
                 {
@@ -586,30 +617,14 @@ namespace PaviseApp
                         });
                     }
                     XmlWriter fragment = receiptEncoder;
-                    fragment.WriteStartElement("thread");
-                    Attribute(fragment, "tid", row.Thread.Tid);
-                    Attribute(fragment, "birth", row.Thread.Creation);
-                    Attribute(fragment, "group", row.Group);
-                    Attribute(fragment, "captured", row.Captured);
-                    Attribute(fragment, "applied", row.Applied);
-                    Attribute(fragment, "previousGroup", row.PreviousGroup);
-                    Attribute(fragment, "previous", row.Previous);
-                    Attribute(fragment, "previousKnown", row.PreviousKnown ? "1" : "0");
-                    Attribute(fragment, "restoreGroup", row.RestorePreviousGroup);
-                    Attribute(fragment, "restorePrevious", row.RestorePrevious);
-                    Attribute(fragment, "restoreKnown", row.RestorePreviousKnown ? "1" : "0");
-                    Attribute(fragment, "phase", row.Phase.ToString());
-                    Attribute(fragment, "detail", row.Detail ?? "");
-                    fragment.WriteEndElement();
+                    WriteReceipt(fragment, row);
                     // 片段模式允许连续根节点 先排空编码器再清文本 保留内部缓冲供下一行和下一次提交复用
                     fragment.Flush();
                     string xml = receiptText.ToString();
                     receiptText.Length = 0;
                     if (xml.Length > MaximumLedgerBytes / 3 && LedgerEncoding.GetByteCount(xml) > MaximumLedgerBytes)
                         throw new InvalidDataException("bounded original journal required");
-                    encoded = new EncodedReceipt { Snapshot = row.Clone(), Xml = xml };
-                    if (index < encodedReceipts.Count) encodedReceipts[index] = encoded;
-                    else encodedReceipts.Add(encoded);
+                    encoded.Xml = xml;
                 }
                 catch
                 {

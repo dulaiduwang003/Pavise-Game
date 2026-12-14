@@ -90,6 +90,9 @@ namespace PaviseApp
         // 呈现次数不能区分游戏画面和同进程辅助窗口 统一调度只准入来源可核验的单一提交流
         internal bool PresentStreamsKnown;
         internal int PresentStreamCount;
+        internal ulong PresentStreamId;
+        internal bool PresentStreamDxgi;
+        internal int PresenterFirstCount, PresenterSecondCount;
 
         internal bool NoPresentEvidence;
         internal bool SparsePresentWindow;

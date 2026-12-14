@@ -16,8 +16,6 @@ namespace PaviseApp
         // TimeCritical 相对于进程优先级类别计算 High 类进程中的该值仍对应基础优先级 15
         internal const int PresentThreadPriority = (int)ThreadPriorityLevel.TimeCritical;
 
-        // 本局的线程目标档位 由提优范围决定 整个游戏时提交线程和主逻辑线程都是 TimeCritical
-        // 关键线程时提交线程最高 +2 主逻辑线程 +1 每个提优线程开工时取一次 整个租约不变
         private static int configuredPresent = PresentThreadPriority;
         private static int configuredWorker = PresentThreadPriority;
         private static int runPresent, runWorker;
@@ -26,7 +24,6 @@ namespace PaviseApp
 
         internal static int WorkerTarget { get { lock (sync) return configuredWorker; } }
 
-        // 回执和配置只接受这三档
         internal static bool ValidTarget(int priority)
         {
             return priority == 1 || priority == 2 || priority == PresentThreadPriority;
@@ -878,6 +875,7 @@ namespace PaviseApp
         {
             upgraded = null;
             lock (captureSessionGate) session.WorkerProbeDone = true;
+            ThreadLayoutCaptureRequest request = Volatile.Read(ref layoutObservation);
             FrameCoordinationSample full = TakeWorkerCapture(target, created, alive, foregroundOwner);
             // 补充的主逻辑线程沿用本次租约的档位
             StampTargets(full, SamplePresentTarget(current), SampleWorkerTarget(current));
@@ -894,6 +892,8 @@ namespace PaviseApp
                     full == null ? "0" : full.CpuMs.ToString("F1", CultureInfo.InvariantCulture)));
                 return 0;
             }
+            if (request != null && ReferenceEquals(request, Volatile.Read(ref layoutObservation)))
+                request.ObserveMainLogic(full, AutoCores.NowTicks);
             bool applied, restored = false;
             lock (ThreadPriorityReservation.Gate)
             {

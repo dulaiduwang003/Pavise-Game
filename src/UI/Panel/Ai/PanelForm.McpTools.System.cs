@@ -220,7 +220,7 @@ namespace PaviseApp
                 "rebootRequired", outcome.RebootRequired,
                 "readbackConfirmed", final.ReadbackMatches == true && final.Error.Length == 0,
                 "selectedTier", final.SelectedTier.HasValue ? McpGpuTiers[(int)final.SelectedTier.Value] : "mixed",
-                "message", GpuSpoofCard.ResultText(before, outcome.Written, tier, outcome.Restarted, outcome.RebootRequired, outcome.Error, outcome.Snapshot),
+                "message", GpuSpoofCard.ResultText(before, outcome.Written, tier, outcome.Restarted, outcome.RebootRequired, outcome.Error, outcome.Snapshot, outcome.Blockers),
                 "devices", devices);
         }
 

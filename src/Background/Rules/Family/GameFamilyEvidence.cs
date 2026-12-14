@@ -35,19 +35,48 @@ namespace PaviseApp
             }
         }
 
+        internal struct Membership
+        {
+            private readonly Dictionary<int, Member> members;
+
+            internal Membership(Dictionary<int, Member> members) { this.members = members; }
+
+            internal bool HasMembers { get { return members != null && members.Count != 0; } }
+
+            internal bool SameMembers(Membership other)
+            {
+                if (ReferenceEquals(members, other.members)) return true;
+                if (!HasMembers || !other.HasMembers) return HasMembers == other.HasMembers;
+                if (members.Count != other.members.Count) return false;
+                foreach (var item in members)
+                {
+                    Member previous;
+                    if (!other.members.TryGetValue(item.Key, out previous) || previous.Creation != item.Value.Creation
+                        || previous.Path != item.Value.Path || previous.LaunchedByEntry != item.Value.LaunchedByEntry) return false;
+                }
+                return true;
+            }
+
+            internal bool Contains(int pid, long creation, string path)
+            {
+                Member member;
+                return members != null && pid > 4 && creation > 0 && !string.IsNullOrEmpty(path)
+                    && members.TryGetValue(pid, out member) && member.Creation == creation
+                    && string.Equals(member.Path, path, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        internal Membership ForProfile(GameProfile profile)
+        {
+            Dictionary<int, Member> members;
+            return profile != null && !string.IsNullOrEmpty(profile.Id)
+                && profiles.TryGetValue(new GameFamilyProfileKey(profile), out members)
+                ? new Membership(members) : default(Membership);
+        }
+
         internal bool Contains(GameProfile profile, int pid, long creation, string path)
         {
-            if (profile == null || string.IsNullOrEmpty(profile.Id) || pid <= 4 || creation <= 0 || string.IsNullOrEmpty(path))
-            {
-                return false;
-            }
-            Dictionary<int, Member> value;
-            Member value2;
-            if (profiles.TryGetValue(new GameFamilyProfileKey(profile), out value) && value.TryGetValue(pid, out value2) && value2.Creation == creation)
-            {
-                return string.Equals(value2.Path, path, StringComparison.OrdinalIgnoreCase);
-            }
-            return false;
+            return ForProfile(profile).Contains(pid, creation, path);
         }
 
         internal bool LaunchedByEntry(GameProfile profile, int pid, long creation, string path)

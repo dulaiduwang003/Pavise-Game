@@ -26,7 +26,7 @@ namespace PaviseApp
                 if (criticalThreadUiState.RenderPlacementMask != 0) NotifyCorePlacementChanged();
             }
         }
-        private CriticalThreadTargetLease CreateCriticalThreadTarget(BoostPass pass, IntPtr process, CriticalThreadRule expectedRule, string expectedProfile, string expectedRawRule, ulong currentProcessMask, long expectedEpoch, long expectedSerial)
+        private CriticalThreadTargetLease CreateCriticalThreadTarget(BoostPass pass, IntPtr process, CriticalThreadRule expectedRule, string expectedProfile, string expectedRawRule, ulong currentProcessMask, long expectedEpoch, long expectedSerial, bool avoidWorkers)
         {
             if (!Monitor.IsEntered(criticalProcessGate) || pass == null || process == IntPtr.Zero || expectedRule == null || !expectedRule.PinsRenderThread
                 || currentProcessMask == 0 || GetProcessId(process) != (uint)pass.RendererPid
@@ -67,12 +67,16 @@ namespace PaviseApp
                 }
                 ulong allowedThreadMask = currentProcessMask & criticalThreadAllowedRange.Mask;
                 ulong reservedCores = AutoCores.WholeCores(AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask, CpuTopology.PhysicalCoreMasks());
-                string validationError = expectedRule.Validate(allMask, CpuTopology.PhysicalCoreMasks(), allowedThreadMask, reservedCores, true);
+                if (avoidWorkers && !expectedRule.ClearCore) return null;
+                CriticalThreadRule placement = expectedRule.ClearCore && !avoidWorkers
+                    ? CriticalThreadRule.UnifiedManualSet(expectedRule.Topology, expectedRule.ManualMask, false) : expectedRule;
+                string validationError = placement.Validate(allMask, CpuTopology.PhysicalCoreMasks(), allowedThreadMask, reservedCores, true);
                 if (validationError != null)
                 {
                     return null;
                 }
-                criticalMintInFlight = new CriticalThreadMint(pass.RendererPid, currentCreation, imagePath, allowedThreadMask & ~reservedCores, criticalIntentEpochSnapshot, gameSessionStarts, expectedRawRule);
+                criticalMintInFlight = new CriticalThreadMint(pass.RendererPid, currentCreation, imagePath, allowedThreadMask & ~reservedCores, criticalIntentEpochSnapshot, gameSessionStarts,
+                    placement == expectedRule ? expectedRawRule : placement.Encode());
                 try
                 {
                     return criticalOriginalTarget = CriticalThreadTargetLease.Issue(this, criticalMintInFlight);
@@ -235,9 +239,9 @@ namespace PaviseApp
                 }
                 return SaveCriticalThreadEnabled(profileId, expected, expectedEnabled, false);
             }
-            // 旧格式只读兼容 保存时统一编码并保留策略与清核选择
             if (rule.Automatic && !rule.ManualTarget)
-                rule = rule.IsUnified ? CriticalThreadRule.UnifiedStrategy(rule.Strategy, rule.ClearCore) : CriticalThreadRule.Auto(true, rule.Layout);
+                rule = !rule.IsUnified ? CriticalThreadRule.Auto(true, rule.Layout)
+                    : rule.PinsRenderThread ? CriticalThreadRule.UnifiedDefault() : CriticalThreadRule.UnifiedStrategy(rule.Strategy, false);
             if (rule.IsUnified && rule.ManualTarget) rule = CriticalThreadRule.ParseForRuntime(rule.Encode());
             lock (sync)
             {
@@ -252,14 +256,6 @@ namespace PaviseApp
                 }
                 string resourceError = ResourcePriorityDraftError(gameProfile, expectedResourceOverride, expectedResourceEnabled, resourceEnabled);
                 if (resourceError != null) return resourceError;
-                if (rule.ClearCore)
-                {
-                    CriticalThreadAllowedRange clearRange = CriticalThreadAllowedRange.For(gameProfile);
-                    string clearError = clearRange.Error ?? rule.ClearCoreCapacityError(allMask, CpuTopology.PhysicalCoreMasks(), clearRange.Mask,
-                        AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask,
-                        IntPtr.Size == 8 && !CpuTopology.MultiGroup && CpuTopology.TopologySourcesAgree && !CpuTopology.AllMaskReconciled);
-                    if (clearError != null) return clearError;
-                }
                 if (rule != null && !rule.IsOff && (!rule.IsUnified || rule.ManualTarget))
                 {
                     CriticalThreadAllowedRange criticalThreadAllowedRange = CriticalThreadAllowedRange.For(gameProfile);

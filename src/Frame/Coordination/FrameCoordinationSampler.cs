@@ -215,6 +215,13 @@ namespace PaviseApp
                 }
                 Sample.PresentStreamCount = Sample.UsedDxgKrnlPresent ? 1 : PresentStreamCount;
                 Sample.PresentStreamsKnown = !streamUnknown && Sample.PresentStreamCount > 0;
+                Sample.PresentStreamId = 0;
+                if (Sample.PresentStreamsKnown && Sample.PresentStreamCount == 1 && !Sample.UsedDxgKrnlPresent)
+                {
+                    Sample.PresentStreamDxgi = dxgiPresentStreams.Count == 1;
+                    foreach (ulong stream in (Sample.PresentStreamDxgi ? dxgiPresentStreams : d3d9PresentStreams).Keys)
+                        Sample.PresentStreamId = stream;
+                }
             }
 
             private uint ReadPresentFlags(ref NativeEtw.PresentRecord present, ref Native.EventRecord raw, bool replay, out uint flags)
@@ -1219,6 +1226,11 @@ namespace PaviseApp
                             Logger.Text("呈现候选的线程身份无法核验", "The presenter candidate's thread identity could not be verified"));
                 }
                 frameCoordinationSample2.PresentTid = presentTidValue;
+                if (layoutObservation && frameCoordinationSample2.PresentStreamId != 0)
+                {
+                    evidence2.Presents[0].TryGetValue(presentTidValue, out frameCoordinationSample2.PresenterFirstCount);
+                    evidence2.Presents[1].TryGetValue(presentTidValue, out frameCoordinationSample2.PresenterSecondCount);
+                }
                 frameCoordinationSample2.WorkerTid = SelectWorker(evidence2, presentTidValue);
                 frameCoordinationSample2.Valid = true;
                 frameCoordinationSample2.Issue = FrameCaptureIssue.None;

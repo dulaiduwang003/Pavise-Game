@@ -162,6 +162,13 @@ namespace PaviseApp
                 return;
             }
             if (!c.Requested) { c.Requested = true; c.Next = DateTime.MinValue; c.Yielded = false; }
+            if (OverclockOwns(c))
+            {
+                if (c.Active || c.RecoveryPending) RestoreOne(c);
+                c.Active = false;
+                Status(c, "显卡超频已接管此项", "GPU overclocking owns this setting");
+                return;
+            }
             if (c.Yielded || Now < c.Next) return;
             c.Next = Now.AddSeconds(15);
             if (c.RecoveryPending && !RestoreOne(c)) return;
@@ -229,6 +236,29 @@ namespace PaviseApp
             else Status(c, c.Key == ClockKey ? "最大频率下限已写入并核验" : "驱动功耗上限已写入并核验",
                 c.Key == ClockKey ? "Maximum clock floor applied and verified" : "Driver power limit applied and verified");
         }
+        private static bool OverclockOwns(Control c)
+        {
+#if PAVISE_LAB_GPU_CHECKS
+            return false;
+#else
+            return c.Key == PowerKey ? GpuOverclock.ClaimsPower : GpuOverclock.ClaimsLockedClock;
+#endif
+        }
+
+        internal static bool ReleaseFor(bool powerItem)
+        {
+            lock (sync)
+            {
+                Control c = powerItem ? power : clock;
+                string raw;
+                if (Load(c.Receipt, out raw) && raw.Length == 0 && !c.Active) return true;
+                bool ok = RestoreOne(c);
+                c.Active = false;
+                Status(c, "显卡超频已接管此项", "GPU overclocking owns this setting");
+                return ok;
+            }
+        }
+
         private static bool RestoreOne(Control c)
         {
             if (!c.Failures.CanAttempt("restore", Now.Ticks, 3)) { c.Failures.ReportRecovery("restore", 3); return false; }

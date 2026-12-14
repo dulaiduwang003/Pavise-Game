@@ -471,6 +471,7 @@ namespace PaviseApp
             internal GpuSpoofSnapshot Written, Snapshot;
             internal bool Restarted, RebootRequired;
             internal string Error = "";
+            internal List<GpuRestartBlocker> Blockers = new List<GpuRestartBlocker>();
         }
 
         // 卡片和 MCP 共用 同一时间只允许一次改名或重启显卡
@@ -516,7 +517,8 @@ namespace PaviseApp
                 outcome.Snapshot = GpuSpoof.Read();
             }
 
-            if (rebootRequired) Volatile.Write(ref systemRestartRequired, 1);
+            if (rebootRequired) outcome.Blockers = GpuSpoof.LastRestartBlockers;
+            if (rebootRequired && outcome.Blockers.Count == 0) Volatile.Write(ref systemRestartRequired, 1);
             outcome.Error = error ?? "";
             outcome.Restarted = restarted;
             outcome.RebootRequired = rebootRequired;
@@ -541,7 +543,7 @@ namespace PaviseApp
                         FinishChange(snapshot, focus);
                         if (!DisplayActive) return;
                         QueueGameStateRead();
-                        string message = ResultText(before, written, tier, restarted, rebootRequired, error, snapshot);
+                        string message = ResultText(before, written, tier, restarted, rebootRequired, error, snapshot, outcome.Blockers);
                         bool warning = !string.IsNullOrEmpty(error) || rebootRequired || !ReadbackConfirmed(snapshot);
 #if PAVISE_SELFTEST
                         if (ShowResultForTest != null)
@@ -576,6 +578,19 @@ namespace PaviseApp
         internal static string ResultText(GpuSpoofSnapshot before, GpuSpoofSnapshot written, GpuSpoofTier? tier,
             bool restarted, bool rebootRequired, string error, GpuSpoofSnapshot snapshot)
         {
+            return ResultText(before, written, tier, restarted, rebootRequired, error, snapshot, null);
+        }
+
+        internal static string BlockerList(List<GpuRestartBlocker> blockers)
+        {
+            var lines = new List<string>();
+            if (blockers != null) foreach (GpuRestartBlocker blocker in blockers) lines.Add("· " + blocker.Describe());
+            return string.Join("\n", lines);
+        }
+
+        internal static string ResultText(GpuSpoofSnapshot before, GpuSpoofSnapshot written, GpuSpoofTier? tier,
+            bool restarted, bool rebootRequired, string error, GpuSpoofSnapshot snapshot, List<GpuRestartBlocker> blockers)
+        {
             bool confirmed = ReadbackConfirmed(snapshot);
             bool apply = tier.HasValue && tier != GpuSpoofTier.None;
             bool restore = tier == GpuSpoofTier.None;
@@ -600,6 +615,8 @@ namespace PaviseApp
             string message;
             if (!string.IsNullOrEmpty(error))
                 message = Lang.F("env.gpu.spoof.gpu.failed", error) + (list.Length > 0 ? "\n\n" + list : "");
+            else if (rebootRequired && blockers != null && blockers.Count > 0)
+                message = Lang.F("env.gpu.spoof.gpu.now.blocked", BlockerList(blockers), list);
             else if (rebootRequired)
                 message = Lang.F("env.gpu.spoof.gpu.now.reboot", list);
             else if (!confirmed)

@@ -42,6 +42,7 @@ namespace PaviseApp
             tools.AddRange(McpSystemTools());
             tools.AddRange(McpCheckupTools());
             tools.AddRange(McpCheckpointTools());
+            tools.AddRange(McpGpuOverclockTools());
             return tools;
         }
 

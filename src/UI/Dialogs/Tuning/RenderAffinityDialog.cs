@@ -148,7 +148,7 @@ namespace PaviseApp
                 Checked = clearCoreRequested,
                 AccessibleName = T("整核避让", "Whole-core avoidance")
             };
-            clearCore.Click += delegate { if (clearCore.Enabled) { clearCoreRequested = !clearCore.Checked; RefreshChoice(); } };
+            clearCore.Click += delegate { if (Manual && clearCore.Enabled) { clearCoreRequested = !clearCore.Checked; RefreshChoice(); } };
             cpuUsable = trusted ? all & allowed & ~reserved : 0;
             cpuCard = new CpuPicker { Name = "RenderAffinityCpuCard", TabIndex = ModeCount };
             cpuTitle = LabelOf(T("渲染线程使用的 CPU", "CPUs for the render thread"), Theme.UI(11f, true), Theme.Fg);
@@ -545,7 +545,7 @@ namespace PaviseApp
                 return new string[] {
                     T("适用情况", "Use case"), T("渲染线程频繁换核", "The render thread migrates frequently"),
                     T("调整内容", "Changes"), T("固定到最合适的两颗物理核", "Pins it to the two most suitable physical cores"),
-                    T("使用限制", "Limits"), T("可开启整核避让", "Supports whole-core avoidance") };
+                    T("适用条件", "Requirement"), T("占游戏 CPU 时间达 35% 或单核占用达 90%", "35% of game CPU time or 90% of one core") };
             }
 
             internal void SetChoice(int choice)
@@ -753,8 +753,7 @@ namespace PaviseApp
 
         private CriticalThreadRule Draft(out string failure)
         {
-            bool avoid = clearCoreRequested;
-            return DraftRule(Manual, manualSelection, avoid, all, physical, allowed, reserved, trusted, scopeError, out failure);
+            return DraftRule(Manual, manualSelection, clearCoreRequested, all, physical, allowed, reserved, trusted, scopeError, out failure);
         }
 
         private static void ReadScope(GameProfile profile, out ulong all, out ulong[] physical, out ulong allocated, out ulong reserved,
@@ -793,10 +792,7 @@ namespace PaviseApp
                 failure = scopeError ?? manual.Validate(all, physical, allowed, reserved, trusted);
                 return manual;
             }
-            CriticalThreadRule rule = CriticalThreadRule.UnifiedStrategy(SchedulingStrategy.RenderCore, avoid);
-            // 自动双核开启整核避让时先核对容量
-            if (rule.ClearCore) failure = scopeError ?? rule.ClearCoreCapacityError(all, physical, allowed, reserved, trusted);
-            return rule;
+            return CriticalThreadRule.UnifiedDefault();
         }
         private void SelectMode(int index, bool moveFocus)
         {
@@ -826,7 +822,9 @@ namespace PaviseApp
         {
             string errorBefore = error.Text;
             for (int i = 0; i < modes.Length; i++) { modes[i].Kind = i == mode ? BtnKind.Primary : BtnKind.Normal; ((StrategyChoice)modes[i]).RefreshSelection(); }
-            clearCore.Checked = clearCoreRequested;
+            clearCore.Visible = clearCore.Enabled = Manual;
+            clearCore.Checked = Manual && clearCoreRequested;
+            preview.Visible = Manual;
             int picked = Bits(manualSelection), limit = CriticalThreadRule.MaximumIsolated;
             cpuCount.Text = T("已选 " + picked + " / " + limit, "Selected " + picked + " / " + limit)
                 + (cpuLimitHit ? T(" · 已到上限", " · limit reached") : "");
@@ -841,9 +839,8 @@ namespace PaviseApp
             placementHint.Text = CompactStrategyHint(Manual);
             observationHint.Text = Manual ? manualReading : singleCoreReading;
             details.SetChoice(mode);
-            preview.Text = Manual ? T("整核避让可能影响非常依赖多线程的游戏；系统任务仍可使用这些核心。", "Whole-core avoidance may slow heavily threaded games; system tasks can still use these cores.")
-                : T("整核避让可能影响非常依赖多线程的游戏；系统任务仍可使用这颗核。", "Whole-core avoidance may slow heavily threaded games; system tasks can still use the core.");
-            clearCore.AccessibleDescription = ThreadLayoutDescriptions.ClearCoreHint(clearCore.Checked);
+            preview.Text = Manual ? T("整核避让可能影响非常依赖多线程的游戏；系统任务仍可使用这些核心。", "Whole-core avoidance may slow heavily threaded games; system tasks can still use these cores.") : "";
+            clearCore.AccessibleDescription = Manual ? ThreadLayoutDescriptions.ClearCoreHint(clearCore.Checked) : "";
             UpdateAccessibleDescription();
             clearCore.Invalidate();
             // 错误提示或不可选原因那一行出现 消失或换了内容会改变高度 计数变长挤得标题换行也要重排 这几种情况退回完整重排
@@ -880,8 +877,8 @@ namespace PaviseApp
             AccessibleDescription = modes[mode].Text + " " + statusHint.Text + " " + placementHint.Text + " " + conflictHint.Text
                 + (observationHint.Text.Length > 0 ? " " + observationHint.Text : "")
                 + (Manual && cpuReason != null && cpuReason.Text.Length > 0 ? " " + cpuReason.Text : "")
-                + " " + clearCore.Text + (clearCore.Checked ? T(" 开", " on") : T(" 关", " off"))
-                + " " + preview.Text + " " + sessionHint.Text + " " + error.Text;
+                + (Manual ? " " + clearCore.Text + (clearCore.Checked ? T(" 开", " on") : T(" 关", " off")) + " " + preview.Text : "")
+                + " " + sessionHint.Text + " " + error.Text;
         }
         private void LayoutChoice()
         {
@@ -1047,12 +1044,8 @@ namespace PaviseApp
                 }
                 cpuCard.SetBounds(0, bottom + Theme.S(20), width, cardBottom + pad);
                 bottom = cpuCard.Bottom;
-            }
-            clearCore.SetBounds(0, bottom + Theme.S(20), width, Theme.S(48));
-            bottom = clearCore.Bottom;
-            if (preview.Visible)
-            {
-                preview.SetBounds(0, bottom + Theme.S(8), width, Measure(preview, width));
+                clearCore.SetBounds(0, bottom + Theme.S(20), width, Theme.S(48));
+                preview.SetBounds(0, clearCore.Bottom + Theme.S(8), width, Measure(preview, width));
                 bottom = preview.Bottom;
             }
             return bottom + Theme.S(4);

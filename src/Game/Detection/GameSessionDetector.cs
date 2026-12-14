@@ -211,12 +211,14 @@ namespace PaviseApp
             return CaptureForegroundCandidate(processes, ownerSession, new GameProfile[1] { profile }, incumbent);
         }
 
-        internal static GameDetection CaptureForegroundCandidate(ProcessSnapshot processes, int ownerSession, IList<GameProfile> profiles, GameDetection incumbent, GameFamilyEvidence familyEvidence = null)
+        internal static GameDetection CaptureForegroundCandidate(ProcessSnapshot processes, int ownerSession, IList<GameProfile> profiles, GameDetection incumbent, GameFamilyEvidence familyEvidence = null, GameDetectionIndex index = null)
         {
             if (processes == null || ownerSession < 0 || profiles == null || profiles.Count == 0)
             {
                 return null;
             }
+            bool indexed = index != null && index.Matches(processes, profiles, ownerSession, familyEvidence);
+            if (indexed && index.Candidates.Count == 0) return null;
             int foregroundPidResult = ForegroundPid();
             if (foregroundPidResult <= 0)
             {
@@ -246,20 +248,29 @@ namespace PaviseApp
             {
                 return null;
             }
-            List<GameProcessSnapshot> list = new List<GameProcessSnapshot>();
-            ProcEntry[] entries = processes.Entries;
-            foreach (ProcEntry entry2 in entries)
+            GameDetection gameDetection;
+            if (indexed)
             {
-                GameProcessSnapshot identity2;
-                if (TryCaptureProcessIdentity(entry2, ownerSession, out identity2))
-                {
-                    identity2.Foreground = identity2.Pid == foregroundPidResult;
-                    identity2.Visible = identity2.Foreground;
-                    identity2.FullscreenLike = identity2.Foreground && fullscreen;
-                    list.Add(identity2);
-                }
+                identity.Foreground = identity.Visible = true;
+                identity.FullscreenLike = fullscreen;
+                gameDetection = ElectIndexedForeground(index.ByPid, identity, index.Candidates, incumbent, familyEvidence);
             }
-            GameDetection gameDetection = FindForegroundCandidateSnapshot(list, profiles, incumbent, familyEvidence);
+            else
+            {
+                List<GameProcessSnapshot> list = new List<GameProcessSnapshot>();
+                foreach (ProcEntry entry2 in processes.Entries)
+                {
+                    GameProcessSnapshot identity2;
+                    if (TryCaptureProcessIdentity(entry2, ownerSession, out identity2))
+                    {
+                        identity2.Foreground = identity2.Pid == foregroundPidResult;
+                        identity2.Visible = identity2.Foreground;
+                        identity2.FullscreenLike = identity2.Foreground && fullscreen;
+                        list.Add(identity2);
+                    }
+                }
+                gameDetection = FindForegroundCandidateSnapshot(list, profiles, incumbent, familyEvidence);
+            }
             if (gameDetection == null)
             {
                 return null;
@@ -299,6 +310,12 @@ namespace PaviseApp
             {
                 return null;
             }
+            return ElectIndexedForeground(byPid, foreground, profiles, incumbent, familyEvidence);
+        }
+
+        private static GameDetection ElectIndexedForeground(Dictionary<int, GameProcessSnapshot> byPid, GameProcessSnapshot foreground,
+            IList<GameProfile> profiles, GameDetection incumbent, GameFamilyEvidence familyEvidence)
+        {
             GameDetection gameDetection = null;
             bool hasAmbiguousOwner = false;
             foreach (GameProfile profile in profiles)
@@ -367,9 +384,10 @@ namespace PaviseApp
 
         private static GameDetection FindForegroundCandidateInProfile(Dictionary<int, GameProcessSnapshot> byPid, GameProcessSnapshot foreground, GameProfile profile, GameFamilyEvidence familyEvidence, GameDetection incumbent = null)
         {
+            var membership = (familyEvidence ?? GameFamilyEvidence.Empty).ForProfile(profile);
             if (ElectionVetoed(foreground.Name, foreground.Path)
-                || (!IsDirectMember(profile, foreground, familyEvidence)
-                    && !HasMemberAncestor(foreground, byPid, null, profile, familyEvidence)))
+                || (!IsDirectMember(profile, foreground, membership)
+                    && !HasMemberAncestor(foreground, byPid, null, profile, membership)))
             {
                 return null;
             }
@@ -380,7 +398,7 @@ namespace PaviseApp
             HashSet<int> hashSet = new HashSet<int>();
             foreach (GameProcessSnapshot value in byPid.Values)
             {
-                if (IsDirectMember(profile, value, familyEvidence))
+                if (IsDirectMember(profile, value, membership))
                 {
                     hashSet.Add(value.Pid);
                 }
@@ -462,7 +480,7 @@ namespace PaviseApp
             return false;
         }
 
-        private static bool CandidateIdentityUsable(GameProcessSnapshot identity)
+        internal static bool CandidateIdentityUsable(GameProcessSnapshot identity)
         {
             if (identity == null || identity.Pid <= 0 || identity.Creation <= 0 || string.IsNullOrEmpty(identity.Name) || string.IsNullOrEmpty(identity.Path))
             {
@@ -570,6 +588,49 @@ namespace PaviseApp
                     dictionary[item2.Pid] = item2;
                 }
             }
+            return ElectSnapshot(dictionary, profiles, out armedProfile, out armedVia, familyEvidence, windowEvidence);
+        }
+
+        internal static GameDetection DetectIndexed(GameDetectionIndex index, out string armedProfile, out string armedVia)
+        {
+            return ElectSnapshot(index.Eligible, index.Candidates, out armedProfile, out armedVia, index.Evidence,
+                index.Candidates.Count == 0 || index.Eligible.Count == 0 ? null : CaptureWindowEvidence(), index);
+        }
+
+        internal static List<GameProcessSnapshot> CollectElectionMembers(Dictionary<int, GameProcessSnapshot> byPid,
+            GameProfile profile, GameFamilyEvidence.Membership membership, GameDetectionIndex index = null)
+        {
+            HashSet<int> ids = null;
+            List<GameProcessSnapshot> members = null;
+            foreach (GameProcessSnapshot identity in byPid.Values)
+            {
+                bool direct = index == null ? IsDirectMember(profile, identity, membership)
+                    : index.OwnsPath(profile, identity.Pid) || membership.Contains(identity.Pid, identity.Creation, identity.Path);
+                if (!direct) continue;
+                if (members == null)
+                {
+                    members = new List<GameProcessSnapshot>();
+                    ids = new HashSet<int>();
+                }
+                ids.Add(identity.Pid);
+                members.Add(identity);
+            }
+            if (members == null) return null;
+            foreach (GameProcessSnapshot identity in byPid.Values)
+            {
+                if (ids.Contains(identity.Pid) || !HasMemberAncestor(identity, byPid, ids)) continue;
+                ids.Add(identity.Pid);
+                members.Add(identity);
+            }
+            return members;
+        }
+
+        private static GameDetection ElectSnapshot(Dictionary<int, GameProcessSnapshot> dictionary, IList<GameProfile> profiles,
+            out string armedProfile, out string armedVia, GameFamilyEvidence familyEvidence, WindowEvidence windowEvidence,
+            GameDetectionIndex index = null)
+        {
+            armedProfile = null;
+            armedVia = null;
             if (dictionary.Count == 0)
             {
                 return null;
@@ -581,28 +642,10 @@ namespace PaviseApp
                 {
                     continue;
                 }
-                HashSet<int> hashSet3 = new HashSet<int>();
-                List<GameProcessSnapshot> list = new List<GameProcessSnapshot>();
-                foreach (GameProcessSnapshot value in dictionary.Values)
-                {
-                    if (IsDirectMember(profile, value, familyEvidence))
-                    {
-                        hashSet3.Add(value.Pid);
-                        list.Add(value);
-                    }
-                }
-                if (list.Count == 0)
-                {
-                    continue;
-                }
-                foreach (GameProcessSnapshot value2 in dictionary.Values)
-                {
-                    if (!hashSet3.Contains(value2.Pid) && HasMemberAncestor(value2, dictionary, hashSet3))
-                    {
-                        hashSet3.Add(value2.Pid);
-                        list.Add(value2);
-                    }
-                }
+                List<GameProcessSnapshot> list = index == null
+                    ? CollectElectionMembers(dictionary, profile, (familyEvidence ?? GameFamilyEvidence.Empty).ForProfile(profile))
+                    : index.ElectionMembers(profile);
+                if (list == null) continue;
                 if (windowEvidence != null)
                 {
                     foreach (GameProcessSnapshot member in list)
@@ -671,25 +714,14 @@ namespace PaviseApp
             return null;
         }
 
-        private static bool IsDirectMember(GameProfile profile, GameProcessSnapshot identity, GameFamilyEvidence familyEvidence = null)
+        internal static bool IsDirectMember(GameProfile profile, GameProcessSnapshot identity, GameFamilyEvidence.Membership membership)
         {
-            if (SamePath(profile.ExecutablePath, identity.Path))
-            {
-                return true;
-            }
-            if (!profile.ContainsPath(identity.Path))
-            {
-                if (familyEvidence != null)
-                {
-                    return familyEvidence.Contains(profile, identity.Pid, identity.Creation, identity.Path);
-                }
-                return false;
-            }
-            return true;
+            return SamePath(profile.ExecutablePath, identity.Path) || profile.ContainsPath(identity.Path)
+                || membership.Contains(identity.Pid, identity.Creation, identity.Path);
         }
 
         private static bool HasMemberAncestor(GameProcessSnapshot identity, Dictionary<int, GameProcessSnapshot> byPid,
-            HashSet<int> memberPids, GameProfile profile = null, GameFamilyEvidence familyEvidence = null, bool registeredOnly = false)
+            HashSet<int> memberPids, GameProfile profile = null, GameFamilyEvidence.Membership membership = default(GameFamilyEvidence.Membership), bool registeredOnly = false)
         {
             GameProcessSnapshot gameProcessSnapshot = identity;
             HashSet<int> equalBirthPids = null;
@@ -715,7 +747,8 @@ namespace PaviseApp
                     if (!equalBirthPids.Add(parentPid)) return false;
                 }
                 bool member = registeredOnly ? SamePath(profile.ExecutablePath, value.Path)
-                    : memberPids != null ? memberPids.Contains(parentPid) : IsDirectMember(profile, value, familyEvidence);
+                    : memberPids != null ? memberPids.Contains(parentPid)
+                    : IsDirectMember(profile, value, membership);
                 if (member)
                 {
                     return true;
@@ -1173,8 +1206,9 @@ namespace PaviseApp
             {
                 bool foreground = identity.Pid == foregroundPid;
                 bool shown = visible.Contains(identity.Pid);
-                if ((foreground || shown) && observed.Add(new KeyValuePair<int, long>(identity.Pid, identity.Creation))
-                    && isLive(identity.Pid, identity.Creation))
+                if ((foreground || shown) && !observed.Add(new KeyValuePair<int, long>(identity.Pid, identity.Creation))) return;
+                identity.Foreground = identity.Visible = identity.FullscreenLike = false;
+                if ((foreground || shown) && isLive(identity.Pid, identity.Creation))
                 {
                     identity.Foreground = foreground;
                     identity.Visible = shown;

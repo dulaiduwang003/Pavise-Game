@@ -196,10 +196,10 @@ namespace PaviseApp
 
             yield return new McpTool("set_game_render_affinity",
                 "Save a game's render thread affinity mode: auto (auto dual core, picks two physical cores) or manual (pin to 1-4 chosen logical CPUs inside the game's CPU range). "
-                + "whole_core_avoidance keeps the game's other threads off the chosen cores. Saving a mode does not turn the switch on unless enabled is true. Applies from the next game session.",
+                + "In manual mode, whole_core_avoidance keeps the game's other threads off the chosen cores. Saving a mode does not turn the switch on unless enabled is true. Applies from the next game session.",
                 new McpSchema().Str("game_id", "Game id from list_games.").Str("mode", "auto or manual.", true, new[] { "auto", "manual" })
                     .IntList("cpus", "Manual mode: 1-4 logical CPU indexes.", false)
-                    .Bool("whole_core_avoidance", "Keep other game threads off the chosen cores (default false).", false)
+                    .Bool("whole_core_avoidance", "Manual mode only. Keep other game threads off the chosen cores (default false).", false)
                     .Bool("enabled", "Also turn the render thread affinity switch on or off.", false), false,
                 args => McpSetRenderAffinity(args));
 
@@ -618,6 +618,7 @@ namespace PaviseApp
             if (!manual && cpus.Count > 0) throw new McpToolException("cpus is only used in manual mode");
             if (cpus.Count > CriticalThreadRule.MaximumIsolated) throw new McpToolException("Choose at most " + CriticalThreadRule.MaximumIsolated + " CPUs");
             bool avoid = args.Has("whole_core_avoidance") && args.Bool("whole_core_avoidance");
+            if (!manual && avoid) throw new McpToolException("whole_core_avoidance is only available in manual mode");
             bool? enabled = args.Has("enabled") ? args.Bool("enabled") : (bool?)null;
             return OnUi(() =>
             {

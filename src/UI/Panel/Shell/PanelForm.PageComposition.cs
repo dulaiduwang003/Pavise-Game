@@ -590,6 +590,7 @@ namespace PaviseApp
             BuildWhitelistPage();
             BuildAutomationPage();
             BuildCoreSchedulingPage();
+            BuildGpuOverclockPage();
             BuildAuditPage();
             BuildLogPage();
             BuildSettingsPage();
@@ -726,8 +727,7 @@ namespace PaviseApp
             string[] cloneResult = (string[])textEntries.Clone();
             cloneResult[1] = PerformancePolicy.Text("游戏库", "Library");
             cloneResult[(int)PageId.Policy] = Lang.T("v20.advanced.nav.system");
-            // 反作弊一律只保护 保护名单在白名单页 底部导航不放反作弊页
-            nav = new NavRail(cloneResult, icons, new int[6] { 0, 1, 10, 2, 6, 8 }, null, null, 0);
+            nav = new NavRail(cloneResult, icons, new int[7] { 0, 1, 10, 2, 4, 6, 8 }, null, null, 0);
             nav.Name = "MainNavigation";
             nav.ShowBranding = false;
             nav.SelectionChanged = ShowPage;

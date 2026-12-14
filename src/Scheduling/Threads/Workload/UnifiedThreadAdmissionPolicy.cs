@@ -10,6 +10,9 @@ namespace PaviseApp
         internal readonly DateTime SampledAt;
         internal readonly bool Valid, StreamsKnown;
         internal readonly HardThreadIdentity Presenter;
+        private readonly ulong streamId;
+        private readonly bool dxgi;
+        private readonly int firstCount, secondCount;
         internal readonly string FailureReason;
 
         internal UnifiedThreadCaptureEvidence(FrameCoordinationSample sample, long observed)
@@ -21,9 +24,25 @@ namespace PaviseApp
             Streams = sample.PresentStreamCount; StreamsKnown = sample.PresentStreamsKnown;
             Valid = sample.PresentValid && sample.Issue == FrameCaptureIssue.None && (sample.LostEvents == 0 || sample.LossTolerated);
             if (Valid) SampledAt = DateTime.Now;
+            if (Valid && StreamsKnown && Streams == 1 && sample.LostEvents == 0 && !sample.UsedDxgKrnlPresent
+                && sample.SkippedReplayRecords == 0 && sample.PresenterFirstCount >= 16 && sample.PresenterSecondCount >= 16)
+            {
+                streamId = sample.PresentStreamId;
+                dxgi = sample.PresentStreamDxgi;
+                firstCount = sample.PresenterFirstCount;
+                secondCount = sample.PresenterSecondCount;
+            }
             long created;
             if (sample.PresentTid > 0 && sample.Threads.TryGetValue(sample.PresentTid, out created) && created > 0)
                 Presenter = new HardThreadIdentity(sample.PresentTid, created);
+        }
+
+        internal bool FewerSubmissionsThan(UnifiedThreadCaptureEvidence baseline)
+        {
+            if (baseline == null || Observed <= baseline.Observed || Pid != baseline.Pid || Birth != baseline.Birth
+                || Presenter == null || baseline.Presenter == null || Presenter.Key != baseline.Presenter.Key
+                || streamId == 0 || streamId != baseline.streamId || dxgi != baseline.dxgi) return false;
+            return Math.Max(firstCount, secondCount) * 5L <= Math.Min(baseline.firstCount, baseline.secondCount) * 4L;
         }
 
         // 返回码相同的拒绝可能来自系统 也可能来自本程序的采集回执 没有阶段时不替它下结论

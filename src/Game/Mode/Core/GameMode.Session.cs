@@ -818,6 +818,7 @@ namespace PaviseApp
             }
             if (batch.Overflowed)
             {
+                Interlocked.Exchange(ref resetDetectionIndex, 1);
                 Interlocked.Exchange(ref gameDetectionDirty, 1);
             }
             if (transitionChanged)

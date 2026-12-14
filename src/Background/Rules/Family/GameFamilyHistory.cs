@@ -62,6 +62,8 @@ namespace PaviseApp
 
             internal bool Poisoned;
 
+            internal bool UnmatchedPath;
+
             internal long KeepUntilMs;
 
             internal Node(Identity key, string name, string path, int parentPid)
@@ -165,6 +167,60 @@ namespace PaviseApp
 
         private long lastNowMs = -1L;
 
+        private struct CaptureRow
+        {
+            internal int Pid, Parent, Session;
+            internal long Creation;
+            internal string Name, Path;
+
+            internal bool Matches(ProcEntry row)
+            {
+                return row != null && Pid == row.Pid && Parent == row.ParentPid && Session == row.Session
+                    && Creation == row.Creation && Name == row.Name && Path == row.Path;
+            }
+        }
+
+        private CaptureRow[] capturedRows;
+        private GameFamilyProfileKey[] capturedProfiles;
+        private GameFamilyEvidence capturedEvidence;
+        private GameFamilyProfileKey[] pathProfiles;
+
+        private static bool SameProfileKeys(GameFamilyProfileKey[] keys, IList<GameProfile> profiles)
+        {
+            if (keys == null || keys.Length != profiles.Count) return false;
+            for (int i = 0; i < profiles.Count; i++)
+                if (profiles[i] == null || !keys[i].Equals(new GameFamilyProfileKey(profiles[i]))) return false;
+            return true;
+        }
+
+        private bool SameCapture(ProcessSnapshot snapshot, IList<GameProfile> profiles)
+        {
+            if (capturedEvidence == null || snapshot.Count != capturedRows.Length || profiles.Count != capturedProfiles.Length) return false;
+            for (int i = 0; i < snapshot.Count; i++)
+                if (!capturedRows[i].Matches(snapshot.Entries[i])) return false;
+            return SameProfileKeys(capturedProfiles, profiles);
+        }
+
+        private void RememberCapture(ProcessSnapshot snapshot, IList<GameProfile> profiles, GameFamilyEvidence evidence)
+        {
+            if (nodes.Count != lastLive.Count) return;
+            if (capturedRows == null || capturedRows.Length != snapshot.Count) capturedRows = new CaptureRow[snapshot.Count];
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                ProcEntry row = snapshot.Entries[i];
+                if (row == null) return;
+                capturedRows[i] = new CaptureRow { Pid = row.Pid, Parent = row.ParentPid, Session = row.Session,
+                    Creation = row.Creation, Name = row.Name, Path = row.Path };
+            }
+            if (capturedProfiles == null || capturedProfiles.Length != profiles.Count) capturedProfiles = new GameFamilyProfileKey[profiles.Count];
+            for (int i = 0; i < profiles.Count; i++)
+            {
+                if (profiles[i] == null) return;
+                capturedProfiles[i] = new GameFamilyProfileKey(profiles[i]);
+            }
+            capturedEvidence = evidence;
+        }
+
         internal int RetainedNodeCount
         {
             get
@@ -199,6 +255,13 @@ namespace PaviseApp
                     ClearLocked();
                     return GameFamilyEvidence.Empty;
                 }
+                if (SameCapture(snapshot, profiles))
+                {
+                    long until = KeepUntil(nowMs);
+                    foreach (Node node in nodes.Values) node.KeepUntilMs = until;
+                    return capturedEvidence;
+                }
+                capturedEvidence = null;
                 HashSet<int> hashSet = new HashSet<int>();
                 Dictionary<int, ProcEntry> dictionary = new Dictionary<int, ProcEntry>();
                 ProcEntry[] entries = snapshot.Entries;
@@ -267,7 +330,9 @@ namespace PaviseApp
                     }
                 }
                 Prune(nowMs);
-                return BuildEvidence(profiles, dictionary2);
+                GameFamilyEvidence evidence = BuildEvidence(profiles, dictionary2);
+                RememberCapture(snapshot, profiles, evidence);
+                return evidence;
             }
         }
 
@@ -279,6 +344,7 @@ namespace PaviseApp
                 {
                     return;
                 }
+                capturedEvidence = null;
                 if (batch.Overflowed || batch.Changes.Length > 4096)
                 {
                     ClearLocked();
@@ -377,8 +443,17 @@ namespace PaviseApp
 
         private void ClearLocked()
         {
+            capturedEvidence = null;
+            capturedRows = null;
+            capturedProfiles = null;
+            pathProfiles = null;
             nodes.Clear();
             lastLive.Clear();
+        }
+
+        private static long KeepUntil(long nowMs)
+        {
+            return nowMs > long.MaxValue - PendingEventRetentionMs ? long.MaxValue : nowMs + PendingEventRetentionMs;
         }
 
         private bool Observe(Identity key, string name, string path, int parentPid, long nowMs, out Node node)
@@ -404,7 +479,7 @@ namespace PaviseApp
                 node = new Node(key, name, path, parentPid);
                 nodes.Add(key, node);
             }
-            node.KeepUntilMs = ((nowMs > 9223372036854770807L) ? long.MaxValue : (nowMs + 5000));
+            node.KeepUntilMs = KeepUntil(nowMs);
             return true;
         }
 
@@ -489,11 +564,55 @@ namespace PaviseApp
             }
         }
 
+        private bool ReuseUnmatchedPaths(IList<GameProfile> configured)
+        {
+            if (SameProfileKeys(pathProfiles, configured)) return true;
+            pathProfiles = null;
+            if (configured.Count < 2) return false;
+            var keys = new GameFamilyProfileKey[configured.Count];
+            var unique = new HashSet<GameFamilyProfileKey>();
+            for (int i = 0; i < configured.Count; i++)
+            {
+                if (configured[i] == null || string.IsNullOrEmpty(configured[i].Id)) return false;
+                keys[i] = new GameFamilyProfileKey(configured[i]);
+                if (!unique.Add(keys[i])) return false;
+            }
+            foreach (Node node in nodes.Values) node.UnmatchedPath = false;
+            pathProfiles = keys;
+            return false;
+        }
+
+        private int UnmatchedChainLength(Node current)
+        {
+            for (int length = 1; ; length++)
+            {
+                if (current.Poisoned || !current.UnmatchedPath) return 0;
+                if (length == MaxAncestorDepth + 1 || !current.HasParent
+                    || !nodes.TryGetValue(current.Parent, out current)) return length;
+            }
+        }
+
         private GameFamilyEvidence BuildEvidence(IList<GameProfile> configured, Dictionary<int, Node> live)
         {
+            int evidenceValue = 0;
+            if (ReuseUnmatchedPaths(configured))
+            {
+                var pending = new Dictionary<int, Node>();
+                foreach (var process in live)
+                {
+                    int length = UnmatchedChainLength(process.Value);
+                    if (length == 0) pending.Add(process.Key, process.Value);
+                    else
+                    {
+                        evidenceValue += length * configured.Count;
+                        if (evidenceValue > MaxMembershipChecks) return GameFamilyEvidence.Empty;
+                    }
+                }
+                if (pending.Count == 0) return GameFamilyEvidence.Empty;
+                live = pending;
+            }
             Dictionary<GameFamilyProfileKey, Dictionary<int, GameFamilyEvidence.Member>> dictionary = new Dictionary<GameFamilyProfileKey, Dictionary<int, GameFamilyEvidence.Member>>();
             CaptureAncestorIndex ancestors = CaptureAncestorIndex.Create(nodes, live, configured.Count);
-            int evidenceValue = 0;
             int evidenceValue2 = 0;
             foreach (GameProfile item in configured)
             {
@@ -547,6 +666,12 @@ namespace PaviseApp
                 {
                     dictionary.Add(key, dictionary2);
                 }
+            }
+            if (pathProfiles != null)
+            {
+                foreach (Node node in live.Values) node.UnmatchedPath = true;
+                foreach (var members in dictionary.Values)
+                    foreach (int pid in members.Keys) live[pid].UnmatchedPath = false;
             }
             if (dictionary.Count != 0)
             {

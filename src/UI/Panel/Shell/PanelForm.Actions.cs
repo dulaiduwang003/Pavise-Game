@@ -1604,6 +1604,9 @@ namespace PaviseApp
             {
                 SetModeFlyout(false);
             }
+            else if (CancelGpuOcInteraction())
+            {
+            }
             else if ((curPage != pageLibrary || lstGames == null || !lstGames.CollapseExpandedConfiguration()))
             {
                 if (curPage == pageCoreScheduling)

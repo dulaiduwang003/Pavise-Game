@@ -12,7 +12,18 @@ namespace PaviseApp
         internal readonly int Pid;
         internal readonly long Birth;
         internal readonly string Identity;
-        internal readonly FrameLayoutCapture Capture;
+        private readonly FrameLayoutCapture capture;
+        internal FrameLayoutCapture Capture
+        {
+            get
+            {
+                lock (gate)
+                    return capture == FrameLayoutCapture.Render && (verifying || attempts > 1)
+                        ? FrameLayoutCapture.Presenter : capture;
+            }
+        }
+        private HardThreadIdentity mainLogic;
+        private long mainLogicObserved;
         private readonly long createdAt;
         private BaselineState baselineState;
         private bool capturing, canceled, foreground = true, captureForegroundLost, roleReview;
@@ -37,7 +48,7 @@ namespace PaviseApp
         internal ThreadLayoutCaptureRequest(int pid, long birth, string identity, long now,
             Action<string, string, bool> writer, FrameLayoutCapture capture = FrameLayoutCapture.Presenter)
         {
-            Pid = pid; Birth = birth; Identity = identity; report = writer; Capture = capture;
+            Pid = pid; Birth = birth; Identity = identity; report = writer; this.capture = capture;
             createdAt = foregroundSince = now;
             nextBaselineAt = now + TimeSpan.FromSeconds(15).Ticks;
         }
@@ -53,6 +64,7 @@ namespace PaviseApp
                 identityConfirmations = 0;
                 lastIdentitySnapshot = 0;
                 if (!value && capturing) captureForegroundLost = true;
+                if (!value) mainLogic = null;
                 if (!value && baselineState == BaselineState.StartupRetry) baselineState = BaselineState.CoolingDown;
             }
         }
@@ -72,7 +84,6 @@ namespace PaviseApp
             }
         }
 
-        // 只认谁在提交画面 不测线程关系 首次采集只等画面起来和前台稳定 测试可以改
         internal static int StartupSettleSeconds = 1;
         internal static int FirstForegroundSeconds = 1;
 
@@ -92,6 +103,8 @@ namespace PaviseApp
 
         // 连续两次复查都是同一条新线程在提交
         internal bool PresenterChanged { get { lock (gate) return !canceled && presenterChanged; } }
+        private bool fewerSubmissions;
+        internal bool FewerSubmissions { get { lock (gate) return !canceled && fewerSubmissions; } }
 
         private long VerifyDueLocked()
         {
@@ -104,6 +117,7 @@ namespace PaviseApp
             var evidence = new UnifiedThreadCaptureEvidence(sample, now);
             bool known = sample != null && sample.Pid == Pid && sample.Birth == Birth && evidence.Valid && evidence.Presenter != null
                 && sample.PresentStreamsKnown && sample.PresentStreamCount == 1 && unifiedBaseline != null;
+            fewerSubmissions = known && evidence.FewerSubmissionsThan(unifiedBaseline);
             if (!known || evidence.Presenter.Key == unifiedBaseline.Presenter.Key)
             {
                 changedPresenter = null;
@@ -194,9 +208,11 @@ namespace PaviseApp
                 failures = 0;
                 finalFailureKey = null;
                 appliedAt = 0;
-                verifyAt = 0; presenterChanged = false; changedPresenter = null;
+                verifyAt = 0; presenterChanged = false; changedPresenter = null; fewerSubmissions = false;
                 baselineEarly = earlyConfirm = false; earlyInconclusive = 0;
                 unifiedBaseline = null;
+                mainLogic = null;
+                mainLogicObserved = 0;
                 baselineState = BaselineState.CoolingDown; nextBaselineAt = now + TimeSpan.FromSeconds(5).Ticks;
                 return true;
             }
@@ -260,6 +276,7 @@ namespace PaviseApp
                     {
                         unifiedBaseline = evidence;
                         baselineState = BaselineState.Frozen;
+                        if (capture == FrameLayoutCapture.Render) ObserveMainLogicLocked(sample, now);
                         baselineEarly = FrameCoordination.InStartupGrace(Birth);
                     }
                 }
@@ -386,6 +403,40 @@ namespace PaviseApp
 
         internal UnifiedThreadCaptureEvidence ReadUnifiedBaseline()
         { lock (gate) return canceled ? null : unifiedBaseline; }
+
+        internal void ObserveMainLogic(FrameCoordinationSample sample, long now)
+        {
+            lock (gate) ObserveMainLogicLocked(sample, now);
+        }
+
+        private void ObserveMainLogicLocked(FrameCoordinationSample sample, long now)
+        {
+            if (canceled || !foreground || presenterChanged || changedPresenter != null || mainLogicObserved != 0
+                || unifiedBaseline == null || unifiedBaseline.Presenter == null || now < unifiedBaseline.Observed
+                || sample == null || !sample.Valid || sample.Issue != FrameCaptureIssue.None
+                || sample.TraceCode != 0 || sample.SchedulerSwitches <= 0 || sample.Threads == null
+                || sample.LostEvents != 0 || sample.SkippedReplayRecords != 0 || sample.UsedDxgKrnlPresent
+                || sample.Pid != Pid || sample.Birth != Birth || sample.PresentTid != unifiedBaseline.Presenter.Tid
+                || sample.WorkerTid <= 0 || sample.WorkerTid == sample.PresentTid
+                || sample.LayoutObservation && (!sample.PresentValid || !sample.PresentStreamsKnown || sample.PresentStreamCount != 1)) return;
+            long presenterBirth, logicBirth;
+            if (!sample.Threads.TryGetValue(sample.PresentTid, out presenterBirth) || presenterBirth != unifiedBaseline.Presenter.Creation
+                || !sample.Threads.TryGetValue(sample.WorkerTid, out logicBirth) || logicBirth <= 0) return;
+            mainLogic = new HardThreadIdentity(sample.WorkerTid, logicBirth);
+            mainLogicObserved = now;
+        }
+
+        internal HardThreadIdentity TakeMainLogic(HardThreadIdentity presenter, long now)
+        {
+            lock (gate)
+            {
+                if (mainLogic == null || canceled || !foreground || presenterChanged || changedPresenter != null
+                    || unifiedBaseline == null || presenter == null || presenter.Key != unifiedBaseline.Presenter.Key) return null;
+                HardThreadIdentity candidate = mainLogic;
+                mainLogic = null;
+                return now >= mainLogicObserved && now - mainLogicObserved <= TimeSpan.FromSeconds(65).Ticks ? candidate : null;
+            }
+        }
 
         internal void MarkApplied(long now)
         {

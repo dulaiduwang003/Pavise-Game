@@ -64,12 +64,12 @@ namespace PaviseApp
 
         internal bool IsRenderStrategy { get { return FormalStrategy && (Strategy == SchedulingStrategy.RenderBoost || Strategy == SchedulingStrategy.RenderCore || Strategy == SchedulingStrategy.RenderCoreTimeCritical) || IsManualPin; } }
 
-        internal bool SupportsClearCore { get { return FormalStrategy && !IsDependencyBoost && !IsGamePriority || IsManualPin; } }
+        internal bool SupportsClearCore { get { return IsManualPin; } }
 
         internal bool PinsRenderThread { get { return FormalStrategy && (Strategy == SchedulingStrategy.RenderCore || Strategy == SchedulingStrategy.RenderCoreTimeCritical) || IsManualPin; } }
 
         // 整核避让允许移动其他游戏线程
-        internal bool WritesOtherThreadRanges { get { return !IsOrchestration && ClearCore && SupportsClearCore; } }
+        internal bool WritesOtherThreadRanges { get { return ClearCore; } }
 
         private readonly ulong[] targets;
 
@@ -157,13 +157,12 @@ namespace PaviseApp
         {
             if (!Enum.IsDefined(typeof(SchedulingStrategy), strategy)) throw new ArgumentException("Unknown scheduling strategy");
             Strategy = strategy;
-            // 依赖协同和退役的温和提优不带清核 游戏优先旧存档里的“|x”只为原文能读回而保留 运行时不清核
             WorkerAvoidance = clearCore && strategy != SchedulingStrategy.DependencyBoost && strategy != SchedulingStrategy.RetiredGentle;
         }
 
-        // 保留自动旧档编码
         internal static CriticalThreadRule UnifiedStrategy(SchedulingStrategy strategy, bool clearCore)
         {
+            if (strategy == SchedulingStrategy.RenderCore || strategy == SchedulingStrategy.RenderCoreTimeCritical) clearCore = false;
             return strategy == SchedulingStrategy.Orchestration && !clearCore ? UnifiedAuto() : new CriticalThreadRule(strategy, clearCore);
         }
 
@@ -234,8 +233,7 @@ namespace PaviseApp
             return new CriticalThreadRule(topology, bits.ToArray(), clearCore, new ManualSetTag());
         }
 
-        // 清核开关 只对统一规则有意义 旧布局的避让标志不算 旧手动规则的“|x”也按清核读取 游戏优先的旧“|x”不算
-        internal bool ClearCore { get { return IsUnified && WorkerAvoidance && !IsOff && !IsComparison && !IsGamePriority; } }
+        internal bool ClearCore { get { return SupportsClearCore && WorkerAvoidance; } }
 
         private CriticalThreadRule(string topology, ulong processor, bool manualTarget)
             : this(topology, processor, CriticalThreadLayout.Compatible)
@@ -284,8 +282,7 @@ namespace PaviseApp
             if (rule.IsComparison || rule.IsRetiredStrategy || rule.IsOrchestration) return UnifiedOff();
             // 只调优先级的旧方案（游戏优先 渲染优先 依赖协同）没有放置内容 运行副本关闭
             if (rule.IsGamePriority || rule.IsDependencyBoost || rule.IsRenderStrategy && !rule.PinsRenderThread) return UnifiedOff();
-            // 旧的专核强化按自动双核加整核避让运行
-            if (rule.IsTimeCriticalRender) return UnifiedStrategy(SchedulingStrategy.RenderCore, true);
+            if (rule.IsTimeCriticalRender || !rule.IsManualPin && rule.WorkerAvoidance) return UnifiedDefault();
             // 手动规则原样运行 运行时再按当前拓扑和游戏范围核验
             return rule;
         }
@@ -360,7 +357,7 @@ namespace PaviseApp
                     SchedulingStrategy strategy;
                     if (parts.Length == 2 && parts[0] == "7" && parts[1] == "off") unified = UnifiedOff();
                     else if ((parts.Length == 2 || parts.Length == 3 && parts[2] == "x") && parts[0] == "7" && TryStrategy(parts[1], out strategy))
-                        unified = UnifiedStrategy(strategy, parts.Length == 3);
+                        unified = new CriticalThreadRule(strategy, parts.Length == 3);
                     else if (parts.Length == 3 && parts[0] == "7" && parts[1] == "compare"
                         && (parts[2] == "original" || parts[2] == "1" || parts[2] == "2"))
                         unified = UnifiedComparison(parts[2] == "original" ? SchedulingComparisonArm.Original
@@ -532,20 +529,6 @@ namespace PaviseApp
             {
                 return PerformancePolicy.Text("至少为其他线程保留两个不同物理核心上的逻辑线程", "Reserve logical processors on at least two other physical cores for other threads");
             }
-            return null;
-        }
-
-        // 保存时要求清核后至少剩两颗物理核 运行期容量不足仅停用清核
-        internal string ClearCoreCapacityError(ulong all, ulong[] physical, ulong allowed, ulong reserved, bool topologyTrusted)
-        {
-            if (!ClearCore || !FormalStrategy) return null;
-            if (!topologyTrusted || physical == null || physical.Length == 0 || all == 0)
-                return PerformancePolicy.Text("处理器拓扑不可验证，暂不能打开清核", "CPU topology could not be verified; clear core is unavailable");
-            ulong usable = allowed & ~AutoCores.WholeCores(reserved, physical);
-            // 自动双核占两颗 手动按一颗算 其他线程都至少留两颗
-            if (physical.Count(core => (core & usable) != 0) < (IsManualPin ? 3 : 4))
-                return PerformancePolicy.Text("清核后其他线程至少需要两颗物理核，请扩大游戏核心范围或关闭清核",
-                    "Clearing a core leaves fewer than two physical cores for other threads; widen the game's CPU range or turn clear core off");
             return null;
         }
 

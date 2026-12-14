@@ -20,14 +20,14 @@ namespace PaviseApp
             string avoid = PerformancePolicy.Text(" · 整核避让", " · whole-core avoidance");
             if (effective.IsManualPin)
                 return PerformancePolicy.Text("手动 · ", "Manual · ") + "CPU" + CpuTopology.DescribeRanges(effective.ManualMask) + (effective.ClearCore ? avoid : "");
-            return SingleCoreName() + (effective.ClearCore ? avoid : "");
+            return SingleCoreName();
         }
 
         internal static string SingleCoreHint()
         {
             return PerformancePolicy.Text(
-                "从画面提交事件识别渲染线程，把它固定到两颗最合适的物理核（开了超线程就是 4 个逻辑 CPU），减少换核。不开整核避让时，只有渲染线程是游戏的主要负载才固定；负载分散在很多线程上的游戏只识别、不固定。GPU 瓶颈的游戏也会固定。",
-                "Identifies the render thread from frame presentation events and pins it to the two most suitable physical cores (four logical CPUs with SMT) to reduce migration. Without whole-core avoidance it pins only when the render thread is the game's main load; games that spread load across many threads are identified but not pinned. This also applies to GPU-bound games.");
+                "从画面提交事件识别渲染线程。10 秒内，渲染线程占游戏 CPU 时间达 35% 或单核占用达 90%，就固定到两颗最合适的物理核，减少换核。同档先避开繁忙核和中断占用高的核，再优先选共享三级缓存的核。稳定识别出主逻辑线程且有合适的第三颗核时，将它放在该核上。其他线程的范围不变。满足条件时，GPU 瓶颈的游戏也会固定。",
+                "Identifies the render thread from frame presentation events and pins it to the two most suitable physical cores to reduce migration when it uses at least 35% of game CPU time or 90% of one core over 10 seconds. Within a tier it favors less busy cores, then lower interrupt load and cores sharing L3 cache. A reliably identified main thread can use a third physical core. Other threads keep their CPU ranges. This also applies to GPU-bound games.");
         }
 
         internal static string ManualHint()
@@ -78,8 +78,8 @@ namespace PaviseApp
                 SingleCoreName() + separator + SingleCoreHint(),
                 PerformancePolicy.Text("手动", "Manual") + separator + ManualHint(),
                 PerformancePolicy.Text(
-                    "整核避让：让其他游戏线程避开渲染线程所在的物理核，自动双核和手动均可开启。可能影响非常依赖多线程的游戏，系统任务仍可使用这些核心。",
-                    "Whole-core avoidance: keeps other game threads off the render thread's physical cores; optional for Auto dual core and Manual. May slow heavily threaded games; system tasks can still use these cores."),
+                    "仅手动模式可开启整核避让，让其他游戏线程避开渲染线程所在的物理核。可能影响非常依赖多线程的游戏，系统任务仍可使用这些核心。",
+                    "Whole-core avoidance is available in Manual mode only. It keeps other game threads off the render thread's physical cores and may slow heavily threaded games. System tasks can still use these cores."),
                 PerformancePolicy.Text(
                     "亲和性只做核心放置，不改线程和进程优先级。保存后下局生效；关闭、退局或退出时恢复本方修改，保留外部后续改动。",
                     "Affinity only places cores and never changes thread or process priority. Saved changes apply next session; disabling it, game end or app exit restores owned changes while preserving later external edits."),

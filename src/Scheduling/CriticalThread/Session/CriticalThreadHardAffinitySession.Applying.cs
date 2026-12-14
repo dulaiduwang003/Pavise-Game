@@ -253,6 +253,41 @@ namespace PaviseApp
             }
         }
 
+        internal bool TryAddMainLogic(HardThreadPlan original, HardThreadChoice logic, out HardThreadPlan updated)
+        {
+            HardThreadPlan next = null;
+            bool applied = RunForward(delegate
+            {
+                RequireForwardAuthority();
+                if (gate.AllowWorkers || !RendererPlacementVerified(original) || original.MainLogic != null
+                    || !original.Target.Same(gate.Target) || pendingApplied != null || logic == null || logic.Thread == null)
+                    return false;
+                HardThreadMachine machine = native.ReadMachine();
+                if (machine == null || machine.Read != HardThreadRead.Known || !machine.CpuSetsEmpty
+                    || machine.GroupCount != 1 || machine.Group != original.Group || machine.ProcessMask != original.ProcessMask) return false;
+                next = original.WithMainLogic(logic, machine);
+                if (next == null) return false;
+                HardThreadChoice render = original.Choices[0];
+                HardThreadObserved presenter = native.ReadThread(render.Thread);
+                if (presenter == null || presenter.Read != HardThreadRead.Known || !presenter.CpuSetsEmpty
+                    || presenter.Group != original.Group || presenter.Mask != render.Mask) return false;
+                HardThreadObserved candidate = native.ReadThread(logic.Thread);
+                if (candidate == null || candidate.Read != HardThreadRead.Known || !candidate.CpuSetsEmpty
+                    || candidate.Group != original.Group || candidate.Mask == logic.Mask || next.MaskFor(logic.Thread, candidate.Mask) == 0) return false;
+                HardThreadJournal before = journal;
+                ReloadForForward();
+                if (!SameReclamationJournal(before, journal))
+                    throw new HardThreadOperationException(HardThreadFailureKind.RecoveryPending, "render ledger changed before main thread admission");
+                RequireForwardAuthority();
+                plan = next;
+                if (ApplyThreads(new[] { logic.Thread }, HardThreadCoverage.CandidatesOnly)) return true;
+                plan = original;
+                return false;
+            });
+            updated = applied ? next : original;
+            return applied;
+        }
+
         internal bool AdmitNewThreads(HardThreadIdentity[] threads, HardThreadCoverage coverage)
         {
             if (threads != null)
@@ -750,7 +785,8 @@ namespace PaviseApp
             {
                 throw new HardThreadOperationException(HardThreadFailureKind.AuthorityUnavailable, "native topology cannot admit the original plan: " + ex.Message, Pending());
             }
-            if (hardThreadPlan.Workers != plan.Workers || hardThreadPlan.ProcessMask != plan.ProcessMask)
+            if (hardThreadPlan.Workers != plan.Workers || hardThreadPlan.ProcessMask != plan.ProcessMask
+                || plan.MainLogic != null && hardThreadPlan.WithMainLogic(plan.MainLogic, hardThreadMachine) == null)
             {
                 throw InvalidRequest("plan physical topology differs from the native admission");
             }
@@ -912,6 +948,18 @@ namespace PaviseApp
                     ulong previousMask;
                     if (!native.Set(thread, item.Group, item.Applied, out previousGroup, out previousMask))
                     {
+                        if (plan.IsMainLogic(thread))
+                        {
+                            HardThreadObserved current = native.ReadThread(thread);
+                            if (current != null && (current.Read == HardThreadRead.Gone
+                                || current.Read == HardThreadRead.Known && current.CpuSetsEmpty && current.Group == item.Group
+                                    && current.Mask == item.Captured && item.Captured != item.Applied))
+                            {
+                                item.Phase = current.Read == HardThreadRead.Gone ? HardThreadPhase.Gone : HardThreadPhase.NotApplied;
+                                Save();
+                                return false;
+                            }
+                        }
                         if (plan.RequireWorkerCoverage && !isCandidate && RetireConfirmedWorkerExit(thread, native.ReadThread(thread))) continue;
                         throw new InvalidOperationException("native apply is unconfirmed");
                     }
@@ -921,7 +969,7 @@ namespace PaviseApp
                     item.PreviousGroup = previousGroup;
                     item.Previous = previousMask;
                     item.Phase = HardThreadPhase.PreviousRecorded;
-                    if (independentRenderPlacement && isCandidate)
+                    if (independentRenderPlacement && isCandidate || plan.IsMainLogic(thread))
                         rendererApplyCommit = new RendererApplyCommit(journal, recorded);
                     SaveJournal(recorded);
                     rendererApplyCommit = null;

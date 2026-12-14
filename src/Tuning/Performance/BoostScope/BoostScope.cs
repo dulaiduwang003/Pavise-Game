@@ -4,7 +4,6 @@ namespace PaviseApp
 {
     internal enum BoostScopeKind
     {
-        // 只提关键线程 进程 CPU 类别不动
         Threads,
         // 进程提到高 关键线程提到最高
         Process
@@ -21,10 +20,7 @@ namespace PaviseApp
 
         internal static readonly string[] Choices = new string[2] { Threads, Process };
 
-        // 线程档位相对进程类别计算 关键线程范围下进程保持原类别
         internal const int ThreadAboveNormal = 1;
-
-        internal const int ThreadHighest = 2;
 
         internal const int ThreadTimeCritical = 15;
 
@@ -41,18 +37,17 @@ namespace PaviseApp
 
         internal static int PresentPriority(BoostScopeKind scope)
         {
-            return scope == BoostScopeKind.Process ? ThreadTimeCritical : ThreadHighest;
+            return ThreadTimeCritical;
         }
 
         internal static int WorkerPriority(BoostScopeKind scope)
         {
-            return scope == BoostScopeKind.Process ? ThreadTimeCritical : ThreadAboveNormal;
+            return ThreadTimeCritical;
         }
 
-        // 渲染亲和性固定的其他线程 关键线程范围 +1 整个游戏最高
         internal static int PinnedPriority(BoostScopeKind scope)
         {
-            return scope == BoostScopeKind.Process ? ThreadTimeCritical : ThreadAboveNormal;
+            return ThreadTimeCritical;
         }
 
         // 逐游戏的选择存在软件设置里 键带游戏编号 不进游戏库文件

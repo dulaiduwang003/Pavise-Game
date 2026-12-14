@@ -25,6 +25,7 @@ namespace PaviseApp
 
         internal readonly bool PreserveOriginalMasks;
         internal readonly bool SharedCandidate;
+        internal readonly HardThreadChoice MainLogic;
         internal HardThreadChoice[] Choices
         {
             get
@@ -38,7 +39,7 @@ namespace PaviseApp
             get { return (HardThreadChoice[])workerPlacements.Clone(); }
         }
 
-        private HardThreadPlan(HardThreadTarget target, HardThreadChoice[] choices, HardThreadChoice[] workerPlacements, ulong workers, ulong processMask, ushort group, HardThreadWorkerMode workerMode, bool requireWorkerCoverage, bool preserveOriginalMasks, bool sharedCandidate)
+        private HardThreadPlan(HardThreadTarget target, HardThreadChoice[] choices, HardThreadChoice[] workerPlacements, ulong workers, ulong processMask, ushort group, HardThreadWorkerMode workerMode, bool requireWorkerCoverage, bool preserveOriginalMasks, bool sharedCandidate, HardThreadChoice mainLogic = null)
         {
             Target = target;
             this.choices = (HardThreadChoice[])choices.Clone();
@@ -50,6 +51,32 @@ namespace PaviseApp
             RequireWorkerCoverage = requireWorkerCoverage;
             PreserveOriginalMasks = preserveOriginalMasks;
             SharedCandidate = sharedCandidate;
+            MainLogic = mainLogic;
+        }
+
+        internal HardThreadPlan WithMainLogic(HardThreadChoice logic, HardThreadMachine machine)
+        {
+            if (!SharedCandidate || MainLogic != null || RequireWorkerCoverage || PreserveOriginalMasks
+                || WorkerMode != HardThreadWorkerMode.CandidatesOnly || choices.Length != 1
+                || logic == null || logic.Thread == null || logic.Thread.Tid == choices[0].Thread.Tid
+                || logic.Mask == 0 || (logic.Mask & ~Workers) != 0 || machine == null || machine.PhysicalCores == null) return null;
+            int renderCores = 0, logicCores = 0;
+            foreach (ulong core in machine.PhysicalCores)
+            {
+                bool render = (core & choices[0].Mask) != 0;
+                if (render) renderCores++;
+                if ((core & logic.Mask) == 0) continue;
+                if (render || (logic.Mask & ~core) != 0) return null;
+                logicCores++;
+            }
+            if (renderCores != 2 || logicCores != 1) return null;
+            return new HardThreadPlan(Target, choices, workerPlacements, Workers, ProcessMask, Group, WorkerMode,
+                RequireWorkerCoverage, PreserveOriginalMasks, SharedCandidate, logic);
+        }
+
+        internal bool IsMainLogic(HardThreadIdentity thread)
+        {
+            return MainLogic != null && thread != null && thread.Key == MainLogic.Thread.Key;
         }
 
         internal static HardThreadPlan Create(HardThreadTarget target, HardThreadMachine machine, HardThreadChoice[] selected, HardThreadWorkerMode workerMode = HardThreadWorkerMode.CandidatesOnly, bool requireWorkerCoverage = false, bool preserveOriginalMasks = false, HardThreadChoice[] workerPlacements = null, bool sharedCandidate = false)
@@ -153,6 +180,7 @@ namespace PaviseApp
 
         internal bool IsCandidate(HardThreadIdentity thread)
         {
+            if (IsMainLogic(thread)) return true;
             HardThreadChoice[] choicesSnapshot = choices;
             foreach (HardThreadChoice hardThreadChoice in choicesSnapshot)
             {
@@ -173,6 +201,7 @@ namespace PaviseApp
 
         internal ulong MaskFor(HardThreadIdentity thread)
         {
+            if (IsMainLogic(thread)) return MainLogic.Mask;
             HardThreadChoice[] choicesSnapshot = choices;
             foreach (HardThreadChoice hardThreadChoice in choicesSnapshot)
             {
@@ -193,7 +222,7 @@ namespace PaviseApp
         internal ulong MaskFor(HardThreadIdentity thread, ulong original)
         {
             ulong desired = MaskFor(thread);
-            if (!PreserveOriginalMasks) return desired;
+            if (!PreserveOriginalMasks && !IsMainLogic(thread)) return desired;
             if (original == 0 || (original & ~ProcessMask) != 0) return 0;
             // 放置范围不得超出线程原范围
             // 辅助池需要完整保留两个可选处理器 原范围缺少成员时撤回 不能退化成单核排队

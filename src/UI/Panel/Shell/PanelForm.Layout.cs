@@ -966,7 +966,7 @@ namespace PaviseApp
                 {
                     if (dBPanel == pageAbout) continue;
                     dBPanel.SetBounds(0, height, width, Math.Max(1, remainingTop - height));
-                    if (dBPanel != pageOverview && dBPanel != pageLibrary && dBPanel != pageWhitelist && dBPanel != pagePolicy && dBPanel != pageAntiCheat && dBPanel != pageAbout && dBPanel != pageCoreScheduling && dBPanel != pageSettings && dBPanel != pageAudit)
+                    if (dBPanel != pageOverview && dBPanel != pageLibrary && dBPanel != pageWhitelist && dBPanel != pagePolicy && dBPanel != pageAntiCheat && dBPanel != pageAbout && dBPanel != pageCoreScheduling && dBPanel != pageSettings && dBPanel != pageAudit && dBPanel != pageGraphics)
                     {
                         dBPanel.AutoScroll = true;
                     }

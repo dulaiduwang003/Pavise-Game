@@ -116,7 +116,7 @@ namespace PaviseApp
             }, SyncCorePage);
             // 反作弊页已下线 保留空页面占位 页面编号与旧设置保持兼容
             pageHooks[3] = new PageHook(pageAntiCheat, null, null);
-            pageHooks[4] = new PageHook(pageGraphics, null, null);
+            pageHooks[4] = new PageHook(pageGraphics, SetGpuOcPageActive, null);
             pageHooks[5] = new PageHook(pageEnvironment, null, null);
             pageHooks[6] = new PageHook(pageAudit, null, null);
             pageHooks[11] = new PageHook(pageIrq, null, null);

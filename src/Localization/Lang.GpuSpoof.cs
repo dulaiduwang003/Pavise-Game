@@ -35,6 +35,9 @@ namespace PaviseApp
             messages.Add("env.gpu.spoof.gpu.restored.pending", new[] { "原名已写回，尚未确认生效。\n\n{0}", "Original names written. Waiting for verification.\n\n{0}" });
             messages.Add("env.gpu.spoof.gpu.now.done", new[] { "驱动已重启，程序可读取以下名称。\n\n{0}", "Drivers restarted. Apps now read these names.\n\n{0}" });
             messages.Add("env.gpu.spoof.gpu.now.reboot", new[] { "Windows 要求重启电脑后生效。\n\n{0}", "Windows needs a PC restart to apply these names.\n\n{0}" });
+            messages.Add("env.gpu.spoof.gpu.now.blocked", new[] { "以下程序正在使用显卡，Windows 无法重启显卡驱动。关闭它们后点「重试」即可生效，不用重启电脑。\n\n{0}\n\n{1}", "These programs are using the GPU, so Windows cannot restart the graphics driver. Close them and select Retry to apply the names without restarting the PC.\n\n{0}\n\n{1}" });
+            messages.Add("env.gpu.spoof.blocker.vm", new[] { "Hyper-V 虚拟机「{0}」（分到了这块显卡，需要先关闭虚拟机）", "Hyper-V virtual machine \"{0}\" (it has a share of this GPU; shut the VM down first)" });
+            messages.Add("env.gpu.spoof.blocker.vm.unknown", new[] { "Hyper-V 虚拟机（分到了这块显卡，需要先关闭虚拟机）", "A Hyper-V virtual machine (it has a share of this GPU; shut the VM down first)" });
             messages.Add("env.gpu.spoof.gpu.now.unchanged", new[] { "尚未确认名称生效，重启电脑后可再次查看。\n\n{0}", "Could not verify the names. Check again after restarting the PC.\n\n{0}" });
             messages.Add("env.gpu.spoof.gpu.failed", new[] { "操作没有完成：{0}", "The action did not finish: {0}" });
             messages.Add("env.gpu.spoof.gpu.err.none", new[] { "没有找到可伪装的独立显卡", "No discrete GPU to rename" });

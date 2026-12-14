@@ -11,6 +11,8 @@ namespace PaviseApp
         // 两个组件正常由构造函数创建 属性里的兜底只给测试里不走构造函数造出来的 GameMode 用
         private AutoAddCoordinator autoAdd;
         private RendererProbeCoordinator rendererProbes;
+        private GameDetectionIndex detectionIndex;
+        private int resetDetectionIndex;
 
         internal AutoAddCoordinator AutoAdd
         {
@@ -584,7 +586,7 @@ namespace PaviseApp
         }
         private GameDetection CaptureRendererChallenger(ProcessSnapshot all, IList<GameProfile> library, GameDetection incumbent)
         {
-            return RequireEntryProof(GameSessionDetector.CaptureForegroundCandidate(all, selfSession, library, incumbent, FamilyEvidence));
+            return RequireEntryProof(GameSessionDetector.CaptureForegroundCandidate(all, selfSession, library, incumbent, FamilyEvidence, detectionIndex));
         }
         private BackgroundReleaseState ReleaseRendererBackground(GameDetection candidate)
         {
@@ -956,10 +958,22 @@ namespace PaviseApp
             string armedProfile = null;
             string armedVia = null;
             GameDetection raw = null;
-            bool shouldRunFullGameDetection = ShouldRunFullGameDetection();
+            if (Interlocked.Exchange(ref resetDetectionIndex, 0) != 0) detectionIndex = null;
+            GameFamilyEvidence evidence = FamilyEvidence;
+            bool relevantChange = false;
+            bool wasIndexed = detectionIndex != null;
+            if (list.Count != 0 && !wasIndexed) detectionIndex = new GameDetectionIndex();
+            if (detectionIndex != null && !detectionIndex.Refresh(all, list, selfSession, evidence, RendererNowMs(), out relevantChange))
+            {
+                detectionIndex = null;
+                relevantChange = wasIndexed;
+            }
+            bool shouldRunFullGameDetection = ShouldRunFullGameDetection() || relevantChange;
             if (shouldRunFullGameDetection)
             {
-                raw = RequireEntryProof(GameSessionDetector.Detect(all, list, selfSession, out armedProfile, out armedVia, FamilyEvidence));
+                raw = RequireEntryProof(detectionIndex == null
+                    ? GameSessionDetector.Detect(all, list, selfSession, out armedProfile, out armedVia, evidence)
+                    : GameSessionDetector.DetectIndexed(detectionIndex, out armedProfile, out armedVia));
             }
             int epoch;
             GameDetection gameDetection = ResolveRendererHandoff(all, list, raw, out epoch);

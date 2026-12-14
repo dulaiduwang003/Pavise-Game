@@ -109,6 +109,13 @@ namespace PaviseApp
             hashSet.Add("PlatformRuntimeRemovedV1");
             hashSet.Add("AutomaticPolicyV1");
             hashSet.Add(CpuMitigationPolicy.ExpandedPreferenceKey);
+            hashSet.Add(GpuOverclock.ActiveKey);
+            hashSet.Add(GpuOverclock.StartupKey);
+            hashSet.Add(GpuOverclock.CurrentKey);
+            hashSet.Add(GpuOverclock.SlotKey);
+            hashSet.Add(GpuOverclock.SuspendKey);
+            for (int slot = 1; slot <= GpuOverclock.SlotCount; slot++)
+                hashSet.Add(GpuOverclock.SlotPrefix + slot.ToString(System.Globalization.CultureInfo.InvariantCulture));
             HashSet<string> hashSet2 = hashSet;
             foreach (PolicyItem item2 in PolicyCatalog.All)
             {
@@ -314,7 +321,7 @@ namespace PaviseApp
             }
             if (LegacyPurge.HasHardThreadRecoveryDebt(validateDataDirectoryResult) || !GameNvCanonicalStore.SafeToClear(validateDataDirectoryResult)
                 || LaboratoryFileFilter.HasReceipt || LaboratoryAudioEffects.HasReceipt || LaboratoryClockRepair.HasUnfinishedRecovery || LaboratoryManualActions.Busy
-                || !FrameCaptureReservation.Recover() || (GpuSpoof.HasResidue() && !GpuSpoof.RestoreAll()))
+                || GpuOverclock.HasResidue || !FrameCaptureReservation.Recover() || (GpuSpoof.HasResidue() && !GpuSpoof.RestoreAll()))
             {
                 resetDataReport.Warnings = 1;
                 resetDataReport.Failure = "Original runtime recovery is pending; original records and preferences retained";

@@ -149,7 +149,7 @@ namespace PaviseApp
             {
                 CriticalThreadRule rule = CriticalThreadRule.Parse(value);
                 if (rule == null || rule.IsOff) return Lang.T("lib.portable.off");
-                return Lang.T(rule.ClearCore ? "lib.portable.autoAvoid" : "lib.portable.auto");
+                return Lang.T("lib.portable.auto");
             }
             if (key == PolicyCatalog.KeyGameRebar)
             {
