@@ -356,8 +356,9 @@ namespace PaviseApp
                 SetState(PerformanceActionCatalog.CpuMitigations, "unsupported");
                 return false;
             }
+            string cycleTag = "expanded:" + CpuMitigationsExpanded;
             Predicate<PerformanceActionStore.Receipt> selected = (PerformanceActionStore.Receipt receipt) => receipt.Id == "EnvCpuMitigationsV1";
-            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle("expanded:" + CpuMitigationsExpanded));
+            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle(cycleTag));
             if (ActionFailureStore.IsIsolated("EnvCpuMitigationsV1", "system") && !RestoreWhere(selected))
             {
                 ActionFailureStore.Trip("EnvCpuMitigationsV1", "system", "CPU mitigation recovery incomplete before retry");
@@ -365,7 +366,7 @@ namespace PaviseApp
                 return false;
             }
             ActionFailureStore.CancelApply("EnvCpuMitigationsV1", "system");
-            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle("expanded:" + CpuMitigationsExpanded));
+            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle(cycleTag));
             string reason;
             if (!ActionFailureStore.TryBeginApply("EnvCpuMitigationsV1", "system", out reason))
             {

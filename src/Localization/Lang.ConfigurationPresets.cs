@@ -49,8 +49,6 @@ namespace PaviseApp
             PresetMessage(messages, "guide.busy", "暂时无法应用，请稍后重试。", "Setup is unavailable right now. Try again shortly.", "A configuração está indisponível no momento. Tente novamente em instantes.", "暫時無法套用，請稍後重試。");
             PresetMessage(messages, "restart.none", "无需重启", "No restart needed", "Sem reiniciar", "無需重新啟動");
             PresetMessage(messages, "lab.epp", "EPP 功耗让路", "EPP power yielding", "Redistribuição de energia por EPP", "EPP 功耗讓路");
-            PresetMessage(messages, "lab.gpuClock", "锁定 GPU 最高频率", "Lock maximum GPU clock", "Fixar clock máximo da GPU", "鎖定 GPU 最高頻率");
-            PresetMessage(messages, "lab.gpuPower", "GPU 功耗上限拉满", "Maximum GPU power limit", "Limite máximo de potência da GPU", "GPU 功耗上限拉滿");
             PresetMessage(messages, "lab.cpuIdle", "CPU 空闲策略", "CPU idle policy", "Política de ociosidade da CPU", "CPU 閒置策略");
             PresetMessage(messages, "idle.default", "跟随电源计划", "Follow power plan", "Seguir plano de energia", "跟隨電源計畫");
             PresetMessage(messages, "idle.threshold", "提高空闲门槛", "Raise idle threshold", "Elevar limiar de ociosidade", "提高閒置門檻");
@@ -143,6 +141,10 @@ namespace PaviseApp
                 new[] { "把多媒体调度的 Games 磁盘 I/O 优先级设为 High。", "Sets the multimedia Games disk I/O priority to High.", "Define a prioridade de E/S de disco de Games como High.", "將多媒體排程的 Games 磁碟 I/O 優先順序設為 High。" },
                 new[] { "读取该值的组件可优先处理游戏的磁盘请求。", "Components that read the value can prioritize game disk requests.", "Componentes que leem o valor podem priorizar solicitações de disco do jogo.", "讀取該值的元件可優先處理遊戲的磁碟請求。" },
                 new[] { "磁盘繁忙时其他读取可能变慢，收益取决于系统支持。", "Other disk reads may slow when storage is busy. Benefits depend on system support.", "Outras leituras podem ficar mais lentas quando o disco está ocupado. O benefício depende do sistema.", "磁碟繁忙時其他讀取可能變慢，效益取決於系統支援。" });
+            PresetDetail(messages, Lang.SystemEnhancementKey("KernelAutologgers"),
+                new[] { "停用本机已启用的 9 项冗余诊断、电源研究与 ReadyBoot 内核常驻追踪会话。", "Disables up to 9 active redundant diagnostic, power-study, and ReadyBoot kernel Autologger sessions.", "Desativa até 9 sessões redundantes de diagnóstico, estudo de energia e ReadyBoot do Autologger no kernel.", "停用本機已啟用的 9 項冗餘診斷、電源研究與 ReadyBoot 核心常駐追蹤工作階段。" },
+                new[] { "减少内核常驻采样底噪、释放非分页池内存，并留出更多全局 ETW 采集槽位。", "Lowers resident kernel tracing overhead, frees non-paged pool memory, and leaves more global ETW session slots available.", "Reduz a sobrecarga de rastreamento residente no kernel, libera memória não paginada e preserva mais vagas globais de ETW.", "減少核心常駐取樣底噪、釋放非分頁集區記憶體，並保留更多全域 ETW 擷取名額。" },
+                new[] { "powercfg 休眠耗电研究报告与微软诊断反馈将减少历史轨迹，不影响系统日志、联网与游戏（仅纳入极限预设）。", "Reduces detail in powercfg sleepstudy reports and Microsoft diagnostic feedback; does not affect Event Logs, networking, or games (Extreme preset only).", "Reduz detalhes em relatórios powercfg sleepstudy e diagnóstico da Microsoft; não afeta logs de eventos, rede ou jogos (apenas na predefinição Extrema).", "powercfg 休眠耗電研究報告與微軟診斷回饋會減少歷史軌跡，不影響系統日誌、連線與遊戲（僅納入極限預設）。" });
             PresetDetail(messages, "GmPauseUpdate",
                 new[] { "对局时暂停 Windows 更新，结束后恢复。", "Pauses Windows Update during gameplay and resumes it afterward.", "Pausa o Windows Update durante o jogo e o retoma ao sair.", "對局時暫停 Windows 更新，結束後恢復。" },
                 new[] { "减少下载和安装造成的网速波动、磁盘占用。", "Reduces network and disk contention from downloads and installs.", "Reduz a disputa por rede e disco causada por downloads e instalações.", "減少下載和安裝造成的網速波動、磁碟占用。" },
@@ -167,14 +169,6 @@ namespace PaviseApp
                 new[] { "关闭插电玩游戏时由 EPP 将共享功耗从 CPU 让给 GPU 的策略。", "Turns off the AC gaming policy that shifts shared power from the CPU to the GPU via EPP.", "Desativa a política que transfere potência compartilhada da CPU para a GPU via EPP ao jogar na tomada.", "關閉插電遊戲時由 EPP 將共享功耗從 CPU 讓給 GPU 的策略。" },
                 new[] { "CPU 可继续按当前电源计划响应负载。", "The CPU keeps responding to load according to the active power plan.", "A CPU continua respondendo à carga conforme o plano de energia ativo.", "CPU 可繼續依目前電源計畫回應負載。" },
                 new[] { "共享功耗受限的笔记本上，GPU 可能没有额外余量。", "The GPU may have less headroom on laptops with a shared power limit.", "A GPU pode ter menos margem em notebooks com limite de potência compartilhado.", "共享功耗受限的筆電上，GPU 可能沒有額外餘裕。" });
-            PresetDetail(messages, "LabGpuClockMaxV1",
-                new[] { "向支持的独显请求锁定驱动允许的最高频率。", "Requests a lock at the highest clock allowed by a supported discrete GPU driver.", "Solicita fixar o maior clock permitido pelo driver de uma GPU dedicada compatível.", "向支援的獨立顯示卡要求鎖定驅動程式允許的最高頻率。" },
-                new[] { "可减少 GPU 频率波动带来的画面不稳。", "Can reduce uneven frame times caused by GPU clock changes.", "Pode reduzir variações no tempo de quadro causadas por mudanças no clock da GPU.", "可減少 GPU 頻率波動造成的畫面不穩。" },
-                new[] { "轻负载也可能增耗增热，仍受显卡保护限制。", "May increase power use and heat even at low load. GPU safeguards still apply.", "Pode elevar consumo e calor mesmo em carga leve. As proteções da GPU continuam valendo.", "輕載也可能增加耗電和熱量，仍受顯示卡保護限制。" });
-            PresetDetail(messages, "LabGpuPowerMaxV1",
-                new[] { "向支持的独显请求驱动允许的最高功耗上限。", "Requests the highest power limit allowed by a supported discrete GPU driver.", "Solicita o maior limite de potência permitido pelo driver de uma GPU dedicada compatível.", "向支援的獨立顯示卡要求驅動程式允許的最高功耗上限。" },
-                new[] { "显卡受功耗限制时可维持更高频率。", "Can sustain a higher GPU clock when performance is limited by power.", "Pode sustentar um clock maior quando o desempenho da GPU é limitado pela potência.", "顯示卡受功耗限制時可維持更高頻率。" },
-                new[] { "满载功耗、温度和噪声可能上升。", "Power draw, temperature and noise may rise under load.", "O consumo, a temperatura e o ruído podem subir sob carga.", "滿載耗電、溫度和噪音可能上升。" });
             PresetDetail(messages, "LabCpuIdleStrategyV1",
                 new[] { "在交流供电的对局中提高 CPU 进入深度空闲的门槛。", "Raises the threshold for entering deep CPU idle while gaming on AC power.", "Eleva o limiar para entrar em ociosidade profunda da CPU durante jogos na tomada.", "在交流供電的對局中提高 CPU 進入深度閒置的門檻。" },
                 new[] { "可缩短轻负载时 CPU 从深度空闲唤醒的时间。", "Can shorten wake-up time from deep idle at light loads.", "Pode reduzir o tempo de retorno após ociosidade profunda em cargas leves.", "可縮短輕負載時 CPU 從深度閒置喚醒的時間。" },

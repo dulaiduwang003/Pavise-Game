@@ -105,7 +105,7 @@ namespace PaviseApp
 
         public static GpuAdapter[] Adapters()
         {
-            if (cached == null) Refresh(true);
+            if (cached == null) TryRefresh(true);
             return CachedAdapters();
         }
 
@@ -121,28 +121,29 @@ namespace PaviseApp
 
         internal static void Refresh()
         {
-            Refresh(false);
+            TryRefresh();
         }
 
-        private static void Refresh(bool initializeOnly)
+        internal static bool TryRefresh(bool initializeOnly = false)
         {
             lock (refreshLock)
             {
-                if (initializeOnly && cached != null) return;
+                if (initializeOnly && cached != null) return !CachedReadFailed;
                 int generation;
                 lock (restartLock)
                 {
-                    if (activeRestarts != 0) return;
+                    if (activeRestarts != 0) return false;
                     generation = restartGeneration;
                 }
 
                 GpuAdapter[] adapters;
+                string stage = "enumeration";
                 try
                 {
 #if PAVISE_DELTA_FORCE_GPU_CHECKS
                     adapters = ReadForTest();
 #else
-                    adapters = Build();
+                    adapters = Build(out stage);
 #endif
                 }
                 catch
@@ -152,7 +153,7 @@ namespace PaviseApp
 
                 lock (restartLock)
                 {
-                    if (generation != restartGeneration) return;
+                    if (generation != restartGeneration) return false;
                     GpuAdapter[] previous = cached ?? empty;
                     if (adapters == null)
                     {
@@ -160,13 +161,14 @@ namespace PaviseApp
                     }
                     else
                     {
-                        if (Stopwatch.GetTimestamp() < restartSettleUntil && !IncludesPreviousAdapters(adapters, previous)) return;
+                        if (Stopwatch.GetTimestamp() < restartSettleUntil && !IncludesPreviousAdapters(adapters, previous)) return false;
                         cached = CopyAdapters(adapters);
                     }
                 }
                 if (adapters != null) Logger.RepeatedRecovered("gpu-inventory");
-                else if (CachedReadFailed) Logger.RepeatedWarn("gpu-inventory", Logger.Text("GPU 清单读取失败，没有已核实的缓存", "GPU inventory read failed; no verified inventory is cached"));
-                else Logger.RepeatedInfo("gpu-inventory", Logger.Text("GPU 清单暂无法核实，保留现有缓存。", "GPU inventory could not be verified. Keeping the cached inventory."));
+                else if (CachedReadFailed) Logger.RepeatedWarn("gpu-inventory", Logger.Format("GPU 清单读取失败，没有已核实的缓存，阶段={0}", "GPU inventory read failed; no verified inventory is cached. Stage={0}", stage));
+                else Logger.RepeatedInfo("gpu-inventory", Logger.Format("GPU 清单暂无法核实，保留现有缓存，阶段={0}", "GPU inventory could not be verified. Keeping the cached inventory. Stage={0}", stage));
+                return adapters != null;
             }
         }
 
@@ -354,78 +356,78 @@ namespace PaviseApp
             return (hardwareId.Substring(matchIndex, 8) + "&" + hardwareId.Substring(matchIndex2, 8)).ToUpperInvariant();
         }
 
-        private static GpuAdapter[] Build()
+        private static GpuAdapter[] Build(out string stage)
         {
+            stage = "SetupAPI";
             List<string> instances;
             Dictionary<string, int> buses = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (!TryReadPresentInstances(buses, out instances)) return null;
             GpuDriverBinding[] bindings;
-            if (!GpuInventoryDiscovery.TryMapPresent(instances, ReadCurrentDriver, out bindings))
+            stage = "Driver";
+            if (!GpuInventoryDiscovery.TryMapPresent(instances, ReadCurrentDriver, out bindings)
+                && !GpuInventoryDiscovery.TryMapPresent(instances, PresentDevices.DriverKey, out bindings))
                 return null;
             if (bindings.Length == 0) return empty;
+            stage = "DXCore";
             Dictionary<string, bool> dictionary2 = DxCoreGpuProbe.CollectIntegrated();
             List<GpuAdapter> list = new List<GpuAdapter>();
-            try
+            foreach (GpuDriverBinding binding in bindings)
             {
-                using (RegistryKey registryKey = Registry.LocalMachine.OpenSubKey(ClassPath))
+                string hardwareId = null, driverName = null;
+                long videoMemoryBytes = 0;
+                stage = "DriverKey";
+                try
                 {
-                    if (registryKey == null)
+                    using (RegistryKey key = Registry.LocalMachine.OpenSubKey(ClassPath + "\\" + binding.SoftwareKey))
                     {
-                        return null;
-                    }
-                    foreach (GpuDriverBinding binding in bindings)
-                    {
-                        using (RegistryKey registryKey2 = registryKey.OpenSubKey(binding.SoftwareKey))
+                        if (key != null)
                         {
-                            if (registryKey2 == null)
-                            {
-                                return null;
-                            }
-                            string hardwareId = registryKey2.GetValue("MatchingDeviceId") as string;
-                            if (!GpuInventoryDiscovery.MatchesInstance(binding.InstanceId, hardwareId))
-                            {
-                                return null;
-                            }
-                            string driverName = registryKey2.GetValue("DriverDesc") as string;
-                            string compactResult = Compact(driverName);
-                            if (compactResult.Length == 0)
-                            {
-                                return null;
-                            }
-                            GpuVendor vendor = VendorOf(hardwareId);
-                            long videoMemoryBytes = VideoMemoryBytes(registryKey2);
-                            string venDevKeyResult = VenDevKey(hardwareId);
-                            int value;
-                            if (!buses.TryGetValue(binding.InstanceId, out value))
-                            {
-                                value = -1;
-                            }
-                            bool value2;
-                            bool? driverReported = ((venDevKeyResult != null && dictionary2.TryGetValue(venDevKeyResult, out value2)) ? new bool?(value2) : null);
-                            if (!driverReported.HasValue && !degradeLogged)
-                            {
-                                degradeLogged = true;
-                                Logger.Warn(() => Lang.T("log.gpuinventory.6") + compactResult);
-                            }
-                            list.Add(new GpuAdapter
-                            {
-                                Name = compactResult,
-                                DriverName = driverName.Trim(),
-                                HardwareId = hardwareId,
-                                InstanceId = binding.InstanceId,
-                                Vendor = vendor,
-                                BusNumber = value,
-                                VideoMemoryBytes = videoMemoryBytes,
-                                IntegratedKnown = driverReported.HasValue,
-                                Integrated = IntegratedFrom(vendor, value, videoMemoryBytes, driverReported)
-                            });
+                            hardwareId = key.GetValue("MatchingDeviceId") as string;
+                            driverName = key.GetValue("DriverDesc") as string;
+                            videoMemoryBytes = VideoMemoryBytes(key);
                         }
                     }
                 }
-            }
-            catch
-            {
-                return null;
+                catch (System.IO.IOException) { }
+                catch (UnauthorizedAccessException) { }
+                catch (System.Security.SecurityException) { }
+
+                bool matched = GpuInventoryDiscovery.MatchesInstance(binding.InstanceId, hardwareId);
+                if (!matched || string.IsNullOrWhiteSpace(driverName))
+                {
+                    if (hardwareId != null || driverName != null) stage = !matched ? "MatchingDeviceId" : "DriverDesc";
+                    if (!GpuInventoryDiscovery.TryReadInstalledDriver(binding, PresentDevices.DriverKey,
+                        PresentDevices.DriverMatchingId, PresentDevices.DriverDescription, out hardwareId, out driverName))
+                        return null;
+                    if (!matched) videoMemoryBytes = 0;
+                }
+                stage = "DriverDesc";
+                string compactResult = Compact(driverName);
+                if (compactResult.Length == 0) return null;
+                GpuVendor vendor = VendorOf(hardwareId);
+                string venDevKeyResult = VenDevKey(hardwareId);
+                int bus;
+                if (!buses.TryGetValue(binding.InstanceId, out bus)) bus = -1;
+                bool integrated;
+                bool? driverReported = venDevKeyResult != null && dictionary2.TryGetValue(venDevKeyResult, out integrated)
+                    ? (bool?)integrated : null;
+                if (!driverReported.HasValue && !degradeLogged)
+                {
+                    degradeLogged = true;
+                    Logger.Warn(() => Lang.T("log.gpuinventory.6") + compactResult);
+                }
+                list.Add(new GpuAdapter
+                {
+                    Name = compactResult,
+                    DriverName = driverName.Trim(),
+                    HardwareId = hardwareId,
+                    InstanceId = binding.InstanceId,
+                    Vendor = vendor,
+                    BusNumber = bus,
+                    VideoMemoryBytes = videoMemoryBytes,
+                    IntegratedKnown = driverReported.HasValue,
+                    Integrated = IntegratedFrom(vendor, bus, videoMemoryBytes, driverReported)
+                });
             }
             return list.ToArray();
         }

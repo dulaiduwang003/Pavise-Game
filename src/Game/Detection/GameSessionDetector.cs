@@ -58,6 +58,7 @@ namespace PaviseApp
         private const uint MonitorDefaultToNearest = 2u;
 
         private static readonly string WindowsRootPrefix = CaptureWindowsRootPrefix();
+        private static readonly string HostImage = typeof(GameSessionDetector).Assembly.Location;
 
         private static readonly object visibleCacheSync = new object();
 
@@ -974,9 +975,19 @@ namespace PaviseApp
             return 0;
         }
 
+        internal static bool IsPaviseHostImage(string path)
+        {
+            return SamePath(path, HostImage);
+        }
+
         internal static bool IsNonGameRole(string name, string path)
         {
             string trimmed = (name ?? "").Trim();
+            // The embedded DPC workload runs in a child of this same executable.
+            // Exclude it and the standalone lab workload even for old auto-added cards.
+            if (IsPaviseHostImage(path) || string.Equals(trimmed, "PaviseDevBench", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "PaviseDevBench.exe", StringComparison.OrdinalIgnoreCase))
+                return true;
             if (AntiCheatCatalog.IsAntiCheatProcess(trimmed, path))
             {
                 return true;

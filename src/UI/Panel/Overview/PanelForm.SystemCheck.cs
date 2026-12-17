@@ -17,6 +17,12 @@ namespace PaviseApp
                 RenderAudit(auditReport);
                 ShowAuditFixPending();
             }
+            else if (Volatile.Read(ref auditBusy) != 0 && auditReport != null && auditSamplingVersion != Volatile.Read(ref auditRunVersion))
+            {
+                RenderAudit(auditReport);
+                SetAuditButtons(false);
+                lblAuditStatus.Text = PanelText("正在刷新检查结果…","Refreshing results…","Atualizando resultados…");
+            }
             else if (Volatile.Read(ref auditBusy) != 0)
             {
                 ShowAuditRunning();
@@ -42,6 +48,8 @@ namespace PaviseApp
                 SetAuditButtons(true);
                 if (report == null)
                 {
+                    auditStale = true;
+                    SyncAuditDashboard();
                     lblAuditStatus.Text = PerformancePolicy.Text("检查结果刷新失败，可点“重新体检”", "The results could not be refreshed; run the checkup again");
                     UpdateFixAllState();
                 }
@@ -63,6 +71,7 @@ namespace PaviseApp
             {
                 return;
             }
+            auditScanActive = false;
             btnAuditCancel.Visible = false;
             auditScan.Stop();
             SetAuditButtons(true);
@@ -74,9 +83,11 @@ namespace PaviseApp
                     ShowAuditIdle();
                     return;
                 }
+                auditStale = true;
                 auditScan.Visible = false;
                 auditScroll.Visible = true;
                 SetToolbarVisible(true);
+                LayoutAuditViewport();
             }
             else
             {
@@ -116,7 +127,10 @@ namespace PaviseApp
         private void RenderAudit(AuditReport report, bool keepScroll)
         {
             Point autoScrollPosition = auditScroll.AutoScrollPosition;
+            if (!ReferenceEquals(auditReport,report)) auditStale = false;
             auditReport = report;
+            auditRating = report.Rate();
+            auditScanActive = false;
             auditScan.Stop();
             auditScan.Visible = false;
             btnAuditStart.Visible = false;
@@ -133,10 +147,10 @@ namespace PaviseApp
                 control.Dispose();
             }
             int sy = 2;
-            sy = RenderAuditGroup(Lang.T("audit.sec.capability"), report.Capability, sy);
             sy = RenderAuditGroup(Lang.T("audit.sec.machine"), report.Machine, sy);
             sy = RenderAuditGroup(Lang.T("audit.sec.persistent"), report.Persistent, sy);
             sy = RenderAuditGroup(Lang.T("audit.sec.verdicts"), report.Verdicts, sy);
+            sy = RenderAuditGroup(Lang.T("audit.sec.capability"), report.Capability, sy);
             CardLabel(auditScroll, Lang.T("audit.footer"), 8, sy + 4, AuditContentWidth - 16, 34, 7.6f, false, Theme.Faint);
             auditScroll.ResumeLayout();
             auditScroll.PerformLayout();
@@ -149,7 +163,10 @@ namespace PaviseApp
             Section(auditScroll, title, 6, sy);
             sy += 26;
             Dictionary<string, AuditFix> dictionary = BuildAuditFixes();
-            foreach (AuditRow row in rows)
+            // Preserve source order inside each band without changing the report or MCP identifiers.
+            var ordered = rows.FindAll(row => auditRating.Deductions.Contains(row));
+            ordered.AddRange(rows.FindAll(row => !auditRating.Deductions.Contains(row)));
+            foreach (AuditRow row in ordered)
             {
                 AuditFix value = null;
                 bool canFix = false;
@@ -172,7 +189,12 @@ namespace PaviseApp
                     OnAuditFixClick(boundFix);
                 }) : null);
                 string btnText = Lang.T(canFix ? (value.FixLabel ?? "audit.fix") : "audit.fix.revert");
-                AuditRowCard auditRowCard = new AuditRowCard(row.Name, row.Value, row.Note ?? "", Lang.F("audit.evidence.format", SystemAudit.EvidenceText(row.Evidence)), row.Warn, hasAction, btnText, canFix, onClick, AuditContentWidth);
+                bool deducted = auditRating.Score.HasValue && auditRating.Deductions.Contains(row);
+                string evidence = (deducted ? "−" + AuditReport.PointsPerWarning + "   ·   " : "")
+                    + Lang.F("audit.evidence.format", SystemAudit.EvidenceText(row.Evidence));
+                AuditRowCard auditRowCard = new AuditRowCard(row.Name, row.Value, row.Note ?? "", evidence, row.Warn, hasAction, btnText, canFix, onClick, AuditContentWidth);
+                auditRowCard.Unverified = row.Evidence == SystemAudit.EvUnverified;
+                auditRowCard.AccessibleName = row.Name + "  " + row.Value + "  " + evidence;
                 auditRowCard.SetBounds(Theme.S(6), Theme.S(sy), Theme.S(AuditContentWidth), Theme.S(auditRowCard.LogicalHeight));
                 auditRowCard.Name = "auditRow_" + (row.FixKey ?? "info");
                 auditScroll.Controls.Add(auditRowCard);
@@ -192,133 +214,23 @@ namespace PaviseApp
                 PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("audit.mem.failed"));
             }
         }
-        private static string IrqReasonText(string key)
+
+        private void ShowAuditAccessibilityOutcome(bool restore, bool done)
         {
-            if (!string.IsNullOrEmpty(key))
+            string title = Lang.T("t.legacypurge.14");
+            if (!done)
             {
-                return Lang.T(key);
+                PaviseDialog.Warn(this, title, PanelText("Windows 未能完成辅助功能热键调整。详情见日志。",
+                    "Windows could not complete the accessibility shortcut change. See the log for details.",
+                    "O Windows não concluiu a alteração dos atalhos de acessibilidade. Consulte o registro para saber mais."));
+                return;
             }
-            return "";
-        }
-        internal static string IrqResultText(GpuIrqResult r, out DlgKind kind)
-        {
-            kind = DlgKind.Info;
-            string maskTextResult = ((r.Gpu == null) ? "—" : r.Gpu.ObservedProcessorText());
-            string irqcheckOutFailedText;
-            switch (r.Outcome)
-            {
-            case GpuIrqOutcome.Failed:
-                kind = DlgKind.Danger;
-                irqcheckOutFailedText = Lang.F("irqcheck.out.failed", r.Detail);
-                break;
-            case GpuIrqOutcome.AwaitingReboot:
-                kind = DlgKind.Warn;
-                irqcheckOutFailedText = Lang.T("irqcheck.out.awaiting");
-                break;
-            case GpuIrqOutcome.NoEvidence:
-                kind = DlgKind.Warn;
-                irqcheckOutFailedText = Lang.F("irqcheck.out.noevidence", (r.Gpu == null) ? 0 : r.Gpu.Events, 300L);
-                break;
-            case GpuIrqOutcome.NoRegion:
-                irqcheckOutFailedText = Lang.T("irqcheck.out.noregion");
-                break;
-            case GpuIrqOutcome.Restored:
-                kind = DlgKind.Warn;
-                irqcheckOutFailedText = Lang.T("irqcheck.out.restored") + ((r.Detail.Length > 0) ? (" · " + r.Detail) : "");
-                break;
-            case GpuIrqOutcome.NoTarget:
-                irqcheckOutFailedText = Lang.T("irqcheck.reason.notarget");
-                break;
-            case GpuIrqOutcome.Clear:
-                kind = DlgKind.Success;
-                irqcheckOutFailedText = Lang.F("irqcheck.out.clear", maskTextResult, GpuIrqCheck.MaskText(r.Region));
-                break;
-            case GpuIrqOutcome.Scheduled:
-                kind = DlgKind.Warn;
-                irqcheckOutFailedText = Lang.F("irqcheck.out.scheduled", maskTextResult, GpuIrqCheck.MaskText(r.Region), GpuIrqCheck.MaskText(r.Target));
-                break;
-            case GpuIrqOutcome.Verified:
-                kind = DlgKind.Success;
-                irqcheckOutFailedText = Lang.F("irqcheck.out.verified", maskTextResult);
-                break;
-            case GpuIrqOutcome.RolledBack:
-                kind = DlgKind.Danger;
-                irqcheckOutFailedText = Lang.F("irqcheck.out.rolledback", r.Detail);
-                break;
-            case GpuIrqOutcome.Skipped:
-                irqcheckOutFailedText = Lang.F("irqcheck.out.skipped", IrqReasonText(GpuIrqCheck.LoadState().Reason));
-                break;
-            default:
-                irqcheckOutFailedText = Lang.T("irqcheck.out.cancelled");
-                break;
-            }
-            if (r.Outcome == GpuIrqOutcome.Failed || r.Outcome == GpuIrqOutcome.AwaitingReboot || r.Outcome == GpuIrqOutcome.Cancelled)
-            {
-                return irqcheckOutFailedText;
-            }
-            if (r.Slow == null || r.Slow.Count == 0)
-            {
-                return irqcheckOutFailedText + "\r\n\r\n" + Lang.T("irqcheck.out.noslow");
-            }
-            StringBuilder stringBuilder = new StringBuilder(irqcheckOutFailedText);
-            stringBuilder.Append("\r\n\r\n").Append(Lang.T("irqcheck.out.slow"));
-            foreach (SlowDriver item in r.Slow)
-            {
-                stringBuilder.Append("\r\n· ").Append((item.Device.Length > 0) ? (item.Device + " (" + item.Driver + ")") : item.Driver).Append("  ")
-                    .Append(Lang.F("irqcheck.slow.row", item.MaxUs.ToString("F0"), item.P99Us.ToString("F0")));
-            }
-            return stringBuilder.ToString();
-        }
-        // 显卡中断检查的前置条件 返回语言键 可以开始时返回 null
-        private string IrqCheckBlockedKey()
-        {
-            if (!Native.IsElevated()) return "irqcheck.needadmin";
-            if (gameMode.IsActive) return "irqcheck.ingame";
-            if (GpuIrqCheck.AwaitingReboot(GpuIrqCheck.LoadState())) return "irqcheck.out.awaiting";
-            return null;
-        }
-        // 采样并放置显卡中断 对话框和 MCP 共用 游戏开始即取消
-        private GpuIrqResult ApplyIrqCheck(Func<bool> cancelled, Action<float> progress)
-        {
-            return GpuIrqCheck.Run(() => cancelled() || gameMode.IsActive, progress);
-        }
-        private GpuIrqResult RunIrqCheck()
-        {
-            string blocked = IrqCheckBlockedKey();
-            if (blocked != null)
-            {
-                if (blocked == "irqcheck.out.awaiting") PaviseDialog.Info(this, Lang.T("nav.irq"), Lang.T(blocked));
-                else PaviseDialog.Warn(this, Lang.T("nav.irq"), Lang.T(blocked));
-                return null;
-            }
-            GpuIrqResult result;
-            using (IrqCheckDialog irqCheckDialog = new IrqCheckDialog(ApplyIrqCheck))
-            {
-                irqCheckDialog.ShowDialog(this);
-                result = irqCheckDialog.Result;
-            }
-            if (result == null)
-            {
-                return null;
-            }
-            DlgKind kind;
-            string body = IrqResultText(result, out kind);
-            switch (kind)
-            {
-            case DlgKind.Success:
-                PaviseDialog.Success(this, Lang.T("irqcheck.dialog.title"), body);
-                break;
-            case DlgKind.Danger:
-                PaviseDialog.Error(this, Lang.T("irqcheck.dialog.title"), body);
-                break;
-            case DlgKind.Warn:
-                PaviseDialog.Warn(this, Lang.T("irqcheck.dialog.title"), body);
-                break;
-            default:
-                PaviseDialog.Info(this, Lang.T("irqcheck.dialog.title"), body);
-                break;
-            }
-            return result;
+            string message = restore
+                ? PanelText("已还原原来的辅助功能设置。", "The original accessibility settings were restored.",
+                    "As configurações originais de acessibilidade foram restauradas.")
+                : PanelText("已关闭本次检测到的辅助功能热键，并通过回读核验。", "The detected accessibility shortcuts were turned off and the result was verified.",
+                    "Os atalhos de acessibilidade detectados foram desativados e o resultado foi verificado.");
+            PaviseDialog.Info(this, title, message);
         }
     }
 }

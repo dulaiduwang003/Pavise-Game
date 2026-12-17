@@ -11,6 +11,8 @@ namespace PaviseApp
         {
             internal int Width;
 
+            internal int HeadingHeight;
+
             internal int HostWidth;
 
             internal int HostHeight;
@@ -677,9 +679,12 @@ namespace PaviseApp
             return cachedPresentation.Height;
         }
 
+        protected virtual int CompactHeadingHeight { get { return 0; } }
+
         private int LayoutCompactPresentation(int width, bool apply)
         {
             int pad = Theme.S(12), iconSize = Theme.S(22), infoSize = Theme.S(24);
+            int heading = CompactHeadingHeight, top = pad + heading;
             int availableWidth = Math.Max(1, width - pad * 2);
             Size hostSize = CompactHostSize(availableWidth);
             int hostWidth = hostSize.Width, hostHeight = hostSize.Height;
@@ -697,7 +702,7 @@ namespace PaviseApp
             Font titleFont = Theme.UI(9f, true), detailFont = Theme.UI(8.5f, false);
             Font stateFont = Theme.UI(8f, false);
             Presentation value = cachedPresentation;
-            if (value != null && value.CompactRow && value.Width == width && value.Scale == Dpi.Scale
+            if (value != null && value.CompactRow && value.HeadingHeight == heading && value.Width == width && value.Scale == Dpi.Scale
                 && value.Host == base.Hosted && value.FullWidthPicker == FullWidthPicker
                 && value.HostWidth == hostWidth && value.HostHeight == hostHeight && value.Title == shownTitle && value.Detail == shownSummary
                 && value.Status == shownStatus && value.Lock == base.LockText
@@ -712,15 +717,15 @@ namespace PaviseApp
             int titleNaturalWidth = TextRenderer.MeasureText(shownTitle, titleFont, Size.Empty,
                 TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
             int titleOffset = Math.Max(0, (infoSize - titleFont.Height) / 2);
-            Rectangle titleBounds = new Rectangle(textLeft, pad + titleOffset,
+            Rectangle titleBounds = new Rectangle(textLeft, top + titleOffset,
                 Math.Max(1, Math.Min(titleWidth, titleNaturalWidth)), titleHeight);
-            Rectangle infoBounds = new Rectangle(titleBounds.Right + Theme.S(4), pad, infoSize, infoSize);
+            Rectangle infoBounds = new Rectangle(titleBounds.Right + Theme.S(4), top, infoSize, infoSize);
             int bottom = Math.Max(titleBounds.Bottom, infoBounds.Bottom);
             Rectangle hostBounds = Rectangle.Empty;
             if (headerPicker)
             {
                 hostBounds = pickerBesideTitle
-                    ? new Rectangle(width - pad - hostWidth, pad, hostWidth, hostHeight)
+                    ? new Rectangle(width - pad - hostWidth, top, hostWidth, hostHeight)
                     : new Rectangle(pad, bottom + Theme.S(8), hostWidth, hostHeight);
                 bottom = Math.Max(bottom, hostBounds.Bottom);
             }
@@ -759,19 +764,19 @@ namespace PaviseApp
                     Measure(base.LockText, stateFont, textWidth, Theme.S(16)));
                 bottom = lockBounds.Bottom;
             }
-            int height = Math.Max(Theme.S(72), bottom + pad);
+            int height = Math.Max(Theme.S(72) + heading, bottom + pad);
             // 右侧的控件比文字高时 例如两行按钮 行高按控件算 否则会被裁掉
-            if (inlineHost) height = Math.Max(height, hostHeight + pad * 2);
+            if (inlineHost) height = Math.Max(height, hostHeight + pad * 2 + heading);
             cachedPresentation = new Presentation
             {
-                Width = width, Scale = Dpi.Scale, Host = base.Hosted, CompactRow = true, FullWidthPicker = FullWidthPicker,
+                Width = width, Scale = Dpi.Scale, Host = base.Hosted, HeadingHeight = heading, CompactRow = true, FullWidthPicker = FullWidthPicker,
                 HostWidth = hostWidth, HostHeight = hostHeight,
                 Title = shownTitle, Detail = shownSummary, Status = shownStatus, Lock = base.LockText,
                 TitleFont = titleFont, DetailFont = detailFont, LockFont = stateFont,
-                IconBounds = new Rectangle(pad, pad + (infoSize - iconSize) / 2, iconSize, iconSize),
+                IconBounds = new Rectangle(pad, top + (infoSize - iconSize) / 2, iconSize, iconSize),
                 TitleBounds = titleBounds, InfoBounds = infoBounds, DetailBounds = detailBounds,
                 StatusBounds = statusBounds, StatusActionBounds = actionBounds, LockBounds = lockBounds,
-                HostBounds = inlineHost ? new Rectangle(Math.Max(0, width - pad - hostWidth), (height - hostHeight) / 2, hostWidth, hostHeight) : hostBounds,
+                HostBounds = inlineHost ? new Rectangle(Math.Max(0, width - pad - hostWidth), (height + heading - hostHeight) / 2, hostWidth, hostHeight) : hostBounds,
                 Height = height
             };
             observedTitle = shownTitle; observedSummary = shownSummary; observedStatus = shownStatus;
@@ -980,6 +985,15 @@ namespace PaviseApp
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
+            var grid = Parent as PerformanceFeatureGrid;
+            if (grid != null && grid.Dashboard && Width > 2 && Height > 2)
+            {
+                WorkspaceCanvasSurface.Paint(e.Graphics, this, e.ClipRectangle);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                DsPaint.TechFrame(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1), Theme.S(8),
+                    Backdrop.CardFill(this, Theme.Card), Theme.Stroke);
+                return;
+            }
             DsPaint.CardBackground(e.Graphics, this, Theme.Card);
         }
 
@@ -991,6 +1005,13 @@ namespace PaviseApp
                 Graphics graphics = e.Graphics;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 bool compact = UsesCompactRow;
+                var grid = Parent as PerformanceFeatureGrid;
+                if (grid != null && grid.Dashboard)
+                {
+                    var plate = Rectangle.Inflate(IconBounds, Theme.S(4), Theme.S(4));
+                    DsPaint.TechFrame(graphics, plate, Theme.S(5), Col.Lerp(Theme.Card, Theme.Accent, .075f),
+                        Col.Lerp(Theme.Stroke, Theme.Accent, .24f));
+                }
                 DrawFeatureIcon(graphics);
                 TextRenderer.DrawText(graphics, ShownTitle, Theme.UI(compact ? 9f : 11f, true), TitleBounds, Theme.Fg, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
                 if (DetailBounds.Height > 0)

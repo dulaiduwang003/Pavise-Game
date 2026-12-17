@@ -290,11 +290,21 @@ namespace PaviseApp
             StepIf("FSO", FsoTweak.HasResidue, FsoTweak.RestoreAll, list);
             StepIf("CFG", CfgTweak.HasResidue, CfgTweak.RestoreAll, list);
             StepIf("Windowed optimizations", () => WindowedOptimization.Current.HasResidue, WindowedOptimization.Current.Restore, list);
+            StepIf("NIC low-latency", () => NicLowLatencyTweak.HasResidue, () => NicLowLatencyTweak.Restore(true), list);
+            StepIf("Kernel autologgers", () => AutologgerSlimTweak.HasResidue, AutologgerSlimTweak.Restore, list);
             StepIf("GPU name", GpuSpoof.HasResidue, GpuSpoof.RestoreAll, list);
             StepIf(Lang.T("gm.pausemaint"), () => MaintenancePause.HasResidue, MaintenancePause.Restore, list);
             StepIf("FTH", () => FthTweak.RepairedByPavise, FthTweak.Restore, list);
+            StepIf(Lang.T("t.systemauditverdicts.1"), DisplayGuard.HasResidue, DisplayGuard.Restore, list);
+            StepIf(Lang.T("t.legacypurge.14"), () => AccessibilityTweak.RepairedByPavise, AccessibilityTweak.Restore, list);
+            StepIf(Lang.T("t.systemauditverdicts.43"), () => CheckupGameDvrTweak.RepairedByPavise, CheckupGameDvrTweak.Restore, list);
+            StepIf(Lang.T("t.systemaudit.132"), () => CheckupMpoTweak.RepairedByPavise, CheckupMpoTweak.Restore, list);
+            StepIf(Lang.T("t.systemaudit.121"), () => ThreadDpcTweak.RepairedByPavise, ThreadDpcTweak.Restore, list);
+            StepIf(Lang.T("t.systemauditverdicts.53"), () => PageFileTweak.RepairedByPavise, PageFileTweak.Restore, list);
+            StepIf(Lang.T("t.systemaudithardware.33"), () => WindowsGameModeTweak.RepairedByPavise, WindowsGameModeTweak.Restore, list);
             list.AddRange(PerformanceTuning.RestoreAllFailures(ReportRestoreProgress));
             StepIf(Lang.T("irqcheck.purge"), () => GpuIrqCheck.HasResidue, GpuIrqCheck.RestoreAll, list);
+            if (IrqPolicyStore.Pending) list.Add(Lang.Text("请先在设备中断页确认恢复原配置", "Restore device interrupt assignments in Device Interrupts first"));
             string[] textEntries = new string[13]
             {
                 "pstate", "smooth", "shadercache", "ansel", "rebarfeat", "rebaropt", "rebarsize",

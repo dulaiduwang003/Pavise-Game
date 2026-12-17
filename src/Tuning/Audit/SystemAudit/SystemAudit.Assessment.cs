@@ -13,7 +13,7 @@ namespace PaviseApp
                 Name = Lang.T("t.systemaudit.125"),
                 Value = ((!facts.HagsKnown) ? Lang.T("env.graphics.unknown") : (facts.Hags ? Lang.T("log.versionmigrations.41") : Lang.T("notes.close"))),
                 Note = Lang.T("t.systemaudit.126"),
-                Evidence = "机制明确",
+                Evidence = facts.HagsKnown ? EvMechanism : EvUnverified,
                 Warn = false
             });
             BuildMemoryCompression(report, facts.InstalledMemoryKnown, facts.InstalledMemoryKb, facts.MemoryCompressionKnown, facts.CompressionOn, facts.CombiningOn, MemCompressTweak.OwnsState);
@@ -23,7 +23,8 @@ namespace PaviseApp
                 Value = (facts.MpoOff ? Lang.T("t.systemaudit.133") : Lang.T("t.systemaudit.134")),
                 Note = (facts.MpoOff ? Lang.T("t.systemaudit.135") : Lang.T("t.systemaudit.136")),
                 Evidence = "机制明确",
-                Warn = facts.MpoOff
+                Warn = facts.MpoOff,
+                FixKey = "mpo"
             });
             report.Persistent.Add(new AuditRow
             {
@@ -31,7 +32,8 @@ namespace PaviseApp
                 Value = (facts.Dvr ? Lang.T("log.versionmigrations.41") : Lang.T("notes.close")),
                 Note = (facts.Dvr ? Lang.T("t.systemaudit.137") : Lang.T("t.systemaudit.138")),
                 Evidence = "机制明确",
-                Warn = facts.Dvr
+                Warn = facts.Dvr,
+                FixKey = "gamedvr"
             });
             report.Persistent.Add(new AuditRow
             {
@@ -41,12 +43,13 @@ namespace PaviseApp
                 Evidence = "机制明确",
                 Warn = false
             });
-            bool networkNeedsRepair = false;
+            bool networkNeedsRepair = false, networkKnown = false;
             string message = "";
             try
             {
                 networkNeedsRepair = NetTweak.NeedsRepair();
                 message = NetTweak.Describe();
+                networkKnown = true;
             }
             catch
             {
@@ -54,18 +57,19 @@ namespace PaviseApp
             report.Persistent.Add(new AuditRow
             {
                 Name = Lang.T("t.systemaudit.148"),
-                Value = (networkNeedsRepair ? Lang.T("netthrottle.invalid") : Lang.T("t.systemaudit.134")),
-                Note = (networkNeedsRepair ? Lang.T("t.systemaudit.149") : Lang.T("t.systemaudit.150")) + " " + message,
-                Evidence = "机制明确",
-                Warn = networkNeedsRepair,
+                Value = !networkKnown ? Lang.T("t.systemaudithardware.3") : (networkNeedsRepair ? Lang.T("netthrottle.invalid") : Lang.T("t.systemaudit.134")),
+                Note = !networkKnown ? "" : (networkNeedsRepair ? Lang.T("t.systemaudit.149") : Lang.T("t.systemaudit.150")) + " " + message,
+                Evidence = networkKnown ? EvMechanism : EvUnverified,
+                Warn = networkKnown && networkNeedsRepair,
                 FixKey = "net"
             });
-            bool fthNeedsRepair = false;
+            bool fthNeedsRepair = false, fthKnown = false;
             string message2 = "";
             try
             {
                 fthNeedsRepair = FthTweak.NeedsRepair();
                 message2 = FthTweak.Describe();
+                fthKnown = true;
             }
             catch
             {
@@ -73,10 +77,10 @@ namespace PaviseApp
             report.Persistent.Add(new AuditRow
             {
                 Name = Lang.T("t.systemaudit.151"),
-                Value = (fthNeedsRepair ? Lang.T("t.systemaudit.152") : Lang.T("t.systemaudit.134")),
-                Note = message2 + " " + Lang.T(fthNeedsRepair ? "t.systemaudit.153" : "t.systemaudit.154"),
-                Evidence = "机制明确",
-                Warn = fthNeedsRepair,
+                Value = !fthKnown ? Lang.T("t.systemaudithardware.3") : (fthNeedsRepair ? Lang.T("t.systemaudit.152") : Lang.T("t.systemaudit.134")),
+                Note = !fthKnown ? "" : message2 + " " + Lang.T(fthNeedsRepair ? "t.systemaudit.153" : "t.systemaudit.154"),
+                Evidence = fthKnown ? EvMechanism : EvUnverified,
+                Warn = fthKnown && fthNeedsRepair,
                 FixKey = "fth"
             });
         }
@@ -109,90 +113,6 @@ namespace PaviseApp
             });
         }
 
-        internal static void BuildGpuInterrupt(AuditReport report)
-        {
-            GpuIrqResult gpuIrq = report.GpuIrq;
-            if (gpuIrq == null)
-            {
-                return;
-            }
-            report.Machine.RemoveAll((AuditRow row) => row.FixKey == "gpuirq" || row.FixKey == "gpuirqdriver");
-            bool warn = false;
-            string value;
-            string auditIrqProposalText;
-            switch (gpuIrq.Outcome)
-            {
-            case GpuIrqOutcome.NeedsPlacement:
-                value = Lang.T("audit.irq.overlap");
-                auditIrqProposalText = Lang.F("audit.irq.proposal", GpuIrqCheck.MaskText(gpuIrq.Target));
-                warn = true;
-                break;
-            case GpuIrqOutcome.NeedsVerification:
-                value = Lang.T("irqcheck.state.verify");
-                auditIrqProposalText = Lang.T("irqcheck.hint.verify");
-                warn = true;
-                break;
-            case GpuIrqOutcome.AwaitingReboot:
-                value = Lang.T("irqcheck.state.pending");
-                auditIrqProposalText = Lang.T("irqcheck.hint.pending");
-                warn = true;
-                break;
-            case GpuIrqOutcome.Clear:
-                value = Lang.T("irqcheck.state.clear");
-                auditIrqProposalText = Lang.T("irqcheck.hint.clear");
-                break;
-            case GpuIrqOutcome.NoRegion:
-                value = Lang.T("irqcheck.state.noregion");
-                auditIrqProposalText = Lang.T("irqcheck.out.noregion");
-                break;
-            case GpuIrqOutcome.NoTarget:
-                value = Lang.T("irqcheck.reason.notarget");
-                auditIrqProposalText = Lang.T("irqcheck.reason.notarget");
-                break;
-            case GpuIrqOutcome.Skipped:
-                value = Lang.T("audit.irq.skipped");
-                auditIrqProposalText = gpuIrq.Detail;
-                break;
-            case GpuIrqOutcome.NoEvidence:
-                value = Lang.T("audit.irq.insufficient");
-                auditIrqProposalText = Lang.F("audit.irq.check.hint", (report.MeasureWindowMs > 0) ? ((int)Math.Ceiling((double)report.MeasureWindowMs / 1000.0)) : 120);
-                break;
-            case GpuIrqOutcome.Cancelled:
-                value = Lang.T("audit.irq.skipped");
-                auditIrqProposalText = Lang.T("irqcheck.out.cancelled");
-                break;
-            default:
-                value = Lang.T("audit.irq.unavailable");
-                auditIrqProposalText = gpuIrq.Detail;
-                break;
-            }
-            if (gpuIrq.Gpu != null)
-            {
-                auditIrqProposalText = auditIrqProposalText + " " + Lang.F("audit.irq.sample", gpuIrq.Gpu.Name, gpuIrq.Gpu.ObservedProcessorText(), gpuIrq.Gpu.Events, gpuIrq.Gpu.P99Us.ToString("F0"));
-            }
-            report.Machine.Add(new AuditRow
-            {
-                Name = Lang.T("irqcheck.gpu.title"),
-                Value = value,
-                Note = auditIrqProposalText,
-                Warn = warn,
-                FixKey = "gpuirq",
-                Evidence = ((gpuIrq.Gpu != null && gpuIrq.Gpu.Events >= GpuIrqCheck.MinEvents && gpuIrq.Gpu.HasProcessorEvidence) ? "本机实测" : "未验证")
-            });
-            foreach (SlowDriver item in gpuIrq.Slow)
-            {
-                report.Machine.Add(new AuditRow
-                {
-                    Name = Lang.T("irqcheck.slow.title") + " · " + item.Driver,
-                    Value = Lang.F("irqcheck.slow.row", item.MaxUs.ToString("F0"), item.P99Us.ToString("F0")),
-                    Note = item.Device + " " + Lang.T("irqcheck.slow.hint"),
-                    Warn = true,
-                    Evidence = "本机实测",
-                    FixKey = "gpuirqdriver"
-                });
-            }
-        }
-
         private static void BuildBypassIo(AuditReport report, Facts facts)
         {
             if (facts.BypassIo == null)
@@ -213,7 +133,8 @@ namespace PaviseApp
                 {
                     Name = Lang.T("t.bypassio.1") + " " + message.TrimEnd('\\'),
                     Value = (item.Enabled ? Lang.T("t.bypassio.2") : Lang.F("t.bypassio.3", (item.Blocker.Length > 0) ? item.Blocker : "?")),
-                    Note = (item.Enabled ? Lang.T("t.bypassio.4") : (Lang.T("t.bypassio.5") + ((item.Reason.Length > 0) ? (" " + item.Reason) : ""))),
+                    Note = item.Enabled ? Lang.T("t.bypassio.4")
+                        : Lang.T("t.bypassio.5") + (item.Reason.Length > 0 ? " (" + item.Reason + ")" : ""),
                     Evidence = "机制明确",
                     Warn = !item.Enabled
                 });
@@ -277,7 +198,8 @@ namespace PaviseApp
                     Value = Lang.T("t.systemauditverdicts.2"),
                     Note = Lang.T("t.systemauditverdicts.3") + hzCur + Lang.T("t.systemauditverdicts.4") + hzBest + Lang.T("t.systemauditverdicts.5") + hzBest + Lang.T("t.systemauditverdicts.6"),
                     Evidence = "机制明确",
-                    Warn = true
+                    Warn = true,
+                    FixKey = "refreshrate"
                 });
             }
             if (facts.Access != null && facts.Access.FilterKeysSwallowing)
@@ -288,7 +210,8 @@ namespace PaviseApp
                     Value = Lang.T("t.systemauditverdicts.2"),
                     Note = Lang.T("t.systemauditverdicts.8") + facts.Access.DelayBeforeAcceptanceMs + Lang.T("t.systemauditverdicts.9"),
                     Evidence = "机制明确",
-                    Warn = true
+                    Warn = true,
+                    FixKey = "accessibility"
                 });
             }
             else if (facts.Access != null && facts.Access.AnyNeedsFix)
@@ -299,7 +222,8 @@ namespace PaviseApp
                     Value = Lang.T("t.systemauditverdicts.11"),
                     Note = Lang.T("t.systemauditverdicts.12"),
                     Evidence = "机制明确",
-                    Warn = false
+                    Warn = false,
+                    FixKey = "accessibility"
                 });
             }
             bool requiresBluetooth = false;
@@ -340,7 +264,8 @@ namespace PaviseApp
                     Value = Lang.T("t.systemauditverdicts.11"),
                     Note = Lang.T("t.systemauditverdicts.44"),
                     Evidence = "机制明确",
-                    Warn = false
+                    Warn = false,
+                    FixKey = "gamedvr"
                 });
             }
             if (facts.MemOk && facts.UsedRatio >= 0.85)
@@ -354,7 +279,8 @@ namespace PaviseApp
                     Warn = true
                 });
             }
-            if (facts.PageOk && PageFileLooksDisabled(facts.PageFileGb))
+            if (facts.PageOk && (PageFileLooksDisabled(facts.PageFileGb) || PageFileTweak.IsRegistryExplicitlyEmpty())
+                && !PageFileTweak.PendingReboot(PageFileLooksDisabled(facts.PageFileGb)))
             {
                 report.Verdicts.Add(new AuditRow
                 {
@@ -362,7 +288,8 @@ namespace PaviseApp
                     Value = Lang.T("t.systemauditverdicts.54"),
                     Note = Lang.T("t.systemauditverdicts.55"),
                     Evidence = "机制明确",
-                    Warn = true
+                    Warn = true,
+                    FixKey = "pagefile"
                 });
             }
             bool unparked;

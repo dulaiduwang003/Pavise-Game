@@ -184,6 +184,7 @@ namespace PaviseApp
         private GameFamilyProfileKey[] capturedProfiles;
         private GameFamilyEvidence capturedEvidence;
         private GameFamilyProfileKey[] pathProfiles;
+        private string[] rootPrefixes;
 
         private static bool SameProfileKeys(GameFamilyProfileKey[] keys, IList<GameProfile> profiles)
         {
@@ -263,7 +264,7 @@ namespace PaviseApp
                 }
                 capturedEvidence = null;
                 HashSet<int> hashSet = new HashSet<int>();
-                Dictionary<int, ProcEntry> dictionary = new Dictionary<int, ProcEntry>();
+                Dictionary<int, ProcEntry> dictionary = new Dictionary<int, ProcEntry>(snapshot.Count);
                 ProcEntry[] entries = snapshot.Entries;
                 foreach (ProcEntry procEntry in entries)
                 {
@@ -289,7 +290,7 @@ namespace PaviseApp
                     }
                 }
                 Prune(nowMs);
-                Dictionary<int, Node> dictionary2 = new Dictionary<int, Node>();
+                Dictionary<int, Node> dictionary2 = new Dictionary<int, Node>(lastLive.Count);
                 foreach (ProcEntry value4 in dictionary.Values)
                 {
                     if (lastLive.ContainsKey(value4.Pid))
@@ -447,6 +448,7 @@ namespace PaviseApp
             capturedRows = null;
             capturedProfiles = null;
             pathProfiles = null;
+            rootPrefixes = null;
             nodes.Clear();
             lastLive.Clear();
         }
@@ -520,6 +522,13 @@ namespace PaviseApp
 
         private void Prune(long nowMs)
         {
+            // 保留期内的每个节点都会被 KeepChain 自身保留。没有过期节点时无需重建祖先集合。
+            bool expired = false;
+            foreach (Node node in nodes.Values)
+            {
+                if (node.KeepUntilMs < nowMs) { expired = true; break; }
+            }
+            if (!expired) return;
             HashSet<Identity> hashSet = new HashSet<Identity>();
             foreach (Identity value in lastLive.Values)
             {
@@ -568,6 +577,7 @@ namespace PaviseApp
         {
             if (SameProfileKeys(pathProfiles, configured)) return true;
             pathProfiles = null;
+            rootPrefixes = null;
             if (configured.Count < 2) return false;
             var keys = new GameFamilyProfileKey[configured.Count];
             var unique = new HashSet<GameFamilyProfileKey>();
@@ -577,7 +587,11 @@ namespace PaviseApp
                 keys[i] = new GameFamilyProfileKey(configured[i]);
                 if (!unique.Add(keys[i])) return false;
             }
+            // 只复用已验证的配置目录。库、顺序或身份变化时与路径判定一起失效。
+            var prefixes = new string[keys.Length];
+            for (int i = 0; i < keys.Length; i++) prefixes[i] = keys[i].CreateRootPrefix();
             foreach (Node node in nodes.Values) node.UnmatchedPath = false;
+            rootPrefixes = prefixes;
             pathProfiles = keys;
             return false;
         }
@@ -614,19 +628,21 @@ namespace PaviseApp
             Dictionary<GameFamilyProfileKey, Dictionary<int, GameFamilyEvidence.Member>> dictionary = new Dictionary<GameFamilyProfileKey, Dictionary<int, GameFamilyEvidence.Member>>();
             CaptureAncestorIndex ancestors = CaptureAncestorIndex.Create(nodes, live, configured.Count);
             int evidenceValue2 = 0;
-            foreach (GameProfile item in configured)
+            for (int profileIndex = 0; profileIndex < configured.Count; profileIndex++)
             {
+                GameProfile item = configured[profileIndex];
                 if (item == null || string.IsNullOrEmpty(item.Id))
                 {
                     continue;
                 }
-                GameFamilyProfileKey key = new GameFamilyProfileKey(item);
-                if (dictionary.ContainsKey(key))
+                // pathProfiles 只在整组键都唯一时建立，未通过检查的库仍按原顺序处理重复项。
+                GameFamilyProfileKey key = pathProfiles == null ? new GameFamilyProfileKey(item) : pathProfiles[profileIndex];
+                if (pathProfiles == null && dictionary.ContainsKey(key))
                 {
                     continue;
                 }
-                string rootPrefix = key.CreateRootPrefix();
-                Dictionary<int, GameFamilyEvidence.Member> dictionary2 = new Dictionary<int, GameFamilyEvidence.Member>();
+                string rootPrefix = rootPrefixes == null ? key.CreateRootPrefix() : rootPrefixes[profileIndex];
+                Dictionary<int, GameFamilyEvidence.Member> membersForProfile = null;
                 if (ancestors != null) ancestors.BeginProfile();
                 int liveIndex = 0;
                 foreach (Node value2 in live.Values)
@@ -651,7 +667,8 @@ namespace PaviseApp
                             {
                                 return GameFamilyEvidence.Empty;
                             }
-                            dictionary2.Add(value2.Key.Pid, new GameFamilyEvidence.Member(value2.Key.Creation, value2.Path, LaunchedByEntry(value2, item.ExecutablePath)));
+                            if (membersForProfile == null) membersForProfile = new Dictionary<int, GameFamilyEvidence.Member>();
+                            membersForProfile.Add(value2.Key.Pid, new GameFamilyEvidence.Member(value2.Key.Creation, value2.Path, LaunchedByEntry(value2, item.ExecutablePath)));
                             break;
                         }
                         if (ancestors != null ? i + 1 >= ancestors.Length(liveIndex)
@@ -662,9 +679,9 @@ namespace PaviseApp
                     }
                     liveIndex++;
                 }
-                if (dictionary2.Count > 0)
+                if (membersForProfile != null)
                 {
-                    dictionary.Add(key, dictionary2);
+                    dictionary.Add(key, membersForProfile);
                 }
             }
             if (pathProfiles != null)

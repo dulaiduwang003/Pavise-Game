@@ -128,6 +128,11 @@ namespace PaviseApp
             return best;
         }
 
+        internal void EditSelected(int temp, int percent)
+        {
+            if (Enabled) MovePoint(selected, temp, percent);
+        }
+
         private void MovePoint(int index, int temp, int percent)
         {
             if (index < 0 || index >= points.Count) return;

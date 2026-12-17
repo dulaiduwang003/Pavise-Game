@@ -85,7 +85,7 @@ namespace PaviseApp
                 AccessibleRole = AccessibleRole.Grouping;
                 AccentEdge = true;
                 Border = Theme.Stroke;
-                title = new Label { Text = AccessibleName, Font = Theme.UI(11f, true), ForeColor = Theme.Fg, BackColor = Color.Transparent };
+                title = new Label { Text = AccessibleName, Font = Theme.UI(12.5f, true), ForeColor = Theme.Fg, BackColor = Color.Transparent };
                 description = new Label { Text = Lang.T("config.preset.intro"), Font = Theme.UI(9f, false), ForeColor = Theme.Dim, BackColor = Color.Transparent };
                 open = new PerformanceActionButton(Lang.T("config.preset.guide.open"))
                 { Name = "OpenConfigurationPresetGuide", Kind = BtnKind.Primary, TabIndex = 0 };
@@ -114,36 +114,51 @@ namespace PaviseApp
                 if (buttons != null) LayoutCard();
             }
 
+            private int artwork;
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                if (artwork <= 0) return;
+                var g = e.Graphics;
+                var state = g.Save();
+                g.TranslateTransform(Theme.S(2), (Height - Theme.S(78)) / 2);
+                var rect = new Rectangle(0, 0, artwork, Theme.S(78));
+                g.SetClip(rect, System.Drawing.Drawing2D.CombineMode.Intersect);
+                IrqArt.Board(g, rect.Size, "tuning");
+                g.Restore(state);
+            }
+
             private void LayoutCard()
             {
-                int pad = Theme.S(16), gap = Theme.S(8), buttonHeight = Theme.S(32);
+                int pad = Theme.S(16), gap = Theme.S(8), buttonHeight = Theme.S(36);
                 int width = Math.Max(1, ClientSize.Width - pad * 2);
                 int buttonsWidth = -gap;
-                foreach (PerformanceActionButton button in buttons)
+                foreach (var button in buttons)
                 {
-                    button.Width = Math.Max(Theme.S(74), TextRenderer.MeasureText(button.Text, Theme.UI(9f, true)).Width + Theme.S(20));
+                    button.Width = Math.Max(Theme.S(102), TextRenderer.MeasureText(button.Text, Theme.UI(9f, true)).Width + Theme.S(28));
                     buttonsWidth += button.Width + gap;
                 }
-                bool inline = width >= buttonsWidth + Theme.S(235);
-                int textWidth = inline ? width - buttonsWidth - gap : width;
-                title.SetBounds(pad, pad, textWidth, Theme.S(24));
+                int room = width - buttonsWidth - Theme.S(265);
+                artwork = room >= Theme.S(140) ? Theme.S(134) : 0;
+                bool inline = room >= 0;
+                int x = inline ? pad + width - buttonsWidth : pad;
+                int textX = pad + artwork;
+                int textWidth = Math.Max(1, inline ? x - gap * 2 - textX : width);
                 int detailHeight = TextRenderer.MeasureText(description.Text, description.Font, new Size(textWidth, int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
-                description.SetBounds(pad, title.Bottom + Theme.S(2), textWidth, detailHeight);
-                int bottom = description.Bottom;
-                int x = inline ? pad + width - buttonsWidth : pad;
-                int y = inline ? (bottom + pad - buttonHeight) / 2 : bottom + gap;
-                foreach (PerformanceActionButton button in buttons)
+                int caption = Theme.S(25) + detailHeight;
+                int header = Math.Max(Theme.S(82), caption + pad * 2);
+                title.SetBounds(textX, (header - caption) / 2, textWidth, Theme.S(24));
+                description.SetBounds(textX, title.Bottom + Theme.S(1), textWidth, detailHeight);
+                int y = inline ? (header - buttonHeight) / 2 : header - gap;
+                foreach (var button in buttons)
                 {
-                    if (!inline && x != pad && x + button.Width > pad + width)
-                    {
-                        x = pad;
-                        y += buttonHeight + gap;
-                    }
+                    if (!inline && x != pad && x + button.Width > pad + width) { x = pad; y += buttonHeight + gap; }
                     button.SetBounds(x, y, Math.Min(button.Width, width), buttonHeight);
                     x = button.Right + gap;
                 }
-                Height = Math.Max(bottom, y + buttonHeight) + pad;
+                Height = inline ? header : y + buttonHeight + pad;
             }
         }
     }

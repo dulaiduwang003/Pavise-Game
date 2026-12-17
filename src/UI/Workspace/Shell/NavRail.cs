@@ -79,7 +79,7 @@ namespace PaviseApp
             {
                 get
                 {
-                    Rectangle r = rail.ItemBounds(slot);
+                    Rectangle r = rail.FloatingDock ? rail.DockHitBounds(slot) : rail.ItemBounds(slot);
                     if (rail.FloatingDock)
                     {
                         r.Intersect(rail.ClientRectangle);
@@ -160,6 +160,11 @@ namespace PaviseApp
         private Motion indicator;
 
         private Motion indicatorCross;
+
+        private readonly Motion[] dockLift;
+
+        // Visual separators do not change the measured width or the tab hit regions.
+        internal int[] DockDividers;
 
         private float measuredDockScale = -1f;
 
@@ -275,7 +280,7 @@ namespace PaviseApp
                 int maxLimit = Math.Min(Dpi.S(5), Math.Max(0, base.Width / 8));
                 int preferredDockHeight = Dpi.S(DockRows * 64 + (DockRows - 1) * 4);
                 int maxLimit2 = Math.Min(preferredDockHeight, Math.Max(1, base.Height - Dpi.S(12)));
-                return new Rectangle(maxLimit, Dpi.S(3), Math.Max(1, base.Width - maxLimit * 2 - 1), maxLimit2);
+                return new Rectangle(maxLimit, Dpi.S(9), Math.Max(1, base.Width - maxLimit * 2 - 1), maxLimit2);
             }
         }
 
@@ -344,7 +349,7 @@ namespace PaviseApp
                 {
                     return Dpi.S(CompactHeight ? 44 : 47);
                 }
-                return Math.Max(1, (DockBounds.Height - Dpi.S(8 + (DockRows - 1) * 4)) / DockRows);
+                return Math.Max(1, (DockBounds.Height - Dpi.S(8 * DockRows + (DockRows - 1) * 4)) / DockRows);
             }
         }
 
@@ -610,6 +615,12 @@ namespace PaviseApp
             base.TabStop = true;
             base.AccessibleRole = AccessibleRole.PageTabList;
             base.AccessibleName = PerformancePolicy.Text("导航", "Navigation");
+            dockLift = new Motion[order.Length];
+            for (int slot = 0; slot < dockLift.Length; slot++)
+            {
+                dockLift[slot].Speed = 0.34f;
+                dockLift[slot].Set(order[slot] == sel ? 1f : 0f);
+            }
             indicator.Speed = 0.4f;
             indicatorCross.Speed = 0.4f;
             indicator.Set(SlotY(SlotOfItem(sel)));
@@ -638,7 +649,7 @@ namespace PaviseApp
             return GroupsAbove(slot, groupSlots);
         }
 
-        private int SlotOfItem(int item)
+        internal int SlotOfItem(int item)
         {
             for (int i = 0; i < order.Length; i++)
             {
@@ -654,7 +665,9 @@ namespace PaviseApp
         {
             if (FloatingDock)
             {
-                return ItemBounds(Math.Max(0, slot)).X;
+                // Interpolate the centre so that localized labels may have different widths.
+                Rectangle cell = ItemBounds(Math.Max(0, slot));
+                return cell.Left + cell.Width / 2;
             }
             if (slot < 0)
             {
@@ -706,20 +719,47 @@ namespace PaviseApp
             }
             int itemBoundsValue4 = dockBounds.Left + sResult + (int)Math.Round((double)availableDockWidth * (double)itemBoundsValue2 / (double)Math.Max(1, itemBoundsValue)) + sResult2 * slotOffset + remainingGroupsAbove2 * sResult3;
             int itemBoundsValue5 = dockBounds.Left + sResult + (int)Math.Round((double)availableDockWidth * (double)(itemBoundsValue2 + normalDockCellsSnapshot[slot]) / (double)Math.Max(1, itemBoundsValue)) + sResult2 * slotOffset + remainingGroupsAbove2 * sResult3;
-            return new Rectangle(itemBoundsValue4, dockBounds.Top + Dpi.S(4) + slotRatio * (ItemH + Dpi.S(4)), Math.Max(1, itemBoundsValue5 - itemBoundsValue4), ItemH);
+            return new Rectangle(itemBoundsValue4, dockBounds.Top + Dpi.S(4) + slotRatio * (ItemH + Dpi.S(12)), Math.Max(1, itemBoundsValue5 - itemBoundsValue4), ItemH);
+        }
+
+        private Rectangle DockHitBounds(int slot)
+        {
+            Rectangle cell = ItemBounds(slot);
+            if (cell.IsEmpty) return cell;
+            int top = cell.Top - Dpi.S(4);
+            if (slot < DockColumns && dockLift[slot].Value > 0f)
+            {
+                // The raised part of the badge is still part of this tab.
+                top = Math.Min(top, DockIconCentreY(cell, dockLift[slot].Value) - Dpi.S(21));
+            }
+            return Rectangle.FromLTRB(cell.Left, Math.Max(0, top), cell.Right, cell.Bottom + Dpi.S(4));
+        }
+
+        private int DockIconCentreY(Rectangle cell, float amount)
+        {
+            int lift = DockRows == 1 ? 9 : 7;
+            return cell.Top + Dpi.S(18) - (int)Math.Round(Dpi.S(lift) * amount);
         }
 
         internal Rectangle DockIconBounds(int slot)
         {
-            Rectangle rectangle = ItemBounds(slot);
-            int sResult = Dpi.S(20);
-            return new Rectangle(rectangle.Left + (rectangle.Width - sResult) / 2, rectangle.Top + Dpi.S(7), sResult, sResult);
+            if (slot < 0 || slot >= order.Length) return Rectangle.Empty;
+            return DockIconBounds(slot, dockLift[slot].Value);
+        }
+
+        private Rectangle DockIconBounds(int slot, float amount)
+        {
+            Rectangle cell = ItemBounds(slot);
+            if (cell.IsEmpty) return cell;
+            int size = Dpi.S(18) + (int)Math.Round(Dpi.S(1) * amount);
+            return new Rectangle(cell.Left + cell.Width / 2 - size / 2, DockIconCentreY(cell, amount) - size / 2, size, size);
         }
 
         internal Rectangle DockLabelBounds(int slot)
         {
-            Rectangle rectangle = ItemBounds(slot);
-            return new Rectangle(rectangle.Left + Dpi.S(5), rectangle.Top + Dpi.S(32), Math.Max(1, rectangle.Width - Dpi.S(10)), Math.Max(1, rectangle.Height - Dpi.S(34)));
+            Rectangle cell = ItemBounds(slot);
+            return new Rectangle(cell.Left + Dpi.S(5), cell.Top + Dpi.S(31),
+                Math.Max(1, cell.Width - Dpi.S(10)), Math.Max(1, cell.Height - Dpi.S(33)));
         }
 
         private void KeepItemVisible(int item)
@@ -754,6 +794,7 @@ namespace PaviseApp
         protected override void OnHandleDestroyed(EventArgs e)
         {
             SnapToSelection();
+            DropDockFrame();
             if (logo != null)
             {
                 try
@@ -795,8 +836,10 @@ namespace PaviseApp
             if (FloatingDock)
             {
                 Rectangle dockBounds = DockBounds;
-                dockBounds.Inflate(Dpi.S(4), Dpi.S(3));
-                dockBounds.Height += Dpi.S(5);
+                // Reserve space once for every possible badge, including transitions.
+                // No region or window-size changes are needed while switching tabs.
+                dockBounds = Rectangle.FromLTRB(dockBounds.Left - Dpi.S(4), 0,
+                    dockBounds.Right + Dpi.S(4), Height);
                 using (GraphicsPath path = DockPath(dockBounds, Dpi.S(16)))
                 {
                     base.Region = new Region(path);
@@ -816,6 +859,7 @@ namespace PaviseApp
         {
             if (disposing)
             {
+                DropDockFrame();
                 itemTip.Dispose();
                 DropDockTypography();
             }
@@ -846,6 +890,7 @@ namespace PaviseApp
             int slotOfItemResult = SlotOfItem(i);
             int slotYResult = SlotY(slotOfItemResult);
             int top = ((FloatingDock && slotOfItemResult >= 0) ? ItemBounds(slotOfItemResult).Y : 0);
+            if (selectionChanged) SetDockLift(slotOfItemResult, FloatingDock && CanAnimateIndicator);
             if (selectionChanged && slotOfItemResult >= 0 && CanAnimateIndicator)
             {
                 indicator.To(slotYResult);
@@ -881,12 +926,23 @@ namespace PaviseApp
             }
         }
 
+        private void SetDockLift(int selectedSlot, bool animate)
+        {
+            for (int slot = 0; slot < dockLift.Length; slot++)
+            {
+                float target = slot == selectedSlot ? 1f : 0f;
+                if (animate) dockLift[slot].To(target);
+                else dockLift[slot].Set(target);
+            }
+        }
+
         public void SnapToSelection()
         {
             if (order != null)
             {
-                indicator.Set(SlotY(SlotOfItem(sel)));
                 int slotOfItemResult = SlotOfItem(sel);
+                SetDockLift(slotOfItemResult, false);
+                indicator.Set(SlotY(slotOfItemResult));
                 indicatorCross.Set((FloatingDock && slotOfItemResult >= 0) ? ItemBounds(slotOfItemResult).Y : 0);
                 Invalidate();
             }
@@ -946,6 +1002,17 @@ namespace PaviseApp
                     indicatorCross.Set(indicatorCross.Target);
                 }
             }
+            if (FloatingDock)
+            {
+                for (int slot = 0; slot < dockLift.Length; slot++)
+                {
+                    if (dockLift[slot].Target == dockLift[slot].Value) continue;
+                    if (CanAnimateIndicator) dockLift[slot].Step();
+                    if (!CanAnimateIndicator || Math.Abs(dockLift[slot].Value - dockLift[slot].Target) < 0.015f)
+                        dockLift[slot].Set(dockLift[slot].Target);
+                    stepAllSucceeded = true;
+                }
+            }
             return stepAllSucceeded;
         }
 
@@ -973,7 +1040,7 @@ namespace PaviseApp
             }
             for (int i = 0; i < order.Length; i++)
             {
-                if (ItemBounds(i).Contains(point))
+                if (DockHitBounds(i).Contains(point))
                 {
                     return order[i];
                 }
@@ -1291,166 +1358,325 @@ namespace PaviseApp
             return graphicsPath;
         }
 
+        private static void DockGlow(Graphics g, float cx, float cy, float rx, float ry, Color color, int alpha)
+        {
+            if (alpha <= 0 || rx < 1 || ry < 1) return;
+            using (var path = new GraphicsPath())
+            {
+                path.AddEllipse(cx - rx, cy - ry, rx * 2, ry * 2);
+                using (var glow = new PathGradientBrush(path))
+                {
+                    glow.CenterColor = Col.Alpha(color, alpha);
+                    glow.SurroundColors = new[] { Col.Alpha(color, 0) };
+                    g.FillPath(glow, path);
+                }
+            }
+        }
+
+        private static LinearGradientBrush DockFill(Rectangle body)
+        {
+            Color top = Theme.LightMode ? Color.FromArgb(253, 254, 255) : Color.FromArgb(28, 34, 42);
+            Color bottom = Theme.LightMode ? Color.FromArgb(231, 237, 244) : Color.FromArgb(16, 21, 27);
+            return new LinearGradientBrush(body, top, bottom, LinearGradientMode.Vertical);
+        }
+
+        private static void PaintDockShell(Graphics g, Rectangle body, Color accent)
+        {
+            int bevel = Dpi.S(11);
+            var shadow = body;
+            shadow.Offset(0, Dpi.S(2));
+            using (var edge = DockPath(shadow, bevel))
+            using (var shade = new SolidBrush(Color.FromArgb(Theme.LightMode ? 18 : 74, Color.Black)))
+                g.FillPath(shade, edge);
+
+            Color rim = Theme.LightMode ? Color.FromArgb(173, 185, 201) : Color.FromArgb(52, 62, 75);
+            using (var path = DockPath(body, bevel))
+            using (var fill = DockFill(body))
+            using (var outline = new Pen(rim))
+            {
+                g.FillPath(fill, path);
+                g.DrawPath(outline, path);
+            }
+
+            // Opposite corners echo the bevel of the selected tab.
+            float weight = Math.Max(1f, Dpi.Scale);
+            using (var line = new Pen(Col.Alpha(accent, 221), weight))
+            using (var inset = new Pen(Col.Alpha(accent, 64), weight))
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    int dir = side == 0 ? 1 : -1;
+                    int x = side == 0 ? body.Left : body.Right;
+                    int y = side == 0 ? body.Top : body.Bottom;
+                    int dx = dir * bevel, s = dir * Dpi.S(3);
+                    g.DrawLines(line, new[] { new Point(x, y + dir * Dpi.S(23)), new Point(x, y + dx),
+                        new Point(x + dx, y), new Point(x + dir * Dpi.S(43), y) });
+                    g.DrawLines(inset, new[] { new Point(x + s, y + dir * Dpi.S(23)), new Point(x + s, y + dx + dir),
+                        new Point(x + dx + dir, y + s), new Point(x + dir * Dpi.S(29), y + s) });
+                    g.DrawLine(line, x + dir * Dpi.S(46), y, x + dir * Dpi.S(49), y);
+                    g.DrawLine(line, x + dir * Dpi.S(52), y, x + dir * Dpi.S(54), y);
+                }
+            }
+        }
+
+        private void PaintDockDividers(Graphics g)
+        {
+            if (DockRows > 1) return;
+            int[] divisions = DockDividers ?? groupSlots;
+            using (var pen = new Pen(Theme.LightMode ? Color.FromArgb(189, 199, 211) : Color.FromArgb(53, 63, 75)))
+            {
+                foreach (int slot in divisions)
+                {
+                    if (slot < 1 || slot >= order.Length) continue;
+                    Rectangle one = ItemBounds(slot - 1), two = ItemBounds(slot);
+                    if (one.Top != two.Top) continue;
+                    int x = (one.Right + two.Left) / 2;
+                    int y = two.Top + two.Height / 2;
+                    g.DrawLine(pen, x, y - Dpi.S(11), x, y + Dpi.S(11));
+                }
+            }
+        }
+
+        private static void PaintDockLight(Graphics g, Rectangle row, int x, int slotWidth, Color accent, float opacity)
+        {
+            int half = Math.Min(Dpi.S(26), slotWidth / 3);
+            if (half < Dpi.S(8) || opacity <= 0.01f) return;
+            int y = row.Bottom;
+            int length = Math.Min(slotWidth / 2, Dpi.S(50));
+            var clip = g.Save();
+            g.SetClip(row, CombineMode.Intersect);
+            DockGlow(g, x, y, length + Dpi.S(8), row.Height * 1.25f, accent,
+                (int)((Theme.LightMode ? 45 : 66) * opacity));
+            // Fade the diagonal texture out towards the sides of the light.
+            int span = Dpi.S(34), pitch = Math.Max(3, Dpi.S(5));
+            using (var stripe = new Pen(Col.Alpha(accent, 14)))
+            {
+                for (int delta = -length; delta < length; delta += pitch)
+                {
+                    float falloff = 1f - Math.Abs(delta) / (float)length;
+                    stripe.Color = Col.Alpha(accent, (int)(24 * opacity * falloff));
+                    g.DrawLine(stripe, x + delta, y, x + delta + span / 2, y - span * 3 / 4);
+                }
+            }
+            g.Restore(clip);
+
+            // Fall to zero inside the three pixels of clearance below the rail.
+            DockGlow(g, x, y - Dpi.S(1), half + Dpi.S(16), Dpi.S(4), accent,
+                (int)(opacity * (Theme.LightMode ? 80 : 155)));
+            float thick = Math.Max(1.5f, Dpi.Scale * 2);
+            using (var beam = new SolidBrush(Col.Alpha(Col.Lerp(accent, Color.White, Theme.LightMode ? 0f : .18f), (int)(opacity * 255))))
+            {
+                float d = thick / 2;
+                g.FillPolygon(beam, new[] { new PointF(x-half+d,y-d), new PointF(x+half+d,y-d),
+                    new PointF(x+half-d,y+d), new PointF(x-half-d,y+d) });
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float p = x + side * (half + Dpi.S(5));
+                    g.FillPolygon(beam, new[] { new PointF(p-d,y-d),new PointF(p+3*d,y-d),
+                        new PointF(p+d,y+d),new PointF(p-3*d,y+d) });
+                }
+            }
+        }
+
+        private void PaintDockBadge(Graphics g, int cx, int cy, float amount, Color accent)
+        {
+            if (amount <= .01f) return;
+            float scale = (DockRows == 1 ? .66f : .54f) * Dpi.Scale * (.68f + .32f * amount);
+            int alpha = (int)(amount * 255);
+            bool light = Theme.LightMode;
+            Color rim = light ? Color.FromArgb(159, 175, 195) : Color.FromArgb(66, 72, 84);
+            Color body = light ? Color.White : Color.FromArgb(11, 14, 20);
+            Color inner = Col.Lerp(light ? Color.White : Color.FromArgb(21, 25, 33), accent, light ? .09f : .14f);
+            var saved = g.Save();
+            g.TranslateTransform(cx, cy);
+            g.ScaleTransform(scale, scale);
+            DockGlow(g, 0, -5, 76, 27, accent, (int)(amount * (light ? 43 : 76)));
+            using (var outer = new GraphicsPath())
+            using (var inset = new GraphicsPath())
+            using (var pen = new Pen(Col.Alpha(rim, alpha), 1.25f) { LineJoin = LineJoin.Round })
+            using (var fill = new SolidBrush(Col.Alpha(body, alpha)))
+            {
+                outer.AddPolygon(new[] { new Point(-29,-31), new Point(29,-31), new Point(35,-25), new Point(35,11),
+                    new Point(18,27), new Point(-18,27), new Point(-35,11), new Point(-35,-25) });
+                inset.AddPolygon(new[] { new Point(-27,-27), new Point(27,-27), new Point(31,-23), new Point(31,9),
+                    new Point(16,23), new Point(-16,23), new Point(-31,9), new Point(-31,-23) });
+                g.FillPath(fill, outer);
+                g.DrawPath(pen, outer);
+                fill.Color = Col.Alpha(inner, alpha);
+                g.FillPath(fill, inset);
+                pen.Color = Col.Alpha(accent, alpha);
+                pen.Width = 1.5f;
+                g.DrawPath(pen, inset);
+                g.DrawLines(pen, new[] { new Point(-27,4), new Point(-27,8), new Point(-16,18) });
+                g.DrawLines(pen, new[] { new Point(27,4), new Point(27,8), new Point(16,18) });
+                pen.Width = 2.5f;
+                pen.Color = Col.Alpha(Col.Lerp(accent, Color.White, light ? 0f : .22f), alpha);
+                g.DrawLine(pen, -15,-30,15,-30);
+                g.DrawLine(pen, -6,26,6,26);
+                DockGlow(g, 0, 0, 24, 23, accent, (int)(amount * (light ? 28 : 58)));
+            }
+            g.Restore(saved);
+        }
+
+        private const TextFormatFlags DockTextFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix |
+            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+
+        private static void PaintDockMarks(Graphics g, string text, Font font, Rectangle label, Color accent)
+        {
+            int width = TextRenderer.MeasureText(g, text, font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+            if (width + Dpi.S(18) > label.Width) return;
+            int inset = width / 2 + Dpi.S(7);
+            int cy = label.Top + label.Height / 2 + Dpi.S(1);
+            using (var pen = new Pen(accent, Math.Max(1.4f, Dpi.Scale * 2)))
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    int x = label.Left + label.Width / 2 + side * inset;
+                    g.DrawLine(pen, x - Dpi.S(1), cy + Dpi.S(2), x + Dpi.S(1), cy - Dpi.S(2));
+                }
+            }
+        }
+
+        // Cache only the idle frame. The selected, hovered and settling tabs are
+        // cleared back to the shell gradient before drawing the moving light.
+        private BufferedGraphicsContext dockContext;
+        private BufferedGraphics dockIdle;
+        private Size dockSize;
+        private Rectangle dockCanvas;
+        private Color dockAccent;
+        private float dockScale;
+        private bool dockLight;
+
+        private void DropDockFrame()
+        {
+            if (dockIdle != null) { dockIdle.Dispose(); dockIdle = null; }
+            if (dockContext != null) { dockContext.Dispose(); dockContext = null; }
+        }
+
+        private bool DynamicDockSlot(int slot)
+        {
+            return order[slot] == sel || order[slot] == hoverIdx || dockLift[slot].Value > 0f;
+        }
+
+        private bool PaintDockBase(Graphics g, Rectangle body, Color accent, Color idle, Font font)
+        {
+            // A custom backdrop can change without a resize. Keep it live.
+            if (Backdrop.AppliesTo(this) || Theme.ThemeAnimating)
+            {
+                DropDockFrame();
+                WorkspaceCanvasSurface.Paint(g, this, ClientRectangle);
+                PaintDockShell(g, body, accent);
+                PaintDockDividers(g);
+                return false;
+            }
+
+            // WorkspaceCanvasSurface draws in window coordinates.
+            var canvas = new Rectangle(Point.Empty, ClientSize);
+            for (Control parent = this; parent != null; parent = parent.Parent)
+            {
+                if (parent is Form) { canvas.Size = parent.ClientSize; break; }
+                canvas.Offset(parent.Left, parent.Top);
+            }
+            if (dockIdle == null || dockSize != ClientSize || dockCanvas != canvas ||
+                dockAccent != accent || dockLight != Theme.LightMode || dockScale != Dpi.Scale)
+            {
+                DropDockFrame();
+                // A native surface lets GDI blend glyph edges against the actual gradient.
+                // Keep this buffer independent of the application's shared paint buffer.
+                dockContext = new BufferedGraphicsContext { MaximumBuffer = new Size(Width + 1, Height + 1) };
+                dockIdle = dockContext.Allocate(g, ClientRectangle);
+                Graphics layer = dockIdle.Graphics;
+                WorkspaceCanvasSurface.Paint(layer, this, ClientRectangle);
+                layer.SmoothingMode = SmoothingMode.AntiAlias;
+                PaintDockShell(layer, body, accent);
+                PaintDockDividers(layer);
+                for (int slot = 0; slot < order.Length; slot++)
+                {
+                    int item = order[slot];
+                    Glyphs.DrawDock(layer, glyphs[item], DockIconBounds(slot, 0f), idle);
+                    TextRenderer.DrawText(layer, labels[item], font, DockLabelBounds(slot), idle, DockTextFlags);
+                }
+                dockSize = ClientSize;
+                dockCanvas = canvas;
+                dockAccent = accent;
+                dockLight = Theme.LightMode;
+                dockScale = Dpi.Scale;
+            }
+            dockIdle.Render(g);
+            using (var fill = DockFill(body))
+            {
+                for (int slot = 0; slot < order.Length; slot++)
+                {
+                    if (!DynamicDockSlot(slot)) continue;
+                    g.FillRectangle(fill, Rectangle.Inflate(ItemBounds(slot), -Dpi.S(3), 0));
+                }
+            }
+            return true;
+        }
+
         private void PaintDock(Graphics g)
         {
-            WorkspaceCanvasSurface.Paint(g, this, base.ClientRectangle);
+            Rectangle body = DockBounds;
+            if (body.Width < 2 || body.Height < 2) return;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Rectangle dockBounds = DockBounds;
-            if (dockBounds.Width < 2 || dockBounds.Height < 2)
-            {
-                return;
-            }
             Color accent = Theme.Accent;
-            Rectangle bounds = dockBounds;
-            bounds.Offset(0, Dpi.S(4));
-            using (GraphicsPath path = DockPath(bounds, Dpi.S(13)))
+
+            int selectedSlot = SlotOfItem(sel);
+            if (!CanAnimateIndicator || UiClock.SnapToTargets)
             {
-                using (SolidBrush brush = new SolidBrush(Color.FromArgb(80, 0, 0, 0)))
+                SetDockLift(selectedSlot, false);
+                if (selectedSlot >= 0)
                 {
-                    g.FillPath(brush, path);
+                    indicator.Set(SlotY(selectedSlot));
+                    indicatorCross.Set(ItemBounds(selectedSlot).Top);
                 }
             }
-            int sResult = Dpi.S(13);
-            Point[] points = new Point[4]
+            Font font = DockLabelFont;
+            Color idle = Theme.LightMode ? Theme.Dim : Color.FromArgb(171, 181, 195);
+            bool cached = PaintDockBase(g, body, accent, idle, font);
+            if (selectedSlot >= 0)
             {
-                new Point(dockBounds.Left, dockBounds.Bottom - sResult),
-                new Point(dockBounds.Left + sResult, dockBounds.Bottom),
-                new Point(dockBounds.Right - sResult, dockBounds.Bottom),
-                new Point(dockBounds.Right, dockBounds.Bottom - sResult)
-            };
-            using (Pen pen = new Pen(Col.Alpha(accent, Theme.LightMode ? 5 : 9), Dpi.S(7)))
-            {
-                g.DrawLines(pen, points);
-            }
-            using (Pen pen2 = new Pen(Col.Alpha(accent, Theme.LightMode ? 9 : 17), Dpi.S(3)))
-            {
-                g.DrawLines(pen2, points);
-            }
-            Rectangle bounds2 = dockBounds;
-            bounds2.Inflate(Dpi.S(2), Dpi.S(2));
-            using (GraphicsPath path2 = DockPath(bounds2, Dpi.S(15)))
-            {
-                using (Pen pen3 = new Pen(Col.Alpha(accent, Theme.LightMode ? 24 : 30)))
+                Rectangle target = ItemBounds(selectedSlot);
+                int cx = (int)Math.Round(indicator.Value);
+                // A wrapped dock cross-fades between rows instead of dragging
+                // a bright horizontal line over text in the neighbouring row.
+                for (int first = 0; first < order.Length; first += DockColumns)
                 {
-                    g.DrawPath(pen3, path2);
+                    var row = ItemBounds(first);
+                    float opacity = 1f - Math.Abs(row.Top - indicatorCross.Value) / (row.Height + Dpi.S(12));
+                    int top = row.Top - Dpi.S(4);
+                    int bottom = first + DockColumns >= order.Length ? body.Bottom : row.Bottom + Dpi.S(4);
+                    PaintDockLight(g, Rectangle.FromLTRB(body.Left, top, body.Right, bottom), cx, target.Width, accent, opacity);
                 }
             }
-            using (GraphicsPath path3 = DockPath(dockBounds, sResult))
+
+            Color lit = Theme.LightMode ? accent : Col.Lerp(accent, Color.White, .22f);
+            for (int slot = 0; slot < order.Length; slot++)
             {
-                Color color = (Theme.LightMode ? Color.FromArgb(246, 248, 251) : Color.FromArgb(21, 23, 28));
-                Color color2 = (Theme.LightMode ? Color.FromArgb(224, 230, 237) : Color.FromArgb(11, 13, 17));
-                using (LinearGradientBrush brush2 = new LinearGradientBrush(dockBounds, color, color2, LinearGradientMode.Vertical))
+                if (cached && !DynamicDockSlot(slot)) continue;
+                int item = order[slot];
+                bool selected = item == sel;
+                bool over = !selected && item == hoverIdx;
+                Rectangle cell = ItemBounds(slot);
+                Rectangle icon = DockIconBounds(slot);
+                Rectangle label = DockLabelBounds(slot);
+                int cx = cell.Left + cell.Width / 2;
+                float lift = dockLift[slot].Value;
+                if (over)
                 {
-                    g.FillPath(brush2, path3);
+                    DockGlow(g, cx, cell.Top + cell.Height / 2, cell.Width / 2, cell.Height / 2, accent, 24);
+                    icon.Offset(0, -Dpi.S(1));
                 }
-                using (Pen pen4 = new Pen(Col.Alpha(accent, Theme.LightMode ? 130 : 180)))
+                PaintDockBadge(g, cx, DockIconCentreY(cell, lift), lift, accent);
+                Glyphs.DrawDock(g, glyphs[item], icon, over ? lit : Col.Lerp(idle, lit, lift));
+                TextRenderer.DrawText(g, labels[item], font, label, selected || over ? Theme.Fg : idle, DockTextFlags);
+                if (selected) PaintDockMarks(g, labels[item], font, label, accent);
+                if (WantsFocusCue && item == (hoverIdx >= 0 ? hoverIdx : sel))
                 {
-                    g.DrawPath(pen4, path3);
-                }
-            }
-            Rectangle bounds3 = dockBounds;
-            bounds3.Inflate(-Dpi.S(2), -Dpi.S(2));
-            using (GraphicsPath path4 = DockPath(bounds3, Dpi.S(11)))
-            {
-                using (Pen pen5 = new Pen(Col.Alpha(Theme.StrokeHi, Theme.LightMode ? 75 : 44)))
-                {
-                    g.DrawPath(pen5, path4);
-                }
-            }
-            using (Pen pen6 = new Pen(Col.Alpha(accent, Theme.LightMode ? 78 : 116)))
-            {
-                g.DrawLines(pen6, points);
-            }
-            using (Pen pen7 = new Pen(Col.Alpha(accent, 170), Math.Max(1, Dpi.S(1))))
-            {
-                int sLimit = Math.Min(Dpi.S(30), dockBounds.Width / 6);
-                g.DrawLine(pen7, dockBounds.Left + sResult, dockBounds.Top, dockBounds.Left + sResult + sLimit, dockBounds.Top);
-                g.DrawLine(pen7, dockBounds.Right - sResult - sLimit, dockBounds.Bottom, dockBounds.Right - sResult, dockBounds.Bottom);
-            }
-            for (int i = 0; i < groupSlots.Length; i++)
-            {
-                int paintDockValue = groupSlots[i];
-                if (paintDockValue <= 0 || paintDockValue >= order.Length)
-                {
-                    continue;
-                }
-                Rectangle rectangle = ItemBounds(paintDockValue - 1);
-                Rectangle rectangle2 = ItemBounds(paintDockValue);
-                if (rectangle.Top == rectangle2.Top)
-                {
-                    int left = (rectangle.Right + rectangle2.Left) / 2;
-                    using (Pen pen8 = new Pen(Theme.LightMode ? Theme.Stroke : Color.FromArgb(50, 53, 63)))
-                    {
-                        g.DrawLine(pen8, left, rectangle2.Top + Dpi.S(10), left, rectangle2.Bottom - Dpi.S(10));
-                    }
-                }
-            }
-            int slotOfItemResult = SlotOfItem(sel);
-            int slotYResult = SlotY(slotOfItemResult);
-            if (!CanAnimateIndicator || indicator.Target != (float)slotYResult)
-            {
-                indicator.Set(slotYResult);
-            }
-            if (slotOfItemResult >= 0)
-            {
-                Rectangle rectangle3 = ItemBounds(slotOfItemResult);
-                rectangle3.X = (int)Math.Round(indicator.Value);
-                rectangle3.Y = (int)Math.Round(indicatorCross.Value);
-                using (GraphicsPath path5 = DockPath(rectangle3, Dpi.S(7)))
-                {
-                    using (LinearGradientBrush brush3 = new LinearGradientBrush(rectangle3, Col.Alpha(accent, Theme.LightMode ? 38 : 62), Col.Alpha(accent, Theme.LightMode ? 19 : 28), LinearGradientMode.Vertical))
-                    {
-                        g.FillPath(brush3, path5);
-                    }
-                    using (Pen pen9 = new Pen(Col.Alpha(accent, Theme.LightMode ? 54 : 78)))
-                    {
-                        g.DrawPath(pen9, path5);
-                    }
-                }
-                int sLimit2 = Math.Min(Dpi.S(54), rectangle3.Width - Dpi.S(20));
-                using (Pen pen10 = new Pen(Col.Alpha(accent, 28), Dpi.S(5)))
-                {
-                    g.DrawLine(pen10, rectangle3.Left + (rectangle3.Width - sLimit2) / 2, rectangle3.Bottom - 1, rectangle3.Left + (rectangle3.Width + sLimit2) / 2, rectangle3.Bottom - 1);
-                }
-                using (Pen pen11 = new Pen(accent, Math.Max(1, Dpi.S(2))))
-                {
-                    g.DrawLine(pen11, rectangle3.Left + (rectangle3.Width - sLimit2) / 2, rectangle3.Bottom - 1, rectangle3.Left + (rectangle3.Width + sLimit2) / 2, rectangle3.Bottom - 1);
-                }
-            }
-            for (int j = 0; j < order.Length; j++)
-            {
-                int paintDockValue2 = order[j];
-                Rectangle rectangle4 = ItemBounds(j);
-                bool isSelected = paintDockValue2 == sel;
-                bool isHovered = paintDockValue2 == hoverIdx;
-                if (!isSelected && isHovered)
-                {
-                    using (GraphicsPath path6 = DockPath(rectangle4, Dpi.S(7)))
-                    {
-                        using (SolidBrush brush4 = new SolidBrush(Col.Alpha(Theme.Fg, Theme.LightMode ? 13 : 9)))
-                        {
-                            g.FillPath(brush4, path6);
-                        }
-                    }
-                }
-                Color color3 = ((isSelected || isHovered) ? Theme.Fg : Theme.Dim);
-                Font dockLabelFont = DockLabelFont;
-                Glyphs.Draw(g, glyphs[paintDockValue2], DockIconBounds(j), isSelected ? accent : color3);
-                TextRenderer.DrawText(g, labels[paintDockValue2], dockLabelFont, DockLabelBounds(j), color3, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                if (!base.WantsFocusCue || paintDockValue2 != ((hoverIdx >= 0) ? hoverIdx : sel))
-                {
-                    continue;
-                }
-                Rectangle bounds4 = rectangle4;
-                bounds4.Inflate(-Dpi.S(3), -Dpi.S(3));
-                using (GraphicsPath path7 = DockPath(bounds4, Dpi.S(5)))
-                {
-                    Pen pen12 = new Pen(Col.Alpha(accent, 175));
-                    pen12.DashStyle = DashStyle.Dot;
-                    using (Pen pen13 = pen12)
-                    {
-                        g.DrawPath(pen13, path7);
-                    }
+                    using (var path = DockPath(Rectangle.Inflate(cell, -Dpi.S(1), 0), Dpi.S(6)))
+                    using (var pen = new Pen(Col.Alpha(accent, 195)) { DashStyle = DashStyle.Dot })
+                        g.DrawPath(pen, path);
                 }
             }
         }

@@ -22,6 +22,7 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameLowLatency:
             case "GameDisableFullscreenOptimizationsV1":
             case PolicyCatalog.KeyGameControlFlowGuard:
+            case PolicyCatalog.KeyGameCetShadowStack:
             case "NvMaxPerf":
             case "NvShaderCache":
             case "WindowedOptimizations":
@@ -46,8 +47,6 @@ namespace PaviseApp
             case "NvMaxPerf":
             case "NvShaderCache":
             case "LabEppYieldV1":
-            case "LabGpuClockMaxV1":
-            case "LabGpuPowerMaxV1":
             case "LabCpuIdleStrategyV1":
                 return PerformanceLifetime.Session;
             default:
@@ -352,19 +351,16 @@ namespace PaviseApp
                 card.Summary = AutoText("保护期间关闭录制，关闭保护后恢复", "Disable capture while protection is on; restore when it stops");
                 break;
             case "WindowedOptimizations":
-                card.Summary = AutoText("兼容的窗口与无边框游戏改走翻转呈现", "Flip presentation for compatible windowed and borderless games");
+                card.Summary = PanelText("兼容的窗口与无边框游戏改走翻转呈现", "Flip presentation for compatible windowed and borderless games", "Usa o modelo flip em jogos compatíveis com janela ou sem bordas");
+                break;
+            case NicLowLatencyTweak.PreferenceKey:
+                card.Summary = Lang.T("env.niclowlat.summary");
                 break;
             case "AutoGlobalTimer":
                 card.Summary = AutoText("系统配置退局保留；精度请求仅限对局", "Keep system configuration after matches; request timer resolution only in matches");
                 break;
             case "LabEppYieldV1":
                 card.Summary = AutoText("插电笔记本按功耗与瓶颈验证，失败即恢复", "Verify laptop power and bottlenecks on AC; revert on failure");
-                break;
-            case "LabGpuClockMaxV1":
-                card.Summary = AutoText("退局时 AMD 恢复原频率下限，NVIDIA 恢复自动调频", "On exit, AMD restores the clock floor and NVIDIA returns to auto");
-                break;
-            case "LabGpuPowerMaxV1":
-                card.Summary = AutoText("AMD、NVIDIA 请求最高功耗上限，退局恢复原值", "AMD and NVIDIA request the maximum power limit and restore it on exit");
                 break;
             case "LabCpuIdleStrategyV1":
                 card.Summary = AutoText("插电时作用当前计划，退局恢复", "Current plan on AC; restore on exit");

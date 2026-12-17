@@ -48,6 +48,7 @@ namespace PaviseApp
         internal static bool CoreTypesConfirmed;
         internal static string CoreTypeDetail = "core-class-unavailable";
         private static int[] topologyClasses;
+        internal static IList<ulong> EfficiencyL2Groups { get; private set; }
 
         public static bool Hybrid;
 
@@ -579,8 +580,9 @@ namespace PaviseApp
             }
         }
 
-        private static void Parse()
+        private static void Parse(out CpuTopologyEvidence parsedTopology)
         {
+            parsedTopology = null;
             if (IntPtr.Size != 8)
             {
                 return;
@@ -760,6 +762,7 @@ namespace PaviseApp
                     return;
                 }
                 parsedCoreMasks = list;
+                parsedTopology = evidence;
                 cacheDomains = list2;
                 processorDieDomains = list3;
                 if (dictionary.Count >= 2)
@@ -893,9 +896,10 @@ namespace PaviseApp
             PartitionTag = "";
             cacheDomains = new List<KeyValuePair<uint, ulong>>();
             processorDieDomains = new List<ulong>();
+            CpuTopologyEvidence parsedTopology = null;
             try
             {
-                Parse();
+                Parse(out parsedTopology);
             }
             catch
             {
@@ -914,6 +918,8 @@ namespace PaviseApp
                 RefreshPhysicalCoreAgreement();
             }
             ValidateMasks();
+            if (Hybrid && !MultiGroup && !AllMaskReconciled && TopologySourcesAgree && parsedTopology != null)
+                EfficiencyL2Groups = Array.AsReadOnly(parsedTopology.EfficiencyL2Groups(EffMask));
         }
 
         private static void ResolveCoreTypes(int[] cpuSetClasses)
@@ -1170,7 +1176,7 @@ namespace PaviseApp
 
 #if PAVISE_SELFTEST
         internal static void InjectTopologyForTest(ulong all, ulong[] cores, ulong[] dies,
-            ulong perf, ulong eff, ulong bigL3, ulong smallL3, bool hybrid, bool asym)
+            ulong perf, ulong eff, ulong bigL3, ulong smallL3, bool hybrid, bool asym, ulong[] efficiencyL2 = null)
         {
             AllMask = all;
             lock (physicalCoreMasks)
@@ -1187,6 +1193,7 @@ namespace PaviseApp
             PerfMask = perf; EffMask = eff;
             BigL3Mask = bigL3; SmallL3Mask = smallL3;
             Hybrid = hybrid; AsymCache = asym;
+            EfficiencyL2Groups = efficiencyL2 == null ? null : Array.AsReadOnly(efficiencyL2);
             squeezeCache = null;
         }
 

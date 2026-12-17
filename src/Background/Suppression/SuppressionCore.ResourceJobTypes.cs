@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace PaviseApp
 {
-    // 普通后台收核并限磁盘
+    // 普通后台的核心范围和磁盘带宽
     internal sealed class ResourceJobLimits
     {
         // 核心限制 只用处理器组 0 的掩码

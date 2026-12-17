@@ -65,8 +65,6 @@ namespace PaviseApp
             AntiCheat,
             Recovery,
             EppYield,
-            GpuClockLock,
-            GpuPowerCeiling,
             GpuSpoof,
             CpuIdlePolicy,
             FileFilterReduction,
@@ -162,7 +160,8 @@ namespace PaviseApp
             Add(dictionary, Kind.Shader, "NvShaderCache");
             Add(dictionary, Kind.Rebar, "NvRebar", "GameNvRebarV1");
             Add(dictionary, Kind.Fullscreen, "GameDisableFullscreenOptimizationsV1");
-            Add(dictionary, Kind.CpuMitigations, PolicyCatalog.KeyGameControlFlowGuard);
+            Add(dictionary, Kind.CpuMitigations, PolicyCatalog.KeyGameControlFlowGuard, PolicyCatalog.KeyGameCetShadowStack);
+            Add(dictionary, Kind.Download, NicLowLatencyTweak.PreferenceKey);
             Add(dictionary, Kind.GpuPower, "GmGpuPowerMax");
             Add(dictionary, Kind.Laptop, "GmLaptopPerfV1", "AutoLaptopPerformanceV2");
             Add(dictionary, Kind.Upscale, "NvDlss");
@@ -195,8 +194,6 @@ namespace PaviseApp
             Add(dictionary, Kind.AntiCheat, "AntiCheatSettings");
             Add(dictionary, Kind.Recovery, "ProtectionSettings");
             Add(dictionary, Kind.EppYield, "LabEppYieldV1");
-            Add(dictionary, Kind.GpuClockLock, "LabGpuClockMaxV1");
-            Add(dictionary, Kind.GpuPowerCeiling, "LabGpuPowerMaxV1");
             Add(dictionary, Kind.GpuSpoof, "GpuSpoof");
             Add(dictionary, Kind.CpuIdlePolicy, "LabCpuIdleStrategyV1");
             Add(dictionary, Kind.FileFilterReduction, "LabFileFilterV1");
@@ -564,18 +561,6 @@ namespace PaviseApp
                 Poly(g, p, 5f, 26f, 13f, 26f, 20f, 19f, 28f, 19f);
                 Poly(g, p, 24f, 15f, 28f, 19f, 24f, 23f);
                 Arrow(g, d, 20f, 8f, 28f, 8f);
-                break;
-            case Kind.GpuClockLock:
-                Gpu(g, p, 3f, 14f, 24f, 13f);
-                Poly(g, d, 4f, 10f, 7f, 10f, 10f, 5f, 16f, 5f);
-                Cut(g, p, 19f, 6f, 10f, 9f, 1.5f);
-                g.DrawArc(p, 21f, 1f, 6f, 9f, 180f, 180f);
-                Line(g, p, 24f, 9f, 24f, 12f);
-                break;
-            case Kind.GpuPowerCeiling:
-                Gpu(g, p, 3f, 14f, 24f, 13f);
-                Poly(g, p, 5f, 8f, 5f, 4f, 27f, 4f, 27f, 8f);
-                Bolt(g, p, 12f, 8f, 10f, 17f);
                 break;
             case Kind.GpuSpoof:
                 Gpu(g, p, 3f, 15f, 24f, 12f);

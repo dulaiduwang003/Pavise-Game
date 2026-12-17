@@ -56,6 +56,10 @@ namespace PaviseApp
 
         public const int EcoQosFullBuild = 22000;
 
+        internal const int DefaultMeasureSeconds = 3;
+
+        internal const int DefaultMeasureWindowMs = DefaultMeasureSeconds * 1000;
+
 
         public static Func<List<string>> LibraryPaths;
 
@@ -234,74 +238,31 @@ namespace PaviseApp
             return pageFileGb < 0.5;
         }
 
-        public static AuditReport Collect(int measureWindowMs, Func<bool> cancelIrq = null, Action<float, string> progress = null)
+        public static AuditReport Collect(int measureWindowMs, Func<bool> cancel = null, Action<float, string> progress = null)
         {
-            if (cancelIrq != null && cancelIrq())
+            if (cancel != null && cancel())
             {
                 return null;
             }
             AuditReport auditReport = new AuditReport();
             auditReport.MeasureWindowMs = measureWindowMs;
-            object progressGate = new object();
-            float cpuProgress = 0f;
-            float irqProgress = 0f;
-            Action reportSampling = delegate
-            {
-                if (progress != null)
-                {
-                    float irqProgressLimit = Math.Min(cpuProgress, irqProgress);
-                    int roundedValue = (int)Math.Ceiling((double)measureWindowMs * (1.0 - (double)irqProgressLimit) / 1000.0);
-                    progress(irqProgressLimit * 0.9f, Lang.F("audit.phase.sampling", roundedValue));
-                }
-            };
-            Task<GpuIrqResult> task = Task.Factory.StartNew(delegate
-            {
-                try
-                {
-                    return GpuIrqCheck.Inspect(measureWindowMs, cancelIrq, delegate(float value)
-                    {
-                        lock (progressGate)
-                        {
-                            irqProgress = value;
-                            reportSampling();
-                        }
-                    });
-                }
-                catch (Exception ex)
-                {
-                    return new GpuIrqResult
-                    {
-                        Outcome = GpuIrqOutcome.Failed,
-                        Detail = ex.GetType().Name
-                    };
-                }
-                finally
-                {
-                    lock (progressGate)
-                    {
-                        irqProgress = 1f;
-                        reportSampling();
-                    }
-                }
-            });
             double cpuBusy = 0.0;
             double[] measureLoadResult = null;
             try
             {
-                measureLoadResult = DpcSampler.MeasureLoad(measureWindowMs, out cpuBusy, cancelIrq, delegate(float value)
+                measureLoadResult = DpcSampler.MeasureLoad(measureWindowMs, out cpuBusy, cancel, delegate(float value)
                 {
-                    lock (progressGate)
+                    if (progress != null)
                     {
-                        cpuProgress = value;
-                        reportSampling();
+                        int remainingSeconds = Math.Max(0, (int)Math.Ceiling((double)measureWindowMs * (1.0 - (double)value) / 1000.0));
+                        progress(value * 0.8f, Lang.F("audit.phase.sampling", remainingSeconds));
                     }
                 });
             }
             catch
             {
             }
-            auditReport.GpuIrq = task.Result;
-            if (cancelIrq != null && cancelIrq())
+            if (cancel != null && cancel())
             {
                 return null;
             }
@@ -309,16 +270,16 @@ namespace PaviseApp
             auditReport.CpuBusy = cpuBusy;
             if (progress != null)
             {
-                progress(0.91f, Lang.T("audit.phase.capability"));
+                progress(0.85f, Lang.T("audit.phase.capability"));
             }
-            if (!Assemble(auditReport, cancelIrq, progress))
+            if (!Assemble(auditReport, cancel, progress))
             {
                 return null;
             }
             return auditReport;
         }
 
-        public static AuditReport Refresh(AuditReport previous, GpuIrqResult irqFix)
+        public static AuditReport Refresh(AuditReport previous)
         {
             if (previous == null)
             {
@@ -328,7 +289,6 @@ namespace PaviseApp
             auditReport.MeasureWindowMs = previous.MeasureWindowMs;
             auditReport.MeasureOk = previous.MeasureOk;
             auditReport.CpuBusy = previous.CpuBusy;
-            auditReport.GpuIrq = GpuIrqCheck.AfterFix(previous.GpuIrq, irqFix);
             if (!Assemble(auditReport, null, null))
             {
                 return null;
@@ -342,6 +302,7 @@ namespace PaviseApp
             int best;
             DisplayGuard.QueryRefreshRates(out current, out best);
             Facts facts = Gather();
+            report.MissingCoreReadings = !facts.MemOk || !facts.PageOk;
             BuildCapability(report, facts);
             BuildMachine(report, facts, report.CpuBusy, current, best);
             BuildBypassIo(report, facts);
@@ -353,10 +314,9 @@ namespace PaviseApp
             }
             if (progress != null)
             {
-                progress(0.96f, Lang.T("audit.phase.persistent"));
+                progress(0.95f, Lang.T("audit.phase.persistent"));
             }
             BuildPersistent(report, facts);
-            BuildGpuInterrupt(report);
             if (GpuIrqCheck.HasResidue)
             {
                 report.Persistent.Add(new AuditRow

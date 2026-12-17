@@ -12,6 +12,11 @@ namespace PaviseApp
             messages.Add("env.gpu.spoof.tier.mixed", new[] { "当前为不同档位", "Different tiers in use" });
             messages.Add("env.gpu.spoof.tier.restore", new[] { "恢复独显原名", "Restore original GPU names" });
             messages.Add("env.gpu.spoof.retry", new[] { "重试", "Retry" });
+            messages.Add("env.gpu.spoof.reread", new[] { "重新读取", "Read again" });
+            messages.Add("env.gpu.spoof.read.inventory", new[] { "无法核对显卡与驱动", "Driver list unavailable" });
+            messages.Add("env.gpu.spoof.read.ledger", new[] { "无法读取显卡原名恢复记录，已暂停修改", "Cannot read saved GPU names. Changes disabled." });
+            messages.Add("env.gpu.spoof.read.verify", new[] { "无法核对当前名称", "Cannot verify current name" });
+            messages.Add("env.gpu.spoof.state.driverrestored", new[] { "驱动已恢复显卡原名，可重新选择型号", "The driver restored the GPU name. Select a model again." });
             messages.Add("env.gpu.spoof.state.reboot", new[] { "待重启电脑", "PC restart required" });
             messages.Add("env.gpu.spoof.state.recoverable", new[] { "有原名记录，可恢复", "Original name saved. Restore available." });
             messages.Add("env.gpu.spoof.gpu.enable.title", new[] { "启用显卡伪装", "Enable GPU spoofing" });
@@ -44,6 +49,7 @@ namespace PaviseApp
             messages.Add("env.gpu.spoof.gpu.err.same", new[] { "此档与显卡原名相同", "This tier matches the original GPU name" });
             messages.Add("env.gpu.spoof.gpu.err.uncertain", new[] { "无法确认是独立显卡，已禁用", "Could not confirm a discrete GPU. Spoofing disabled." });
             messages.Add("env.gpu.spoof.gpu.err.read", new[] { "读不到显卡设备名称", "Cannot read the GPU device name" });
+            messages.Add("env.gpu.spoof.gpu.err.changed", new[] { "显卡名称已变化，本次操作已取消。请等驱动更新完成后重试。", "The GPU name changed. The operation was cancelled. Try again after the driver update finishes." });
             messages.Add("env.gpu.spoof.gpu.err.kind", new[] { "显卡设备名称的格式不支持", "Unsupported GPU device name format" });
             messages.Add("env.gpu.spoof.gpu.err.verify", new[] { "写入后复查名称不一致", "The name did not match after writing" });
             messages.Add("env.gpu.spoof.gpu.err.restore", new[] { "显卡名称写回失败", "Could not write the GPU name back" });

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace PaviseApp
 {
-    // 后台资源 Job 的系统调用 收核并限磁盘带宽
+    // 后台资源 Job 的系统调用 收核和限磁盘带宽
     // 目标进程保留只读锚点 崩溃后按名称解除限额
     // 子进程静默脱离 启动器拉起的游戏不会继承资源限制
     internal sealed class BackgroundResourceJobPlatform : IResourceJobPlatform
@@ -12,6 +12,8 @@ namespace PaviseApp
         private const uint AffinityLimit = 0x10;
         private const uint IoRateEnable = 0x1;
         private const int ExtendedLimitInformation = 9;
+        private const int CpuRateControlInformation = 15;
+        private const uint CpuRateEnable = 0x1;
         private const uint JobAssignProcess = 0x0001;
         private const uint JobSetAttributes = 0x0002;
         private const uint JobQuery = 0x0004;
@@ -45,6 +47,12 @@ namespace PaviseApp
             internal uint BaseIoSize, ControlFlags;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CpuRateControl
+        {
+            internal uint ControlFlags, CpuRate;
+        }
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr CreateJobObject(IntPtr security, string name);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -53,6 +61,10 @@ namespace PaviseApp
         private static extern bool SetInformationJobObject(IntPtr job, int info, ref ExtendedLimits value, uint size);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool QueryInformationJobObject(IntPtr job, int info, out ExtendedLimits value, uint size, IntPtr returned);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetInformationJobObject(IntPtr job, int info, ref CpuRateControl value, uint size);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool QueryInformationJobObject(IntPtr job, int info, out CpuRateControl value, uint size, IntPtr returned);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern uint SetIoRateControlInformationJobObject(IntPtr job, ref IoRate info);
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -129,6 +141,8 @@ namespace PaviseApp
         {
             reason = null;
             if (limits == null) { reason = "limits"; return false; }
+            // 旧版留下的 Job 不能把 CPU 周期限制带入新一局。
+            if (!ClearLegacyCpuRate(job, out reason)) return false;
             var basic = new ExtendedLimits();
             basic.Basic.Flags = FlagsFor(limits.Affinity);
             basic.Basic.Affinity = (UIntPtr)limits.Affinity;
@@ -138,6 +152,27 @@ namespace PaviseApp
             if (!IsProcessInJob(process, job, out member)) { reason = "membership:" + Marshal.GetLastWin32Error(); return false; }
             if (!member && !AssignProcessToJobObject(job, process)) { reason = "assign:" + Marshal.GetLastWin32Error(); return false; }
             return Verify(job, process, limits, out reason);
+        }
+
+        // 仅清除本方旧版命名 Job 的 3% 限额，不能用这个入口设置配额。
+        // 读取或解除失败时仍保留恢复回执，外部写入的其他额度不覆盖。
+        internal static bool ClearLegacyCpuRate(IntPtr job, out string reason)
+        {
+            reason = null;
+            uint size = (uint)Marshal.SizeOf(typeof(CpuRateControl));
+            CpuRateControl current;
+            if (!QueryInformationJobObject(job, CpuRateControlInformation, out current, size, IntPtr.Zero))
+            { reason = "query-cpu-rate:" + Marshal.GetLastWin32Error(); return false; }
+            if (current.ControlFlags != 0x5u || current.CpuRate != 300u) return true;
+            var desired = new CpuRateControl();
+            if (!SetInformationJobObject(job, CpuRateControlInformation, ref desired, size))
+            { reason = "clear-cpu-rate:" + Marshal.GetLastWin32Error(); return false; }
+            CpuRateControl verify;
+            if (!QueryInformationJobObject(job, CpuRateControlInformation, out verify, size, IntPtr.Zero))
+            { reason = "verify-cpu-rate:" + Marshal.GetLastWin32Error(); return false; }
+            if ((verify.ControlFlags & CpuRateEnable) != 0)
+            { reason = "clear-cpu-rate-unconfirmed"; return false; }
+            return true;
         }
 
         private static bool Verify(IntPtr job, IntPtr process, ResourceJobLimits limits, out string reason)
@@ -165,7 +200,8 @@ namespace PaviseApp
         public bool Clear(IntPtr job, out string reason)
         {
             reason = null;
-            // 只留静默脱离 核心限制一并解除 进程亲和性由恢复流程按原值写回
+            // 先解除旧配额，即使后面的亲和性恢复失败也不会继续阻塞输入线程。
+            bool cleared = ClearLegacyCpuRate(job, out reason);
             var basic = new ExtendedLimits();
             basic.Basic.Flags = SilentBreakaway;
             if (!SetInformationJobObject(job, ExtendedLimitInformation, ref basic, (uint)Marshal.SizeOf(typeof(ExtendedLimits))))
@@ -174,7 +210,7 @@ namespace PaviseApp
             if (!QueryInformationJobObject(job, ExtendedLimitInformation, out check, (uint)Marshal.SizeOf(typeof(ExtendedLimits)), IntPtr.Zero)
                 || check.Basic.Flags != SilentBreakaway)
             { reason = "clear-unconfirmed"; return false; }
-            return true;
+            return cleared;
         }
 
         public bool SetIoBandwidth(IntPtr job, long bandwidth, out string reason)

@@ -401,14 +401,19 @@ namespace PaviseApp
             }
             string trimmed = (whiteSearchText ?? "").Trim();
             List<WhitelistItem> visible = new List<WhitelistItem>();
+            var sourceCounts = new int[4];
             foreach (WhitelistItem item in whiteRows)
             {
                 int source = ((item.View != null && item.View.PlatformId != null) ? 2 : ((!item.Automatic && (item.View == null || !item.View.Required)) ? 1 : 3));
-                if ((whiteFilterIndex == 0 || whiteFilterIndex == source) && (trimmed.Length <= 0 || WhitelistContains(item.Title, trimmed) || WhitelistContains(item.Subtitle, trimmed) || WhitelistContains(item.Details, trimmed) || (item.View != null && WhitelistContains(item.View.Rule.Value, trimmed))))
+                if (trimmed.Length <= 0 || WhitelistContains(item.Title, trimmed) || WhitelistContains(item.Subtitle, trimmed) || WhitelistContains(item.Details, trimmed) || (item.View != null && WhitelistContains(item.View.Rule.Value, trimmed)))
                 {
-                    visible.Add(item);
+                    sourceCounts[0]++;
+                    sourceCounts[source]++;
+                    if (whiteFilterIndex == 0 || whiteFilterIndex == source) visible.Add(item);
                 }
             }
+            whiteSourceCounts = sourceCounts;
+            if (whiteFilters != null && whiteFilters.VerticalChoices) whiteFilters.Invalidate();
             lstWhite.Rebind(visible);
             if (btnRestorePlatformProtection != null)
             {

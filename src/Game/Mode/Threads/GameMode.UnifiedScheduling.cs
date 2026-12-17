@@ -16,7 +16,7 @@ namespace PaviseApp
             internal long NextInitial;
             internal string InitialFailure, FinalFailureKey;
             internal HardThreadIdentity[] Roles;
-            internal string Evidence;
+            internal string Evidence, RoleEvidence;
             internal bool ObservationOnly;
             // 逻辑 CPU 掩码 0 表示本阶段无法放置
             internal ulong RenderTarget;
@@ -30,6 +30,8 @@ namespace PaviseApp
             internal bool RefreshRenderTarget;
             internal bool LoadPending, LoadNoted;
             internal long LoadStart, LoadThreadCpu, LoadProcessCpu;
+            internal ulong PairScope;
+            internal long PairSampleAt;
             internal RenderIsolationPlan.ProcessorSample CpuStart;
             internal RenderIsolationPlan.ProcessorLoad CpuLoad;
             internal readonly HardThreadWorkerAdmissionBudget WorkerAdmissionBudget = new HardThreadWorkerAdmissionBudget();
@@ -92,6 +94,7 @@ namespace PaviseApp
             placementCaptureSource = null;
             UnifiedSchedulingPhase phase = null;
             bool startingAffinity = false;
+            HardThreadIdentity pairedLogic = null;
             try
             {
                 if (criticalSource != null && !criticalSource.Same(source))
@@ -148,7 +151,7 @@ namespace PaviseApp
                 bool foreground = !smartSwitchedOut && RendererForegroundPid() == source.Pid;
                 if (!foreground && phase.LoadPending)
                 {
-                    phase.LoadStart = 0;
+                    phase.LoadStart = phase.PairSampleAt = 0;
                     phase.CpuStart = default(RenderIsolationPlan.ProcessorSample);
                 }
                 if (request != null) request.SetForeground(foreground, now);
@@ -188,7 +191,8 @@ namespace PaviseApp
                     if (observingRequest) WantCriticalRoles(source);
                     if (now < unifiedNextAudit) return true;
                     unifiedNextAudit = now + TimeSpan.FromSeconds(2).Ticks;
-                    if (ReconcileInactiveRenderPlan(source, phase, request, now)) return true;
+                    bool loadEased = foreground && phase.LoadPending && PairLoadEased(phase, now);
+                    if (ReconcileInactiveRenderPlan(source, phase, request, now, loadEased)) return true;
                     bool placementKnown = criticalSession.MaintainApplied(now);
                     if (ReconcileInactiveRenderPlan(source, phase, request, now)) return true;
                     if (criticalPlan.RequireWorkerCoverage)
@@ -291,6 +295,7 @@ namespace PaviseApp
                     phase.Evidence = reason + Logger.Text("；", "; ") + (source.Rule.IsManualPin
                         ? Logger.Text("手动亲和性：按所选逻辑 CPU 调整渲染线程的核心范围", "Manual affinity adjusts the render thread's CPU range to the selected logical processors")
                         : Logger.Text("自动双核：按选出的两颗物理核调整渲染线程的核心范围", "Auto dual core adjusts the render thread's CPU range to the two chosen physical cores"));
+                    phase.RoleEvidence = phase.Evidence;
                     phase.LoadPending = RenderLoadGated(source.Rule);
                     phase.LoadNoted = false;
                     if (phase.LoadPending)
@@ -325,12 +330,12 @@ namespace PaviseApp
                     if (phase.LoadPending)
                     {
                         string waiting;
-                        if (!FinishRenderLoadWindow(source, phase, now, out waiting))
+                        if (!FinishRenderLoadWindow(source, phase, request, now, out waiting, out pairedLogic))
                         {
                             PublishUnifiedStateDetail(source, "observing", waiting, false, false, false);
                             return true;
                         }
-                        AdmitRenderPlacement(source, phase);
+                        if (pairedLogic == null) AdmitRenderPlacement(source, phase);
                     }
                     else if (phase.RefreshRenderTarget)
                     {
@@ -352,7 +357,7 @@ namespace PaviseApp
                 phase.InitialAttempts++;
                 phase.NextInitial = now + TimeSpan.FromSeconds(10).Ticks;
                 startingAffinity = true;
-                StartUnifiedThreadControl(source, phase);
+                StartUnifiedThreadControl(source, phase, pairedLogic);
                 phase.PlacedAt = AutoCores.NowTicks;
                 phase.InitialFailure = null;
                 phase.FinalFailureKey = null;
@@ -398,13 +403,18 @@ namespace PaviseApp
 
         private static void BeginRenderLoadWindow(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now)
         {
+            phase.PairScope = 0;
+            phase.PairSampleAt = 0;
+            if (phase.RoleEvidence != null) phase.Evidence = phase.RoleEvidence;
             phase.LoadStart = UnifiedThreadRuntimeSampling.ReadLoad(source.Pid, source.Birth, phase.Roles[0], out phase.LoadThreadCpu, out phase.LoadProcessCpu) ? now : 0;
             phase.CpuStart = phase.LoadStart != 0 ? ReadRenderProcessors() : default(RenderIsolationPlan.ProcessorSample);
         }
 
-        // 返回 true 表示渲染线程够重 可以继续选核 否则 detail 说明还在等什么
-        private bool FinishRenderLoadWindow(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, long now, out string detail)
+        // 渲染负载达标时沿用普通选核。高负载分组须同时返回已核验的主逻辑线程和两组目标。
+        private bool FinishRenderLoadWindow(CriticalRuntimeSource source, UnifiedSchedulingPhase phase,
+            ThreadLayoutCaptureRequest request, long now, out string detail, out HardThreadIdentity pairedLogic)
         {
+            pairedLogic = null;
             detail = RenderLoadMeasuring();
             long threadCpu, processCpu;
             if (phase.LoadStart == 0 || now < phase.LoadStart)
@@ -436,6 +446,32 @@ namespace PaviseApp
                 phase.Evidence += Logger.Format("，渲染线程占游戏 CPU 时间 {0}%，单核占用 {1}%",
                     ", render thread share of game CPU time {0}%, single-core utilization {1}%", share, core);
                 return true;
+            }
+            // 多线程游戏中，呈现线程等待主逻辑时自身的 CPU 占比可能很低。
+            // 只复用已核验的双角色和当前负载窗口。两组都可用才进入此分支。
+            if (CpuTopology.Hybrid && CpuTopology.CoreTypesConfirmed && cpuStart.Idle != null
+                && processCpu - phase.LoadProcessCpu >= 2 * elapsed && request != null
+                && request.HasFreshMainLogic(phase.Roles[0], now))
+            {
+                var current = ReadRenderProcessors();
+                phase.CpuLoad = RenderIsolationPlan.MeasureProcessors(cpuStart, current, elapsed, CpuTopology.AllMask);
+                if (phase.CpuLoad.Busy != 0)
+                {
+                    PrepareRenderTargets(source, phase, true);
+                    if (phase.RenderTarget != 0 && phase.MainLogicTarget != 0)
+                        pairedLogic = request.TakeMainLogic(phase.Roles[0], AutoCores.NowTicks);
+                    if (pairedLogic != null)
+                    {
+                        phase.CpuStart = current;
+                        phase.PairSampleAt = now;
+                        // 绑定失效或首次写入失败时必须重新通过负载门槛，不能只留下渲染绑定。
+                        phase.Evidence += Logger.Text("，高负载分组，渲染和主逻辑各用两颗性能核",
+                            ", two separate performance cores each for rendering and game logic under load");
+                        return true;
+                    }
+                    phase.RenderTarget = phase.MainLogicTarget = 0;
+                    phase.AffinityNote = null;
+                }
             }
             detail = Logger.Format("渲染线程占游戏 CPU 时间 {0}%（门槛 {1}%），单核占用 {2}%（门槛 {3}%），继续观察",
                 "Render thread uses {0}% of game CPU time (threshold {1}%) and {2}% of one core (threshold {3}%). Still observing",
@@ -499,7 +535,24 @@ namespace PaviseApp
             phase.PlacedAt = 0;
         }
 
-        private bool ReconcileInactiveRenderPlan(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, ThreadLayoutCaptureRequest request, long now)
+        // 复用现有维护节拍，只有分组生效后才读取累计空闲时间。无需枚举线程或启动采集会话。
+        private static bool PairLoadEased(UnifiedSchedulingPhase phase, long now)
+        {
+            if (phase.PairScope == 0) return false;
+            long elapsed = now - phase.PairSampleAt;
+            if (phase.PairSampleAt != 0 && elapsed >= 0
+                && elapsed < TimeSpan.FromSeconds(RenderIsolationPlan.PairReviewSeconds).Ticks) return false;
+            var previous = phase.CpuStart;
+            var current = ReadRenderProcessors();
+            phase.CpuStart = current;
+            phase.PairSampleAt = now;
+            if (previous.Idle == null || current.Idle == null) return false;
+            var load = RenderIsolationPlan.MeasureProcessors(previous, current, elapsed, CpuTopology.AllMask, true);
+            return RenderIsolationPlan.PairLoadEased(phase.PairScope, CpuTopology.PhysicalCoreMasks(), load);
+        }
+
+        private bool ReconcileInactiveRenderPlan(CriticalRuntimeSource source, UnifiedSchedulingPhase phase,
+            ThreadLayoutCaptureRequest request, long now, bool loadEased = false)
         {
             if (criticalSession.ThreadHasExited)
             {
@@ -510,10 +563,15 @@ namespace PaviseApp
                 ReviewExitedRoles(source, phase, request, now);
                 return true;
             }
-            if (criticalSession.HasActiveOriginalPlan(criticalPlan)) return false;
+            // 仅靠分组通过的计划仍须通过负载门槛才能单独绑渲染线程。
+            // 普通双核已经独立达标，第三核的线程退出时维持原行为。
+            bool partnerGone = phase.LoadPending && criticalSession.MainLogicExited;
+            if (!loadEased && !partnerGone && criticalSession.HasActiveOriginalPlan(criticalPlan)) return false;
 
             SettleHeldPlacement(phase, now);
-            string detail = Logger.Format("原渲染绑定计划已失效，原因={0} {1}；{2}",
+            string detail = loadEased ? Logger.Text("性能核负载已下降，撤回高负载分组",
+                "Performance core load eased, withdrawing the paired placement") : partnerGone ? Logger.Text("主逻辑线程已退出，撤回高负载分组",
+                "Main thread exited, withdrawing the paired placement") : Logger.Format("原渲染绑定计划已失效，原因={0} {1}；{2}",
                 "Original render affinity plan is inactive, reason={0} {1}; {2}",
                 criticalSession.Status, criticalSession.LastFailureKind, criticalSession.Detail);
             phase.RefreshRenderTarget = true;
@@ -555,25 +613,26 @@ namespace PaviseApp
                 : Logger.Text("原计划已结清；重新识别新角色，不凭新线程号沿用旧原值", "original plan settled; identifying the new role again without carrying old original values over by new thread ID"), false, false, true, phase.FinalFailureKey);
         }
 
-        private void TryPlaceMainLogic(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, HardThreadIdentity logic)
+        private bool TryPlaceMainLogic(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, HardThreadIdentity logic)
         {
             ulong mask = phase.MainLogicTarget;
             phase.MainLogicTarget = 0;
             ulong reserved = AutoCores.WholeCores(AutoCores.LiveAllocated() & ~CoreIsolationClient.ActiveMask, CpuTopology.PhysicalCoreMasks());
-            if ((reserved & mask) != 0 || (mask & ~criticalPlan.Workers) != 0) return;
+            if (mask == 0 || (reserved & mask) != 0 || (mask & ~criticalPlan.Workers) != 0) return false;
             HardThreadPlan updated;
             if (!criticalSession.TryAddMainLogic(criticalPlan, new HardThreadChoice(logic, mask), out updated))
             {
                 Logger.Info(Logger.Format("游戏调度 {0} 主逻辑线程 {1} 未通过分核核验", "Game scheduling {0} main thread {1} did not pass placement checks", source.Name, logic.Key));
-                return;
+                return false;
             }
             criticalPlan = updated;
             Logger.Info(Logger.Format("游戏调度 {0} 渲染线程 {1} 使用 {2}，主逻辑线程 {3} 使用 {4}，其他游戏线程范围不变",
                 "Game scheduling {0} renderer {1} on {2}, main thread {3} on {4}, other game threads unchanged",
                 source.Name, phase.Roles[0].Key, TargetProcessors(phase.RenderTarget), logic.Key, TargetProcessors(mask)));
+            return true;
         }
 
-        private void StartUnifiedThreadControl(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
+        private void StartUnifiedThreadControl(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, HardThreadIdentity pairedLogic)
         {
             IntPtr process = Native.OpenProcess(0x1000, false, source.Pid);
             if (process == IntPtr.Zero)
@@ -606,6 +665,9 @@ namespace PaviseApp
                         throw new HardThreadOperationException(criticalSession.LastFailureKind,
                             Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail);
                 }
+                if (pairedLogic != null && !TryPlaceMainLogic(source, phase, pairedLogic))
+                    throw new HardThreadOperationException(criticalSession.LastFailureKind,
+                        Logger.Text("主逻辑分组未核验，撤回本次绑定", "Main thread placement unverified, releasing both groups"));
                 PublishBackgroundCoreReservation(source);
                 if (threadLayoutCapture != null) threadLayoutCapture.MarkApplied(AutoCores.NowTicks);
                 unifiedNextAudit = 0;
@@ -671,8 +733,14 @@ namespace PaviseApp
         // 只在准入或重新接管前选核；重新接管可等待当前进程范围和占用变化。
         private void PrepareRenderAffinity(CriticalRuntimeSource source, UnifiedSchedulingPhase phase)
         {
+            PrepareRenderTargets(source, phase, false);
+        }
+
+        private void PrepareRenderTargets(CriticalRuntimeSource source, UnifiedSchedulingPhase phase, bool paired)
+        {
             bool rebuilding = phase.RefreshRenderTarget;
-            var load = !rebuilding && RenderLoadGated(source.Rule) ? phase.CpuLoad : default(RenderIsolationPlan.ProcessorLoad);
+            // 分组重试也刚完成了一个新窗口。普通重建没有新采样，不能复用旧数据。
+            var load = (paired || !rebuilding) && RenderLoadGated(source.Rule) ? phase.CpuLoad : default(RenderIsolationPlan.ProcessorLoad);
             phase.CpuLoad = default(RenderIsolationPlan.ProcessorLoad);
             phase.RefreshRenderTarget = false;
             phase.RenderTarget = phase.MainLogicTarget = 0;
@@ -733,7 +801,10 @@ namespace PaviseApp
                 }
                 string shape = RenderTargetShapeError(source.Rule, target);
                 if (shape != null) { phase.AffinityNote = shape + Logger.Text("，", ", ") + skipped; return; }
-                phase.MainLogicTarget = RenderIsolationPlan.ChooseMainLogic(allowed, target, physical, CpuTopology.PerfMask, preferred, load, domains);
+                phase.MainLogicTarget = paired
+                    ? RenderIsolationPlan.ChooseBusyLogicPair(allowed, target, physical, CpuTopology.PerfMask, load, domains, out phase.PairScope)
+                    : RenderIsolationPlan.ChooseMainLogic(allowed, target, physical, CpuTopology.PerfMask, preferred, load, domains);
+                if (paired && phase.MainLogicTarget == 0) return;
                 if (sharedL3) phase.AffinityNote = Logger.Text("两颗物理核共享三级缓存", "Both physical cores share L3 cache");
                 if ((load.Busy | load.Interrupt) != 0)
                 {

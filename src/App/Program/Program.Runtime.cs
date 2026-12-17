@@ -129,6 +129,7 @@ namespace PaviseApp
                 Logger.Log(() => Lang.T("log.program.1"));
             }
             Settings.Remove("EvidenceMode");
+            TryRuntimeRecovery("startup", "retired-cpu-mitigations", PerformanceTuning.RecoverRetiredCpuMitigations);
             TryRuntimeRecovery("startup", "laboratory", LaboratorySession.Recover);
             TryRuntimeRecovery("startup", "laboratory-manual", () => LaboratoryManualActions.RecoverStartup());
             TryRuntimeRecovery("startup", "gpu-overclock", GpuOverclock.RecoverAtStartup);
@@ -346,6 +347,23 @@ namespace PaviseApp
             int selfUpdateStopping = 0;
             Func<bool> panelRequestsStopping = () => Volatile.Read(ref normalExitStarted) != 0
                 || Volatile.Read(ref resetStarted) != 0 || Volatile.Read(ref exiting);
+            bool priorityAlertShown = false;
+            DateTime nextPriorityAlertUtc = DateTime.MinValue;
+            Action showPriorityAlert = delegate
+            {
+                string message = GpuOverclock.PriorityNotice;
+                uiDispatcher.Post(delegate
+                {
+                    if (message.Length == 0) { priorityAlertShown = false; return; }
+                    if (priorityAlertShown || panelRequestsStopping() || !icon.Visible) return;
+                    priorityAlertShown = true;
+                    if (DateTime.UtcNow < nextPriorityAlertUtc) return;
+                    nextPriorityAlertUtc = DateTime.UtcNow.AddMinutes(1);
+                    try { icon.ShowBalloonTip(6000, Lang.Text("超频设置冲突 · Pavise 优先", "Tuning conflict · Pavise priority"), message, ToolTipIcon.Warning); }
+                    catch (InvalidOperationException) { }
+                });
+            };
+            GpuOverclock.Changed += showPriorityAlert;
             bool restartAfterReset = false;
             Action<string> reportResetProgress = delegate(string message)
             {
@@ -1101,6 +1119,7 @@ namespace PaviseApp
             finally
             {
                 lock (startGate) exiting = true;
+                GpuOverclock.Changed -= showPriorityAlert;
                 if (displayEventsRegistered) SystemEvents.DisplaySettingsChanged -= displayTopologyChanged;
                 if (panelShowWait != null) panelShowWait.Unregister(null);
                 if (Volatile.Read(ref runtimeStopped) == 0) FrameCaptureReservation.FinishAfterUiExit();

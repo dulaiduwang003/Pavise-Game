@@ -84,14 +84,15 @@ namespace PaviseApp
                 && corePlan != null && corePlan.Available)
                 game |= coreManual.GameMask;
             return BackgroundGovernancePolicy.BackgroundCores(CpuTopology.AllMask, allowed, CpuTopology.EffMask,
-                CpuTopology.Hybrid, CpuTopology.MultiGroup, reserved, game, CpuTopology.PhysicalCoreMasks(), out insufficientSafeCores);
+                CpuTopology.Hybrid, CpuTopology.MultiGroup, reserved, game, CpuTopology.PhysicalCoreMasks(),
+                out insufficientSafeCores, CpuTopology.EfficiencyL2Groups);
         }
 
-        // 每轮扫描下发资源 Job 进不进 Job 只看是否已压到 Isolated 不另列豁免名单
-        // 唯一例外是切到前台的程序和它的整个家族 切过去时当场解除 回到游戏后下一轮重新加上
+        // 每轮扫描只处理已压到 Isolated 的普通后台，排除前台进程及其家族。
         private void PushResourceJobPolicy(ProcessSnapshot all, bool governanceEnabled, int foregroundPid)
         {
-            var exempt = new HashSet<int>(ResourceJobFamilies.Build(all.Entries, selfSession, windowsPrefix).MembersOf(foregroundPid));
+            var families = ResourceJobFamilies.Build(all.Entries, selfSession, windowsPrefix);
+            var exempt = new HashSet<int>(families.MembersOf(foregroundPid));
             if (foregroundPid > 4) exempt.Add(foregroundPid);
             ulong game = GameBackgroundScope(), reserved = GameBackgroundReservedCores(), allowed = CoreBackgroundAllowed();
             bool insufficientSafeCores;

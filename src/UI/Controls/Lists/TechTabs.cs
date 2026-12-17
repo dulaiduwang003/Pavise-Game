@@ -103,11 +103,13 @@ namespace PaviseApp
             }
         }
 
+        internal Action<Graphics, Rectangle, int, bool, string> DrawItem;
+
         private int TabW
         {
             get
             {
-                return Theme.S(122);
+                return DrawItem != null && labels.Length > 0 ? Math.Max(1, (Width - (labels.Length - 1) * TabGap) / labels.Length) : Theme.S(122);
             }
         }
 
@@ -289,6 +291,12 @@ namespace PaviseApp
                 return;
             }
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if (DrawItem != null)
+            {
+                for (int i = 0; i < labels.Length; i++) DrawItem(graphics, TabRect(i), i, i == idx, labels[i]);
+                if (WantsFocusCue && idx >= 0 && idx < labels.Length) DsFocus.Draw(graphics, DsFocus.Inset(TabRect(idx), 3), Theme.Fg, BackColor);
+                return;
+            }
             int scaledDimension = Theme.S(9);
             for (int i = 0; i < labels.Length; i++)
             {

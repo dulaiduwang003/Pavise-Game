@@ -119,6 +119,7 @@ namespace PaviseApp
 
                 RealExit = true;
                 StopMcp();
+                StopIrqOnShutdown();
                 auditCancelRequested = true;
                 Interlocked.Increment(ref slowVersion);
                 uiActive = false;
@@ -269,13 +270,14 @@ namespace PaviseApp
                 Visible = false,
                 TabStop = false
             };
-            string[] labels = new string[5]
+            string[] labels = new string[6]
             {
                 Lang.T("sec.app"),
                 Lang.T("sec.appearance"),
                 "AI",
                 PerformancePolicy.Text("鸣谢", "Credits"),
-                Lang.T("nav.about")
+                Lang.T("nav.about"),
+                PerformancePolicy.Text("小彩蛋", "Easter egg")
             };
             settingsTabs.SetTabs(labels, null);
             pageSettings.Controls.Add(settingsTabs);
@@ -318,6 +320,7 @@ namespace PaviseApp
                 settingsWorkspaceTab.Name = "SettingsCategory" + j;
                 settingsWorkspaceTab.Selected = j == 0;
                 settingsWorkspaceTab.TabIndex = j;
+                settingsWorkspaceTab.Visible = j != EasterTab || easterRevealed;
                 SettingsWorkspaceTab settingsWorkspaceTab2 = settingsWorkspaceTab;
                 settingsWorkspaceTab2.AccessibleName = labels[j];
                 settingsWorkspaceTab2.Click += delegate
@@ -326,7 +329,7 @@ namespace PaviseApp
                 };
                 settingsWorkspaceTab2.NavigationRequested = delegate(Keys key)
                 {
-                    int indexValue = DsKeys.NavigateHorizontal(key, index2, labels.Length);
+                    int indexValue = DsKeys.NavigateHorizontal(key, index2, easterRevealed ? labels.Length : EasterTab);
                     if (indexValue >= 0)
                     {
                         settingsTabs.Index = indexValue;

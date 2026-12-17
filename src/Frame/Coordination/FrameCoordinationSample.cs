@@ -21,6 +21,16 @@ namespace PaviseApp
 
         internal int WorkerTid;
 
+        internal int DependencyTid, DependencyFrames;
+        internal ulong DependencyProcessors;
+        internal bool DependencyLongWaitsOnly;
+        internal int DependencyPeerTid;
+        internal bool DependencyPeerAdjusted;
+        internal bool DependencyBoosted;
+        internal int SecondDependencyTid, SecondDependencyFrames;
+        internal ulong SecondDependencyProcessors;
+        internal bool SecondDependencyBoosted;
+
         internal long Birth;
 
         internal bool Valid;
@@ -32,6 +42,7 @@ namespace PaviseApp
 
         // 这次写入用的线程档位 由本局提优范围决定 0 表示按当前配置
         internal int PresentTarget, WorkerTarget;
+        internal bool WholeGameBoost;
 
         internal bool PriorityReserved;
 

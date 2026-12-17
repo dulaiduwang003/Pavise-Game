@@ -11,12 +11,6 @@ namespace PaviseApp
             AddLaboratoryToggle(parent, ref y, LaboratoryPower.EppKey, AutoText("EPP 功耗让路", "EPP power yield"),
                 AutoText("插电笔记本使用托管电源方案时，在显卡繁忙、CPU 有余量时调整 EPP。核验失败、负载变化或退局时恢复，帧率效果待实测。",
                 "Adjusts EPP on AC-powered laptops with a managed plan when the GPU is busy and CPU capacity is available. Restores on failed checks, workload changes or game exit. FPS benefits are untested."));
-            AddLaboratoryToggle(parent, ref y, LaboratoryGpu.ClockKey, AutoText("GPU 频率锁最大值", "Lock GPU to maximum clock"),
-                AutoText("支持绝对频率调节的 AMD 独显可在对局中将核心频率下限提高到当前设定的上限，关闭或退局后恢复原下限。NVIDIA 请求锁定最高核心频率，关闭或退局时恢复自动调频，其他工具的锁频设置会丢失。实际频率仍受温度和功耗限制。",
-                "On AMD discrete GPUs that support absolute clock limits, Pavise raises the minimum core clock to the configured maximum and restores the previous minimum when disabled or the game exits. On NVIDIA, it requests a maximum clock lock and returns to automatic clocks when disabled or the game exits. This clears any previous NVIDIA clock lock. Temperature and power limits still apply."));
-            AddLaboratoryToggle(parent, ref y, LaboratoryGpu.PowerKey, AutoText("GPU 功耗墙拉满", "Maximum GPU power limit"),
-                AutoText("对局中，在驱动支持的 AMD 或 NVIDIA 独显上，将功耗上限设为驱动允许的最高值。可能增加发热。关闭或退局时恢复原上限，保留其他工具后续的修改。",
-                "During a match, Pavise sets a supported AMD or NVIDIA GPU to its highest driver-allowed power limit. This may increase heat. Disabling the option or exiting the game restores the previous limit and preserves later changes from other tools."));
             string detail = AutoText("插电时调整当前电源计划的 CPU 空闲策略。切档、换计划或退局时恢复，保留外部修改。「禁止 CPU 空闲」仅适合手动超频、全核锁定固定频率的平台；原厂频率的 CPU，尤其是笔记本，会因此降低睿频和帧数。",
                 "Adjusts CPU idle policy in the current power plan on AC power. Restores when changing strategy or plan, or leaving the game; preserves external edits. Disable CPU idle is only for manually overclocked platforms with a fixed all-core frequency; on stock CPUs, and especially laptops, it lowers boost clocks and FPS.");
             // 禁止 CPU 空闲只给手动超频 全核锁定固定频率的平台 原厂频率的 CPU 尤其笔记本会压低睿频 帧数反而下降 说明里写明

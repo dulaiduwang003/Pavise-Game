@@ -11,52 +11,21 @@ namespace PaviseApp
         private void BuildAuditPage()
         {
             Native.Dark(pageAudit);
-            int pageHeaderResult = PageHeader(pageAudit, Lang.T("nav.audit"), Lang.T("audit.sub"), 2, false);
-            btnAuditRun = new PillButton(Lang.F("audit.rerun", 120), BtnKind.Primary);
-            btnAuditRun.SetBounds(Theme.S(30), Theme.S(pageHeaderResult), Theme.S(150), Theme.S(34));
-            btnAuditRun.Click += delegate
-            {
-                StartAudit();
-            };
-            pageAudit.Controls.Add(btnAuditRun);
-            int auditPageValue = 158;
-            int auditPageValue2 = 150;
-            lblAuditStatus = CardLabel(pageAudit, "", 30 + auditPageValue, pageHeaderResult + 8, ContentW - auditPageValue - auditPageValue2 - 12, 20, 8f, false, Theme.Dim);
-            btnAuditFixAll = new PillButton(Lang.T("audit.fixall.none"), BtnKind.Primary);
-            btnAuditFixAll.SetBounds(Theme.S(30 + ContentW - auditPageValue2), Theme.S(pageHeaderResult), Theme.S(auditPageValue2), Theme.S(34));
-            btnAuditFixAll.Enabled = false;
-            btnAuditFixAll.Click += delegate
-            {
-                OnAuditFixAllClick();
-            };
-            pageAudit.Controls.Add(btnAuditFixAll);
-            btnAuditCancel = new PillButton(Lang.T("dlg.cancel"), BtnKind.Normal);
-            btnAuditCancel.Name = "auditCancel";
-            btnAuditCancel.Bounds = btnAuditFixAll.Bounds;
-            btnAuditCancel.Visible = false;
-            btnAuditCancel.Click += delegate
-            {
-                CancelAudit();
-            };
-            pageAudit.Controls.Add(btnAuditCancel);
-            pageHeaderResult += 44;
-            auditScroll = new DBPanel();
-            auditScroll.SetBounds(Theme.S(20), Theme.S(pageHeaderResult), Theme.S(PageW - 40), Theme.S(Math.Max(180, PageH - pageHeaderResult - 8)));
-            auditScroll.BackColor = Theme.Bg;
-            auditScroll.AutoScroll = true;
-            auditScroll.Visible = false;
+            btnAuditRun = new PillButton(Lang.T("audit.rerun"), BtnKind.Normal);
+            btnAuditRun.Click += delegate { StartAudit(); };
+            btnAuditFixAll = new PillButton(Lang.T("audit.fixall.none"), BtnKind.Primary) { Enabled = false };
+            btnAuditFixAll.Click += delegate { OnAuditFixAllClick(); };
+            btnAuditCancel = new PillButton(Lang.T("dlg.cancel"), BtnKind.Normal) { Name = "auditCancel", Visible = false };
+            btnAuditCancel.Click += delegate { CancelAudit(); };
+            btnAuditStart = new PillButton(Lang.T("audit.start"), BtnKind.Primary) { Bg = Theme.Card };
+            btnAuditStart.Click += delegate { StartAudit(); };
+            lblAuditStatus = new Label { ForeColor = Theme.Dim, Font = Theme.UI(8f, false), UseMnemonic = false };
+            auditScroll = new DBPanel { BackColor = Theme.Bg, AutoScroll = true, Visible = false };
             Native.Dark(auditScroll);
-            pageAudit.Controls.Add(auditScroll);
-            auditScan = new ScanView();
-            auditScan.SetBounds(Theme.S(30), Theme.S(pageHeaderResult + 6), Theme.S(ContentW), Theme.S(Math.Max(380, PageH - pageHeaderResult - 20)));
-            pageAudit.Controls.Add(auditScan);
-            btnAuditStart = new PillButton(Lang.T("audit.start"), BtnKind.Primary);
-            btnAuditStart.Bg = Theme.Card;
-            btnAuditStart.Click += delegate
-            {
-                StartAudit();
-            };
-            auditScan.Controls.Add(btnAuditStart);
+            auditScan = new ScanView { Visible = false };
+            pageAudit.Controls.AddRange(new Control[] {auditScroll,auditScan});
+            BuildAuditDashboard();
+            lblAuditStatus.TextChanged += delegate { LayoutAuditViewport(); };
             RestoreAuditPagePresentation();
             pageAudit.SizeChanged += delegate
             {
@@ -71,7 +40,7 @@ namespace PaviseApp
             btnAuditCancel.Enabled = false;
             auditScan.ReportProgress(0f, Lang.T("irqcheck.dialog.stopping"));
         }
-        // interactive 为 false 时供 MCP 使用 不弹确认和结果窗口 显卡中断采样改在后台线程执行
+        // MCP 在后台采样。中断相关的设备修改仍需本机确认。
         private Dictionary<string, AuditFix> BuildAuditFixes()
         {
             return CreateAuditFixes(true);
@@ -89,32 +58,7 @@ namespace PaviseApp
                 ShowOutcome = interactive ? ShowAuditMemoryCompressionOutcome : (Action<bool, bool>)null,
                 FixLabel = "audit.mem.enable"
             });
-            AuditFix irq = new AuditFix
-            {
-                CanFix = () => auditReport != null && auditReport.GpuIrq != null && (auditReport.GpuIrq.Outcome == GpuIrqOutcome.NeedsPlacement || auditReport.GpuIrq.Outcome == GpuIrqOutcome.NeedsVerification) && !GpuIrqCheck.AwaitingReboot(GpuIrqCheck.LoadState()) && !gameMode.IsActive,
-                CanRevert = () => false,
-                FixLabel = ((auditReport != null && auditReport.GpuIrq != null && auditReport.GpuIrq.Outcome == GpuIrqOutcome.NeedsVerification) ? "irqcheck.btn.verify" : "audit.irq.apply")
-            };
-            if (interactive)
-            {
-                irq.Fix = delegate
-                {
-                    auditIrqFix = RunIrqCheck();
-                };
-            }
-            else
-            {
-                irq.UseWorker = true;
-                irq.FixWithResult = delegate
-                {
-                    if (IrqCheckBlockedKey() != null) return false;
-                    GpuIrqResult result = ApplyIrqCheck(() => auditCancelRequested || AuditFixUiClosing(), progress => auditFixProgress = progress);
-                    auditFixProgress = -1f;
-                    auditIrqFix = result;
-                    return result != null && result.Outcome != GpuIrqOutcome.Failed && result.Outcome != GpuIrqOutcome.RolledBack && result.Outcome != GpuIrqOutcome.Cancelled;
-                };
-            }
-            dictionary.Add("gpuirq", irq);
+            // 旧版体检留下的显卡中断放置记录仍保留恢复入口；新的中断观测与分配已独立到设备中断页
             AuditFix irqRestore = new AuditFix
             {
                 CanFix = () => false,
@@ -129,6 +73,7 @@ namespace PaviseApp
             }
             else
             {
+                irqRestore.ConfirmRevertKey = "irqcheck.restore.confirm";
                 irqRestore.RevertWithResult = () => !gameMode.IsActive && ApplyIrqRestore();
             }
             dictionary.Add("gpuirqrestore", irqRestore);
@@ -144,7 +89,8 @@ namespace PaviseApp
                 {
                     MsiModeTweak.Restore();
                 },
-                ConfirmKey = interactive ? "audit.msi.confirm" : null
+                ConfirmKey = "audit.msi.confirm",
+                ConfirmRevertKey = "audit.msi.restore.confirm"
             });
             dictionary.Add("net", new AuditFix
             {
@@ -178,6 +124,70 @@ namespace PaviseApp
                 },
                 ConfirmKey = interactive ? "audit.fth.confirm" : null
             });
+            dictionary.Add("refreshrate", new AuditFix
+            {
+                CanFix = () => !gameMode.IsActive && !GameDisplayLease.Current.HasResidue && DisplayGuard.CanApplyBest(),
+                CanRevert = () => !gameMode.IsActive && !GameDisplayLease.Current.HasResidue && DisplayGuard.HasResidue(),
+                FixWithResult = () => !gameMode.IsActive && !GameDisplayLease.Current.HasResidue && DisplayGuard.ApplyBest(),
+                RevertWithResult = () => !gameMode.IsActive && !GameDisplayLease.Current.HasResidue && DisplayGuard.Restore(),
+                UseWorker = true
+            });
+            dictionary.Add("accessibility", new AuditFix
+            {
+                CanFix = () => AccessibilityTweak.NeedsRepair(),
+                CanRevert = () => AccessibilityTweak.RepairedByPavise,
+                FixWithResult = () => AccessibilityTweak.Repair(),
+                RevertWithResult = () => AccessibilityTweak.Restore(),
+                ShowOutcome = interactive ? ShowAuditAccessibilityOutcome : (Action<bool, bool>)null,
+                UseWorker = true
+            });
+            dictionary.Add("gamedvr", new AuditFix
+            {
+                CanFix = () => !gameMode.IsActive && !GameDvr.HasResidue && CheckupGameDvrTweak.NeedsRepair(),
+                CanRevert = () => !gameMode.IsActive && !GameDvr.HasResidue && CheckupGameDvrTweak.RepairedByPavise,
+                FixWithResult = () => !gameMode.IsActive && !GameDvr.HasResidue && CheckupGameDvrTweak.Repair(),
+                RevertWithResult = () => !gameMode.IsActive && !GameDvr.HasResidue && CheckupGameDvrTweak.Restore(),
+                UseWorker = true
+            });
+            dictionary.Add("mpo", new AuditFix
+            {
+                CanFix = () => CheckupMpoTweak.NeedsRepair(),
+                CanRevert = () => CheckupMpoTweak.RepairedByPavise,
+                FixWithResult = () => CheckupMpoTweak.Repair(),
+                RevertWithResult = () => CheckupMpoTweak.Restore(),
+                ConfirmKey = interactive ? "audit.mpo.confirm" : null,
+                ConfirmRevertKey = interactive ? "audit.mpo.restore.confirm" : null,
+                UseWorker = true
+            });
+            dictionary.Add("threaddpc", new AuditFix
+            {
+                CanFix = () => ThreadDpcTweak.NeedsRepair(),
+                CanRevert = () => ThreadDpcTweak.RepairedByPavise,
+                FixWithResult = () => ThreadDpcTweak.Repair(),
+                RevertWithResult = () => ThreadDpcTweak.Restore(),
+                ConfirmKey = interactive ? "audit.threaddpc.confirm" : null,
+                ConfirmRevertKey = interactive ? "audit.threaddpc.restore.confirm" : null,
+                UseWorker = true
+            });
+            dictionary.Add("pagefile", new AuditFix
+            {
+                CanFix = () => PageFileTweak.NeedsRepair(),
+                CanRevert = () => PageFileTweak.RepairedByPavise,
+                FixWithResult = () => PageFileTweak.Repair(),
+                RevertWithResult = () => PageFileTweak.Restore(),
+                ConfirmKey = interactive ? "audit.pagefile.confirm" : null,
+                ConfirmRevertKey = interactive ? "audit.pagefile.restore.confirm" : null,
+                UseWorker = true
+            });
+            dictionary.Add("gamemode", new AuditFix
+            {
+                CanFix = () => WindowsGameModeTweak.NeedsRepair(),
+                CanRevert = () => WindowsGameModeTweak.RepairedByPavise,
+                FixWithResult = () => WindowsGameModeTweak.Repair(),
+                RevertWithResult = () => WindowsGameModeTweak.Restore(),
+                ConfirmRevertKey = interactive ? "audit.gamemode.restore.confirm" : null,
+                UseWorker = true
+            });
             return dictionary;
         }
         private void BuildEnvironmentTimerOptions(Control parent, ref int y)
@@ -210,6 +220,19 @@ namespace PaviseApp
             cardEnvironmentWindowed.Height += Theme.S(17);
             y += used + 17 + 8;
             SyncEnvironmentWindowed();
+        }
+        private void BuildEnvironmentNicLowLatencyOption(Control parent, ref int y)
+        {
+            swEnvironmentNicLowLatency = MakeSwitch(Settings.Load(NicLowLatencyTweak.PreferenceKey, false) || NicLowLatencyTweak.OwnsState, OnEnvironmentNicLowLatencyToggle);
+            swEnvironmentNicLowLatency.Name = "environment" + NicLowLatencyTweak.PreferenceKey;
+            swEnvironmentNicLowLatency.AccessibleName = Lang.T("env.niclowlat");
+            string desc = Lang.T("env.niclowlat.desc");
+            swEnvironmentNicLowLatency.AccessibleDescription = desc;
+            int used;
+            cardEnvironmentNicLowLatency = MakeAutoCard(parent, 6, y, ScrollContentW, FullTextCardHeight(desc, ScrollContentW, swEnvironmentNicLowLatency, 88), Lang.T("env.niclowlat"), desc, swEnvironmentNicLowLatency, out used);
+            cardEnvironmentNicLowLatency.Height += Theme.S(17);
+            y += used + 17 + 8;
+            SyncEnvironmentNicLowLatency();
         }
         private void BuildPerformanceTuningEnvironment(Control parent, ref int y)
         {
@@ -245,7 +268,7 @@ namespace PaviseApp
             int[] exitGraceChoices = ExitGraceChoices;
             TierPicker pickExitGrace = new TierPicker
             {
-                Name = "GameExitGracePicker"
+                Name = "GameExitGracePicker", StretchRow = true
             };
             string[] labelsValue = new string[exitGraceChoices.Length];
             for (int i = 0; i < exitGraceChoices.Length; i++)
@@ -265,6 +288,7 @@ namespace PaviseApp
             AddSettingsTile(scroll, "SettingsExitGrace", Lang.T("set.exitgrace"), Lang.T("set.exitgrace.n"), "clock", pickExitGrace).Summary = AutoText("默认 8 秒 · 修改后立即生效", "Default: 8 s · Changes apply immediately");
             TierPicker tierPicker = new TierPicker();
             tierPicker.Name = "SettingsLanguagePicker";
+            tierPicker.StretchRow = true;
             TierPicker tierPicker2 = tierPicker;
             int[] languages = { Lang.Chinese, Lang.TraditionalChinese, Lang.English, Lang.Portuguese };
             tierPicker2.Labels = new[]
@@ -286,11 +310,30 @@ namespace PaviseApp
             AddSettingsTile(scroll, "SettingsLanguage", Lang.T("set.lang"), Lang.T("set.lang.n"), "language", tierPicker2).Summary = Lang.T("set.lang.summary");
             swUpdateOff = MakeSwitch(UpdateChecker.Disabled, OnUpdateOffToggle);
             AddSettingsTile(scroll, "SettingsUpdateOff", Lang.T("set.updateoff"), Lang.T("set.updateoff.n"), "update", swUpdateOff).Summary = AutoText("不检查新版本 不显示更新提示", "No version checks and no update prompts");
+            // 游戏游玩 单独打开四角州行动完整版 主菜单 全屏 支持手柄 不做中断采集
+            PillButton playGame = new PillButton(AutoText("开始游玩", "Play"), BtnKind.Primary)
+            {
+                Name = "SettingsPlayGame",
+                Bg = Theme.Card,
+                Size = new Size(Theme.S(128), Theme.S(40))
+            };
+            playGame.Click += delegate
+            {
+                try
+                {
+                    if (irqObserving || irqConfirming || !IrqBench.LaunchGame(gameMode))
+                        PaviseDialog.Info(this, IrqBench.GameTitle, AutoText("游戏已经打开，或中断测试正在运行。", "The game is already open, or an interrupt test is running."));
+                }
+                catch (Exception error) { PaviseDialog.Warn(this, IrqBench.GameTitle, error.Message); }
+            };
+            AddSettingsTile(settingsTabPanels[EasterTab], "SettingsGame", AutoText("游戏游玩", "Play the game"),
+                PanelText("休闲小游戏", "Casual minigame", "Minijogo casual"),
+                "gamepad", playGame).Summary = PanelText("彩蛋", "Easter egg", "Easter egg");
             // 维护项并入常规页
             PillButton pillButton = new PillButton(Lang.T("workflow.attention.action.logs"));
             pillButton.Name = "settingsOpenLogs";
             pillButton.Bg = Theme.Card;
-            pillButton.Size = new Size(Theme.S(136), Theme.S(40));
+            pillButton.Size = new Size(Theme.S(136), Theme.S(36));
             PillButton pillButton2 = pillButton;
             pillButton2.Click += delegate
             {
@@ -300,7 +343,7 @@ namespace PaviseApp
             btnWipeAll = new PillButton(Lang.T("btn.wipe"), BtnKind.Normal)
             {
                 Bg = Theme.Card,
-                Size = new Size(Theme.S(136), Theme.S(40))
+                Size = new Size(Theme.S(136), Theme.S(36))
             };
             btnWipeAll.Click += delegate
             {
@@ -310,7 +353,7 @@ namespace PaviseApp
             btnUninstall = new PillButton(Lang.T("btn.uninstall"), BtnKind.Danger)
             {
                 Bg = Theme.Card,
-                Size = new Size(Theme.S(128), Theme.S(40))
+                Size = new Size(Theme.S(136), Theme.S(36))
             };
             btnUninstall.Click += delegate
             {
@@ -319,7 +362,7 @@ namespace PaviseApp
             AddSettingsTile(scroll, "SettingsUninstall", Lang.T("btn.uninstall"), Lang.T("set.uninstall.desc"), "uninstall", btnUninstall).Summary = AutoText("恢复修改后移除 Pavise", "Restore changes, then remove Pavise");
             btnShaderGo = new PillButton(Lang.T("btn.clean"))
             {
-                Size = new Size(Theme.S(112), Theme.S(40))
+                Size = new Size(Theme.S(136), Theme.S(36))
             };
             btnShaderGo.Click += delegate(object s, EventArgs e)
             {

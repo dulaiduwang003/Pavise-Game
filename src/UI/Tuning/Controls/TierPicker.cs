@@ -36,6 +36,9 @@ namespace PaviseApp
         public bool StrongSelection;
 
         internal bool PlainSegments;
+        internal bool StretchRow;
+        internal bool VerticalChoices;
+        internal Action<Graphics, Rectangle, int, float> DrawChoice;
 
         private bool wrapChoices;
 
@@ -126,8 +129,28 @@ namespace PaviseApp
             }
         }
 
+        protected override bool IsInputKey(Keys keyData)
+        {
+            if (VerticalChoices && (keyData == Keys.Up || keyData == Keys.Down)) return true;
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!VerticalChoices || e.Handled || e.Modifiers != Keys.None) return;
+            if (e.KeyCode != Keys.Up && e.KeyCode != Keys.Down) return;
+            Activate(Math.Max(0, Math.Min(Count - 1, idx + (e.KeyCode == Keys.Up ? -1 : 1))));
+            e.Handled = e.SuppressKeyPress = true;
+        }
+
         private Rectangle SegmentRect(int index)
         {
+            if (VerticalChoices)
+            {
+                int pitch = Height / Count;
+                return new Rectangle(0, pitch * index, Width, Math.Max(1, pitch - Theme.S(4)));
+            }
             if (WrapChoices)
             {
                 WrappedHeightFor(Width);
@@ -185,6 +208,17 @@ namespace PaviseApp
                 x += cellWidth + gap;
             }
             SetRowHeight(segments, rowStart, rowHeight);
+            if (StretchRow && rowStart == 0 && segments.Count > 0)
+            {
+                int spare = width - segments[segments.Count - 1].Right;
+                for (int i = 0; i < segments.Count; i++)
+                {
+                    Rectangle r = segments[i];
+                    r.X += spare * i / segments.Count;
+                    r.Width += spare * (i + 1) / segments.Count - spare * i / segments.Count;
+                    segments[i] = r;
+                }
+            }
             wrappedSegments = segments.ToArray();
             wrappedLabels = new string[Count];
             for (int i = 0; i < Count; i++) wrappedLabels[i] = ChoiceLabel(i);
@@ -262,6 +296,13 @@ namespace PaviseApp
             }
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             int count = Count;
+            if (DrawChoice != null)
+            {
+                for (int i = 0; i < count; i++) DrawChoice(graphics, SegmentRect(i), i, GlowAt(i));
+                if (base.WantsFocusCue && idx >= 0 && idx < count)
+                    DsFocus.Draw(graphics, DsFocus.Inset(SegmentRect(idx), 3), Theme.Fg, Theme.Card);
+                return;
+            }
             int scaledDimension = Theme.S(6);
             for (int i = 0; i < count; i++)
             {

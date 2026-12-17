@@ -34,6 +34,7 @@ namespace PaviseApp
         private readonly string evidence;
 
         private readonly bool warn;
+        internal bool Unverified;
 
         private readonly bool hasButton;
 
@@ -179,12 +180,12 @@ namespace PaviseApp
                 {
                     graphics.FillPath(brush, path);
                 }
-                using (Pen pen = new Pen(Col.Lerp(Theme.Stroke, warn ? Col.Alpha(Theme.Accent, 150) : Theme.StrokeHi, warn ? (0.55f + value2 * 0.35f) : value2)))
+                using (Pen pen = new Pen(Col.Lerp(Theme.Stroke, warn ? Col.Alpha(IrqArt.Amber, 150) : Theme.StrokeHi, warn ? (0.55f + value2 * 0.35f) : value2)))
                 {
                     graphics.DrawPath(pen, path);
                 }
             }
-            using (Pen pen2 = new Pen(warn ? Theme.Accent : Col.Lerp(Theme.Stroke, Theme.Accent, value2 * 0.6f), Math.Max(1f, Theme.S(2))))
+            using (Pen pen2 = new Pen(warn ? IrqArt.Amber : Col.Lerp(Theme.Stroke, Theme.Accent, value2 * 0.6f), Math.Max(1f, Theme.S(2))))
             {
                 graphics.DrawLine(pen2, 0, Theme.S(12), 0, base.Height - Theme.S(13));
             }
@@ -198,7 +199,7 @@ namespace PaviseApp
             DrawValueBadge(graphics, bounds.Right + Theme.S(8), Theme.S(13), remainingMax);
             if (upperBound > 0)
             {
-                TextRenderer.DrawText(bounds: new Rectangle(base.Width - Theme.S(PadR) - upperBound, Theme.S(12), upperBound, Theme.S(18)), dc: graphics, text: evidence, font: Theme.UI(MetaSize, false), foreColor: Theme.Faint, flags: TextFormatFlags.EndEllipsis | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(bounds: new Rectangle(base.Width - Theme.S(PadR) - upperBound, Theme.S(12), upperBound, Theme.S(18)), dc: graphics, text: evidence, font: Theme.UI(MetaSize, false), foreColor: warn ? IrqArt.Amber : Theme.Dim, flags: TextFormatFlags.EndEllipsis | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
             }
             if (note.Length > 0)
             {
@@ -240,20 +241,20 @@ namespace PaviseApp
                 Rectangle rectangle = new Rectangle(x, y, widthOffset, Theme.S(18));
                 using (GraphicsPath path = Theme.TechPath(rectangle, Theme.S(4)))
                 {
-                    using (SolidBrush brush = new SolidBrush(Col.Alpha(Theme.Accent, 235)))
+                    using (SolidBrush brush = new SolidBrush(Col.Lerp(Theme.Card, IrqArt.Amber, .12f)))
                     {
                         g.FillPath(brush, path);
                     }
-                    using (Pen pen = new Pen(Theme.Accent))
+                    using (Pen pen = new Pen(Col.Alpha(IrqArt.Amber,160)))
                     {
                         g.DrawPath(pen, path);
                     }
                 }
-                TextRenderer.DrawText(g, value, font, rectangle, Theme.OnAccent, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, value, font, rectangle, IrqArt.Amber, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
             }
             else
             {
-                TextRenderer.DrawText(bounds: new Rectangle(x, y - Theme.S(1), rightLimit - x, Theme.S(20)), dc: g, text: value, font: font, foreColor: Theme.Green, flags: TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(bounds: new Rectangle(x, y - Theme.S(1), rightLimit - x, Theme.S(20)), dc: g, text: value, font: font, foreColor: Unverified ? Theme.Dim : Theme.Green, flags: TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
             }
         }
 

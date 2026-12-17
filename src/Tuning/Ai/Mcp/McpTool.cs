@@ -88,7 +88,7 @@ namespace PaviseApp
                 { "description", Description },
                 { "inputSchema", InputSchema },
                 { "annotations", new Dictionary<string, object>(StringComparer.Ordinal)
-                    { { "readOnlyHint", ReadOnly }, { "destructiveHint", false } } }
+                    { { "readOnlyHint", ReadOnly }, { "destructiveHint", !ReadOnly && Name.EndsWith("_interrupt_assignment", StringComparison.Ordinal) } } }
             };
         }
     }

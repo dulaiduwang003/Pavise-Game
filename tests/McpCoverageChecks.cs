@@ -22,24 +22,44 @@ namespace PaviseApp
             return ((IEnumerable<McpTool>)method.Invoke(form, null)).ToList();
         }
 
+        private static readonly int[] PromptLanguages = { Lang.Chinese, Lang.TraditionalChinese, Lang.English, Lang.Portuguese };
+
         // 复制给 AI 的内容 带地址 密钥 目标和第一步要调用的工具 网页版走完整提示词
         private static void ClientPrompts()
         {
             const string endpoint = "http://127.0.0.1:47863/mcp", token = "fixture-token-0123456789abcdef0123";
-            foreach (int language in new[] { Lang.Chinese, Lang.English, Lang.Portuguese })
+            foreach (int language in PromptLanguages)
                 using (Lang.Override(language))
                 {
                     string text = McpClientPrompt.Build(McpClient.Agent, endpoint, token, "CS2 steady FPS");
                     Check(text.Contains(endpoint) && text.Contains("Authorization: Bearer " + token) && text.Contains("CS2 steady FPS")
                         && text.Contains("get_tuning_context") && text.Contains("get_status") && text.Contains("claude mcp add --transport http pavise "),
                         "copied text lacks connection, goal or first steps: " + language);
-                    Check(text.Length < 1800, "copied text is no longer short: " + text.Length);
-                    Check(text.Contains(Lang.Text("都能回滚", "can be rolled back")) || (language == Lang.Portuguese && text.Contains("pode ser desfeita")), "copied text does not say every change can be rolled back: " + language);
-                    Check(!McpClientPrompt.Build(McpClient.Agent, endpoint, token, " ").Contains(": " + Environment.NewLine), "blank goal left an empty goal line");
+                    string policy = McpClientPrompt.ActionPolicy;
+                    Check(text.Contains(policy) && text.Contains(McpClientPrompt.ReadFirst), "missing shared MCP guidance: " + language);
+                    Check(policy.Contains(Lang.Text("我会获取 Pavise 当前状态", "I'll check Pavise's current status."))
+                        || language == Lang.Portuguese && policy.Contains("Vou consultar o estado"), "missing user-facing status example: " + language);
+                    if (language == Lang.Portuguese)
+                        Check(policy.Contains("apenas leia") && policy.Contains("sem perguntar de novo") && policy.Contains("autorização específica")
+                            && text.Contains("Releia os ajustes") && text.Contains("valor atual"), "Portuguese action guidance missing");
+                    else if (language != Lang.English)
+                        Check(policy.Contains(Lang.Text("只读", "")) && policy.Contains(Lang.Text("不重复请示", ""))
+                            && policy.Contains(Lang.Text("专项授权", "")) && text.Contains(Lang.Text("读回", "")), "Chinese action guidance missing");
+                    Check(!text.Contains("都能回滚") && !text.Contains("Every Pavise change") && !text.Contains("Toda alteração do Pavise")
+                        && !text.Contains("only after I agree") && !text.Contains("我同意后再改"), "stale blanket instructions: " + language);
+                    string basic = McpClientPrompt.Build(McpClient.Agent, endpoint, token, " ");
+                    Check(basic.Contains("1%") && !basic.Contains(": " + Environment.NewLine) && !text.Contains("1%"),
+                        "default goal missing or leaked into an explicit task: " + language);
+                    if (language == Lang.Portuguese)
+                        Check(basic.Contains("após minha aprovação") && basic.Contains("Comece com get_tuning_context"), "Portuguese goal fell back to English");
+                    string longGoal = new string('x', 400);
+                    string full = McpClientPrompt.Build(McpClient.Agent, endpoint, new string('t', 43), longGoal + "\0");
+                    Check(full.Contains(longGoal) && !full.Contains("\0") && full.Contains(policy) && full.Length < 1800,
+                        "maximum length goal loses instructions or is too long: " + language + " " + full.Length);
                     foreach (string shown in new[] { text, McpClientPrompt.Kinds, McpClientPrompt.PasteHint(McpClient.Agent), McpClientPrompt.PasteHint(McpClient.Web), McpClientPrompt.Label(McpClient.Web) })
                     {
                         Check(shown.Length > 0, "client text missing");
-                        if (language != Lang.Chinese) Check(!shown.Any(c => c >= '一' && c <= '鿿'), "client text is not translated: " + shown);
+                        if (language != Lang.Chinese && language != Lang.TraditionalChinese) Check(!shown.Any(c => c >= '一' && c <= '鿿'), "client text is not translated: " + shown);
                     }
                 }
             bool web = false;
@@ -48,30 +68,38 @@ namespace PaviseApp
             Check(McpClientPrompt.Selected == McpClient.Agent && McpClientPrompt.Select(McpClient.Web) && McpClientPrompt.Selected == McpClient.Web, "client choice is not remembered");
         }
 
-        // 常用任务里点名的工具必须真实存在 三种语言都要翻译 通用提示词里提到的工具同样要存在
+        // 常用任务里点名的工具必须真实存在 各语言都要翻译 通用提示词里提到的工具同样要存在
         private static void PromptPresets(HashSet<string> tools)
         {
+            Check(PanelForm.McpInstructions.Contains(McpClientPrompt.ReportingPolicyEnglish), "server instructions lack user-facing reporting guidance");
+            foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(PanelForm.McpInstructions, @"\b[a-z]+(?:_[a-z0-9]+)+\b"))
+                if (match.Value != "shell_launch_cleanup" && match.Value != "headless_in_match")
+                    Check(tools.Contains(match.Value), "server instructions name an unknown MCP tool: " + match.Value);
             McpPromptPreset[] presets = McpPromptPreset.All;
             Check(presets.Length == 2 && presets.Select(p => p.Id).Distinct(StringComparer.Ordinal).Count() == presets.Length, "prompt presets are missing or repeat ids");
             foreach (string id in new[] { "protect_peripherals", "audit_library_whitelist" })
                 Check(McpPromptPreset.Find(id) != null, "prompt preset missing: " + id);
             var protocol = new McpProtocol(App.Version, "", Enumerable.Empty<McpTool>(), McpPromptPreset.Prompts);
-            foreach (int language in new[] { Lang.Chinese, Lang.English, Lang.Portuguese })
+            foreach (int language in PromptLanguages)
                 using (Lang.Override(language))
                     foreach (McpPromptPreset preset in presets)
                     {
                         Check(System.Text.RegularExpressions.Regex.IsMatch(preset.Id, "^[a-z][a-z0-9_]{2,63}$"), "prompt name is not snake_case: " + preset.Id);
+                        Check(preset.PromptText.Contains(McpClientPrompt.ActionPolicy) && preset.PromptText.StartsWith(McpClientPrompt.ReadFirst),
+                            "missing shared guidance for " + preset.Id + " " + language);
+                        if (language == Lang.Portuguese)
+                            Check(preset.Task.StartsWith("Tarefa", StringComparison.Ordinal), "Portuguese task fell back to English: " + preset.Id);
                         Check(preset.Title.Length > 1 && preset.Summary.Length > 10 && preset.Task.Length > 100, "prompt preset text missing: " + preset.Id);
                         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(preset.PromptText, @"\b[a-z]+(?:_[a-z0-9]+)+\b"))
                             Check(tools.Contains(match.Value), "prompt preset names an unknown MCP tool: " + preset.Id + " -> " + match.Value);
-                        if (language != Lang.Chinese)
+                        if (language != Lang.Chinese && language != Lang.TraditionalChinese)
                             foreach (string shown in new[] { preset.Title, preset.Summary, preset.PromptText })
                                 Check(!shown.Any(c => c >= '一' && c <= '鿿'), "prompt preset is not translated: " + preset.Id + " " + language);
                         string got = protocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"prompts/get\",\"params\":{\"name\":\"" + preset.Id + "\"}}");
                         var message = (Dictionary<string, object>)((List<object>)((Dictionary<string, object>)((Dictionary<string, object>)McpJson.Parse(got))["result"])["messages"])[0];
                         Check((string)message["role"] == "user" && (string)((Dictionary<string, object>)message["content"])["text"] == preset.PromptText, "prompts/get text differs from the preset: " + preset.Id);
                     }
-            foreach (int language in new[] { Lang.Chinese, Lang.English, Lang.Portuguese })
+            foreach (int language in PromptLanguages)
                 using (Lang.Override(language))
                 {
                     string copied = McpClientPrompt.Build(McpClient.Agent, "http://127.0.0.1:47863/mcp", "fixture-token-0123456789abcdef0123", "");
@@ -188,6 +216,9 @@ namespace PaviseApp
             {
                 Logger.WritesEnabled = false; Settings.UseTransientStoreForCurrentProcess(); Lang.Cur = 0;
                 List<string> keys = AiTuningFeatureCatalog.Keys();
+                const string removedCap = "GmBackgroundCpuCapV1";
+                Check(!keys.Contains(removedCap) && !McpCoverage.Exposed.ContainsKey(removedCap) && !McpCoverage.Excluded.ContainsKey(removedCap),
+                    "removed background CPU cap remains in the AI or MCP catalog");
                 Check(keys.Count > 80 && keys.Distinct(StringComparer.Ordinal).Count() == keys.Count, "feature catalog keys are missing or repeated");
                 foreach (string key in keys)
                 {
@@ -213,7 +244,23 @@ namespace PaviseApp
                     Check(tool.Description.Length >= 20, "tool description is too short: " + tool.Name);
                     Check(McpJson.Parse(McpJson.Write(tool.Describe())) is Dictionary<string, object>, "tool description is not valid JSON: " + tool.Name);
                     foreach (string banned in new[] { "uninstall", "shader", "reset_settings", "install_update", "addon", "factory", "bench" })
-                        Check(tool.Name.IndexOf(banned, StringComparison.Ordinal) < 0, "excluded operation exposed: " + tool.Name);
+                        Check(tool.Name.IndexOf(banned, StringComparison.Ordinal) < 0 || (banned == "bench" &&
+                            tool.Name == "start_interrupt_benchmark"), "excluded operation exposed: " + tool.Name);
+                    if (tool.Name == "start_interrupt_benchmark")
+                    {
+                        var args = new Dictionary<string,object>();
+                        Check(tool.Validate(args) != null, "benchmark must require consent");
+                        args["confirmed"] = true;
+                        Check(tool.Validate(args) == null, "default benchmark mode");
+                        args["mode"] = "hidden";
+                        Check(tool.Validate(args) != null, "hidden benchmark");
+                        args["mode"] = "interactive";
+                        Check(tool.Validate(args) != null, "manual play is no longer a benchmark mode");
+                        args["mode"] = "comparison";
+                        Check(tool.Validate(args) == null, "comparison mode");
+                        args["path"] = "external";
+                        Check(tool.Validate(args) != null, "external benchmark");
+                    }
                 }
                 string listed = protocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
                 Check(listed.Contains("\"set_game_setting\"") && listed.Contains("\"list_running_processes\""), "tools/list misses core tools");

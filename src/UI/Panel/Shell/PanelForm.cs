@@ -34,6 +34,7 @@ namespace PaviseApp
             public Func<bool> RevertWithResult;
 
             public string ConfirmKey;
+            public string ConfirmRevertKey;
 
             public string FixLabel;
 
@@ -206,8 +207,9 @@ namespace PaviseApp
 
             private readonly GameCardDetailsButton displaySettings;
 
-            // 关闭 CFG 写进系统的逐程序设置 默认关 开启前确认风险
+            // 关闭 CFG 与 CET 硬件影子栈 写进系统的逐程序设置 默认关 开启前确认风险
             private readonly FamilySuppressionSwitch controlFlowGuard;
+            private readonly FamilySuppressionSwitch cetShadowStack;
 
             private readonly GameCardDetailsButton coreDetails;
 
@@ -256,10 +258,11 @@ namespace PaviseApp
                     new[] { "2×", "3×" }, (id, index) => form.SetGameFrameGenerationMultiplier(id, index + 2));
                 fullscreen = MakeOption("libraryFullscreenToggle", Lang.T("lib.fso"), false, form.ToggleGameFullscreenOptimizations);
                 controlFlowGuard = MakeOption("libraryCfgToggle", Lang.T("lib.cfg"), false, form.ToggleGameControlFlowGuard);
+                cetShadowStack = MakeOption("libraryCetToggle", Lang.T("lib.cet"), false, form.ToggleGameCetShadowStack);
                 // 显示设置和其他行同一种行样式 右侧调整按钮打开弹窗
                 displayRow = new BoostScopeRow { Name = "libraryDisplayRow", Text = Lang.T("lib.display.title"), IconKey = "fullscreen" };
                 Controls.Add(displayRow);
-                displaySettings = new GameCardDetailsButton { Name = "libraryDisplaySettings", ShowAdjustLabel = true, AccessibleName = Lang.T("lib.display.title"), TabIndex = 15 };
+                displaySettings = new GameCardDetailsButton { Name = "libraryDisplaySettings", ShowAdjustLabel = true, AccessibleName = Lang.T("lib.display.title") };
                 displaySettings.Click += delegate { ShowDisplayOptions(); };
                 Controls.Add(displaySettings);
                 core.IconKey = "core";
@@ -272,6 +275,7 @@ namespace PaviseApp
                 frameGeneration.IconKey = "fullscreen";
                 fullscreen.IconKey = "fullscreen";
                 controlFlowGuard.IconKey = "cfg";
+                cetShadowStack.IconKey = "cfg";
                 coreDetails = new GameCardDetailsButton
                 {
                     Name = "libraryCoreSettings",
@@ -294,7 +298,7 @@ namespace PaviseApp
                 core.DetailsOverlay = coreDetails;
                 extensionTitle = SectionLabel("libraryExtensionTitle", AutoText("游戏专属", "Game options"));
                 // 渲染可选核心受游戏核心范围约束 资源优先级在渲染调度的调整窗口内统一保存
-                cpuTitle = SectionLabel("libraryCpuTitle", AutoText("调度与优先级", "Scheduling & priority"));
+                cpuTitle = SectionLabel("libraryCpuTitle", "");
                 otherTitle = SectionLabel("libraryOtherTitle", AutoText("其他", "Other"));
                 owner.BuildCriticalThreadEditor(this, form.ContentW);
                 affinity = owner.criticalThreadEnabled;
@@ -315,6 +319,7 @@ namespace PaviseApp
                 frameGenerationMultiplier.TabIndex = 12;
                 fullscreen.TabIndex = 13;
                 controlFlowGuard.TabIndex = 14;
+                cetShadowStack.TabIndex = 15;
                 RefreshItem(initial);
                 failureTimer.Tick += delegate { RefreshSchedulingFailures(); };
                 HandleCreated += delegate { failureTimer.Enabled = Visible; };
@@ -452,8 +457,10 @@ namespace PaviseApp
                 fullscreen.Enabled = !owner.fullscreenOptimizationsChangeBusy;
                 controlFlowGuard.Checked = profile.DisableControlFlowGuard;
                 controlFlowGuard.Enabled = !owner.cfgChangeBusy;
-                FamilySuppressionSwitch[] familySuppressionSwitchItems = new FamilySuppressionSwitch[8] { core, performance, threadBoost, family, rebar, lowLatency, fullscreen, controlFlowGuard };
-                string[] textEntries = new string[8]
+                cetShadowStack.Checked = profile.DisableCetShadowStack;
+                cetShadowStack.Enabled = !owner.cetChangeBusy;
+                FamilySuppressionSwitch[] familySuppressionSwitchItems = new FamilySuppressionSwitch[9] { core, performance, threadBoost, family, rebar, lowLatency, fullscreen, controlFlowGuard, cetShadowStack };
+                string[] textEntries = new string[9]
                 {
                     "lib.cores.toggle.tip",
                     "gm.scheduling.resources.detail",
@@ -462,7 +469,8 @@ namespace PaviseApp
                     "lib.rebar.tip",
                     "lib.lowlatency.tip",
                     "lib.fso.tip",
-                    "lib.cfg.tip"
+                    "lib.cfg.tip",
+                    "lib.cet.tip"
                 };
                 for (int i = 0; i < familySuppressionSwitchItems.Length; i++)
                 {
@@ -619,16 +627,17 @@ namespace PaviseApp
                 try
                 {
                     int width = Math.Max(1, base.Width);
-                    FamilySuppressionSwitch[] otherRows = new[] { rebar, lowLatency, frameGeneration, fullscreen, controlFlowGuard };
+                    FamilySuppressionSwitch[] otherRows = new[] { rebar, lowLatency, frameGeneration, fullscreen, controlFlowGuard, cetShadowStack };
                     family.Bounds = Rectangle.Empty;
                     int minimumOtherWidth = Theme.S(240);
                     foreach (FamilySuppressionSwitch row in otherRows)
                         minimumOtherWidth = Math.Max(minimumOtherWidth, row.PreferredSize.Width);
 
-                    // 左栏标题后要容纳摘要、开关和“调整”。两栏都放得下才并排。
+                    // 双栏先保证标题、开关和调整按钮能完整显示，行内摘要按剩余宽度自动显隐。
                     int summaryColumn = Math.Max(Math.Max(core.NaturalSummaryLeft(), affinity.NaturalSummaryLeft()),
                         Math.Max(performance.NaturalSummaryLeft(), threadBoost.NaturalSummaryLeft()));
-                    int minimumSchedulingWidth = Math.Max(Theme.S(384), summaryColumn + Theme.S(200));
+                    int switchAndDetails = Theme.S(44) + Theme.S(Math.Max(core.DetailsWidth, affinity.DetailsWidth));
+                    int minimumSchedulingWidth = Math.Max(Theme.S(384), summaryColumn + switchAndDetails);
                     // 提优范围一行要放下标题和选择框
                     int scopeSelectPixels = Theme.S(boostScopeSelectWidth);
                     boostScopeRow.SelectWidth = scopeSelectPixels;
@@ -642,6 +651,8 @@ namespace PaviseApp
                     int otherLeft = twoColumns ? schedulingWidth + gap : 0;
                     int otherWidth = width - otherLeft;
 
+                    cpuTitle.Text = twoColumns ? AutoText("调度、优先级与显示", "Scheduling, priority and display")
+                        : AutoText("调度与优先级", "Scheduling & priority");
                     cpuTitle.SetBounds(Theme.S(4), Theme.S(2), Math.Max(1, schedulingWidth - Theme.S(8)), Theme.S(22));
                     core.SetBounds(0, cpuTitle.Bottom + Theme.S(4), schedulingWidth, Theme.S(40));
                     coreDetails.SetBounds(Math.Max(0, core.Width - Theme.S(65)), core.Top + Theme.S(2), Theme.S(64), Theme.S(36));
@@ -667,16 +678,21 @@ namespace PaviseApp
                     int rowTop = otherTitle.Bottom + Theme.S(4);
                     foreach (FamilySuppressionSwitch row in otherRows)
                     {
+                        // 渲染亲和性展开提示时，两栏从第三行起一起下移。
+                        if (twoColumns && row == frameGeneration) rowTop = performance.Top;
                         row.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(40));
                         rowTop = row.Bottom + Theme.S(8);
                     }
                     ArrangeRowSelect(frameGeneration, frameGenerationMultiplier);
                     displayRow.SelectWidth = Theme.S(68);
-                    displayRow.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(40));
+                    // 双栏的最后一行是左侧显示设置和右侧 CET。单栏仍将显示设置放在末尾。
+                    int displayTop = twoColumns ? boostScopeRow.Bottom + Theme.S(8) : rowTop;
+                    displayRow.SetBounds(0, displayTop, schedulingWidth, Theme.S(40));
+                    displaySettings.TabIndex = twoColumns ? 6 : 16;
                     displaySettings.Bg = BoostScopeRow.Surface;
                     displaySettings.SetBounds(displayRow.Right - Theme.S(65), displayRow.Top + Theme.S(2), Theme.S(64), Theme.S(36));
                     displaySettings.BringToFront();
-                    int uOffset = Dpi.U(Math.Max(boostScopeRow.Bottom, displayRow.Bottom)) + 8;
+                    int uOffset = Dpi.U(Math.Max(displayRow.Bottom, cetShadowStack.Bottom)) + 8;
                     extensionTitle.Visible = extension != null;
                     if (extension != null)
                     {
@@ -891,8 +907,6 @@ namespace PaviseApp
 
         private AuditReport auditReport;
 
-        private GpuIrqResult auditIrqFix;
-
         private bool autoIgnoreDialogOpen;
 
         private PerformanceFeatureGrid performanceGrid;
@@ -1059,6 +1073,10 @@ namespace PaviseApp
 
         private SettingCard cardEnvironmentWindowed;
 
+        private Toggle swEnvironmentNicLowLatency;
+
+        private SettingCard cardEnvironmentNicLowLatency;
+
         private GameCardDetailsButton systemEnhancementAdjust;
 
         private SystemEnhancementDialog systemEnhancementDialog;
@@ -1086,6 +1104,7 @@ namespace PaviseApp
         private bool fullscreenOptimizationsChangeBusy;
 
         private bool cfgChangeBusy;
+        private bool cetChangeBusy;
 
 
         private EmptyStatePanel gameListPanel;

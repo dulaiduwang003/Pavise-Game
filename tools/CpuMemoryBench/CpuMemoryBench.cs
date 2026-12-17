@@ -22,7 +22,7 @@ public static unsafe class CpuMemoryBench
     [DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr thread, out long creation, out long exit, out long kernel, out long user);
     [StructLayout(LayoutKind.Sequential)] struct GroupAffinity { public UIntPtr Mask; public ushort Group; public ushort R0, R1, R2; }
     public sealed class Core { public int efficiency; public ulong mask; public int group; }
-    public sealed class Cache { public int level, bytes, group; public ulong mask; }
+    public sealed class Cache { public int level, bytes, group, type; public ulong mask; }
     public sealed class Topology
     {
         public string machine, runtime, utc;
@@ -109,7 +109,7 @@ public static unsafe class CpuMemoryBench
                     if (groups == 0) groups = 1;
                     if (40 + groups * 16 > size) throw new InvalidOperationException("Short cache group list");
                     for (int g = 0; g < groups; g++)
-                        t.caches.Add(new Cache { level = Marshal.ReadByte(u), bytes = Marshal.ReadInt32(u, 4), mask = unchecked((ulong)Marshal.ReadInt64(u, 32 + g * 16)), group = (ushort)Marshal.ReadInt16(u, 40 + g * 16) });
+                        t.caches.Add(new Cache { level = Marshal.ReadByte(u), bytes = Marshal.ReadInt32(u, 4), type = Marshal.ReadInt32(u, 8), mask = unchecked((ulong)Marshal.ReadInt64(u, 32 + g * 16)), group = (ushort)Marshal.ReadInt16(u, 40 + g * 16) });
                 }
                 offset += size;
             }
@@ -212,7 +212,7 @@ public static unsafe class CpuMemoryBench
     static void Run(Config config, string output)
     {
         if (config.measureSeconds < 0.1 || config.measureSeconds > 15 || config.warmupSeconds < 0 || config.warmupSeconds > 5) throw new ArgumentException("Invalid timing");
-        if (config.foreground != "compute" && config.foreground != "cache8" && config.foreground != "dram128") throw new ArgumentException("Invalid foreground");
+        if (config.foreground != "compute" && config.foreground != "cache2" && config.foreground != "cache8" && config.foreground != "dram128") throw new ArgumentException("Invalid foreground");
         if (config.background != "none" && config.background != "compute" && config.background != "stream") throw new ArgumentException("Invalid background");
         Result result = new Result { config = config, utcStart = DateTime.UtcNow.ToString("o"), pid = Process.GetCurrentProcess().Id, priorityClass = Process.GetCurrentProcess().PriorityClass.ToString(), stopwatchFrequency = Stopwatch.Frequency, requestedForegroundMask = config.foregroundMask };
         List<Worker> workers = new List<Worker>();
@@ -225,7 +225,12 @@ public static unsafe class CpuMemoryBench
             original = Pin(config.foregroundMask);
             result.originalForegroundMask = original;
             result.observedForegroundMask = Affinity().Mask.ToUInt64();
-            if (config.foreground != "compute") { buffer = new Buffer((config.foreground == "cache8" ? 8 : 128) * 1024 * 1024); MakeCycle(buffer, config.seed); }
+            if (config.foreground != "compute")
+            {
+                int mib = config.foreground == "cache2" ? 2 : config.foreground == "cache8" ? 8 : 128;
+                buffer = new Buffer(mib * 1024 * 1024);
+                MakeCycle(buffer, config.seed);
+            }
             foreach (ulong mask in config.backgroundMasks) { Worker w = new Worker(config.background, mask); workers.Add(w); w.thread.Start(); }
             foreach (Worker w in workers) { if (!w.ready.WaitOne(15000) || w.result.error != null) throw new InvalidOperationException("Worker setup failed: " + w.result.error); }
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();

@@ -85,9 +85,9 @@ namespace PaviseApp
 
             public List<string> RgbSuites;
 
-            public int ThrottleEvents7d;
+            public int ThrottleEvents7d = -1;
 
-            public int MsiOffCount;
+            public int MsiOffCount = -1;
 
             public List<double> MemModuleGb;
 

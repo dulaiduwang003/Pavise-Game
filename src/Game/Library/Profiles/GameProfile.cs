@@ -91,6 +91,15 @@ namespace PaviseApp
             }
         }
 
+        public bool DisableCetShadowStack
+        {
+            get
+            {
+                string value;
+                return Overrides.TryGetValue(PolicyCatalog.KeyGameCetShadowStack, out value) && value == "1";
+            }
+        }
+
         public GameProfile Clone()
         {
             GameProfile gameProfile = new GameProfile();
@@ -113,8 +122,15 @@ namespace PaviseApp
             return gameProfile2;
         }
 
+        // 旧档案仍可包含已下架的核显选项。保留同一游戏的补帧开关和倍率。
+        internal static bool IsRetiredIGpuOverride(string key)
+        {
+            return key == "GameIGpuClarityV1" || key == "GameIGpuReplayV1";
+        }
+
         internal static bool IsRetiredOverrideKey(string key)
         {
+            if (IsRetiredIGpuOverride(key)) return true;
             switch (key)
             {
             case "BackgroundGovernanceMode":

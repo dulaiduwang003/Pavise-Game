@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -451,12 +452,24 @@ namespace PaviseApp
                 RefreshSlowStateAsync();
             }
         }
+        [DllImport("user32.dll", EntryPoint = "SetWindowPos", SetLastError = true)]
+        private static extern bool ResizePreviewWindow(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
         public void RenderTo(string path, int pageIndex, bool showModePicker = false, string previewMode = null)
         {
             shotMode = true;
             base.StartPosition = FormStartPosition.Manual;
             base.Location = new Point(-20000, -20000);
             Show();
+            // 小桌面会将无边框窗体限制在系统最大跟踪尺寸。仅离屏截图按设计尺寸渲染。
+            Size canvas = new Size(Theme.S(WinW), Theme.S(WinH));
+            if (Dpi.NoFit && Dpi.Scale <= Dpi.MaxScale && base.ClientSize != canvas)
+            {
+                const uint noMove = 0x0002, noZOrder = 0x0004, noActivate = 0x0010, noSendChanging = 0x0400;
+                if (!ResizePreviewWindow(Handle, IntPtr.Zero, 0, 0, canvas.Width, canvas.Height,
+                        noMove | noZOrder | noActivate | noSendChanging))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            }
             if (pageIndex >= 0 && pageIndex < pages.Length)
             {
                 nav.Select(pageIndex);

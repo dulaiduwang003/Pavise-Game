@@ -10,7 +10,29 @@ namespace PaviseApp
         internal string Reason = "unavailable";
         internal ulong LogicalMask;
         internal ulong[] CoreMasks = new ulong[0];
+        private ulong[] dataL2 = new ulong[0];
         internal int[] Classes;
+
+        // 核心类别经 CPU Sets 交叉核验后才提取 E 核的共享 L2。
+        // 同一物理核的 SMT 线程不能当作多个 E 核。缓存证据缺失不影响原有核心识别。
+        internal ulong[] EfficiencyL2Groups(ulong efficiency)
+        {
+            if (!Valid || MultiGroup || efficiency == 0 || (efficiency & ~LogicalMask) != 0)
+                return new ulong[0];
+            foreach (ulong core in CoreMasks)
+                if ((core & efficiency) != 0 && (core & (core - 1)) != 0) return new ulong[0];
+
+            ulong covered = 0;
+            var groups = new List<ulong>();
+            foreach (ulong mask in dataL2)
+            {
+                if ((mask & efficiency) == 0) continue;
+                if ((mask & ~efficiency) != 0 || (mask & covered) != 0) return new ulong[0];
+                covered |= mask;
+                groups.Add(mask);
+            }
+            return covered == efficiency ? groups.ToArray() : new ulong[0];
+        }
 
         private static int[] UnknownClasses()
         {
@@ -28,6 +50,8 @@ namespace PaviseApp
         {
             if (bytes == null || bytes.Length == 0) return Invalid("topology-unavailable", false);
             List<ulong> cores = new List<ulong>();
+            var l2 = new List<ulong>();
+            bool cacheValid = true;
             int[] classes = UnknownClasses();
             ulong union = 0, active = 0;
             bool groupsSeen = false, multi = false;
@@ -55,6 +79,27 @@ namespace PaviseApp
                             if ((mask & (1UL << logical)) != 0) classes[logical] = bytes[at + 9];
                     }
                 }
+                else if (type == 2)
+                {
+                    // x64 CACHE_RELATIONSHIP。旧版的单组记录在 GroupCount 处为零。
+                    if (size < 9) cacheValid = false;
+                    else if (bytes[at + 8] == 2)
+                    {
+                        if (size < 56 || BitConverter.ToUInt16(bytes, at + 38) > 1
+                            || BitConverter.ToUInt16(bytes, at + 48) != 0)
+                            cacheValid = false;
+                        else
+                        {
+                            int kind = BitConverter.ToInt32(bytes, at + 16);
+                            if (kind == 0 || kind == 2) // Unified 或 Data，忽略指令缓存
+                            {
+                                ulong mask = BitConverter.ToUInt64(bytes, at + 40);
+                                if (mask == 0 || BitConverter.ToUInt32(bytes, at + 12) == 0) cacheValid = false;
+                                else l2.Add(mask);
+                            }
+                        }
+                    }
+                }
                 else if (type == 4)
                 {
                     if (groupsSeen || size < 80) return Invalid("invalid-processor-groups", multi);
@@ -79,7 +124,8 @@ namespace PaviseApp
             }
             if (multi) return Invalid("multiple-processor-groups", true);
             if (!groupsSeen || active == 0 || union != active) return Invalid("incomplete-core-coverage", false);
-            return new CpuTopologyEvidence { Valid = true, Reason = "ok", LogicalMask = union, CoreMasks = cores.ToArray(), Classes = classes };
+            return new CpuTopologyEvidence { Valid = true, Reason = "ok", LogicalMask = union, CoreMasks = cores.ToArray(),
+                Classes = classes, dataL2 = cacheValid ? l2.ToArray() : new ulong[0] };
         }
 
         internal static CpuTopologyEvidence FromCpuSets(byte[] bytes)

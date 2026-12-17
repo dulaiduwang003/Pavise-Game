@@ -160,6 +160,11 @@ namespace PaviseApp
                 error = Lang.T("t.gameexecutableresolver.7");
                 return false;
             }
+            if (GameSessionDetector.IsPaviseHostImage(executablePath2))
+            {
+                error = Lang.Text("Pavise 主程序不能加入游戏库。", "The Pavise application cannot be added to the game library.");
+                return false;
+            }
             if (!IsPortableExecutable(executablePath2) && !IsUnreadable(executablePath2))
             {
                 error = Lang.T("t.gameexecutableresolver.7");

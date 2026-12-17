@@ -17,8 +17,9 @@ namespace PaviseApp
         internal bool LastAttemptInterrupted;
         internal bool NeedsForegroundStability;
 
-        // 本局已经补做过一次找主逻辑线程的完整采样 不论结果都不再重试
+        // 正常只补采一次。开局提前采样未找到角色，或切屏中断时，最多保留一次机会。
         internal bool WorkerProbeDone;
+        internal int WorkerProbeAttempts;
 
         internal FrameCoordination.CaptureNotice PendingFailure;
         internal bool CaptureFailureLogged;

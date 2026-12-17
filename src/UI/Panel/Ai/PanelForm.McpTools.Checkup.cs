@@ -24,7 +24,7 @@ namespace PaviseApp
         private IEnumerable<McpTool> McpCheckupTools()
         {
             yield return new McpTool("start_checkup",
-                "Start a Pavise checkup (read-only sampling, about 120 seconds; it is cancelled automatically if a game starts). Returns immediately: poll get_checkup_status, "
+                "Start a Pavise checkup (quick read-only sampling, about 3 seconds; it is cancelled automatically if a game starts). Returns immediately: poll get_checkup_status, "
                 + "then read get_checkup_results.",
                 null, false, args => OnUi(() => McpStartCheckup()));
 
@@ -34,7 +34,7 @@ namespace PaviseApp
                 null, true, args => OnUi(() => McpCheckupStatus()));
 
             yield return new McpTool("cancel_checkup",
-                "Cancel the running checkup. While a fix is running only the GPU interrupt sampling can be cancelled.",
+                "Cancel the running checkup.",
                 null, false, args => OnUi(() => McpCancelCheckup()));
 
             yield return new McpTool("get_checkup_results",
@@ -43,17 +43,19 @@ namespace PaviseApp
                 null, true, args => OnUi(() => McpCheckupResults()));
 
             yield return new McpTool("run_checkup_fix",
-                "Run one checkup repair or restore. Keys: memcompress (enable memory compression, AuditMemoryCompression), gpuirq (sample GPU interrupts about 120 s and "
-                + "move them off the game's reserved cores, or verify after reboot, AuditGpuIrq; not while a game runs), gpuirqrestore (restore Pavise's GPU IRQ placement, "
-                + "AuditGpuIrqRestore), msi (set GPU MSISupported back to 1, needs reboot, AuditMsi), net (repair NetworkThrottlingIndex, AuditNetworkThrottle), "
-                + "linkmetric (prefer wired route, AuditLinkMetric), fth (Fault Tolerant Heap exclusions, AuditFth). action fix or restore; omitted means fix when available, "
-                + "otherwise restore. Needs administrator rights and checkup results. Waits up to 20 s; longer runs continue in the background (see get_checkup_status).",
-                new McpSchema().Str("key", "Fix key.", true, new[] { "memcompress", "gpuirq", "gpuirqrestore", "msi", "net", "linkmetric", "fth" })
+                "Run one checkup repair or restore. Keys: memcompress (enable memory compression, AuditMemoryCompression), gpuirqrestore (restore legacy checkup GPU IRQ placement "
+                + "if a record remains, AuditGpuIrqRestore; use Device Interrupts tools for new assignments), msi (set GPU MSISupported back to 1, needs reboot, AuditMsi), "
+                + "net (repair NetworkThrottlingIndex, AuditNetworkThrottle), linkmetric (prefer wired route, AuditLinkMetric), fth (Fault Tolerant Heap exclusions, AuditFth), "
+                + "refreshrate (set primary monitor to highest refresh rate at current resolution), accessibility (clear Filter/Sticky/ToggleKeys active & hotkey flags), "
+                + "gamedvr (disable Windows Game DVR background recording), mpo (clear DWM OverlayTestMode=5, needs reboot), threaddpc (remove ThreadDpcEnable, needs reboot), "
+                + "pagefile (restore system-managed page file, needs reboot), gamemode (enable Windows Game Mode for 3D V-Cache). "
+                + "action fix or restore; omitted means fix when available, otherwise restore. Needs administrator rights and checkup results. Waits up to 20 s; longer runs continue in the background (see get_checkup_status).",
+                new McpSchema().Str("key", "Fix key.", true, new[] { "memcompress", "gpuirqrestore", "msi", "net", "linkmetric", "fth", "refreshrate", "accessibility", "gamedvr", "mpo", "threaddpc", "pagefile", "gamemode" })
                     .Str("action", "fix or restore.", false, new[] { "fix", "restore" }), false,
                 args => McpRunCheckupFix(args.Str("key"), args.StrOr("action", null)));
 
             yield return new McpTool("run_checkup_fix_all",
-                "Run every checkup repair that currently applies (same as the Fix all button, without confirmation prompts). Restores are not included. "
+                "Run applicable checkup repairs. Restores are not included. "
                 + "Waits up to 20 s; longer runs continue in the background (see get_checkup_status).",
                 null, false, args => McpRunCheckupFixAll());
         }
@@ -64,7 +66,7 @@ namespace PaviseApp
             if (Volatile.Read(ref auditBusy) != 0) throw new McpToolException("A checkup or checkup fix is already running");
             StartAudit();
             if (Volatile.Read(ref auditBusy) == 0) throw new McpToolException("The checkup could not start");
-            return McpMap("ok", true, "expectedSeconds", 120, "message", "Checkup started; poll get_checkup_status");
+            return McpMap("ok", true, "expectedSeconds", SystemAudit.DefaultMeasureSeconds, "message", "Checkup started; poll get_checkup_status");
         }
 
         private string McpCheckupState()
@@ -85,10 +87,6 @@ namespace PaviseApp
             {
                 status["progress"] = Math.Round(auditScan.Progress, 3);
                 status["caption"] = auditScan.Caption;
-            }
-            else if (state == "fixing" && auditFixProgress >= 0f)
-            {
-                status["progress"] = Math.Round(auditFixProgress, 3);
             }
             if (auditReport != null) status["measureOk"] = auditReport.MeasureOk;
             if (mcpAuditFixJob != null) status["lastFix"] = McpFixJobState(mcpAuditFixJob);
@@ -111,8 +109,7 @@ namespace PaviseApp
             }
             if (state == "fixing")
             {
-                auditCancelRequested = true;
-                return McpOk("Cancellation requested; only GPU interrupt sampling stops early");
+                throw new McpToolException("A checkup fix cannot be cancelled once started");
             }
             throw new McpToolException("No checkup is running");
         }
@@ -194,12 +191,6 @@ namespace PaviseApp
         private void McpRecordFix(McpAuditFixJob job, string key, AuditFixOutcome outcome, bool restoring)
         {
             var item = McpMap("key", key, "action", restoring ? "restore" : "fix", "outcome", outcome.ToString().ToLowerInvariant());
-            GpuIrqResult irq = auditIrqFix;
-            if (key == "gpuirq" && irq != null)
-            {
-                DlgKind kind;
-                item["detail"] = IrqResultText(irq, out kind);
-            }
             job.Items.Add(item);
         }
 
@@ -217,7 +208,9 @@ namespace PaviseApp
                 if (blocked != null) throw new McpToolException(blocked);
                 AuditFix fix;
                 if (!CreateAuditFixes(false).TryGetValue(key, out fix)) throw new McpToolException("Unknown fix key");
-                if ((key == "gpuirq" || key == "gpuirqrestore") && gameMode.IsActive) throw new McpToolException("Not allowed while a game is running");
+                if (key == "gpuirqrestore" && gameMode.IsActive) throw new McpToolException("Not allowed while a game is running");
+                if (key == "gamedvr" && (gameMode.IsActive || GameDvr.HasResidue)) throw new McpToolException("Not allowed while a game is running");
+                if (key == "refreshrate" && (gameMode.IsActive || GameDisplayLease.Current.HasResidue)) throw new McpToolException("Not allowed while a game is running");
                 bool fixable = false, restorable = false;
                 try
                 {
@@ -242,11 +235,6 @@ namespace PaviseApp
                 {
                     if (!fixable && !restorable) throw new McpToolException("No fix or restore is available for " + key);
                     restoring = !fixable;
-                }
-                if (!restoring && key == "gpuirq")
-                {
-                    string irqBlocked = IrqCheckBlockedKey();
-                    if (irqBlocked != null) throw new McpToolException(Lang.T(irqBlocked));
                 }
                 McpAuditFixJob started = McpBeginFixJob("fix:" + key);
                 RunAuditFixDirected(fix, restoring, AuditFixCompletion(delegate(AuditFixOutcome outcome, bool restored)
@@ -291,7 +279,7 @@ namespace PaviseApp
             Dictionary<string, object> state = OnUi(() => McpFixJobState(job));
             state["message"] = finished
                 ? "Done; results are refreshing, call get_checkup_results once get_checkup_status is idle"
-                : "Still running in the background (GPU interrupt sampling takes about 120 s); poll get_checkup_status";
+                : "Still running in the background; poll get_checkup_status";
             return state;
         }
     }

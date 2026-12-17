@@ -65,6 +65,7 @@ namespace PaviseApp
             AddGroup(body, "multimedia", rightX, columnWidth, ref rightY, SystemEnhancementPart.NetworkThrottling,
                 SystemEnhancementPart.BackgroundCpuReserve, SystemEnhancementPart.GamesScheduling,
                 SystemEnhancementPart.GamesGpuPriority, SystemEnhancementPart.GamesIoPriority);
+            AddGroup(body, "kernel", rightX, columnWidth, ref rightY, SystemEnhancementPart.KernelAutologgers);
             y = Math.Max(y, rightY);
             if (split)
             {
@@ -82,7 +83,7 @@ namespace PaviseApp
             int buttonHeight = Theme.S(34);
             int bodyTop = heading.Bottom + Theme.S(16);
             int footerHeight = Theme.S(62) + noteHeight + adminHeight + buttonHeight;
-            int maxHeight = Math.Min(workingArea.Height - Theme.S(30), Theme.S(840));
+            int maxHeight = Math.Min(workingArea.Height - Theme.S(30), Theme.S(940));
             int bodyHeight = Math.Min(y, Math.Max(Theme.S(60), maxHeight - bodyTop - footerHeight));
             body.SetBounds(padding, bodyTop, contentWidth, bodyHeight);
             footerTop = body.Bottom + Theme.S(10);

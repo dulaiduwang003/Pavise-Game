@@ -31,20 +31,19 @@ namespace PaviseApp
         }
         private void ShowAuditIdle()
         {
-            auditScan.SetIdle(Lang.T("audit.idle.title"), Lang.F("audit.idle.hint", 120));
-            auditScan.Visible = true;
+            auditScanActive = false;
+            auditRating = null;
+            auditScan.SetIdle(Lang.T("audit.idle.title"), Lang.F("audit.idle.hint", SystemAudit.DefaultMeasureSeconds));
+            auditScan.Visible = false;
             auditScroll.Visible = false;
             SetToolbarVisible(false);
-            int width = Theme.S(184);
-            int height = Theme.S(38);
-            btnAuditStart.SetBounds((auditScan.Width - width) / 2, auditScan.ContentBottom + Theme.S(20), width, height);
             btnAuditStart.Visible = true;
             btnAuditStart.BringToFront();
             LayoutAuditViewport();
         }
 #if PAVISE_SELFTEST || PAVISE_PERFLAB
         internal Func<int, Func<bool>, Action<float, string>, AuditReport> AuditCollectForTest;
-        internal Func<AuditReport, GpuIrqResult, AuditReport> AuditRefreshForTest;
+        internal Func<AuditReport, AuditReport> AuditRefreshForTest;
 #endif
         private void StartAudit()
         {
@@ -63,17 +62,17 @@ namespace PaviseApp
                     AuditReport report = null;
                     try
                     {
-                        Func<bool> cancelIrq = () => auditCancelRequested || base.IsDisposed || runtimeShutdownBusy || (gameMode != null && gameMode.IsActive);
+                        Func<bool> cancel = () => auditCancelRequested || base.IsDisposed || runtimeShutdownBusy || (gameMode != null && gameMode.IsActive);
                         Action<float, string> progress = delegate(float ratio, string caption)
                         {
                             ReportAuditProgressForRun(version, ratio, caption);
                         };
 #if PAVISE_SELFTEST || PAVISE_PERFLAB
                         if (AuditCollectForTest == null) throw new InvalidOperationException("Audit collection was not mocked");
-                        if (AuditCollectForTest != null) report = AuditCollectForTest(120000, cancelIrq, progress);
+                        if (AuditCollectForTest != null) report = AuditCollectForTest(SystemAudit.DefaultMeasureWindowMs, cancel, progress);
                         else
 #endif
-                        report = SystemAudit.Collect(120000, cancelIrq, progress);
+                        report = SystemAudit.Collect(SystemAudit.DefaultMeasureWindowMs, cancel, progress);
                     }
                     catch
                     {
@@ -101,6 +100,8 @@ namespace PaviseApp
         }
         private void ShowAuditRunning()
         {
+            auditScanActive = true;
+            btnAuditRun.Visible = false;
             lblAuditStatus.Visible = true;
             SetAuditButtons(false);
             btnAuditFixAll.Visible = false;
@@ -109,7 +110,7 @@ namespace PaviseApp
             btnAuditStart.Visible = false;
             auditScroll.Visible = false;
             auditScan.Visible = true;
-            auditScan.BeginScan(auditCancelRequested ? Lang.T("irqcheck.dialog.stopping") : Lang.F("audit.phase.sampling", 120));
+            auditScan.BeginScan(auditCancelRequested ? Lang.T("irqcheck.dialog.stopping") : Lang.F("audit.phase.sampling", SystemAudit.DefaultMeasureSeconds));
             lblAuditStatus.Text = "";
             LayoutAuditViewport();
         }
@@ -145,8 +146,6 @@ namespace PaviseApp
         private readonly object auditFixWriteSync = new object();
         private volatile bool auditFixWritesClosed;
         private enum AuditFixOutcome { Skipped, Cancelled, Failed, Succeeded }
-        // 无界面修复的显卡中断采样进度 未在采样时为 -1
-        private float auditFixProgress = -1f;
         // 完整体检的运行版本 与 auditRunVersion 相同说明忙碌来自采样而不是修复后刷新
         private int auditSamplingVersion;
 
@@ -168,7 +167,6 @@ namespace PaviseApp
                 return false;
             }
             auditCancelRequested = false;
-            auditFixProgress = -1f;
             Interlocked.Exchange(ref auditBusy, AuditFixInProgress);
             ShowAuditFixPending();
             return true;
@@ -177,6 +175,7 @@ namespace PaviseApp
         {
             SetAuditButtons(false);
             lblAuditStatus.Text = PerformancePolicy.Text("正在应用修复…", "Applying the fix…");
+            lblAuditStatus.Visible = true;
         }
         private void EndAuditFix(bool refresh)
         {
@@ -255,7 +254,8 @@ namespace PaviseApp
         // 方向已定的修复或还原 MCP 指定方向时直接调用
         private void RunAuditFixDirected(AuditFix fix, bool restoring, Action<AuditFixOutcome, bool> completed)
         {
-            if ((!restoring && fix.ConfirmKey != null && !ConfirmSettingsAction(fix.ConfirmKey, DlgKind.Warn)) || AuditFixUiClosing())
+            string confirmKey = restoring ? fix.ConfirmRevertKey : fix.ConfirmKey;
+            if ((confirmKey != null && !ConfirmSettingsAction(confirmKey, DlgKind.Warn)) || AuditFixUiClosing())
             {
                 completed(AuditFixOutcome.Cancelled, restoring);
                 return;
@@ -397,6 +397,29 @@ namespace PaviseApp
             QueueEnvironmentObservation(true);
             SyncEnvironmentWindowed();
             return changed;
+        }
+        private void OnEnvironmentNicLowLatencyToggle(object sender, EventArgs e)
+        {
+            bool previous = Settings.Load(NicLowLatencyTweak.PreferenceKey, false) || NicLowLatencyTweak.OwnsState;
+            if (!RequireElevationFor(swEnvironmentNicLowLatency, previous)) return;
+            bool requested = swEnvironmentNicLowLatency.Checked;
+            if (!PaviseDialog.Confirm(this, Lang.T("env.niclowlat"), Lang.T("env.niclowlat.confirm"), DlgKind.Warn))
+            {
+                SyncEnvironmentNicLowLatency();
+                return;
+            }
+            if (!ApplyNicLowLatency(requested))
+            {
+                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.niclowlat.failed"));
+            }
+        }
+        internal bool ApplyNicLowLatency(bool on)
+        {
+            bool allowRestart = gameMode == null || !gameMode.IsAnyGamePreparingOrRunning();
+            bool ok = on ? NicLowLatencyTweak.Apply(allowRestart) : NicLowLatencyTweak.Restore(allowRestart);
+            if (ok) ok = Settings.SaveDurable(NicLowLatencyTweak.PreferenceKey, on);
+            SyncEnvironmentNicLowLatency();
+            return ok;
         }
         // 环境页开关和 MCP 共用
         internal bool ApplyGameDvrSuppression(bool on)
@@ -1149,17 +1172,9 @@ namespace PaviseApp
                 index = 2;
                 nav.SelectSilently(index);
             }
-            if (index == 11)
-            {
-                index = 6;
-            }
             if (index < 0 || index >= pages.Length || pages[index] == null)
             {
                 return;
-            }
-            if (index != 8)
-            {
-
             }
             SetModeFlyout(false);
             SetPowerFlyout(false);
@@ -1172,38 +1187,46 @@ namespace PaviseApp
                 }
                 return;
             }
+            if (dBPanel == pageGraphics && !ConfirmGpuOcRisk())
+            {
+                // NavRail 已先更新选中项。取消时保留当前页面及详情页的返回位置。
+                nav.SelectSilently(mainReturnPage);
+                return;
+            }
             SavePagePosition(curPage);
-            bool visibleValue = index == 12;
-            bool visibleValue2 = index == 7;
-            pageBaseLeft = ((!visibleValue && !visibleValue2) ? Theme.S(RailW) : 0);
-            dBPanel.Left = pageBaseLeft;
-            bool pagePrepared = curPage != null && !curPage.IsDisposed && PreparePageReveal(dBPanel);
+            bool coreDetails = dBPanel == pageCoreScheduling;
+            bool logDetails = dBPanel == pageLog;
+            bool enteringDetails = coreDetails || logDetails;
+            bool leavingDetails = curPage == pageCoreScheduling || curPage == pageLog;
+            // 底栏按实际排列方向入场。先终止上一页的动画，连点时不排队。
+            StopPageReveal();
+            bool switching = curPage != null && !curPage.IsDisposed;
+            int dockDirection = 0;
+            if (switching && !enteringDetails)
+            {
+                int from = nav.SlotOfItem(leavingDetails ? mainReturnPage : Array.IndexOf(pages, curPage));
+                int to = nav.SlotOfItem(index);
+                if (from >= 0 && to >= 0) dockDirection = to > from ? 1 : -1;
+            }
+            bool pagePrepared = enteringDetails && switching && PreparePageReveal(dBPanel);
+            pageBaseLeft = dBPanel.Left;
             bool pageActivated = false;
             root.SuspendLayout();
             dBPanel.SuspendLayout();
             try
             {
-                DBPanel[] pagesSnapshot = pages;
-                foreach (DBPanel dBPanel2 in pagesSnapshot)
-                {
-                    if (dBPanel2 == pageAbout) continue;
-                    dBPanel2.Visible = dBPanel2 == dBPanel;
-                }
+                if (curPage != null && curPage != dBPanel && !curPage.IsDisposed) curPage.Visible = false;
+                dBPanel.Visible = true;
                 curPage = dBPanel;
-                LayoutWorkspaceViewport();
                 bool isAdvancedPage = IsAdvancedPage(index);
-                nav.Visible = true;
-                nav.BringToFront();
-                tuningNav.Visible = false;
-                coreBackBar.Visible = visibleValue;
-                if (visibleValue)
+                // 各页共用构建时已排好的视口。进出详情页只改变标题栏的返回入口。
+                if (enteringDetails || leavingDetails)
                 {
-                    coreBackBar.BringToFront();
-                }
-                overviewBackBar.Visible = visibleValue2;
-                if (visibleValue2)
-                {
-                    overviewBackBar.BringToFront();
+                    coreBackBar.Visible = coreDetails;
+                    overviewBackBar.Visible = logDetails;
+                    if (coreDetails) coreBackBar.BringToFront();
+                    if (logDetails) overviewBackBar.BringToFront();
+                    LayoutWorkspaceHeader(root.Controls["WorkspaceTopBar"]);
                 }
                 if (isAdvancedPage)
                 {
@@ -1217,17 +1240,12 @@ namespace PaviseApp
                 }
                 else
                 {
-                    mainReturnPage = (visibleValue ? 1 : (visibleValue2 ? 8 : index));
-                    if (visibleValue)
+                    mainReturnPage = coreDetails ? (int)PageId.Library : logDetails ? (int)PageId.Settings : index;
+                    if (enteringDetails)
                     {
-                        nav.SelectSilently(1);
-                    }
-                    else if (visibleValue2)
-                    {
-                        nav.SelectSilently(8);
+                        nav.SelectSilently(mainReturnPage);
                     }
                 }
-                LayoutWorkspaceViewport();
                 if (UiActive)
                 {
                     UiClock.Wake();
@@ -1249,10 +1267,12 @@ namespace PaviseApp
                     }
                     if (pageActivated)
                     {
-                        LayoutPerformanceViewport();
+                        if (dBPanel == pagePolicy) LayoutPerformanceViewport();
                         RestorePagePosition(index);
                         if (environmentRequested) performanceGrid.Reveal(cardPerformanceEnvironmentBundle);
                         if (aboutRequested) settingsTabs.Index = AboutTab;
+                        if (dockDirection != 0 && curPage == dBPanel && PreparePageReveal(dBPanel, dockDirection))
+                            StartPageReveal();
                     }
                     if (pagePrepared)
                     {
@@ -1417,6 +1437,7 @@ namespace PaviseApp
             else
             {
                 base.OnFormClosing(e);
+                if (!e.Cancel) StopIrqOnShutdown();
             }
         }
         private DialogResult ShowDim(Form dlg)

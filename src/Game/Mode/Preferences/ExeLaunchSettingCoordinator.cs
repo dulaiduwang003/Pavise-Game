@@ -58,6 +58,10 @@ namespace PaviseApp
         internal static readonly ExeLaunchSetting ControlFlowGuard = new ExeLaunchSetting(
             GameMode.AutomaticCfgKey, "cfg-configured", profile => profile.DisableControlFlowGuard, CfgTweak.TrackedExes, CfgTweak.SetForExe,
             CfgTweak.HeldByForeignSetting, "cfg-external");
+
+        internal static readonly ExeLaunchSetting CetShadowStack = new ExeLaunchSetting(
+            GameMode.AutomaticCetKey, "cet-configured", profile => profile.DisableCetShadowStack, CfgTweak.TrackedCetExes, CfgTweak.SetCetForExe,
+            CfgTweak.CetHeldByForeignSetting, "cet-external");
     }
 
     // 按游戏库里勾选的游戏和本局确认的渲染进程写入逐 exe 设置 已经不需要的按记录撤销 实例归 GameMode 所有
@@ -100,7 +104,7 @@ namespace PaviseApp
         private readonly Lane[] lanes;
 
         internal ExeLaunchSettingCoordinator(IExeLaunchSettingHost host)
-            : this(host, ExeLaunchSetting.FullscreenOptimizations, ExeLaunchSetting.ControlFlowGuard)
+            : this(host, ExeLaunchSetting.FullscreenOptimizations, ExeLaunchSetting.ControlFlowGuard, ExeLaunchSetting.CetShadowStack)
         {
         }
 

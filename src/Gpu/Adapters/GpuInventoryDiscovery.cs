@@ -61,6 +61,25 @@ namespace PaviseApp
             return first != null && second != null && first == second;
         }
 
+        // 更新驱动时软件键可能被重新分配。只读取当前实例，两次核对绑定，
+        // 不从历史安装中按型号查找，也不拿已修改的设备显示名代替驱动名。
+        internal static bool TryReadInstalledDriver(GpuDriverBinding binding, Func<string, string> readKey,
+            Func<string, string> readMatch, Func<string, string> readDescription, out string hardwareId, out string name)
+        {
+            hardwareId = name = null;
+            string id = binding.InstanceId;
+            string key;
+            if (!TrySoftwareKey(readKey(id), out key) || key != binding.SoftwareKey) return false;
+            string match = readMatch(id);
+            if (!MatchesInstance(id, match)) return false;
+            string description = readDescription(id);
+            if (string.IsNullOrWhiteSpace(description) || !TrySoftwareKey(readKey(id), out key)
+                || key != binding.SoftwareKey) return false;
+            hardwareId = match;
+            name = description.Trim();
+            return true;
+        }
+
         private static string PciModelKey(string value)
         {
             if (value == null || !value.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase)) return null;

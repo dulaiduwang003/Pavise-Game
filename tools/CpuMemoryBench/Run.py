@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import datetime as dt
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -156,6 +157,53 @@ def topology_plan(top):
             "foregroundPhysicalCoreMask": fgcore["mask"], "pLogicalCpus": [bits(c["mask"]) for c in pcores],
             "eL2Groups": [bits(m) for m in l2], "placements": placements}
 
+def l2_plan(top):
+    # Three separately pinned workers, matching the size of the isolated Job.
+    if any(c["group"] for c in top["cores"] + top["caches"]):
+        raise RuntimeError("L2 experiment requires one processor group")
+    classes = sorted({c["efficiency"] for c in top["cores"]})
+    if len(classes) != 2:
+        raise RuntimeError("Need two P/E efficiency classes")
+    e = [c["mask"] for c in top["cores"] if c["efficiency"] == classes[0]]
+    perf = [c["mask"] for c in top["cores"] if c["efficiency"] == classes[1]]
+    if any(len(bits(m)) != 1 for m in e) or len(e) != len(set(e)):
+        raise RuntimeError("Need distinct single-threaded E cores")
+    emask = sum(e)
+    groups = sorted((c["mask"] for c in top["caches"] if c["level"] == 2
+                     and c["type"] in (0, 2) and c["mask"] & emask), reverse=True)
+    if (len(groups) < 4 or sum(groups) != emask or emask & ~top["allowedMask"]
+            or any(a & b for i, a in enumerate(groups) for b in groups[i + 1:])
+            or any(len(bits(m)) < 4 for m in groups[:4])):
+        raise RuntimeError("Need four distinct, accessible, complete E L2 groups of >=4 cores")
+    p = sorted(m for m in perf if m & top["allowedMask"] == m and not m & emask)
+    if not p:
+        raise RuntimeError("Missing P control core")
+    victim = 1 << max(bits(emask))
+    def placements(reserved):
+        free = [m for m in groups if not m & reserved]
+        return {"e_current": [1 << i for i in bits(emask & ~reserved)[-3:]],
+                "e_pack": [1 << i for i in bits(free[0])[-3:]],
+                "e_spread": [1 << max(bits(m)) for m in free[:3]]}
+    control = p[min(1, len(p)-1)]
+    return {"eL2Groups": [bits(m) for m in groups],
+            "protectedE": {"foregroundMask": victim, "placements": placements(victim)},
+            "pOnly": {"foregroundMask": control & -control, "placements": placements(0)}}
+
+def l2_schedule(plan):
+    # Each placement appears twice in each position for every workload.
+    trials = []
+    for number, order in enumerate(itertools.permutations(["e_current", "e_pack", "e_spread"]), 1):
+        workloads = list(itertools.product(["cache2", "dram128", "cache8"], ["compute", "stream"]))
+        random.Random(9750139 + number).shuffle(workloads)
+        for fg, bg in workloads:
+            case = plan["pOnly" if fg == "cache8" else "protectedE"]
+            for placement in order:
+                trials.append({"id": "%03d_r%d_%s_%s_%s" % (len(trials)+1, number, fg, bg, placement),
+                               "round": number, "foreground": fg, "background": bg, "placement": placement,
+                               "foregroundMask": case["foregroundMask"], "backgroundMasks": case["placements"][placement],
+                               "warmupSeconds": 0.3, "measureSeconds": 1.2, "seed": 9750139})
+    return trials
+
 def schedule(plan, pilot):
     cells = [(fg, "none", "alone") for fg in ["compute", "cache8", "dram128"]]
     cells += [(fg, bg, placement) for fg in ["compute", "cache8", "dram128"]
@@ -193,7 +241,7 @@ def verify_arm(result):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["probe", "smoke", "pilot", "run"], required=True)
+    parser.add_argument("--mode", choices=["probe", "smoke", "pilot", "run", "l2"], required=True)
     parser.add_argument("--run-dir")
     args = parser.parse_args()
     root = Path(args.run_dir).resolve() if args.run_dir else HERE / "results" / (dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + args.mode)
@@ -231,6 +279,10 @@ def main():
             except RuntimeError as exc:
                 save(root / "placement-plan.json", {"supported": False, "reason": str(exc)})
             configs = []
+        elif args.mode == "l2":
+            plan = l2_plan(top)
+            save(root / "placement-plan.json", plan)
+            configs = l2_schedule(plan)
         elif args.mode == "smoke":
             # 使用一个有界的自有负载核验计量与恢复；
             # 不宣称 A/B 提速，也不要求 P、E 混合架构。

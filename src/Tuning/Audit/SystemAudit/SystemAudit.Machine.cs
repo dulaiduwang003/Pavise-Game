@@ -61,8 +61,9 @@ namespace PaviseApp
                 Name = Lang.T("t.systemauditverdicts.1"),
                 Value = (refreshRatesKnown ? (hzCur + " Hz" + (refreshRateIsBestSucceeded ? Lang.T("t.systemaudit.54") : (Lang.T("t.systemaudit.55") + hzBest + " Hz"))) : Lang.T("t.systemaudithardware.3")),
                 Note = ((!refreshRatesKnown) ? Lang.T("t.systemaudit.56") : (refreshRateIsBestSucceeded ? Lang.T("t.systemaudit.57") : (Lang.T("t.systemaudit.58") + hzCur + Lang.T("t.systemaudit.59") + hzBest + Lang.T("t.systemaudit.60") + hzBest + Lang.T("t.systemaudit.61")))),
-                Evidence = "本机实测",
-                Warn = (!refreshRateIsBestSucceeded || !refreshRatesKnown)
+                Evidence = refreshRatesKnown ? EvMeasuredLocal : EvUnverified,
+                Warn = refreshRatesKnown && !refreshRateIsBestSucceeded,
+                FixKey = "refreshrate"
             });
         }
 
@@ -164,14 +165,17 @@ namespace PaviseApp
             }
             if (facts.PageOk)
             {
-                bool pageFileLooksDisabledSucceeded = PageFileLooksDisabled(facts.PageFileGb);
+                bool runtimeDisabled = PageFileLooksDisabled(facts.PageFileGb);
+                bool pageFilePendingReboot = PageFileTweak.PendingReboot(runtimeDisabled);
+                bool pageFileDisabled = runtimeDisabled || PageFileTweak.IsRegistryExplicitlyEmpty();
                 report.Machine.Add(new AuditRow
                 {
                     Name = Lang.T("t.systemauditverdicts.53"),
-                    Value = (pageFileLooksDisabledSucceeded ? Lang.T("t.systemaudit.83") : (facts.PageFileGb.ToString("F1") + " GB")),
-                    Note = (pageFileLooksDisabledSucceeded ? Lang.T("t.systemaudit.84") : Lang.T("t.systemaudit.85")),
+                    Value = pageFilePendingReboot ? Lang.T("t.systemaudit.pagefile.pending") : (pageFileDisabled ? Lang.T("t.systemaudit.83") : (facts.PageFileGb.ToString("F1") + " GB")),
+                    Note = pageFilePendingReboot ? Lang.T("t.systemaudit.pagefile.pending.note") : (pageFileDisabled ? Lang.T("t.systemaudit.84") : Lang.T("t.systemaudit.85")),
                     Evidence = "本机实测",
-                    Warn = pageFileLooksDisabledSucceeded
+                    Warn = pageFileDisabled && !pageFilePendingReboot,
+                    FixKey = "pagefile"
                 });
             }
         }
@@ -193,12 +197,13 @@ namespace PaviseApp
             });
             if (facts.Link == "both" || LinkMetricTweak.RepairedByPavise)
             {
-                bool metricNeedsRepair = false;
+                bool metricNeedsRepair = false, metricKnown = false;
                 string note = "";
                 try
                 {
                     metricNeedsRepair = LinkMetricTweak.NeedsRepair();
                     note = LinkMetricTweak.Describe();
+                    metricKnown = true;
                 }
                 catch
                 {
@@ -206,10 +211,10 @@ namespace PaviseApp
                 report.Machine.Add(new AuditRow
                 {
                     Name = Lang.T("t.linkmetric.name"),
-                    Value = (metricNeedsRepair ? Lang.T("t.linkmetric.bad") : Lang.T("t.linkmetric.good")),
+                    Value = !metricKnown ? Lang.T("t.systemaudithardware.3") : (metricNeedsRepair ? Lang.T("t.linkmetric.bad") : Lang.T("t.linkmetric.good")),
                     Note = note,
-                    Evidence = "机制明确",
-                    Warn = metricNeedsRepair,
+                    Evidence = metricKnown ? EvMechanism : EvUnverified,
+                    Warn = metricKnown && metricNeedsRepair,
                     FixKey = "linkmetric"
                 });
             }

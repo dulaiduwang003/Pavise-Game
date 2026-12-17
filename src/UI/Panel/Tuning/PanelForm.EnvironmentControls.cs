@@ -263,7 +263,7 @@ namespace PaviseApp
         {
             EnvironmentTuningObservation tuning = CachedEnvironmentTuning;
             return tuning == null ? Lang.T("env.enhance.loading")
-                : Lang.F(tuning.RestartPending ? "env.enhance.summary.reboot" : "env.enhance.summary", tuning.EnabledCount);
+                : Lang.F(tuning.RestartPending ? "env.enhance.summary.reboot" : "env.enhance.summary", tuning.EnabledCount, PerformanceTuning.SystemEnhancementParts.Length);
         }
         private void ShowSystemEnhancementDialog(object sender, EventArgs args)
         {

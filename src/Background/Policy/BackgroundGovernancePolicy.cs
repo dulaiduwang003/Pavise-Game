@@ -1,6 +1,6 @@
 namespace PaviseApp
 {
-    // Isolated 后台共用资源 Job 限额
+    // 普通后台的各个进程独立持有 Job，可分别解除并恢复。
     internal static class BackgroundGovernancePolicy
     {
         // 每卷每秒 10 MiB
@@ -9,9 +9,10 @@ namespace PaviseApp
         // 逻辑核不超过 4 个时不收核 和 3.3.1.6 一样
         internal const int MinimumLogicalProcessors = 5;
 
-        // 避开游戏与渲染预留的整颗物理核 混合架构优先选编号靠后的能效核
+        // 先避开整颗物理核。只有原选核会与游戏共用 L2 时才尝试换簇。
         internal static ulong BackgroundCores(ulong all, ulong allowed, ulong efficiency, bool hybrid, bool multiGroup,
-            ulong reserved, ulong game, ulong[] physical, out bool insufficientSafeCores)
+            ulong reserved, ulong game, ulong[] physical, out bool insufficientSafeCores,
+            System.Collections.Generic.IList<ulong> efficiencyL2 = null)
         {
             insufficientSafeCores = false;
             if (multiGroup) return 0;
@@ -23,6 +24,25 @@ namespace PaviseApp
             }
             if (CountBits(all) < MinimumLogicalProcessors) return 0;
             ulong chosen = TakeHighest(hybrid ? candidates & efficiency : 0, BackgroundLogicalProcessors);
+            ulong protectedE = (game | reserved) & efficiency;
+            if (protectedE != 0 && efficiencyL2 != null && CountBits(chosen) == BackgroundLogicalProcessors)
+            {
+                ulong best = 0;
+                bool shares = false;
+                for (int i = 0; i < efficiencyL2.Count; i++)
+                {
+                    ulong group = efficiencyL2[i];
+                    if ((group & protectedE) != 0)
+                    {
+                        if ((group & chosen) != 0) shares = true;
+                        continue;
+                    }
+                    ulong available = group & candidates & efficiency;
+                    if (available > best && CountBits(available) >= BackgroundLogicalProcessors)
+                        best = available;
+                }
+                if (shares && best != 0) return TakeHighest(best, BackgroundLogicalProcessors);
+            }
             return chosen | TakeHighest(candidates & ~chosen, BackgroundLogicalProcessors - CountBits(chosen));
         }
 

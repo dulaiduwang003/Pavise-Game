@@ -13,6 +13,7 @@ namespace PaviseApp
         public string ClassGuid = "";
 
         public string DriverVersion = "";
+        internal string DriverDescription = "";
 
         public int Policy;
 

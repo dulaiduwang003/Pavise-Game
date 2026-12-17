@@ -61,15 +61,19 @@ namespace PaviseApp
                 || logic == null || logic.Thread == null || logic.Thread.Tid == choices[0].Thread.Tid
                 || logic.Mask == 0 || (logic.Mask & ~Workers) != 0 || machine == null || machine.PhysicalCores == null) return null;
             int renderCores = 0, logicCores = 0;
+            ulong logicPhysical = 0, renderPhysical = 0;
             foreach (ulong core in machine.PhysicalCores)
             {
                 bool render = (core & choices[0].Mask) != 0;
-                if (render) renderCores++;
+                if (render) { renderCores++; renderPhysical |= core; }
                 if ((core & logic.Mask) == 0) continue;
-                if (render || (logic.Mask & ~core) != 0) return null;
+                if (render) return null;
+                logicPhysical |= core;
                 logicCores++;
             }
-            if (renderCores != 2 || logicCores != 1) return null;
+            if (renderCores != 2 || logicCores < 1 || logicCores > 2 || (logic.Mask & ~logicPhysical) != 0) return null;
+            // 普通第三核仍可只用已授权的部分线程。两组双核要求完整且互不重叠。
+            if (logicCores == 2 && (logicPhysical != logic.Mask || renderPhysical != choices[0].Mask)) return null;
             return new HardThreadPlan(Target, choices, workerPlacements, Workers, ProcessMask, Group, WorkerMode,
                 RequireWorkerCoverage, PreserveOriginalMasks, SharedCandidate, logic);
         }

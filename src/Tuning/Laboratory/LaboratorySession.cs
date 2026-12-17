@@ -26,26 +26,24 @@ namespace PaviseApp
             }
         }
 
-        internal bool Epp, Power, Clocks;
+        internal bool Epp;
         internal string Idle = "default";
         internal int RendererPid;
         internal long RendererCreation;
-        internal bool Any { get { return Epp || Power || Clocks || Idle != "default"; } }
+        internal bool Any { get { return Epp || Idle != "default"; } }
         internal bool Same(LaboratorySelection other)
-        { return other != null && Epp == other.Epp && Power == other.Power && Clocks == other.Clocks
+        { return other != null && Epp == other.Epp
             && Idle == other.Idle && RendererPid == other.RendererPid && RendererCreation == other.RendererCreation; }
-        internal string Identity { get { return Epp + "|" + Power + "|" + Clocks + "|" + Idle + "|" + RendererPid + "|" + RendererCreation; } }
+        internal string Identity { get { return Epp + "|" + Idle + "|" + RendererPid + "|" + RendererCreation; } }
         // 三档 跟随原策略 提高门槛 禁止空闲 认不出的值按跟随原策略
         internal static string CanonicalIdle(string value)
         { return value == "threshold" || value == "disabled" ? value : "default"; }
         internal static bool IsPreference(string key)
-        { return key == LaboratoryPower.EppKey || key == LaboratoryPower.IdleKey || key == LaboratoryGpu.PowerKey
-            || key == LaboratoryGpu.ClockKey; }
+        { return key == LaboratoryPower.EppKey || key == LaboratoryPower.IdleKey; }
         internal static LaboratorySelection Read(bool match, int rendererPid, long rendererCreation)
         {
             if (!match) return new LaboratorySelection();
             return new LaboratorySelection { Epp = Settings.Load(LaboratoryPower.EppKey, false),
-                Power = Settings.Load(LaboratoryGpu.PowerKey, false), Clocks = Settings.Load(LaboratoryGpu.ClockKey, false),
                 Idle = CanonicalIdle(Settings.LoadStr(LaboratoryPower.IdleKey, "default")),
                 RendererPid = rendererPid, RendererCreation = rendererCreation };
         }
@@ -114,8 +112,6 @@ namespace PaviseApp
             var next = new Dictionary<string, string>();
             next[LaboratoryPower.EppKey] = LaboratoryPower.State(LaboratoryPower.EppKey);
             next[LaboratoryPower.IdleKey] = LaboratoryPower.State(LaboratoryPower.IdleKey);
-            next[LaboratoryGpu.PowerKey] = LaboratoryGpu.State(LaboratoryGpu.PowerKey);
-            next[LaboratoryGpu.ClockKey] = LaboratoryGpu.State(LaboratoryGpu.ClockKey);
             lock (gate) foreach (var entry in next) states[entry.Key] = entry.Value;
 #endif
         }
@@ -145,13 +141,12 @@ namespace PaviseApp
             if (ApplyForTest == null) throw new InvalidOperationException("Unmocked laboratory apply");
             ApplyForTest(value); return;
 #else
-            lock (gate) { if (session != expectedSession || closing) return; powerDirty = gpuDirty = true; recoveryNext = 0; }
+            lock (gate) { if (session != expectedSession || closing) return; powerDirty = true; recoveryNext = 0; }
             lock (powerGate)
             {
                 if (value.Epp || value.Idle != "default") LaboratoryPower.Update(value.Epp, value.Idle, value.RendererPid, value.RendererCreation, expectedSession);
                 else LaboratoryPower.Restore(expectedSession);
             }
-            LaboratoryGpu.Update(value.Power, value.Clocks, expectedSession);
 #endif
         }
         private bool Restore(long expectedSession)

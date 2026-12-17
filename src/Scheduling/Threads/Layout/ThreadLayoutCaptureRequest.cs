@@ -426,12 +426,23 @@ namespace PaviseApp
             mainLogicObserved = now;
         }
 
+        private bool CurrentLogicLocked(HardThreadIdentity presenter)
+        {
+            return mainLogic != null && !canceled && foreground && !presenterChanged && changedPresenter == null
+                && unifiedBaseline != null && presenter != null && presenter.Key == unifiedBaseline.Presenter.Key;
+        }
+
+        internal bool HasFreshMainLogic(HardThreadIdentity presenter, long now)
+        {
+            lock (gate) return CurrentLogicLocked(presenter) && now >= mainLogicObserved
+                && now - mainLogicObserved <= TimeSpan.FromSeconds(65).Ticks;
+        }
+
         internal HardThreadIdentity TakeMainLogic(HardThreadIdentity presenter, long now)
         {
             lock (gate)
             {
-                if (mainLogic == null || canceled || !foreground || presenterChanged || changedPresenter != null
-                    || unifiedBaseline == null || presenter == null || presenter.Key != unifiedBaseline.Presenter.Key) return null;
+                if (!CurrentLogicLocked(presenter)) return null;
                 HardThreadIdentity candidate = mainLogic;
                 mainLogic = null;
                 return now >= mainLogicObserved && now - mainLogicObserved <= TimeSpan.FromSeconds(65).Ticks ? candidate : null;

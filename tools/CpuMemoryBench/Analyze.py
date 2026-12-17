@@ -72,7 +72,7 @@ def analyze(root):
             assert worker["measuredSteps"] > 0
         assert 0 <= raw["systemCpuPercent"] <= 100
         if config["foreground"] != "compute":
-            limit = (8 if config["foreground"] == "cache8" else 128) * 1024 * 1024 // 8
+            limit = {"cache2": 2, "cache8": 8, "dram128": 128}[config["foreground"]] * 1024 * 1024 // 8
             assert 0 <= raw["checksum"] < limit and raw["checksum"] % 8 == 0
         milliseconds = sorted(t * 1000 / raw["stopwatchFrequency"] for t in ticks)
         arms.append({"id": config["id"], "round": config["round"], "foreground": config["foreground"],
@@ -100,13 +100,28 @@ def analyze(root):
                           "p99BatchMsMedian": stats.median(r["p99BatchMs"] for r in rows),
                           "systemCpuPercentMedian": stats.median(r["systemCpuPercent"] for r in rows)})
     comparisons = []
-    if status["mode"] == "run":
-        assert len(arms) == 198 and len(groups) == 33
+    if status["mode"] in ("run", "l2"):
+        l2 = status["mode"] == "l2"
+        assert (len(arms), len(groups)) == ((108, 18) if l2 else (198, 33))
         assert all(len(rows) == 6 and {r["round"] for r in rows} == set(range(1, 7)) for rows in groups.values())
         pairs = [("e_spread", "unrestricted", True), ("e_spread", "p_separate", True),
                  ("p_separate", "unrestricted", False), ("e_pack", "unrestricted", False),
                  ("e_spread", "e_pack", False), ("smt_overlap", "unrestricted", False)]
-        for fg in ["compute", "cache8", "dram128"]:
+        if l2:
+            plan = read(root / "placement-plan.json")
+            domains = [sum(1 << i for i in ids) for ids in plan["eL2Groups"]]
+            for c in schedule:
+                case = plan["pOnly" if c["foreground"] == "cache8" else "protectedE"]
+                masks = c["backgroundMasks"]
+                assert c["foregroundMask"] == case["foregroundMask"] and masks == case["placements"][c["placement"]]
+                assert len(set(masks)) == len(masks) == 3 and all(m > 0 and m & (m-1) == 0 for m in masks)
+                assert not c["foregroundMask"] & sum(masks)
+                used = [m for m in domains if m & sum(masks)]
+                if c["placement"] != "e_current":
+                    assert len(used) == (1 if c["placement"] == "e_pack" else 3)
+                    assert not any(m & c["foregroundMask"] for m in used)
+            pairs = [("e_pack", "e_current", True), ("e_spread", "e_current", True), ("e_pack", "e_spread", True)]
+        for fg in ["cache2" if l2 else "compute", "cache8", "dram128"]:
             for bg in ["compute", "stream"]:
                 for treatment, control, primary in pairs:
                     a = {r["round"]: r for r in groups[(fg, bg, treatment)]}

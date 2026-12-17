@@ -21,6 +21,7 @@ namespace PaviseApp
             }
         }
 
+        internal bool Dashboard;
         private bool ready;
 
         private bool arranging;
@@ -191,7 +192,7 @@ namespace PaviseApp
 
         internal int MeasureContentHeight(int width)
         {
-            int inset = autoSizeContent ? 0 : Theme.S(8);
+            int inset = autoSizeContent || Dashboard ? 0 : Theme.S(8);
             int contentWidth = Math.Max(1, width - inset * 2);
             int height;
             bool widthsReady;
@@ -328,8 +329,8 @@ namespace PaviseApp
 
         private List<Placement> Plan(int width, bool prepareCompositeWidths, out int height, out bool widthsReady, int measuredColumns = 0)
         {
-            int scaledDimension = ((!autoSizeContent) ? Theme.S(8) : 0);
-            int planValue = 1;
+            int scaledDimension = ((!autoSizeContent && !Dashboard) ? Theme.S(8) : 0);
+            int planValue = Dashboard ? Theme.S(8) : 1;
             int columns = measuredColumns > 0 ? measuredColumns : Columns;
             int columnsRatio = (width - (columns - 1) * planValue) / columns;
             int planValue2 = scaledDimension;
@@ -435,9 +436,10 @@ namespace PaviseApp
 
         private void UpdateConsoleGeometry(List<Placement> plan, int width, int height)
         {
-            int scaledDimension = ((!autoSizeContent) ? Theme.S(8) : 0);
+            int scaledDimension = ((!autoSizeContent && !Dashboard) ? Theme.S(8) : 0);
             ConsoleBounds = (autoSizeContent ? Rectangle.Empty : new Rectangle(0, 0, width + scaledDimension * 2 - 1, Math.Max(1, height - 1)));
             consoleDividers.Clear();
+            if (Dashboard) { ConsoleBounds = Rectangle.Empty; return; }
             for (int i = 0; i < plan.Count; i++)
             {
                 if (plan[i].Control is PerformanceFeatureGroup) continue;
@@ -500,7 +502,7 @@ namespace PaviseApp
             int contentHeight = ContentHeight;
             try
             {
-                int scaledDimension = ((!autoSizeContent) ? Theme.S(8) : 0);
+                int scaledDimension = ((!autoSizeContent && !Dashboard) ? Theme.S(8) : 0);
                 int lowerBound = Math.Max(1, base.Width - scaledDimension * 2);
                 int reflowValue = lowerBound;
                 Columns = ComputeColumns(reflowValue);

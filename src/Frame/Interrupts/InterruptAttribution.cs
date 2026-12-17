@@ -18,9 +18,21 @@ namespace PaviseApp
 
             public long BadDuration;
 
-            public readonly InterruptCpuSet Processors = new InterruptCpuSet();
+            public readonly InterruptCpuSet Processors;
 
-            public readonly long[] Buckets = new long[13];
+            public IrqCounts[] Distribution;
+
+            public readonly long[] Buckets;
+
+            internal RoutineStat(int cpuCount)
+            {
+                if (cpuCount > 0) Distribution = new IrqCounts[cpuCount];
+                else
+                {
+                    Processors = new InterruptCpuSet();
+                    Buckets = new long[BucketCount];
+                }
+            }
         }
 
         private sealed class Module
@@ -125,6 +137,24 @@ namespace PaviseApp
 
         private long isrTotal;
 
+        // Short, explicitly requested observations must never borrow the frame sampler's slot.
+        private readonly IrqTraceGrid grid;
+        // One consumer per capture. Resolve collisions against the full routine address and
+        // keep the ISR and DPC slots separate even when a module uses the same entry point.
+        private struct RoutineSlot
+        {
+            internal ulong Address;
+            internal RoutineStat Stat;
+        }
+        private readonly RoutineSlot[] hotRoutines;
+
+        internal InterruptAttribution() { }
+        internal InterruptAttribution(IrqTraceGrid distribution)
+        {
+            grid = distribution;
+            if (grid != null) hotRoutines = new RoutineSlot[256];
+        }
+
         private ulong traceHandle;
 
         private Thread worker;
@@ -208,8 +238,10 @@ namespace PaviseApp
                 }
                 try
                 {
-                    captureSlot = FrameCaptureReservation.Enter(() => stopRequested || cancelled != null && cancelled());
-                    if (captureSlot == null || stopRequested) { BeginCleanupLocked(); return false; }
+                    if (grid == null)
+                        captureSlot = FrameCaptureReservation.Enter(() => stopRequested || cancelled != null && cancelled());
+                    if ((grid == null && captureSlot == null) || stopRequested || (cancelled != null && cancelled()))
+                    { BeginCleanupLocked(); return false; }
                     Native.TryEnableDebugPrivilege();
                     string error;
                     if (!LoadModules(out error))
@@ -217,10 +249,10 @@ namespace PaviseApp
                         FailDetail = error; Logger.Error(Logger.Format("中断 {0}", "IRQ {0}", error));
                         BeginCleanupLocked(); return false;
                     }
-                    sessionProperties = AllocProps(FlagDpc | FlagInterrupt);
+                    sessionProperties = AllocProps(FlagDpc | FlagInterrupt, grid != null);
                     ulong opened;
                     uint result = StartTrace(out opened, SessionName, sessionProperties);
-                    if (result == ErrorAlreadyExists)
+                    if (result == ErrorAlreadyExists && grid == null)
                     {
                         // 旧会话必须先由本所有者按同一份预算结清 失败时不能重建对象再试
                         sessionPending = true;
@@ -233,7 +265,7 @@ namespace PaviseApp
                         sessionProperties = AllocProps(FlagDpc | FlagInterrupt);
                         result = StartTrace(out opened, SessionName, sessionProperties);
                     }
-                    if (result == ErrorNoSystemResources && FrameCaptureReservation.SuspendIdleForInterrupt())
+                    if (grid == null && result == ErrorNoSystemResources && FrameCaptureReservation.SuspendIdleForInterrupt())
                     {
                         reservationSuspended = true;
                         IntPtr freshProperties = AllocProps(FlagDpc | FlagInterrupt);
@@ -243,7 +275,7 @@ namespace PaviseApp
                     }
                     if (result != 0)
                     {
-                        if (result == ErrorAlreadyExists) sessionPending = true;
+                        if (result == ErrorAlreadyExists && grid == null) sessionPending = true;
                         if (result == ErrorInvalidParameter)
                         {
                             Logger.Info(() => Lang.T("log.interruptattribution.1"));
@@ -283,7 +315,7 @@ namespace PaviseApp
                     if (frequency <= 0) frequency = Stopwatch.Frequency;
                     usPerTick = 1000000.0 / frequency; sanityMaxTicks = frequency;
                     worker = new Thread(RunProcessTrace) { IsBackground = true };
-                    try { worker.Priority = ThreadPriority.Highest; } catch { }
+                    try { worker.Priority = grid == null ? ThreadPriority.Highest : ThreadPriority.Lowest; } catch { }
                     consumerExitedEarly = processTraceSucceeded = false;
                     worker.Start(); workerStarted = true; started = true;
                     return true;
@@ -302,7 +334,9 @@ namespace PaviseApp
             try
             {
                 ulong[] handles = new ulong[1] { traceHandle };
+                if (grid != null) grid.CheckBudget();
                 uint processTraceResult = ProcessTrace(handles, 1u, IntPtr.Zero, IntPtr.Zero);
+                if (grid != null) grid.CheckBudget();
                 processTraceSucceeded = processTraceResult == 0;
                 if (processTraceResult != 0)
                 {
@@ -372,7 +406,17 @@ namespace PaviseApp
                     interruptAttributionResult.Error = Lang.T("t.interruptattribution.5");
                     return interruptAttributionResult;
                 }
-                Dictionary<string, DriverInterrupt> dictionary = new Dictionary<string, DriverInterrupt>();
+                if (grid != null)
+                {
+                    RetainStableModules();
+                    grid.ResolveVectors(Resolve);
+                    foreach (var entry in dpcHits) grid.Fold(Resolve(entry.Key), entry.Value.Distribution);
+                    foreach (var entry in isrHits) grid.Fold(Resolve(entry.Key), entry.Value.Distribution);
+                    interruptAttributionResult.Error = grid.Error(interruptAttributionResult);
+                    interruptAttributionResult.Ok = string.IsNullOrEmpty(interruptAttributionResult.Error);
+                    return interruptAttributionResult;
+                }
+                Dictionary<string, DriverInterrupt> dictionary = new Dictionary<string, DriverInterrupt>(StringComparer.OrdinalIgnoreCase);
                 Dictionary<string, long[]> dictionary2 = new Dictionary<string, long[]>();
                 Fold(dictionary, dictionary2, dpcHits, true);
                 Fold(dictionary, dictionary2, isrHits, false);
@@ -490,7 +534,7 @@ namespace PaviseApp
             return sumFromResult;
         }
 
-        private void OnEvent(ref Native.EventRecord record)
+        private unsafe void OnEvent(ref Native.EventRecord record)
         {
             if (decodeRevoked) return;
             if (record.EventHeader.ProviderId != PerfInfoGuid)
@@ -498,30 +542,60 @@ namespace PaviseApp
                 return;
             }
             byte opcode = record.EventHeader.EventDescriptor.Opcode;
-            bool isIsr = opcode == 67;
+            bool isIsr = opcode == 67 || (grid != null && opcode == 50);
+#if PAVISE_IRQ_CHECKS
+            if (grid != null) DeviceInterruptChecks.InspectSchema(ref record);
+#endif
             bool isDpc = opcode == 66 || opcode == 68 || opcode == 69;
-            if ((!isIsr && !isDpc) || record.UserData == IntPtr.Zero)
+            if (!isIsr && !isDpc) return;
+            if (grid != null && !grid.Accepts(record.EventHeader.TimeStamp)) return;
+            if (record.UserData == IntPtr.Zero)
             {
+                if (grid != null) grid.Invalid++;
                 return;
             }
             ushort flags = record.EventHeader.Flags;
             int size = (((flags & HeaderFlag64Bit) != 0) ? 8 : (((flags & HeaderFlag32Bit) != 0) ? 4 : IntPtr.Size));
-            if (record.UserDataLength < 8 + size)
+            if (record.UserDataLength < 8 + size || (grid != null && (record.EventHeader.EventDescriptor.Version != 2 ||
+                (isIsr && record.UserDataLength < 8 + size + (opcode == 50 ? 8 : 4)))))
             {
+                if (grid != null) grid.Invalid++;
                 return;
             }
-            long toInt64Result = record.UserData.ToInt64();
-            long int64 = Marshal.ReadInt64(new IntPtr(toInt64Result));
-            ulong key = (ulong)((size == 8) ? Marshal.ReadInt64(new IntPtr(toInt64Result + 8)) : ((uint)Marshal.ReadInt32(new IntPtr(toInt64Result + 8))));
+            // UserData is valid for this callback only. Size and v2 layout are checked above.
+            byte* payload = (byte*)record.UserData;
+            long int64 = *(long*)payload;
+            ulong key = size == 8 ? *(ulong*)(payload + 8) : *(uint*)(payload + 8);
             long timeStamp = record.EventHeader.TimeStamp;
             long totalTicksValue = timeStamp - int64;
             bool validDuration = totalTicksValue >= 0 && totalTicksValue <= sanityMaxTicks;
-            Dictionary<ulong, RoutineStat> dictionary = (isIsr ? isrHits : dpcHits);
+            if (grid != null)
+            {
+                int slot = (int)(((key >> 4) ^ (key >> 12) ^ (key >> 32)) & 127) + (isIsr ? 128 : 0);
+                RoutineStat stat = hotRoutines[slot].Stat;
+                if (stat == null || hotRoutines[slot].Address != key)
+                {
+                    var table = isIsr ? isrHits : dpcHits;
+                    if (!table.TryGetValue(key, out stat))
+                    {
+                        if (!grid.ReserveRoutine()) return;
+                        table.Add(key, stat = new RoutineStat(grid.Total.Length));
+                    }
+                    hotRoutines[slot].Address = key;
+                    hotRoutines[slot].Stat = stat;
+                }
+                int cpu = record.ProcessorIndex;
+                grid.Record(stat.Distribution, cpu, isIsr, validDuration ? totalTicksValue : -1);
+                // PerfInfo v2 ISR / ISR-MSI. Only a claimed interrupt carries device evidence.
+                int offset = 8 + size;
+                if (isIsr && payload[offset] == 1)
+                    grid.Vector(cpu, payload[offset+1] | (payload[offset+2] << 8), key, validDuration ? totalTicksValue : 0);
+                return;
+            }
+            var dictionary = isIsr ? isrHits : dpcHits;
             RoutineStat value;
             if (!dictionary.TryGetValue(key, out value))
-            {
-                value = (dictionary[key] = new RoutineStat());
-            }
+                dictionary.Add(key, value = new RoutineStat(0));
             value.Count++;
             if (isDpc) value.Processors.Record(record.ProcessorIndex);
             if (!validDuration)
@@ -558,6 +632,26 @@ namespace PaviseApp
                 }
             }
             return 12;
+        }
+
+        private void RetainStableModules()
+        {
+            List<Module> after;
+            string error;
+            if (!TryReadLoadedModules(out after, out error))
+            {
+                modules.Clear();
+                grid.ModuleError = error;
+                return;
+            }
+            var stable = new Dictionary<ulong,Module>();
+            foreach (var module in after) stable[module.Base] = module;
+            modules.RemoveAll(before =>
+            {
+                Module match;
+                return !stable.TryGetValue(before.Base, out match) || before.End != match.End ||
+                    !string.Equals(before.Name, match.Name, StringComparison.OrdinalIgnoreCase);
+            });
         }
 
         private string Resolve(ulong addr)
@@ -738,7 +832,11 @@ namespace PaviseApp
                     uint int322 = (uint)Marshal.ReadInt32(new IntPtr(moduleAddress + 24));
                     if (int64 != 0 && int322 != 0)
                     {
-                        string ptrToStringAnsiResult = Marshal.PtrToStringAnsi(new IntPtr(moduleAddress + 40));
+                        IntPtr path = new IntPtr(moduleAddress + 40);
+                        int length = 0;
+                        while (length < 256 && Marshal.ReadByte(path, length) != 0) length++;
+                        if (length == 256 || int64 + int322 <= int64) continue;
+                        string ptrToStringAnsiResult = Marshal.PtrToStringAnsi(path, length);
                         if (!string.IsNullOrEmpty(ptrToStringAnsiResult))
                         {
                             int matchIndex = ptrToStringAnsiResult.LastIndexOf('\\');
@@ -774,7 +872,7 @@ namespace PaviseApp
             }
         }
 
-        private static IntPtr AllocProps(uint enableFlags)
+        private static IntPtr AllocProps(uint enableFlags, bool shortWindow = false)
         {
             int scaledValue = ("PaviseInterruptProbe".Length + 1) * 2;
             int allocPropsValue = Marshal.SizeOf(typeof(Native.EventTraceProperties)) + scaledValue + 16;
@@ -788,11 +886,12 @@ namespace PaviseApp
             structure.WnodeFlags = 131072u;
             structure.WnodeGuid = SessionGuid;
             structure.WnodeClientContext = 1u;
-            structure.BufferSize = 128u;
+            structure.BufferSize = shortWindow ? 64u : 128u;
             structure.MinimumBuffers = 64u;
             structure.MaximumBuffers = 256u;
             structure.LogFileMode = 167772416u;
-            structure.FlushTimer = 1u;
+            // No live chart refresh is needed. STOP drains partial per-CPU buffers.
+            structure.FlushTimer = shortWindow ? 2u : 1u;
             structure.EnableFlags = enableFlags;
             structure.LoggerNameOffset = (uint)Marshal.SizeOf(typeof(Native.EventTraceProperties));
             Marshal.StructureToPtr(structure, intPtr, false);

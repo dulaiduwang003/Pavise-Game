@@ -26,9 +26,9 @@ namespace PaviseApp {
             Check(!Regex.IsMatch(features, @"[\u4e00-\u9fff]"), "Feature catalog must not contain untranslated Chinese labels");
             Check(features.Contains("[GameFamilyBackground]") && features.Contains("Suprimir processos da família")
                 && features.Contains("League of Legends.exe"), "The Portuguese catalog must describe the LoL-only option and its game entry");
-            Check(Regex.Matches(features, @"\[env\.enhance\.[^\]]+\]").Count == 11
+            Check(Regex.Matches(features, @"\[env\.enhance\.[^\]]+\]").Count == 12
                 && !features.Contains("[EnvPerformanceBundleV1]") && !features.Contains("[EnvNtfsLastAccessV1]"),
-                "The Portuguese catalog must show the eleven System enhancements switches");
+                "The Portuguese catalog must show the twelve System enhancements switches");
             string hypervisor = features.Split('\n').Single(line => line.Contains("[env.enhance.hypervisor]"));
             Check(hypervisor.Contains("Ambiente → Melhorias do sistema → Ajustar → controle individual")
                 && hypervisor.Contains("WSL2, Hyper-V e alguns sistemas antitrapaça")
@@ -82,54 +82,86 @@ namespace PaviseApp {
             {
                 new[]
                 {
-                    "后台治理把普通后台锁在 3 个逻辑核上并限制磁盘读写，对局中新启动的后台程序约 2 秒就被压住，后台重时帧率和 1% Low 都更高，键鼠钩子不受影响；下架「重点压制」和 ACE 压制，反作弊统一只保护。",
-                    "Background governance now confines ordinary background programs to 3 logical CPUs and limits their disk I/O, suppresses background programs started during a game in about 2 seconds, and raises frame rate and 1% low under heavy background load without affecting keyboard and mouse hooks; focused suppression and ACE suppression have been retired, and anti-cheats are always protected only.",
-                    "O controle de segundo plano agora limita os programas comuns em segundo plano a 3 processadores lógicos e restringe a E/S de disco. Programas iniciados durante uma partida são suprimidos em cerca de 2 segundos. Sob carga pesada em segundo plano, a taxa de quadros e o 1% low aumentam sem afetar os hooks de teclado e mouse. O Controle reforçado e a supressão do ACE foram descontinuados. Todos os anti-cheats passam a receber apenas proteção."
+                    "「游戏线程提优」加入依赖链加速，在前台持续高负载时更早识别主逻辑线程。一条或两条工作线程反复排队、拖慢画面提交时，可将它们从普通优先级提高一级。相关核心持续空闲后逐条撤回。",
+                    "Game thread boost detects the main logic thread earlier under sustained foreground load. Dependency boosting can raise one or two worker threads from Normal to Above Normal when they repeatedly wait for CPU time and delay frame submission. Each boost ends when the affected CPUs stay mostly idle.",
+                    "Com carga alta contínua em primeiro plano, o Pavise identifica mais cedo a thread de lógica principal. A aceleração das dependências pode elevar de Normal para Acima do normal a prioridade de uma ou duas threads auxiliares que aguardam a CPU repetidamente e atrasam a apresentação de quadros. Cada aumento de prioridade é revertido quando os núcleos envolvidos permanecem pouco ocupados."
                 },
                 new[]
                 {
-                    "新增「提优范围」，在深度调优里逐游戏选择只提优关键线程或整个游戏（默认）；线程提优开局 3 秒就开始识别，稳定后还会找出主逻辑线程一并提优；游戏 CPU 实时优先级档位已去掉，最高为高优先级。",
-                    "New Boost scope, chosen per game in Advanced tuning: boost only the key threads or the whole game (default); thread boosting starts identifying threads 3 seconds into a game and, once stable, also boosts the main logic thread; the real-time game CPU priority option has been removed, and the highest is now high priority.",
-                    "Adicionado o Alcance do aumento de prioridade. No Ajuste avançado, escolha por jogo se deseja priorizar apenas as threads principais ou o jogo inteiro (padrão). A identificação das threads começa 3 segundos após o início da partida. Quando a identificação se estabiliza, a thread principal de lógica também é priorizada. A opção de prioridade de CPU em tempo real do jogo foi removida. A prioridade máxima agora é Alta."
+                    "渲染亲和性「自动双核」新增高负载分组。混合架构 CPU 在高负载时，可为渲染和主逻辑线程各分配两颗不同的性能核。负载降低后自动解除分组。其他游戏线程保持原范围。",
+                    "On busy hybrid CPUs, Auto dual core can give the render and main threads separate pairs of performance cores. Both return to their original ranges when load drops. Other game threads keep their CPU ranges.",
+                    "Em CPUs híbridas sob alta carga, o modo Núcleo duplo automático pode atribuir pares distintos de núcleos de desempenho às threads de renderização e principal. Quando a carga diminui, ambas voltam aos núcleos originais. As outras threads mantêm os núcleos disponíveis."
                 },
                 new[]
                 {
-                    "渲染亲和性提供自动双核和手动两种模式，手动选核打开时会预选推荐的核心；修复 Intel 12 到 14 代、Ultra 等大小核处理器上电源计划把后台程序挤到性能核的问题。",
-                    "Render affinity offers automatic dual-core and manual modes, and manual selection preselects the recommended core; fixed the power plan on Intel hybrid processors (12th to 14th gen, Core Ultra) pushing background programs onto the performance cores.",
-                    "A afinidade de renderização oferece os modos Núcleo duplo automático e Manual. A seleção manual já vem com o núcleo recomendado selecionado. Corrigido um problema no plano de energia que direcionava programas em segundo plano aos núcleos de desempenho em processadores híbridos Intel (12ª a 14ª geração e Core Ultra)."
+                    "取消开发版的后台 CPU 硬限额。开局锁核避开游戏选用和渲染预留的整颗物理核。若所选 E 核与游戏共用 L2 缓存且有合适的备用簇，后台会换簇。可用逻辑核不足 3 个时，采用优先级和磁盘限速。已识别且继续运行的键鼠工具获得输入响应保护。",
+                    "The development CPU quota has been removed. Background pinning avoids entire physical cores used by the game or reserved for rendering. Background tasks can move to a suitable E-core cluster to avoid sharing L2 cache with the game. If fewer than three logical CPUs remain, Pavise applies priority and disk limits. Recognized mouse and keyboard utilities that keep running receive input protection.",
+                    "A cota de CPU da versão de desenvolvimento foi removida. A afinidade de processos em segundo plano exclui núcleos físicos inteiros usados pelo jogo ou reservados à renderização. Os processos em segundo plano podem passar para outro grupo de núcleos de eficiência para evitar o compartilhamento do cache L2 com o jogo. Se restarem menos de três processadores lógicos, o Pavise aplica os limites de prioridade e de disco. Utilitários reconhecidos de mouse e teclado que permanecem abertos recebem proteção de entrada."
                 },
                 new[]
                 {
-                    "新增逐游戏显示设置，对局时自动切换刷新率、分辨率和 HDR，退局或异常退出后还原；游戏配置可以导出导入；AI 可以通过 MCP 创建设置检查点并回滚；概况显示温度和功耗。",
-                    "New per-game display settings switch refresh rate, resolution and HDR during a game and restore them after the game or an unexpected exit; game configurations can be exported and imported; AI tools can create setting checkpoints and roll back over MCP; the overview shows temperature and power.",
-                    "As novas configurações de tela por jogo alternam a taxa de atualização, a resolução e o HDR durante uma partida e restauram os valores anteriores quando a partida termina ou o jogo é encerrado inesperadamente. As configurações dos jogos podem ser exportadas e importadas. Ferramentas de IA podem criar pontos de restauração das configurações e voltar a eles via MCP. A Visão geral mostra a temperatura e a potência."
+                    "「设备中断」提供逐核 ISR/DPC 观测和 ETW 采集开销自动对照。选核建议来自台架实测。MCP 可启动、查询和取消测试。设备分配与恢复需本机确认，重启后可核验落点。通过 MCP 应用或恢复网卡低延迟设置也需要确认。",
+                    "The Device Interrupts page shows ISR and DPC activity by CPU and can compare ETW collection overhead automatically. CPU suggestions use benchmark measurements. MCP can start, query and cancel tests. Device assignments and restores require local confirmation. Placement can be verified after restarting. MCP also requires confirmation to apply or restore network adapter latency settings.",
+                    "A página Interrupções de dispositivos mostra a atividade de ISR e DPC por processador e compara automaticamente o custo da coleta de ETW. As sugestões de núcleos usam medições do teste. O MCP pode iniciar, consultar e cancelar testes. Atribuir ou restaurar a afinidade de dispositivos exige confirmação local. É possível verificar a distribuição após reiniciar. Aplicar ou restaurar ajustes de latência do adaptador de rede via MCP também exige confirmação."
                 },
                 new[]
                 {
-                    "新增繁体中文界面；新增「窗口化游戏优化」开关；CPU 空闲策略新增「禁止空闲」档，只适合锁定全核频率的超频平台。",
-                    "Added Traditional Chinese; added the Windows optimizations for windowed games switch; the CPU idle strategy adds Disable idle, intended only for overclocked platforms with a fixed all-core clock.",
-                    "Adicionado o idioma chinês tradicional e a opção Otimizações para jogos em janela do Windows. A estratégia de ociosidade da CPU ganhou a opção Desativar ociosidade, indicada apenas para plataformas com overclock e frequência fixa em todos os núcleos."
+                    "新增「超频」页，可实时查看温度、频率和功耗。根据 NVIDIA 或 AMD 显卡的驱动支持情况，可调节核心、显存、功耗和风扇曲线，保存 5 套配置，也可通过 MCP 调整。",
+                    "The new Overclock page shows live temperature, clock speeds and power draw. Depending on your NVIDIA or AMD driver, you can tune core and memory clocks, power limits and fan curves. Save up to five profiles or adjust settings through MCP.",
+                    "A nova página Overclock mostra temperatura, frequências e consumo em tempo real. Conforme os recursos do driver NVIDIA ou AMD, você pode ajustar as frequências do núcleo e da memória, os limites de potência e a curva das ventoinhas. Salve até cinco perfis ou faça ajustes via MCP."
                 },
                 new[]
                 {
-                    "修复待机内存清理按错误的数值判断阈值、系统增强开了快速启动后一直显示「待重启」、Pavise 中途被关闭后电源计划不再接管；游戏库每个游戏只留一张卡片，并能识别 Xbox 自定义库目录和 EA app 安装的游戏；MCP 服务加固；启动时还原已下架功能留下的系统改动。",
-                    "Fixed standby memory cleanup judging its threshold from the wrong value, system enhancements staying \"restart pending\" with Fast Startup on, and the power plan no longer taking over after Pavise was closed partway; the library keeps one card per game and finds games in custom Xbox library folders and from the EA app; the MCP service is hardened; on startup Pavise restores system changes left by retired features.",
-                    "Corrigidos três problemas. A limpeza de memória em espera usava o valor errado para verificar o limite. As melhorias do sistema continuavam exibindo \"reinicialização pendente\" com a Inicialização Rápida ativada. O plano de energia deixava de assumir o controle quando o Pavise era fechado durante a aplicação. A biblioteca mantém um cartão por jogo e identifica jogos em pastas personalizadas da biblioteca do Xbox e jogos instalados pelo EA app. A segurança do serviço MCP foi reforçada. Ao iniciar, o Pavise desfaz as alterações no sistema deixadas por recursos descontinuados."
+                    "其他软件更改已核验的超频参数时，Pavise 会提示并重新应用这些参数。持续冲突时会降低重试频率。异常退出后，下次启动会尝试恢复原值并暂停超频。换卡或使用未绑定显卡的旧配置时需手动应用。首次进入「超频」页会提示确认风险。",
+                    "If another app changes verified GPU settings, Pavise alerts you and reapplies them. Persistent conflicts slow down retries. After an unexpected exit, Pavise attempts recovery and pauses overclocking on the next launch. Apply settings manually after a GPU change or when using an unbound profile. The Overclock page asks you to acknowledge the risks on your first visit.",
+                    "Se outro aplicativo alterar os ajustes verificados da GPU, o Pavise avisa e os reaplica. Os intervalos entre tentativas aumentam se o conflito persistir. Após uma saída inesperada, o Pavise tenta restaurar os ajustes e pausa o overclock na próxima inicialização. Aplique os ajustes manualmente ao trocar de GPU ou usar um perfil sem vínculo com a GPU. A página de overclock solicita a confirmação dos riscos na primeira visita."
                 },
                 new[]
                 {
-                    "内置保护补充国内外常用输入法和同方模具笔记本控制中心，避免被后台压制。",
-                    "Built-in protection now covers common input methods and the Tongfang laptop control center so they are not suppressed.",
-                    "A proteção integrada agora inclui métodos de entrada comuns e a central de controle de notebooks Tongfang, para que não sejam suprimidos."
+                    "「一键配置」回归，提供「推荐」和「极限」两套预设。应用前可逐项对比新旧设置、查看影响和重启要求，重启后仍可撤销。移除实验室的显卡锁频和功耗墙拉满选项，极限预设也取消这两项。启动时可按旧版记录还原已下架的设置，并提示还原结果。",
+                    "One-click setup returns with Recommended and Extreme presets. Review the settings changes, their effects and restart requirements before applying. You can undo a preset even after a restart. The lab no longer locks the GPU clock or raises the power limit. The Extreme preset drops both settings. On startup, Pavise can restore retired settings from earlier recovery records and show the result.",
+                    "A configuração com um clique voltou com as predefinições Recomendada e Extrema. Antes de aplicar, compare as alterações, seus efeitos e a necessidade de reiniciar. É possível desfazer uma predefinição mesmo após reiniciar. O laboratório e a predefinição Extrema deixam de fixar o clock da GPU e de aumentar o limite de potência. Na inicialização, o Pavise pode restaurar ajustes descontinuados usando os registros anteriores e mostrar o resultado."
+                },
+                new[]
+                {
+                    "显卡伪装遇到驱动无法重启时，会尝试列出占用显卡的程序或 Hyper-V 虚拟机，关闭后可直接重试。概况页读取 GPU 占用率短暂失败后会自动重试。",
+                    "If a GPU name change requires a driver restart and Windows blocks it, Pavise looks for apps or Hyper-V virtual machines using the GPU. Close them and retry. The Overview page also retries temporary GPU usage read failures.",
+                    "Se o Windows impedir a reinicialização do driver ao alterar o nome da GPU, o Pavise procura aplicativos ou máquinas virtuais do Hyper-V que estejam usando a GPU. Feche-os e tente novamente. A Visão geral também repete a leitura do uso da GPU após falhas temporárias."
+                },
+                new[]
+                {
+                    "对局电源计划沿用原计划的 USB、PCIe、硬盘和无线网卡节能设置，减少部分扩展坞上 2.4 GHz 无线鼠标受到的干扰。手动清理内存时，改按实际游戏会话判断是否正在对局。",
+                    "The game power plan keeps your USB, PCIe, disk and Wi-Fi power settings to reduce interference with 2.4 GHz mice on some docks. Manual memory cleanup now checks for an active game session.",
+                    "O plano de energia de jogos mantém os ajustes de USB, PCIe, disco e Wi-Fi do plano original para reduzir a interferência em mouses de 2,4 GHz em algumas estações de acoplamento. A limpeza manual de memória agora verifica se há uma sessão de jogo ativa."
+                },
+                new[]
+                {
+                    "体检页新增评分和结果摘要，显示已核验项与需关注的问题，并支持刷新修复结果。",
+                    "The checkup page adds a score and results summary, with verified checks and issues that need attention. Results can be refreshed after applying a fix.",
+                    "A página de verificação agora mostra uma pontuação e um resumo, com os itens verificados e os problemas que exigem atenção. É possível atualizar os resultados após aplicar uma correção."
+                },
+                new[]
+                {
+                    "核显补帧优先呈现游戏原帧。捕获帧率接近屏幕刷新率时，自动隐藏覆盖层并暂停补帧。帧率回落且显示有余量时自动恢复。",
+                    "Integrated GPU frame generation prioritizes original frames. When the capture rate approaches the display refresh rate, Pavise hides the overlay and pauses frame generation. Frame generation resumes once the frame rate drops enough to leave room for extra frames.",
+                    "A geração de quadros pela GPU integrada prioriza os quadros originais. Quando a taxa de captura se aproxima da taxa de atualização da tela, o Pavise oculta a sobreposição e pausa a geração de quadros. A geração volta quando a taxa de quadros cai o suficiente para exibir quadros extras."
+                },
+                new[]
+                {
+                    "游戏库和进程规则页调整了布局。游戏识别增加进程索引，复用已核验的进程身份，减少重复检查。",
+                    "The Game Library and Process Rules pages have updated layouts. Game detection now uses an index to reuse verified process identities and reduce repeated checks.",
+                    "As páginas Biblioteca de Jogos e Regras de Processos têm novos layouts. A detecção de jogos agora usa um índice para reutilizar identidades de processos já verificadas e reduzir verificações repetidas."
                 },
             };
             int[] languages = { Lang.Chinese, Lang.English, Lang.Portuguese };
             ReleaseNote current = ReleaseNotes.Current;
-            Check(current.Count == expectedItems.Length, "The current release must show seven notes");
+            Check(current.Count == expectedItems.Length, "The release-note count differs across languages");
             for (int language = 0; language < languages.Length; language++)
                 using (Lang.Override(languages[language]))
                 {
                     string languageCode = Lang.CodeOf(languages[language]);
+                    Check(!Regex.IsMatch(current.FormatBody(), "四角州行[动動]|彩蛋|Four Corners|Quatro Cantos|Easter egg|Surpresa", RegexOptions.IgnoreCase),
+                        "The update notes disclose the Easter egg in " + languageCode);
                     Check(current.Introduction == expectedIntroduction[language],
                         "Unexpected release-note introduction for " + languageCode);
                     for (int item = 0; item < expectedItems.Length; item++)

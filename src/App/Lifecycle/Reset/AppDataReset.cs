@@ -42,6 +42,8 @@ namespace PaviseApp
             hashSet.Add("GmAutoAdd");
             hashSet.Add("GmAudioLowLatV1");
             hashSet.Add("LabAudioLowBufferV1");
+            hashSet.Add(LaboratoryGpu.PowerKey);
+            hashSet.Add(LaboratoryGpu.ClockKey);
             hashSet.Add("GmRsr");
             hashSet.Add("GmGpuPowerMax");
             hashSet.Add("GpuPrefStageOn");
@@ -55,6 +57,8 @@ namespace PaviseApp
             hashSet.Add("AutoBackgroundCoreLayoutV1");
             hashSet.Add("AutoDisableFullscreenOptimizations");
             hashSet.Add("AutoDisableControlFlowGuard");
+            hashSet.Add("AutoDisableCetShadowStack");
+            hashSet.Add(NicLowLatencyTweak.PreferenceKey);
             hashSet.Add("GmAggressive");
             hashSet.Add("GmAdaptiveEscalateV1");
             hashSet.Add("BackgroundGovernanceInsaneVisible");
@@ -109,13 +113,19 @@ namespace PaviseApp
             hashSet.Add("PlatformRuntimeRemovedV1");
             hashSet.Add("AutomaticPolicyV1");
             hashSet.Add(CpuMitigationPolicy.ExpandedPreferenceKey);
+            hashSet.Add(CpuMitigationPolicy.RetiredPreferenceKey);
+            hashSet.Add(AutologgerSlimTweak.PreferenceKey);
             hashSet.Add(GpuOverclock.ActiveKey);
             hashSet.Add(GpuOverclock.StartupKey);
+            hashSet.Add("GpuOcPreferPaviseV1"); // Remove the retired preference on data reset.
             hashSet.Add(GpuOverclock.CurrentKey);
             hashSet.Add(GpuOverclock.SlotKey);
             hashSet.Add(GpuOverclock.SuspendKey);
             for (int slot = 1; slot <= GpuOverclock.SlotCount; slot++)
+            {
                 hashSet.Add(GpuOverclock.SlotPrefix + slot.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                hashSet.Add(GpuOverclock.SlotNamePrefix + slot.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
             HashSet<string> hashSet2 = hashSet;
             foreach (PolicyItem item2 in PolicyCatalog.All)
             {
@@ -321,7 +331,7 @@ namespace PaviseApp
             }
             if (LegacyPurge.HasHardThreadRecoveryDebt(validateDataDirectoryResult) || !GameNvCanonicalStore.SafeToClear(validateDataDirectoryResult)
                 || LaboratoryFileFilter.HasReceipt || LaboratoryAudioEffects.HasReceipt || LaboratoryClockRepair.HasUnfinishedRecovery || LaboratoryManualActions.Busy
-                || GpuOverclock.HasResidue || !FrameCaptureReservation.Recover() || (GpuSpoof.HasResidue() && !GpuSpoof.RestoreAll()))
+                || IrqPolicyStore.Pending || GpuOverclock.HasResidue || !FrameCaptureReservation.Recover() || (GpuSpoof.HasResidue() && !GpuSpoof.RestoreAll()))
             {
                 resetDataReport.Warnings = 1;
                 resetDataReport.Failure = "Original runtime recovery is pending; original records and preferences retained";

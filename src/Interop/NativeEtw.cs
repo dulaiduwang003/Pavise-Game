@@ -432,17 +432,22 @@ namespace PaviseApp
             lock (live) live.Remove(this);
         }
 
+        // 记录只借给同步读取方，不能修改或保留引用。非呈现事件共用一份空的呈现记录。
+        internal delegate bool RecordVisitor(ref NativeEtw.Record record, ref NativeEtw.PresentRecord present);
+
         // 只在消费线程退出后 Release 之前读取 visit 返回 false 时停止
-        internal unsafe bool Read(out NativeEtw.Stats stats, Func<NativeEtw.Record, NativeEtw.PresentRecord, bool> visit)
+        internal unsafe bool Read(out NativeEtw.Stats stats, RecordVisitor visit,
+            int maximumRecords = int.MaxValue)
         {
             stats = new NativeEtw.Stats { Size = Marshal.SizeOf(typeof(NativeEtw.Stats)) };
             lock (gate)
             {
                 if (handle == IntPtr.Zero || !consumerReturned || released || api.ReadStats(handle, ref stats) != 1) return false;
-                if (stats.Records < 0 || stats.Presents < 0 || stats.BlockRecords <= 0) return false;
+                if (stats.Records < 0 || stats.Records > maximumRecords || stats.Presents < 0 || stats.BlockRecords <= 0) return false;
                 // 已触发原生保护的窗口必须作废 只返回停下时的计数
                 if (stats.Fault != NativeEtw.FaultNone) return true;
                 var presents = (NativeEtw.PresentRecord*)api.Presents(handle);
+                var empty = default(NativeEtw.PresentRecord);
                 int remaining = stats.Records;
                 for (int block = 0; remaining > 0; block++)
                 {
@@ -451,14 +456,13 @@ namespace PaviseApp
                     int count = Math.Min(remaining, stats.BlockRecords);
                     for (int i = 0; i < count; i++)
                     {
-                        NativeEtw.Record record = records[i];
-                        var present = default(NativeEtw.PresentRecord);
-                        if (record.Kind == NativeEtw.KindPresent)
+                        if (records[i].Kind == NativeEtw.KindPresent)
                         {
-                            if (presents == null || record.A < 0 || record.A >= stats.Presents) return false;
-                            present = presents[record.A];
+                            int index = records[i].A;
+                            if (presents == null || index < 0 || index >= stats.Presents) return false;
+                            if (!visit(ref records[i], ref presents[index])) return true;
                         }
-                        if (!visit(record, present)) return true;
+                        else if (!visit(ref records[i], ref empty)) return true;
                     }
                     remaining -= count;
                 }

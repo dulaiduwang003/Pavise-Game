@@ -272,6 +272,43 @@ namespace PaviseApp
                 }
             }
         }
+
+        private void ToggleGameCetShadowStack(GameLibraryItem item)
+        {
+            if (cetChangeBusy || item == null || item.Profile == null)
+            {
+                return;
+            }
+            string id = item.Profile.Id;
+            GameProfile current = FindLibraryProfile(id);
+            if (current == null)
+            {
+                RefreshGames();
+                return;
+            }
+            bool disable = !current.DisableCetShadowStack;
+            if (disable && !PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.cet"), Lang.T("lib.cet.confirm"), DlgKind.Warn))
+            {
+                return;
+            }
+            cetChangeBusy = true;
+            try
+            {
+                if (ApplyGameSetting(id, PolicyCatalog.KeyGameCetShadowStack, disable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
+                {
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.cet"), Lang.T("lib.cet.failed"));
+                }
+            }
+            finally
+            {
+                cetChangeBusy = false;
+                if (!base.IsDisposed && !base.Disposing)
+                {
+                    RefreshGames();
+                    SelectProfile(id);
+                }
+            }
+        }
         // 性能优先级和游戏线程提优只有逐游戏开关 默认开 这里保存这款游戏的开或关 下局生效
         private void ToggleGamePerformancePriority(GameLibraryItem item)
         {
@@ -1149,6 +1186,98 @@ namespace PaviseApp
             }
             return null;
         }
+        private int[] whiteSourceCounts = new int[4];
+        private int whiteRailWidth;
+        private static readonly string[] WhiteSymbols = { "tiles", "white", "gamepad", "shield" };
+
+        private void PaintWhiteTab(Graphics g, Rectangle r, int index, float hover)
+        {
+            var title = processRulesTabs.Labels[index];
+            var font = Theme.UI(10f, true);
+            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+            TextRenderer.DrawText(g, title, font, r, Theme.Fg, flags);
+            int end = TextRenderer.MeasureText(g, title, font, Size.Empty, flags).Width + Theme.S(12);
+            if (end < r.Width) using (var line = new Pen(Theme.StrokeHi)) g.DrawLine(line, end, r.Height/2, r.Width, r.Height/2);
+        }
+
+        private void PaintWhiteSource(Graphics g, Rectangle r, int index, float hover)
+        {
+            bool current = whiteFilterIndex == index;
+            Color ink = current ? Theme.Accent : Theme.Dim;
+            if (current || hover > 0)
+            {
+                DsPaint.TechFrame(g, Rectangle.Inflate(r, -1, -1), Theme.S(7),
+                    Col.Lerp(Theme.Card, Theme.Accent, current ? .115f : .06f * hover),
+                    Col.Lerp(Theme.Card, Theme.Accent, current ? .3f : .1f * hover));
+                if (current) using (var b = new SolidBrush(ink))
+                    g.FillRectangle(b, 0, r.Top + Theme.S(8), Theme.S(3), r.Height - Theme.S(16));
+            }
+            int s = Theme.S(18);
+            Glyphs.Draw(g, WhiteSymbols[index], new Rectangle(Theme.S(14), r.Top + (r.Height-s)/2, s, s), ink);
+            var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+            TextRenderer.DrawText(g, whiteFilters.Labels[index], Theme.UI(10f, current),
+                new Rectangle(Theme.S(45),r.Top,r.Width-Theme.S(100),r.Height), current ? Theme.Fg : Theme.Dim, flags | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, whiteSourceCounts[index].ToString(), Theme.UI(10f,true),
+                new Rectangle(0,r.Top,r.Width-Theme.S(16),r.Height), ink, flags | TextFormatFlags.Right);
+        }
+
+        private void PaintWhiteWorkspace(object sender, PaintEventArgs e)
+        {
+            var host = (Control)sender;
+            var g = e.Graphics;
+            WorkspaceCanvasSurface.Paint(g, host, e.ClipRectangle);
+            if (whiteRailWidth <= 0 || whitePanel == null || host != whiteContent) return;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int w = whiteRailWidth, h = host.Height;
+            var rail = new Rectangle(0, 0, w-1, h-1);
+            var head = new Rectangle(whitePanel.Left, 0, whitePanel.Width-1, whitePanel.Top-Theme.S(10)-1);
+            var bar = Rectangle.FromLTRB(head.Left, whitePanel.Bottom+Theme.S(10), head.Right, h-1);
+            foreach (Rectangle frame in new[] { rail, head, bar })
+                DsPaint.TechFrame(g, frame, Theme.S(9), Theme.Card, Theme.Stroke);
+            using (var line = new Pen(Theme.Accent, Math.Max(1,Theme.S(1))))
+            {
+                g.DrawLine(line,1,1,Theme.S(58),1);
+                g.DrawLine(line,w-Theme.S(13),1,w-2,Theme.S(12));
+            }
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            Glyphs.DrawDock(g,"white",new Rectangle(Theme.S(16),Theme.S(17),Theme.S(19),Theme.S(19)),Theme.Accent);
+            TextRenderer.DrawText(g, Lang.T("nav.processrules"), Theme.UI(12.2f,true),
+                new Rectangle(Theme.S(44),0,w-Theme.S(52),Theme.S(53)),Theme.Fg,flags | TextFormatFlags.EndEllipsis);
+
+            int y = Theme.S(52), bottom = processRulesTabs.Top - Theme.S(4);
+            var state = g.Save();
+            var art = Rectangle.FromLTRB(1, y, w-2, bottom);
+            g.SetClip(art, CombineMode.Intersect);
+            g.TranslateTransform(art.Left, art.Top);
+            IrqArt.Board(g, art.Size, "protected");
+            g.Restore(state);
+
+            int foot = whiteFilters.Bottom + Theme.S(3);
+            if (h - foot >= Theme.S(62))
+            {
+                var drop = new Rectangle(Theme.S(14), Math.Max(foot, h-Theme.S(100)), w-Theme.S(28), Math.Min(Theme.S(86), h-foot-Theme.S(14)));
+                using (var p = new Pen(Theme.StrokeHi) { DashStyle = DashStyle.Dash })
+                using (var path = Theme.TechPath(drop, Theme.S(8))) g.DrawPath(p,path);
+                int top = drop.Top + (drop.Height-Theme.S(46))/2;
+                int mid = drop.Left+drop.Width/2;
+                if (drop.Height >= Theme.S(68))
+                {
+                    using (var p = new Pen(Theme.Accent, Math.Max(1f, Dpi.Scale*1.25f)))
+                    {
+                        int tick=Theme.S(5);
+                        g.DrawLine(p,mid,top,mid,top+3*tick);
+                        g.DrawLines(p,new[] { new Point(mid-tick,top+2*tick), new Point(mid,top+3*tick), new Point(mid+tick,top+2*tick) });
+                        g.DrawLines(p,new[] { new Point(mid-2*tick,top+3*tick), new Point(mid-2*tick,top+4*tick),
+                            new Point(mid+2*tick,top+4*tick), new Point(mid+2*tick,top+3*tick) });
+                    }
+                    drop.Y += Theme.S(26); drop.Height -= Theme.S(26);
+                }
+                TextRenderer.DrawText(g, PanelText("拖入 EXE 或快捷方式添加","Drop an EXE or shortcut here","Arraste um EXE ou atalho"),
+                    Theme.UI(8.7f,false), drop, Theme.Dim, flags | TextFormatFlags.HorizontalCenter);
+            }
+            IrqArt.Draw(g,"bars",new Rectangle(bar.Left+Theme.S(14),bar.Top+(bar.Height-Theme.S(16))/2,Theme.S(16),Theme.S(16)),Theme.Accent);
+        }
+
         private void BuildWhitelistPage()
         {
             Interlocked.Increment(ref whiteVersion);
@@ -1164,6 +1293,8 @@ namespace PaviseApp
             };
             processRulesTabs.IndexChanged = SelectProcessRulesTab;
             whiteContent = new DBPanel { Name = "WhitelistContent", BackColor = Theme.Bg };
+            whiteContent.Paint += PaintWhiteWorkspace;
+            whiteContent.SizeChanged += delegate { whiteContent.Invalidate(); };
             whiteSearchPanel = new WhitelistSearchSurface
             {
                 Name = "WhitelistSearchSurface",

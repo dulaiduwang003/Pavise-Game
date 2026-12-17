@@ -732,7 +732,7 @@ namespace PaviseApp
                 try
                 {
                     NativeEtw.Stats stats;
-                    bool complete = native.Read(out stats, delegate(NativeEtw.Record record, NativeEtw.PresentRecord present)
+                    bool complete = native.Read(out stats, delegate(ref NativeEtw.Record record, ref NativeEtw.PresentRecord present)
                     {
                         ReplayRecord(ref record, ref present);
                         return !Invalid;
@@ -886,6 +886,15 @@ namespace PaviseApp
         {
             if (remainingTicks <= 0) return 0;
             return (int)Math.Min(100.0, Math.Ceiling(remainingTicks * 1000.0 / Stopwatch.Frequency));
+        }
+
+        // 注册提供程序也会消耗采集预算。仅对完整线程采样重排两段的分界，不延长截止时间。
+        // 可用时间不足 0.8 秒时保留原分界，不能把极短的一段当成两段持续证据。
+        internal static long ActiveMidpoint(long begin, long end, long enabled, long frequency)
+        {
+            if (enabled <= begin || enabled >= end || end - enabled < frequency * 4 / 5)
+                return begin + (end - begin) / 2;
+            return enabled + (end - enabled) / 2;
         }
 
         internal static int Dominant(Dictionary<int, int> counts, int minimum, double share)
@@ -1084,8 +1093,9 @@ namespace PaviseApp
                     return frameCoordinationSample2.Reject(FrameCaptureIssue.CpuBudget, Logger.Text("采集准备的 CPU 已超过应急上限", "capture preparation CPU exceeded the emergency limit"));
                 // 原生事件处理加载或创建失败时弃用本轮采样
                 string nativeFailure;
+                // 补采需要辨认唯一交换链。首次只查提交线程仍跳过来源属性，不额外采集调度事件。
                 evidence2.NativeCapture = NativeEtwCapture.Create(pid, evidence2.Begin, evidence2.End, frameCoordinationSample2.Threads.Keys,
-                    layoutObservation, evidence2.CallerCpuBeforeEvents, ConsumerThreadCpuMs,
+                    layoutObservation || schedulerEvents, evidence2.CallerCpuBeforeEvents, ConsumerThreadCpuMs,
                     new Evidence.NativePropertyReader(evidence2.ReadNativeProperty), out nativeFailure, captureScope);
                 if (evidence2.NativeCapture == null)
                     return frameCoordinationSample2.Reject(FrameCaptureIssue.CaptureFailed, nativeFailure);
@@ -1108,6 +1118,8 @@ namespace PaviseApp
                         ? FrameCaptureIssue.TraceStopFailed : FrameCaptureIssue.TraceUnavailable, frameCoordinationSample2.TraceFailureDetail);
                 }
                 frameCoordinationSample2.TraceStarted = true;
+                if (schedulerEvents && !layoutObservation)
+                    evidence2.Half = ActiveMidpoint(evidence2.Begin, evidence2.End, Stopwatch.GetTimestamp(), Stopwatch.Frequency);
                 while (Stopwatch.GetTimestamp() < evidence2.End && foreground.StillForeground() && alive() && !evidence2.Invalid && !evidence2.NativeFaulted)
                 {
                     int delay = CapturePollDelay(evidence2.End - Stopwatch.GetTimestamp());
@@ -1232,6 +1244,8 @@ namespace PaviseApp
                     evidence2.Presents[1].TryGetValue(presentTidValue, out frameCoordinationSample2.PresenterSecondCount);
                 }
                 frameCoordinationSample2.WorkerTid = SelectWorker(evidence2, presentTidValue);
+                if (schedulerEvents && !layoutObservation)
+                    FrameDependencyChain.Inspect(evidence2, frameCoordinationSample2);
                 frameCoordinationSample2.Valid = true;
                 frameCoordinationSample2.Issue = FrameCaptureIssue.None;
                 frameCoordinationSample2.PresentValid = layoutObservation && frameCoordinationSample2.PresentStreamsKnown

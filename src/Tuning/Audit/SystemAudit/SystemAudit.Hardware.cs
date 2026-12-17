@@ -90,7 +90,7 @@ namespace PaviseApp
                     Name = Lang.T("t.systemaudithardware.1"),
                     Value = ((facts.MemConfiguredMhz > 0) ? (facts.MemConfiguredMhz + " MHz" + ((facts.MemRatedMhz > facts.MemConfiguredMhz) ? (Lang.T("t.systemaudithardware.2") + facts.MemRatedMhz) : "")) : Lang.T("t.systemaudithardware.3")),
                     Note = (memoryBelowRatedSpeed ? Lang.T("t.systemaudithardware.4") : Lang.T("t.systemaudithardware.5")),
-                    Evidence = (memoryBelowRatedSpeed ? EvMeasuredControlled : "机制明确"),
+                    Evidence = facts.MemConfiguredMhz <= 0 ? EvUnverified : (memoryBelowRatedSpeed ? EvMeasuredControlled : EvMechanism),
                     Warn = memoryBelowRatedSpeed
                 });
                 report.Machine.Add(new AuditRow
@@ -133,9 +133,9 @@ namespace PaviseApp
             report.Machine.Add(new AuditRow
             {
                 Name = Lang.T("t.systemaudithardware.14"),
-                Value = ((facts.ThrottleEvents7d > 0) ? (Lang.T("t.systemaudithardware.15") + facts.ThrottleEvents7d + Lang.T("t.gputhrottleprobe.5")) : Lang.T("t.systemaudithardware.16")),
-                Note = ((facts.ThrottleEvents7d > 0) ? Lang.T("t.systemaudithardware.17") : Lang.T("t.systemaudithardware.18")),
-                Evidence = "本机实测",
+                Value = facts.ThrottleEvents7d < 0 ? Lang.T("t.systemaudithardware.3") : ((facts.ThrottleEvents7d > 0) ? (Lang.T("t.systemaudithardware.15") + facts.ThrottleEvents7d + Lang.T("t.gputhrottleprobe.5")) : Lang.T("t.systemaudithardware.16")),
+                Note = facts.ThrottleEvents7d < 0 ? "" : ((facts.ThrottleEvents7d > 0) ? Lang.T("t.systemaudithardware.17") : Lang.T("t.systemaudithardware.18")),
+                Evidence = facts.ThrottleEvents7d < 0 ? EvUnverified : EvMeasuredLocal,
                 Warn = (facts.ThrottleEvents7d > 0)
             });
             if (facts.RgbSuites != null && facts.RgbSuites.Count > 0)
@@ -163,9 +163,9 @@ namespace PaviseApp
             report.Persistent.Add(new AuditRow
             {
                 Name = Lang.T("t.systemaudithardware.28"),
-                Value = ((facts.MsiOffCount > 0) ? (facts.MsiOffCount + Lang.T("t.systemaudithardware.29")) : Lang.T("t.systemaudithardware.30")),
-                Note = ((facts.MsiOffCount > 0) ? Lang.T("t.systemaudithardware.31") : Lang.T("t.systemaudithardware.32")),
-                Evidence = "机制明确",
+                Value = facts.MsiOffCount < 0 ? Lang.T("t.systemaudithardware.3") : ((facts.MsiOffCount > 0) ? (facts.MsiOffCount + Lang.T("t.systemaudithardware.29")) : Lang.T("t.systemaudithardware.30")),
+                Note = facts.MsiOffCount < 0 ? "" : ((facts.MsiOffCount > 0) ? Lang.T("t.systemaudithardware.31") : Lang.T("t.systemaudithardware.32")),
+                Evidence = facts.MsiOffCount < 0 ? EvUnverified : EvMechanism,
                 Warn = (facts.MsiOffCount > 0),
                 FixKey = "msi"
             });
@@ -216,6 +216,7 @@ namespace PaviseApp
             auditRow.Note = (x3dOptimizerPresentSucceeded ? Lang.T(gameModeEnabled ? "t.systemaudithardware.37" : "t.systemaudithardware.38") : Lang.T("t.systemaudithardware.39"));
             auditRow.Evidence = "机制明确";
             auditRow.Warn = x3dOptimizerPresentSucceeded && !gameModeEnabled;
+            auditRow.FixKey = "gamemode";
             return auditRow;
         }
 

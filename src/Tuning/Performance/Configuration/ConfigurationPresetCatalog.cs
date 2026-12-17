@@ -58,7 +58,8 @@ namespace PaviseApp
             foreach (SystemEnhancementPart part in PerformanceTuning.SystemEnhancementParts)
             {
                 string key = Lang.SystemEnhancementKey(part.ToString());
-                entries.Add(new ConfigurationPresetEntry(key, key + ".title", "on", "on", PerformanceRestartScope.SystemRestart, part));
+                string recommended = part == SystemEnhancementPart.KernelAutologgers ? null : "on";
+                entries.Add(new ConfigurationPresetEntry(key, key + ".title", recommended, "on", PerformanceRestartScope.SystemRestart, part));
             }
             entries.AddRange(new[]
             {
@@ -67,8 +68,6 @@ namespace PaviseApp
                 Entry(PolicyCatalog.KeyNvShaderCache, "auto.nvshader", null, "off", PerformanceRestartScope.ProcessRestart),
                 Entry(PolicyCatalog.KeyGameLowLatency, "lib.lowlatency", null, "on", PerformanceRestartScope.ProcessRestart),
                 Entry(LaboratoryPower.EppKey, "config.preset.lab.epp", null, "off"),
-                Entry(LaboratoryGpu.ClockKey, "config.preset.lab.gpuClock", null, "on"),
-                Entry(LaboratoryGpu.PowerKey, "config.preset.lab.gpuPower", null, "on"),
                 Entry(LaboratoryPower.IdleKey, "config.preset.lab.cpuIdle", null, "threshold")
             });
             return entries.ToArray();

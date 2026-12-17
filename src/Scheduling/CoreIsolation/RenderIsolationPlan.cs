@@ -14,6 +14,7 @@ namespace PaviseApp
         internal struct ProcessorLoad
         {
             internal ulong Busy, Interrupt;
+            internal bool Valid;
         }
 
         private static int Tier(ulong core, ulong performanceMask, ulong favoredMask, ProcessorLoad load)
@@ -123,6 +124,71 @@ namespace PaviseApp
             return best & allowed;
         }
 
+        // 自动双核在混合架构高负载下的另一路径。只给两个已确认的角色分组，
+        // 不收窄进程，也不把一颗物理核的两个 SMT 线程当成两颗核。
+        internal static ulong ChooseBusyLogicPair(ulong allowed, ulong render, ulong[] physical, ulong performance,
+            ProcessorLoad load, ulong[] domains)
+        {
+            ulong scope;
+            return ChooseBusyLogicPair(allowed, render, physical, performance, load, domains, out scope);
+        }
+
+        internal static ulong ChooseBusyLogicPair(ulong allowed, ulong render, ulong[] physical, ulong performance,
+            ProcessorLoad load, ulong[] domains, out ulong scope)
+        {
+            scope = 0;
+            if (render == 0 || (render & allowed & performance) != render || physical == null) return 0;
+            ulong local = performance;
+            if (domains != null && domains.Length > 1)
+            {
+                if (!ValidCacheDomains(physical, domains)) return 0;
+                local = 0;
+                foreach (ulong domain in domains)
+                    if ((domain & render) == render) { local = domain & performance; break; }
+                if (local == 0) return 0;
+            }
+            ulong covered = 0, first = 0, second = 0;
+            int rendering = 0, busy = 0, count = 0;
+            foreach (ulong core in physical)
+            {
+                if (core == 0 || (core & covered) != 0) return 0;
+                covered |= core;
+                if ((core & render) != 0 && (core & render) != core) return 0;
+                if ((core & local & allowed) != core) continue;
+                count++;
+                if ((core & load.Busy) != 0) busy++;
+                if ((core & render) != 0) { rendering++; continue; }
+                // 同档时从高编号端选，给系统和通常较忙的 CPU 0 留出空间。
+                if (BetterLogicCore(core, first, load)) { second = first; first = core; }
+                else if (BetterLogicCore(core, second, load)) second = core;
+            }
+            // 至少四颗可用性能核，且过半处于繁忙状态。无效采样的 Busy 为零。
+            if ((allowed & ~covered) != 0 || rendering != 2 || count < 4 || busy * 2 <= count || second == 0) return 0;
+            scope = allowed & local;
+            return first | second;
+        }
+
+        // 进入要求过半繁忙，少于一半才退出。无效读数不能作为降载证据。
+        internal static bool PairLoadEased(ulong scope, ulong[] physical, ProcessorLoad load)
+        {
+            if (!load.Valid || scope == 0 || physical == null) return false;
+            int count = 0, busy = 0;
+            foreach (ulong core in physical)
+            {
+                if (core == 0 || (core & scope) != core) continue;
+                count++;
+                if ((core & load.Busy) != 0) busy++;
+            }
+            return count >= 4 && busy * 2 < count;
+        }
+
+        private static bool BetterLogicCore(ulong candidate, ulong current, ProcessorLoad load)
+        {
+            if (current == 0) return true;
+            int a = Tier(candidate, 0, 0, load), b = Tier(current, 0, 0, load);
+            return a != b ? a > b : candidate > current;
+        }
+
         private static ulong SharedCachePair(ulong[] ranked, ulong[] physical, ulong performance, ulong favored,
             ProcessorLoad load, ulong[] domains)
         {
@@ -152,12 +218,14 @@ namespace PaviseApp
         internal static int LoadWindowSeconds = 10, LoadRetrySeconds = 30;
 
         private const int InterruptBusyPercent = 1;
-        internal static ProcessorLoad MeasureProcessors(ProcessorSample start, ProcessorSample end, long elapsed, ulong all)
+        internal const int PairReviewSeconds = 4;
+        internal static ProcessorLoad MeasureProcessors(ProcessorSample start, ProcessorSample end, long elapsed, ulong all,
+            bool pairReview = false)
         {
             int count = start.Idle == null ? 0 : start.Idle.Length;
             if (count == 0 || count > 64 || end.Idle == null || end.Idle.Length != count
                 || all != (count == 64 ? ulong.MaxValue : (1UL << count) - 1)
-                || elapsed < System.TimeSpan.FromSeconds(LoadWindowSeconds).Ticks
+                || elapsed < System.TimeSpan.FromSeconds(pairReview ? PairReviewSeconds : LoadWindowSeconds).Ticks
                 || elapsed > System.TimeSpan.FromSeconds(LoadWindowSeconds * 4).Ticks) return default(ProcessorLoad);
             bool validInterrupt = start.Interrupt != null && end.Interrupt != null
                 && start.Interrupt.Length == count && end.Interrupt.Length == count;
@@ -179,6 +247,7 @@ namespace PaviseApp
                 }
                 if ((after - before) * 100 >= elapsed * InterruptBusyPercent) load.Interrupt |= 1UL << i;
             }
+            load.Valid = true;
             return load;
         }
 

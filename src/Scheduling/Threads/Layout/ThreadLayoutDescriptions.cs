@@ -26,8 +26,8 @@ namespace PaviseApp
         internal static string SingleCoreHint()
         {
             return PerformancePolicy.Text(
-                "从画面提交事件识别渲染线程。10 秒内，渲染线程占游戏 CPU 时间达 35% 或单核占用达 90%，就固定到两颗最合适的物理核，减少换核。同档先避开繁忙核和中断占用高的核，再优先选共享三级缓存的核。稳定识别出主逻辑线程且有合适的第三颗核时，将它放在该核上。其他线程的范围不变。满足条件时，GPU 瓶颈的游戏也会固定。",
-                "Identifies the render thread from frame presentation events and pins it to the two most suitable physical cores to reduce migration when it uses at least 35% of game CPU time or 90% of one core over 10 seconds. Within a tier it favors less busy cores, then lower interrupt load and cores sharing L3 cache. A reliably identified main thread can use a third physical core. Other threads keep their CPU ranges. This also applies to GPU-bound games.");
+                "从画面提交事件识别渲染线程。10 秒内，渲染线程占游戏 CPU 时间达 35% 或单核占用达 90%，就固定到两颗最合适的物理核，减少换核。同档先避开繁忙核和中断占用高的核，再优先选共享三级缓存的核。主逻辑线程可用第三颗核。未达门槛时，混合架构 CPU 上若性能核繁忙，渲染和主逻辑可各用两颗不同的性能核。其他线程的范围不变。满足条件时，GPU 瓶颈的游戏也会固定。",
+                "Identifies the render thread from frame presentation events and pins it to the two most suitable physical cores to reduce migration when it uses at least 35% of game CPU time or 90% of one core over 10 seconds. Within a tier it favors less busy cores, then lower interrupt load and cores sharing L3 cache. The main thread may use a third core. Below those thresholds, busy hybrid CPUs may use a separate pair of performance cores for each thread. Other threads keep their CPU ranges. This also applies to GPU-bound games.");
         }
 
         internal static string ManualHint()

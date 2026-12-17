@@ -47,8 +47,14 @@ namespace PaviseApp
         internal bool Present;
         internal bool Listed;
         internal bool UnverifiedName;
+        internal bool RestoredByDriver;
         internal bool Recorded;
         internal bool Spoofed;
+    }
+
+    internal enum GpuSpoofReadIssue
+    {
+        None, Inventory, DeviceName, Ledger, Readback
     }
 
     internal sealed class GpuSpoofSnapshot
@@ -57,6 +63,7 @@ namespace PaviseApp
         internal int Spoofed;
         internal int Tracked;
         internal int Records;
+        internal int DriverRestored;
         internal int ExcludedSpoofed;
         internal int UnexpectedSpoofed;
         internal int OriginalNamesAtTier;
@@ -71,6 +78,23 @@ namespace PaviseApp
         internal string RealName = "";
         internal string VisibleName = "";
         internal string Error = "";
+        internal GpuSpoofReadIssue ReadIssue;
+
+        internal string ReadErrorText
+        {
+            get
+            {
+                string text = Lang.T("env.gpu.spoof.state.error");
+                switch (ReadIssue)
+                {
+                    case GpuSpoofReadIssue.Inventory: return text + " · " + Lang.T("env.gpu.spoof.read.inventory");
+                    case GpuSpoofReadIssue.DeviceName: return text + " · " + Lang.T("env.gpu.spoof.gpu.err.read");
+                    case GpuSpoofReadIssue.Ledger: return Lang.T("env.gpu.spoof.read.ledger");
+                    case GpuSpoofReadIssue.Readback: return text + " · " + Lang.T("env.gpu.spoof.read.verify");
+                    default: return text;
+                }
+            }
+        }
 
         internal bool Available { get { return Targets > 0; } }
         internal bool On { get { return Spoofed > 0; } }
@@ -336,7 +360,12 @@ namespace PaviseApp
                 device.CanRestore = device.Spoofed || device.Recorded || device.UnverifiedName;
                 if (!device.Target && !device.CanRestore && !restartedAfterRestore.ContainsKey(id)) continue;
 
-                device.RealName = DisplayPart(original);
+                // 驱动更新可能换掉 INF 引用。只认与当前驱动相符的新原名，读取时保留原恢复记录。
+                device.RestoredByDriver = entry != null && device.Target && !device.Spoofed
+                    && device.RawName != null && device.RawName.StartsWith("@", StringComparison.Ordinal)
+                    && device.RawName != entry.Original && device.CurrentName.Length > 0
+                    && SameName(device.CurrentName, device.DriverName);
+                device.RealName = device.RestoredByDriver ? device.CurrentName : DisplayPart(original);
                 if (device.RealName.Length == 0 && adapter != null && !IsFake(adapter.Name))
                     device.RealName = DisplayPart(adapter.Name);
                 devices.Add(device);
@@ -346,18 +375,25 @@ namespace PaviseApp
 
         public static GpuSpoofSnapshot Read(bool refreshInventory = false)
         {
-            if (refreshInventory) GpuInventory.Refresh();
+            bool verified = !refreshInventory || GpuInventory.TryRefresh();
             GpuSpoofSnapshot snapshot = new GpuSpoofSnapshot();
             lock (sync)
             {
+                GpuSpoofReadIssue stage = GpuSpoofReadIssue.Ledger;
                 try
                 {
+                    var entries = LoadLedger();
+                    stage = GpuSpoofReadIssue.DeviceName;
                     HashSet<string> sharedKeys;
-                    List<GpuSpoofDevice> devices = ReadDevices(LoadLedger(), out snapshot.Uncertain, out sharedKeys);
+                    List<GpuSpoofDevice> devices = ReadDevices(entries, out snapshot.Uncertain, out sharedKeys);
 
                     snapshot.Devices = devices.ToArray();
-                    if (devices.Count == 0 && GpuInventory.CachedReadFailed)
-                        snapshot.Error = Lang.T("env.gpu.spoof.state.error");
+                    if (!verified || GpuInventory.CachedReadFailed)
+                    {
+                        snapshot.ReadIssue = GpuSpoofReadIssue.Inventory;
+                        snapshot.Error = snapshot.ReadErrorText;
+                    }
+                    stage = GpuSpoofReadIssue.Readback;
                     Dictionary<string, string> visible = devices.Count > 0 ? VisibleNames() : null;
                     snapshot.Mobile = devices.Count > 0 && UsesMobileNames();
                     GpuSpoofTier? selected = GpuSpoofTier.None;
@@ -365,8 +401,11 @@ namespace PaviseApp
                     bool mismatch = false;
                     foreach (GpuSpoofDevice device in devices)
                     {
-                        if (device.Listed && (!device.Present || device.RawName == null))
+                        if (verified && device.Listed && (!device.Present || device.CurrentName.Length == 0))
+                        {
+                            snapshot.ReadIssue = GpuSpoofReadIssue.DeviceName;
                             snapshot.Error = Lang.T("env.gpu.spoof.gpu.err.read") + " " + device.InstanceId;
+                        }
                         device.FakeName = TargetName(device.Amd, snapshot.Mobile, GpuSpoofTier.Low1);
                         device.ExpectedName = device.ExpectedName ?? device.FakeName;
                         bool expectedWritten = SameName(device.CurrentName, device.ExpectedName);
@@ -401,6 +440,8 @@ namespace PaviseApp
 
                         // 同型号设备共用 DXGI 键
                         bool known = device.Present && !device.UnverifiedName && device.CurrentName.Length > 0 && readback && !shared;
+                        if (known && device.RestoredByDriver && SameName(device.CurrentName, device.VisibleName))
+                            snapshot.DriverRestored++;
                         long restartDeadline;
                         bool restoring = restartedAfterRestore.TryGetValue(device.InstanceId, out restartDeadline);
                         bool matches = seenSpoofed == device.Spoofed
@@ -425,7 +466,8 @@ namespace PaviseApp
                 }
                 catch (Exception ex)
                 {
-                    snapshot.Error = ex.Message;
+                    snapshot.ReadIssue = stage;
+                    snapshot.Error = string.IsNullOrEmpty(ex.Message) ? snapshot.ReadErrorText : ex.Message;
                 }
             }
             return snapshot;
@@ -445,12 +487,29 @@ namespace PaviseApp
             return ChangeSelection(tier, true, out rebootRequired, out error, sessionBlocked);
         }
 
+        private static bool RefreshForChange(out string error)
+        {
+            // 上次成功的缓存可以展示，不能据此修改更新中的设备。
+            bool verified = GpuInventory.TryRefresh();
+            error = verified ? "" : Lang.T("env.gpu.spoof.read.inventory");
+            return verified;
+        }
+
+        private static void VerifyNameBeforeWrite(GpuSpoofDevice device)
+        {
+            // 驱动可能在生成操作计划之后换掉 DeviceDesc，不能用旧快照覆盖新名称。
+            string current;
+            RegistryValueKind kind;
+            if (!Store.TryRead(device.InstanceId, out current, out kind)
+                || current != device.RawName || kind != device.Kind)
+                throw new InvalidOperationException(Lang.T("env.gpu.spoof.gpu.err.changed"));
+        }
+
         private static bool ChangeSelection(GpuSpoofTier tier, bool restart, out bool rebootRequired,
             out string error, Func<bool> sessionBlocked)
         {
             rebootRequired = false;
-            error = "";
-            GpuInventory.Refresh();
+            if (!RefreshForChange(out error)) return false;
             lock (sync)
             {
                 if (GameBlocksChange(ref error, sessionBlocked)) return false;
@@ -494,6 +553,7 @@ namespace PaviseApp
                     {
                         if (!change.WritesName) continue;
                         if (GameBlocksChange(ref error, sessionBlocked)) throw new InvalidOperationException(error);
+                        VerifyNameBeforeWrite(change.Device);
                         attempted.Add(change);
                         string id = change.Device.InstanceId;
                         Store.Write(id, change.Name, change.Kind);
@@ -547,7 +607,7 @@ namespace PaviseApp
             if (!CanUseTier(device, mobile, tier))
                 return device.UnverifiedName || !device.Spoofed ? null : PlanRestore(device, before);
             string id = device.InstanceId;
-            if (!device.Present || device.RawName == null)
+            if (!device.Present || device.CurrentName.Length == 0)
                 throw new InvalidOperationException(Lang.T("env.gpu.spoof.gpu.err.read") + " " + id);
             if (string.Equals(device.RawName, name, StringComparison.Ordinal))
                 return null;
@@ -570,7 +630,7 @@ namespace PaviseApp
         {
             if (!device.CanRestore) return null;
             string id = device.InstanceId;
-            if (device.UnverifiedName || (device.Listed && !device.Present) || (device.Present && device.RawName == null))
+            if (device.UnverifiedName || (device.Listed && !device.Present) || (device.Present && device.CurrentName.Length == 0))
                 throw new InvalidOperationException(Lang.T("env.gpu.spoof.gpu.err.restore") + " " + id);
             string name = null;
             RegistryValueKind kind = device.Kind;
@@ -597,8 +657,7 @@ namespace PaviseApp
 
         private static bool RestoreNames(bool cleanup, out string error, Func<bool> sessionBlocked)
         {
-            error = "";
-            GpuInventory.Refresh();
+            if (!RefreshForChange(out error)) return false;
             lock (sync)
             {
                 if (!cleanup && GameBlocksChange(ref error, sessionBlocked)) return false;
@@ -617,8 +676,12 @@ namespace PaviseApp
                             Change change = PlanRestore(device, entry);
                             if (change == null) continue;
                             if (!cleanup && GameBlocksChange(ref error, sessionBlocked)) return false;
-                            if (change.WritesName && !WriteBack(device.InstanceId, change.Name, change.Kind))
-                                throw new InvalidOperationException(Lang.T("env.gpu.spoof.gpu.err.restore") + " " + device.InstanceId);
+                            if (change.WritesName)
+                            {
+                                VerifyNameBeforeWrite(device);
+                                if (!WriteBack(device.InstanceId, change.Name, change.Kind))
+                                    throw new InvalidOperationException(Lang.T("env.gpu.spoof.gpu.err.restore") + " " + device.InstanceId);
+                            }
                             if (!cleanup && (change.WritesName || (device.Present && !device.Target)))
                                 restartedAfterRestore[device.InstanceId] = 0;
                             if (entry == null) continue;
@@ -689,8 +752,7 @@ namespace PaviseApp
         public static bool RestartAdapters(out bool rebootRequired, out string error, Func<bool> sessionBlocked = null)
         {
             rebootRequired = false;
-            error = "";
-            GpuInventory.Refresh();
+            if (!RefreshForChange(out error)) return false;
             lock (sync)
             {
                 try
@@ -702,6 +764,11 @@ namespace PaviseApp
                     var ids = new List<string>();
                     foreach (GpuSpoofDevice device in devices)
                     {
+                        if ((device.Listed && !device.Present) || (device.Present && device.CurrentName.Length == 0))
+                        {
+                            error = Lang.T("env.gpu.spoof.gpu.err.read") + " " + device.InstanceId;
+                            return false;
+                        }
                         if (device.Present && (device.Target || device.CanRestore || restartedAfterRestore.ContainsKey(device.InstanceId)))
                             ids.Add(device.InstanceId);
                     }
@@ -998,6 +1065,15 @@ namespace PaviseApp
 
             public string DriverName(string instanceId)
             {
+                // 驱动软件键暂不可读时，交给当前清单中已核对过的驱动描述。
+                try { return ReadDriverName(instanceId); }
+                catch (System.IO.IOException) { return null; }
+                catch (UnauthorizedAccessException) { return null; }
+                catch (System.Security.SecurityException) { return null; }
+            }
+
+            private static string ReadDriverName(string instanceId)
+            {
                 using (RegistryKey machine = Machine())
                 {
                     string driver;
@@ -1005,10 +1081,12 @@ namespace PaviseApp
                     {
                         driver = key == null ? null : key.GetValue("Driver") as string;
                     }
-                    if (string.IsNullOrEmpty(driver) || driver.IndexOf("..", StringComparison.Ordinal) >= 0) return null;
+                    string softwareKey;
+                    if (!GpuInventoryDiscovery.TrySoftwareKey(driver, out softwareKey)) return null;
                     using (RegistryKey key = machine.OpenSubKey(ClassKey + driver))
                     {
-                        string name = key == null ? null : key.GetValue("DriverDesc") as string;
+                        if (key == null || !GpuInventoryDiscovery.MatchesInstance(instanceId, key.GetValue("MatchingDeviceId") as string)) return null;
+                        string name = key.GetValue("DriverDesc") as string;
                         return string.IsNullOrEmpty(name) ? null : name.Trim();
                     }
                 }

@@ -9,13 +9,9 @@ namespace PaviseApp
 {
     internal sealed class PageReveal : Form
     {
-        private const int DurationMs = 160;
-
-        private const int Layered = 524288;
-
-        private const int Transparent = 32;
-
-
+        private const int DetailDurationMs = 160;
+        private const int DockDurationMs = 144;
+        private const byte DockAlpha = 132;
 
         private readonly Form host;
 
@@ -24,6 +20,10 @@ namespace PaviseApp
         private WorkspacePanel surface;
 
         private Point surfaceOffset;
+
+        private int restingLeft;
+        private int slide;
+        private byte initialAlpha = byte.MaxValue;
 
         private bool frameAttached;
 
@@ -104,10 +104,10 @@ namespace PaviseApp
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            layeredReady = SetAlpha(byte.MaxValue);
+            layeredReady = SetAlpha(initialAlpha);
         }
 
-        internal bool Prepare(WorkspacePanel page)
+        internal bool Prepare(WorkspacePanel page, int direction = 0)
         {
             Cancel();
             if (page == null || page.IsDisposed || page.Parent == null || !CanReveal)
@@ -121,9 +121,12 @@ namespace PaviseApp
                 return false;
             }
             surface = page;
+            restingLeft = page.Left;
+            slide = direction * Theme.S(14);
+            initialAlpha = slide == 0 ? byte.MaxValue : DockAlpha;
             surfaceOffset = new Point(bounds.Left - a.Left, bounds.Top - a.Top);
             surface.VisibleChanged += OnSurfaceVisibleChanged;
-            surface.LocationChanged += OnHostChanged;
+            if (slide == 0) surface.LocationChanged += OnHostChanged;
             surface.SizeChanged += OnHostChanged;
             surface.ParentChanged += OnHostChanged;
             surface.Disposed += OnHostChanged;
@@ -132,7 +135,7 @@ namespace PaviseApp
             {
                 if (base.IsHandleCreated)
                 {
-                    layeredReady = SetAlpha(byte.MaxValue);
+                    layeredReady = SetAlpha(initialAlpha);
                 }
                 Show(host);
                 if (!layeredReady)
@@ -140,8 +143,11 @@ namespace PaviseApp
                     Cancel();
                     return false;
                 }
-                Invalidate();
-                Update();
+                if (slide == 0)
+                {
+                    Invalidate();
+                    Update();
+                }
                 return surface != null && base.Visible;
             }
             catch
@@ -162,7 +168,9 @@ namespace PaviseApp
             bool redrawWindowSucceeded;
             try
             {
-                redrawWindowSucceeded = RedrawWindow(workspacePanel.Handle, IntPtr.Zero, IntPtr.Zero, 385u);
+                // 底栏切换的首帧随正常绘制显示，不强制重画整棵控件树。
+                if (slide != 0) workspacePanel.Left = restingLeft + slide;
+                redrawWindowSucceeded = slide != 0 || RedrawWindow(workspacePanel.Handle, IntPtr.Zero, IntPtr.Zero, 385u);
             }
             catch
             {
@@ -197,14 +205,22 @@ namespace PaviseApp
                 Cancel();
                 return;
             }
-            double totalMillisecondsRatio = watch.Elapsed.TotalMilliseconds / 160.0;
-            if (totalMillisecondsRatio >= 1.0)
+            double progress = watch.Elapsed.TotalMilliseconds / (slide == 0 ? DetailDurationMs : DockDurationMs);
+            if (progress >= 1.0)
             {
                 Cancel();
                 return;
             }
-            double remainingTotalMillisecondsRatio = 1.0 - totalMillisecondsRatio;
-            byte b = (byte)Math.Max(1, (int)Math.Round(255.0 * remainingTotalMillisecondsRatio * remainingTotalMillisecondsRatio * remainingTotalMillisecondsRatio));
+            double remaining = 1.0 - progress;
+            double fade = remaining * remaining;
+            double travel = fade * remaining;
+            if (slide != 0)
+            {
+                int left = restingLeft + (int)Math.Round(slide * travel);
+                if (surface.Left != left) surface.Left = left;
+                if (surface == null) return;
+            }
+            byte b = (byte)Math.Max(1, (int)Math.Round(initialAlpha * (slide == 0 ? travel : fade)));
             if (b != alpha && !SetAlpha(b))
             {
                 Cancel();
@@ -226,7 +242,10 @@ namespace PaviseApp
                 surface.SizeChanged -= OnHostChanged;
                 surface.ParentChanged -= OnHostChanged;
                 surface.Disposed -= OnHostChanged;
+                WorkspacePanel previous = surface;
                 surface = null;
+                if (slide != 0 && !previous.IsDisposed && !previous.Disposing && previous.Left != restingLeft)
+                    previous.Left = restingLeft;
             }
             if (!base.IsDisposed && base.Visible)
             {
@@ -261,6 +280,12 @@ namespace PaviseApp
         {
             if (surface == null || surface.IsDisposed)
             {
+                return;
+            }
+            // 页面自己绘制纹理。滑动时只叠加主题底色，避免两层图案错位。
+            if (slide != 0)
+            {
+                e.Graphics.Clear(Theme.Bg);
                 return;
             }
             GraphicsState gstate = e.Graphics.Save();

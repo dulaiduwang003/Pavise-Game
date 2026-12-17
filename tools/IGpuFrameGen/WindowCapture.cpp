@@ -133,7 +133,7 @@ struct WindowCapture::Impl {
         session.StartCapture();
     }
 
-    bool next(ComPtr<ID3D11Texture2D>& texture, SIZE& content, int64_t& timestamp100ns) {
+    bool next(ComPtr<ID3D11Texture2D>& texture, SIZE& content, int64_t& timestamp100ns, bool timingOnly) {
         if (heldFrame) {
             heldFrame.Close();
             heldFrame = nullptr;
@@ -158,12 +158,16 @@ struct WindowCapture::Impl {
             return false;
         }
 
-        const auto timestamp = frame.SystemRelativeTime().count();
+        content = {size.Width, size.Height};
+        timestamp100ns = frame.SystemRelativeTime().count();
+        if (timingOnly) {
+            // 不获取 D3D 表面，立即归还帧池槽位。
+            frame.Close();
+            return true;
+        }
         auto surface = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
         winrt::check_hresult(surface->GetInterface(IID_PPV_ARGS(texture.GetAddressOf())));
         heldFrame = std::move(frame);
-        content = {size.Width, size.Height};
-        timestamp100ns = timestamp;
         return true;
     }
 
@@ -185,12 +189,12 @@ WindowCapture::~WindowCapture() = default;
 
 void WindowCapture::SetDisplayRefresh(unsigned displayHz) { impl_->setDisplayRefresh(displayHz); }
 
-bool WindowCapture::Next(ComPtr<ID3D11Texture2D>& texture, SIZE& content, int64_t& timestamp100ns) {
+bool WindowCapture::Next(ComPtr<ID3D11Texture2D>& texture, SIZE& content, int64_t& timestamp100ns, bool timingOnly) {
     texture.Reset();
     content = {};
     timestamp100ns = 0;
     try {
-        return impl_->next(texture, content, timestamp100ns);
+        return impl_->next(texture, content, timestamp100ns, timingOnly);
     } catch (winrt::hresult_error const& error) {
         if (Closed() || error.code() == RO_E_CLOSED) {
             impl_->signals->close();

@@ -31,6 +31,8 @@ namespace PaviseApp
     {
         internal const string ListKey = "CfgExeList";
 
+        internal const string CetListKey = "CetExeList";
+
         internal const string FilterPrefix = "PaviseCfg-";
 
         internal const string UseFilterOriginal = "PaviseCfgUseFilterOriginal";
@@ -41,6 +43,11 @@ namespace PaviseApp
         internal const ulong CfgMask = 3UL << 40;
 
         internal const ulong CfgAlwaysOff = 2UL << 40;
+
+        // MitigationOptions 第二个 QWORD 的第 28 和 29 位 控制用户态硬件强制影子栈（Intel CET / AMD Shadow Stack）
+        internal const ulong CetMask = 3UL << 28;
+
+        internal const ulong CetAlwaysOff = 2UL << 28;
 
         // 新系统按 16 字节读取 名字级已有更长的值时保留原长度
         private const int MinimumOptionsLength = 16;
@@ -67,12 +74,22 @@ namespace PaviseApp
 
         internal static string[] TrackedExes()
         {
+            return TrackedInList(ListKey, "Cannot read the CFG recovery ledger");
+        }
+
+        internal static string[] TrackedCetExes()
+        {
+            return TrackedInList(CetListKey, "Cannot read the CET recovery ledger");
+        }
+
+        private static string[] TrackedInList(string listKey, string errorMessage)
+        {
             lock (sync)
             {
                 string value;
-                if (!Settings.TryLoadStr(ListKey, out value))
+                if (!Settings.TryLoadStr(listKey, out value))
                 {
-                    throw new InvalidOperationException("Cannot read the CFG recovery ledger");
+                    throw new InvalidOperationException(errorMessage);
                 }
                 return value.Split(new char[1] { ListSep }, StringSplitOptions.RemoveEmptyEntries);
             }
@@ -82,7 +99,7 @@ namespace PaviseApp
         {
             try
             {
-                return TrackedExes().Length > 0;
+                return TrackedExes().Length > 0 || TrackedCetExes().Length > 0;
             }
             catch
             {
@@ -101,7 +118,11 @@ namespace PaviseApp
                     {
                         allRestored &= SetForExe(exePath, false);
                     }
-                    return allRestored && TrackedExes().Length == 0;
+                    foreach (string exePath in TrackedCetExes())
+                    {
+                        allRestored &= SetCetForExe(exePath, false);
+                    }
+                    return allRestored && TrackedExes().Length == 0 && TrackedCetExes().Length == 0;
                 }
                 catch
                 {
@@ -112,32 +133,51 @@ namespace PaviseApp
 
         public static bool SetForExe(string exePath, bool disableCfg)
         {
+            return ApplyForExe(exePath, disableCfg, false);
+        }
+
+        public static bool SetCetForExe(string exePath, bool disableCet)
+        {
+            return ApplyForExe(exePath, disableCet, true);
+        }
+
+        private static bool ApplyForExe(string exePath, bool disableTarget, bool cet)
+        {
             string image = ImageName(exePath);
             if (image == null)
             {
                 return false;
             }
+            string activeListKey = cet ? CetListKey : ListKey;
+            string siblingListKey = cet ? ListKey : CetListKey;
             lock (sync)
             {
                 bool applying = false;
+                bool siblingActive = false;
+                bool tracked = false;
+                string sharedKey = null;
+                byte[] beforeShared = null, attempted = null;
                 try
                 {
                     IIfeoStore store = Store;
-                    bool tracked = IsTracked(exePath);
+                    tracked = IsTrackedInList(activeListKey, exePath);
+                    siblingActive = IsTrackedInList(siblingListKey, exePath);
+                    bool wantCfg = cet ? siblingActive : disableTarget;
+                    bool wantCet = cet ? disableTarget : siblingActive;
                     string ours = FindFilter(store, image, exePath, true);
                     string foreign = FindFilter(store, image, exePath, false);
                     if (foreign == null)
                     {
                         foreignNoted.Remove(exePath);
                     }
-                    if (!disableCfg)
+                    if (!wantCfg && !wantCet)
                     {
                         if (ours != null)
                         {
                             RemoveFilter(store, image, ours);
                             Logger.Success(() => Lang.T("log.cfg.restored") + " " + exePath);
                         }
-                        return !tracked || Track(exePath, false);
+                        return !tracked || TrackInList(activeListKey, exePath, false);
                     }
                     if (foreign != null)
                     {
@@ -148,25 +188,38 @@ namespace PaviseApp
                         }
                         if (tracked)
                         {
-                            Track(exePath, false);
+                            TrackInList(activeListKey, exePath, false);
                         }
-                        bool alreadyOff = CfgOff(store.Read(image, foreign, "MitigationOptions"));
+                        if (!disableTarget)
+                        {
+                            return true;
+                        }
+                        object foreignOptions = store.Read(image, foreign, "MitigationOptions");
+                        bool alreadyOff = cet ? CetOff(foreignOptions) : CfgOff(foreignOptions);
                         NoteForeignConflict(exePath, !alreadyOff);
                         return alreadyOff;
                     }
-                    if (ours != null && FilterReady(store, image, ours))
+                    if (ours != null && FilterReady(store, image, ours, wantCfg, wantCet))
                     {
-                        return tracked || Track(exePath, true);
+                        return disableTarget == tracked || TrackInList(activeListKey, exePath, disableTarget);
                     }
+                    // 同一过滤键由两项共用。后续写入失败时，先还原原来的字节，再撤销新回执。
+                    if (siblingActive && ours != null)
+                    {
+                        sharedKey = ours;
+                        beforeShared = store.Read(image, ours, "MitigationOptions") as byte[];
+                        if (beforeShared == null) return false;
+                    }
+                    attempted = MergeOptions(store.Read(image, null, "MitigationOptions"), wantCfg, wantCet);
                     // 先记账再写 写到一半退出 下次启动也能按记录撤销
-                    if (!tracked && !Track(exePath, true))
+                    if (disableTarget && !tracked && !TrackInList(activeListKey, exePath, true))
                     {
                         return false;
                     }
                     applying = true;
                     string subKey = ours ?? FilterName(exePath);
                     store.Write(image, subKey, "FilterFullPath", exePath, RegistryValueKind.String);
-                    store.Write(image, subKey, "MitigationOptions", MergeOptions(store.Read(image, null, "MitigationOptions")), RegistryValueKind.Binary);
+                    store.Write(image, subKey, "MitigationOptions", attempted, RegistryValueKind.Binary);
                     // 完整记录原 UseFilter 状态 -1 表示原本不存在 >=0 表示原有值含 0/1 最后一个本方过滤撤销时精确还原
                     object useFilter = store.Read(image, null, "UseFilter");
                     if (store.Read(image, null, UseFilterOriginal) == null)
@@ -175,22 +228,48 @@ namespace PaviseApp
                         store.Write(image, null, UseFilterOriginal, originalMarker, RegistryValueKind.DWord);
                     }
                     store.Write(image, null, "UseFilter", 1, RegistryValueKind.DWord);
-                    if (!FilterReady(store, image, subKey) || FindFilter(store, image, exePath, false) != null)
+                    if (!FilterReady(store, image, subKey, wantCfg, wantCet) || FindFilter(store, image, exePath, false) != null)
                     {
-                        throw new InvalidOperationException("CFG program setting verification failed");
+                        throw new InvalidOperationException("CFG/CET program setting verification failed");
                     }
-                    if (!IsTracked(exePath))
+                    if (disableTarget)
                     {
-                        throw new InvalidOperationException("CFG recovery ledger changed during apply");
+                        if (!IsTrackedInList(activeListKey, exePath))
+                        {
+                            throw new InvalidOperationException("CFG/CET recovery ledger changed during apply");
+                        }
                     }
-                    Logger.Info(() => Lang.T("log.cfg.disabled") + " " + exePath);
+                    else if (tracked && !TrackInList(activeListKey, exePath, false))
+                    {
+                        throw new InvalidOperationException("CFG/CET recovery ledger update failed");
+                    }
+                    Logger.Info(() => Lang.T(disableTarget ? "log.cfg.disabled" : "log.cfg.restored") + " " + exePath);
                     return true;
                 }
                 catch (Exception ex)
                 {
-                    if (applying)
+                    if (applying && !siblingActive)
                     {
-                        Rollback(image, exePath);
+                        Rollback(image, exePath, activeListKey);
+                    }
+                    else if (applying && sharedKey != null)
+                    {
+                        try
+                        {
+                            IIfeoStore store = Store;
+                            if (string.Equals(FindFilter(store, image, exePath, true), sharedKey, StringComparison.OrdinalIgnoreCase))
+                            {
+                                var current = store.Read(image, sharedKey, "MitigationOptions") as byte[];
+                                if (current != null && System.Linq.Enumerable.SequenceEqual(current, attempted))
+                                {
+                                    store.Write(image, sharedKey, "MitigationOptions", beforeShared, RegistryValueKind.Binary);
+                                    current = store.Read(image, sharedKey, "MitigationOptions") as byte[];
+                                }
+                                if (disableTarget && !tracked && current != null && System.Linq.Enumerable.SequenceEqual(current, beforeShared))
+                                    TrackInList(activeListKey, exePath, false);
+                            }
+                        }
+                        catch { /* 无法确认原值时保留两条回执。 */ }
                     }
                     Logger.Info(() => Lang.T("log.cfg.failed") + " " + exePath + " " + ex.Message);
                     return false;
@@ -200,6 +279,16 @@ namespace PaviseApp
 
         // 别人按路径做的程序设置还开着 CFG 时为真 这时 Pavise 不叠加 由用户在安全中心处理
         internal static bool HeldByForeignSetting(string exePath)
+        {
+            return HeldByForeignSettingCore(exePath, false);
+        }
+
+        internal static bool CetHeldByForeignSetting(string exePath)
+        {
+            return HeldByForeignSettingCore(exePath, true);
+        }
+
+        private static bool HeldByForeignSettingCore(string exePath, bool cet)
         {
             string image = ImageName(exePath);
             if (image == null)
@@ -212,7 +301,8 @@ namespace PaviseApp
                 {
                     IIfeoStore store = Store;
                     string foreign = FindFilter(store, image, exePath, false);
-                    bool held = foreign != null && !CfgOff(store.Read(image, foreign, "MitigationOptions"));
+                    object options = foreign == null ? null : store.Read(image, foreign, "MitigationOptions");
+                    bool held = foreign != null && !(cet ? CetOff(options) : CfgOff(options));
                     NoteForeignConflict(exePath, held);
                     return held;
                 }
@@ -266,8 +356,14 @@ namespace PaviseApp
             return bytes != null && bytes.Length >= 8 && (BitConverter.ToUInt64(bytes, 0) & CfgMask) == CfgAlwaysOff;
         }
 
-        // 照抄名字级已有的缓解设置 只改 CFG 两位 过滤生效后名字级的值对这个路径不再起作用
-        internal static byte[] MergeOptions(object nameLevel)
+        internal static bool CetOff(object options)
+        {
+            byte[] bytes = options as byte[];
+            return bytes != null && bytes.Length >= 16 && (BitConverter.ToUInt64(bytes, 8) & CetMask) == CetAlwaysOff;
+        }
+
+        // 照抄名字级已有的缓解设置 按需修改第一个 QWORD 的 CFG 位与第二个 QWORD 的 CET 影子栈位
+        internal static byte[] MergeOptions(object nameLevel, bool disableCfg = true, bool disableCet = false)
         {
             byte[] source = null;
             if (nameLevel != null)
@@ -284,15 +380,30 @@ namespace PaviseApp
             {
                 Buffer.BlockCopy(source, 0, result, 0, source.Length);
             }
-            ulong first = (BitConverter.ToUInt64(result, 0) & ~CfgMask) | CfgAlwaysOff;
-            Buffer.BlockCopy(BitConverter.GetBytes(first), 0, result, 0, 8);
+            if (disableCfg)
+            {
+                ulong first = (BitConverter.ToUInt64(result, 0) & ~CfgMask) | CfgAlwaysOff;
+                Buffer.BlockCopy(BitConverter.GetBytes(first), 0, result, 0, 8);
+            }
+            if (disableCet)
+            {
+                ulong second = (BitConverter.ToUInt64(result, 8) & ~CetMask) | CetAlwaysOff;
+                Buffer.BlockCopy(BitConverter.GetBytes(second), 0, result, 8, 8);
+            }
             return result;
         }
 
-        private static bool FilterReady(IIfeoStore store, string image, string subKey)
+        private static bool FilterReady(IIfeoStore store, string image, string subKey, bool wantCfg, bool wantCet)
         {
             object useFilter = store.Read(image, null, "UseFilter");
-            return useFilter is int && (int)useFilter != 0 && CfgOff(store.Read(image, subKey, "MitigationOptions"));
+            if (!(useFilter is int) || (int)useFilter == 0) return false;
+            object options = store.Read(image, subKey, "MitigationOptions");
+            byte[] expected = MergeOptions(store.Read(image, null, "MitigationOptions"), wantCfg, wantCet);
+            byte[] actual = options as byte[];
+            if (actual == null || actual.Length < MinimumOptionsLength) return false;
+            bool cfgMatch = wantCfg ? CfgOff(actual) : (BitConverter.ToUInt64(actual, 0) & CfgMask) == (BitConverter.ToUInt64(expected, 0) & CfgMask);
+            bool cetMatch = wantCet ? CetOff(actual) : (BitConverter.ToUInt64(actual, 8) & CetMask) == (BitConverter.ToUInt64(expected, 8) & CetMask);
+            return cfgMatch && cetMatch;
         }
 
         // ours 为 true 找 Pavise 的过滤子键 为 false 找别人指向同一路径的过滤子键
@@ -366,7 +477,7 @@ namespace PaviseApp
             }
         }
 
-        private static void Rollback(string image, string exePath)
+        private static void Rollback(string image, string exePath, string listKey)
         {
             try
             {
@@ -387,7 +498,7 @@ namespace PaviseApp
                 }
                 if (FindFilter(store, image, exePath, true) == null)
                 {
-                    Track(exePath, false);
+                    TrackInList(listKey, exePath, false);
                 }
             }
             catch
@@ -395,9 +506,9 @@ namespace PaviseApp
             }
         }
 
-        private static bool IsTracked(string exePath)
+        private static bool IsTrackedInList(string listKey, string exePath)
         {
-            foreach (string entry in TrackedExes())
+            foreach (string entry in TrackedInList(listKey, "Cannot read the IFEO recovery ledger"))
             {
                 if (string.Equals(entry, exePath, StringComparison.OrdinalIgnoreCase))
                 {
@@ -407,10 +518,10 @@ namespace PaviseApp
             return false;
         }
 
-        private static bool Track(string exePath, bool disabled)
+        private static bool TrackInList(string listKey, string exePath, bool disabled)
         {
             List<string> list = new List<string>();
-            foreach (string entry in TrackedExes())
+            foreach (string entry in TrackedInList(listKey, "Cannot read the IFEO recovery ledger"))
             {
                 if (!string.Equals(entry, exePath, StringComparison.OrdinalIgnoreCase))
                 {
@@ -423,7 +534,7 @@ namespace PaviseApp
             }
             string joined = string.Join(ListSep.ToString(), list.ToArray());
             string confirmed;
-            return Settings.SaveStr(ListKey, joined) && Settings.TryLoadStr(ListKey, out confirmed) && confirmed == joined;
+            return Settings.SaveStr(listKey, joined) && Settings.TryLoadStr(listKey, out confirmed) && confirmed == joined;
         }
 
         private sealed class RegistryIfeoStore : IIfeoStore

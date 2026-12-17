@@ -23,6 +23,17 @@ struct FrameCounts {
     std::array<unsigned long long, 5> phases{};
 };
 
+// 捕获节奏接近屏幕刷新率时只检查时间戳，让游戏直接显示。
+class FrameHeadroom {
+public:
+    void Observe(double intervalMs, unsigned displayHz, bool missedOriginal);
+    bool TimingOnly() const { return timingOnly_; }
+private:
+    bool timingOnly_ = false;
+    unsigned intervals_ = 0, misses_ = 0, spareWindows_ = 0;
+    double elapsedMs_ = 0, resumeAt_ = 0.85;
+};
+
 // 一对捕获帧独占序列 直到它的原帧呈现或被丢弃
 class FrameSchedule {
 public:
@@ -75,6 +86,7 @@ private:
     SIZE previousSize_{};
     int64_t lastTimestamp_ = 0;
     double periodMs_ = 0;
+    FrameHeadroom headroom_;
     FrameSchedule schedule_;
     HMONITOR monitor_{};
     FrameTime nextModeCheck_{};

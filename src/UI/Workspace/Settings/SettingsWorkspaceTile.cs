@@ -6,6 +6,12 @@ namespace PaviseApp
     internal sealed class SettingsWorkspaceTile : PerformanceFeatureCard
     {
         internal bool BottomSeparator;
+        internal string GroupTitle;
+
+        protected override int CompactHeadingHeight
+        {
+            get { return string.IsNullOrEmpty(GroupTitle) ? 0 : Theme.S(34); }
+        }
 
         internal Font TitleFont
         {
@@ -50,6 +56,18 @@ namespace PaviseApp
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (CompactHeadingHeight > 0)
+            {
+                int h = CompactHeadingHeight, x = Theme.S(12);
+                using (var band = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    new Rectangle(0, 0, Width, h), Col.Lerp(Theme.Card, Theme.Accent, .095f), Theme.Card, 0f))
+                    e.Graphics.FillRectangle(band, 0, 0, Width, h);
+                using (var line = new SolidBrush(Theme.Accent))
+                    e.Graphics.FillRectangle(line, x, Theme.S(10), Theme.S(3), h - Theme.S(20));
+                TextRenderer.DrawText(e.Graphics, GroupTitle, Theme.UI(9.5f, true),
+                    new Rectangle(x + Theme.S(10), 0, Width - Theme.S(36), h), Theme.Fg,
+                    TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            }
             if (BottomSeparator)
             {
                 using (Pen pen = new Pen(Col.Lerp(Theme.Card, Theme.Stroke, 0.62f)))

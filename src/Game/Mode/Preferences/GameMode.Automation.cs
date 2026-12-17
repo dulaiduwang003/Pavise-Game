@@ -222,6 +222,7 @@ namespace PaviseApp
                     return PowerPlanExecutionState;
                 case "AutoDisableFullscreenOptimizations":
                 case "AutoDisableControlFlowGuard":
+                case "AutoDisableCetShadowStack":
                     return ExeLaunchSettings.State(key);
                 case "AutoTimerTick":
                     return timerMode.TickState;

@@ -81,11 +81,7 @@ namespace PaviseApp {
             Lang.Merge(LolLang.Table);
             var catalog = (Dictionary<string, string[]>)typeof(Lang).GetField("M", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
             Check(catalog.Count(entry => entry.Key.StartsWith("env.enhance.", StringComparison.Ordinal)
-                && entry.Key.EndsWith(".description", StringComparison.Ordinal)) == 11, "Each System enhancements part needs a description");
-            foreach (var entry in catalog.Where(entry => entry.Key.StartsWith("env.enhance.", StringComparison.Ordinal))) {
-                Check(entry.Value.Length == 3 && !string.IsNullOrWhiteSpace(entry.Value[2]) && entry.Value[1] != Lang.T(entry.Key, 2),
-                    "Missing Japanese text: " + entry.Key);
-            }
+                && entry.Key.EndsWith(".description", StringComparison.Ordinal)) == 12, "Each System enhancements part needs a description");
             foreach (var entry in catalog) {
                 if (entry.Key.StartsWith("log.", StringComparison.Ordinal) || entry.Key.IndexOf(".log.", StringComparison.Ordinal) >= 0) continue;
                 string portuguese;

@@ -7,7 +7,7 @@ namespace PaviseApp
     // 策略 全局策略项 后台治理 电源计划 笔记本性能档 Game DVR 实验室 待机内存清理
     internal partial class PanelForm
     {
-        private static readonly string[] McpLaboratoryKeys = { LaboratoryPower.EppKey, LaboratoryGpu.ClockKey, LaboratoryGpu.PowerKey, LaboratoryPower.IdleKey };
+        private static readonly string[] McpLaboratoryKeys = { LaboratoryPower.EppKey, LaboratoryPower.IdleKey };
 
         private IEnumerable<McpTool> McpStrategyTools()
         {
@@ -85,9 +85,27 @@ namespace PaviseApp
                     });
                 });
 
+            yield return new McpTool("set_nic_low_latency",
+                "Apply low-latency settings to the active physical default-gateway adapter, or restore the recorded adapter. "
+                + "Changing TCP and driver settings may briefly disconnect the network when the adapter reloads outside a match. "
+                + "Requires administrator rights and explicit user confirmation for either action.",
+                new McpSchema().Bool("enabled", "True to apply, false to restore originals.")
+                    .Bool("confirmed", "True only after the user explicitly approves the network settings change."), false,
+                args =>
+                {
+                    if (!args.Bool("confirmed")) throw new McpToolException("Explicit user confirmation required");
+                    if (!elevated) throw new McpToolException("Requires Pavise to run as administrator");
+                    bool on = args.Bool("enabled");
+                    return OnUi(() =>
+                    {
+                        if (!ApplyNicLowLatency(on)) throw new McpToolException("Changing the network adapter settings failed");
+                        return McpNicLowLatencyState();
+                    });
+                });
+
             yield return new McpTool("set_laboratory",
-                "Change a laboratory item. LabEppYieldV1 (EPP power yield, AC laptops with a managed plan), LabGpuClockMaxV1 (lock GPU to maximum clock), LabGpuPowerMaxV1 (maximum GPU power limit) "
-                + "take on/off; LabCpuIdleStrategyV1 takes default (follow the plan), threshold (raise deep-idle thresholds on AC) or disabled (disable CPU idle on AC; "
+                "Change a laboratory item. LabEppYieldV1 (EPP power yield, AC laptops with a managed plan) takes on/off. "
+                + "LabCpuIdleStrategyV1 takes default (follow the plan), threshold (raise deep-idle thresholds on AC) or disabled (disable CPU idle on AC; "
                 + "only for manually overclocked platforms with a fixed all-core frequency, on stock CPUs and especially laptops it lowers boost clocks and FPS). Applied during game sessions and restored on exit.",
                 new McpSchema().Str("key", "Laboratory key.", true, McpLaboratoryKeys).Str("value", "on/off, or default/threshold/disabled for LabCpuIdleStrategyV1."), false,
                 args => McpSetLaboratory(args.Str("key"), args.Str("value")));
@@ -239,6 +257,7 @@ namespace PaviseApp
                             "state", laptop.State, "detail", laptop.Detail),
                         "gameDvrOff", McpMap("enabled", gameMode.KillGameDvr, "state", gameMode.AutomaticExecutionState("GameDvrOff")),
                         "windowedOptimizations", McpWindowedState(),
+                        "nicLowLatency", McpNicLowLatencyState(),
                         "laboratory", laboratory,
                         "standbyCleaner", McpStandbyState(),
                         "globalTimer", McpMap("enabled", PerformancePolicy.EnvironmentPreference(PolicyCatalog.KeyGlobalTimer),
@@ -255,6 +274,14 @@ namespace PaviseApp
             bool on;
             bool readable = windowed.TryReadState(out on);
             return McpMap("supported", windowed.Supported, "readable", readable, "enabled", readable && on, "changedByPavise", windowed.HasResidue);
+        }
+
+        private static Dictionary<string, object> McpNicLowLatencyState()
+        {
+            bool owned = NicLowLatencyTweak.OwnsState;
+            bool pending = NicLowLatencyTweak.RestorePending;
+            bool enabled = !pending && (owned || Settings.Load(NicLowLatencyTweak.PreferenceKey, false));
+            return McpMap("enabled", enabled, "changedByPavise", owned, "restorePending", pending);
         }
 
         private Dictionary<string, object> McpPowerPlanState()

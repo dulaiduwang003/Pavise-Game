@@ -143,6 +143,7 @@ namespace PaviseApp
                         if (registryKey4 != null)
                         {
                             irqDevice.DriverVersion = (registryKey4.GetValue("DriverVersion") as string) ?? "";
+                            irqDevice.DriverDescription = (registryKey4.GetValue("DriverDesc") as string) ?? "";
                         }
                     }
                 }

@@ -16,7 +16,10 @@ namespace PaviseApp
 
             internal static Item Stage(Item old, long current, long target)
             {
-                if (old == null || !old.Owns(current)) return new Item(current, target);
+                if (old == null) return new Item(current, target);
+                // A competing value is never ours to undo. Priority mode keeps the
+                // original baseline but must not claim the competing value as Previous.
+                if (!old.Owns(current)) return new Item(old.Original, target);
                 var next = new Item(old.Original, target);
                 if (current != target && current != old.Original) next.Previous = current;
                 return next;

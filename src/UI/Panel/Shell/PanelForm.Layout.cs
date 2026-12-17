@@ -164,44 +164,48 @@ namespace PaviseApp
         }
         private void LayoutAuditViewport()
         {
-            if (auditArranging || pageAudit == null || auditScan == null || btnAuditStart == null || auditScroll == null || auditScan.IsDisposed)
-            {
-                return;
-            }
+            if (auditArranging || pageAudit == null || auditSidebar == null || auditSidebar.IsDisposed ||
+                auditScan == null || auditScan.IsDisposed || auditScroll == null || btnAuditStart == null) return;
             auditArranging = true;
             pageAudit.SuspendLayout();
             try
             {
-                int savedScrollOffset = Math.Max(0, -pageAudit.AutoScrollPosition.Y);
+                int scroll = Math.Max(0,-pageAudit.AutoScrollPosition.Y);
                 pageAudit.AutoScrollPosition = Point.Empty;
                 pageAudit.AutoScroll = false;
                 pageAudit.AutoScrollMinSize = Size.Empty;
-                int left = Theme.S(24);
-                int scaledDimension = Theme.S(8);
-                int top = Theme.S(16);
-                int height = pageAudit.ClientSize.Height;
-                bool auditRunning = Volatile.Read(ref auditBusy) == 1;
-                bool reportReady = auditReport != null && !auditRunning;
-                int top2 = ((reportReady || auditRunning) ? (top + Theme.S(44)) : top);
-                int height2 = (reportReady ? Math.Max(1, height - top2 - scaledDimension) : Math.Max(Theme.S(400), height - top2 - scaledDimension));
-                bool placeholderOverflows = !reportReady && top2 + height2 + scaledDimension > height;
-                int width = Math.Max(1, pageAudit.ClientSize.Width - left * 2 - (placeholderOverflows ? SystemInformation.VerticalScrollBarWidth : 0));
-                int width2 = Math.Min(Theme.S(150), Math.Max(1, (width - scaledDimension) / 2));
-                btnAuditRun.SetBounds(left, top, width2, Theme.S(34));
-                btnAuditFixAll.SetBounds(left + width - width2, top, width2, Theme.S(34));
-                btnAuditCancel.Bounds = btnAuditFixAll.Bounds;
-                lblAuditStatus.SetBounds(btnAuditRun.Right + scaledDimension, top + Theme.S(8), Math.Max(1, btnAuditFixAll.Left - btnAuditRun.Right - scaledDimension * 2), Theme.S(20));
-                auditScan.SetBounds(left, top2, width, height2);
-                int width3 = Math.Min(Theme.S(184), Math.Max(1, width - scaledDimension * 2));
-                int height3 = Theme.S(38);
-                btnAuditStart.SetBounds((width - width3) / 2, Math.Min(auditScan.ContentBottom + Theme.S(20), height2 - height3 - scaledDimension), width3, height3);
-                auditScroll.SetBounds(left, top2, width, Math.Max(1, height - top2 - scaledDimension));
+                int side = Theme.S(18), top = Theme.S(10), gap = Theme.S(12), pad = Theme.S(16);
+                int height = pageAudit.ClientSize.Height - top - Theme.S(8);
+                bool stacked = pageAudit.ClientSize.Width < Theme.S(770);
+                int contentHeight = Math.Max(Theme.S(stacked ? 640 : 540),height);
+                int width = Math.Max(Theme.S(260),pageAudit.ClientSize.Width - side * 2
+                    - (height < contentHeight ? SystemInformation.VerticalScrollBarWidth : 0));
+                int railWidth = stacked ? width : Math.Min(Theme.S(306),Math.Max(Theme.S(248),width/3));
+                int railHeight = stacked ? Theme.S(218) : contentHeight;
+                auditSidebar.SetBounds(side,top,railWidth,railHeight);
+                int inner = railWidth-2*pad, button = Theme.S(38);
+                bool results = auditRating != null && !auditScanActive;
+                int actionY = railHeight - pad - button;
+                int upperY = results && !stacked ? actionY - button - Theme.S(8) : actionY;
+                int half = (inner-gap)/2;
+                btnAuditRun.SetBounds(pad,upperY,stacked ? half : inner,button);
+                btnAuditFixAll.SetBounds(stacked ? pad+half+gap : pad,actionY,stacked ? inner-gap-half : inner,button);
+                btnAuditStart.SetBounds(pad,actionY,inner,button);
+                btnAuditCancel.Bounds = btnAuditStart.Bounds;
+                int statusH = string.IsNullOrWhiteSpace(lblAuditStatus.Text) ? 0 : Theme.S(36);
+                lblAuditStatus.SetBounds(pad,upperY-statusH-Theme.S(4),inner,Math.Max(1,statusH));
+                auditDial.SetBounds(Theme.S(8),Theme.S(9),railWidth-Theme.S(16),upperY-statusH-Theme.S(18));
+                var body = stacked
+                    ? new Rectangle(side,top+railHeight+gap,width,contentHeight-railHeight-gap)
+                    : new Rectangle(side+railWidth+gap,top,width-railWidth-gap,contentHeight);
+                auditScan.Bounds = auditOverview.Bounds = auditScroll.Bounds = body;
+                SyncAuditDashboard();
                 LayoutAuditRows();
-                if (placeholderOverflows)
+                if (height < contentHeight)
                 {
-                    pageAudit.AutoScrollMinSize = new Size(0, top2 + height2 + scaledDimension);
+                    pageAudit.AutoScrollMinSize = new Size(0,top+contentHeight+Theme.S(8));
                     pageAudit.AutoScroll = true;
-                    pageAudit.AutoScrollPosition = new Point(0, Math.Min(savedScrollOffset, DockScrollLimit(pageAudit)));
+                    pageAudit.AutoScrollPosition = new Point(0,Math.Min(scroll,DockScrollLimit(pageAudit)));
                 }
             }
             finally
@@ -253,10 +257,12 @@ namespace PaviseApp
             }
             int rootLeft = root != null && !root.IsDisposed ? root.Left : 0;
             int rootTop = root != null && !root.IsDisposed ? root.Top : 0;
-            int width = Math.Min(pagePolicy.ClientSize.Width, ClientSize.Width - rootLeft - pagePolicy.Left);
+            // 动画中收到异步状态更新时，视口仍按页面停靠位置计算。
+            int left = pageReveal != null && pageReveal.Surface == pagePolicy ? pageBaseLeft : pagePolicy.Left;
+            int width = Math.Min(pagePolicy.ClientSize.Width, ClientSize.Width - rootLeft - left);
             int height = Math.Min(pagePolicy.ClientSize.Height, ClientSize.Height - rootTop - pagePolicy.Top);
-            int side = Theme.S(20);
-            int top = Theme.S(16);
+            int side = Theme.S(18);
+            int top = Theme.S(10);
             performanceGrid.SetBounds(side, top, Math.Max(1, width - side * 2), Math.Max(1, height - top - Theme.S(8)));
         }
         private void LayoutCoreEditor()
@@ -733,6 +739,8 @@ namespace PaviseApp
                 int tabY = Theme.S(4);
                 foreach (SettingsWorkspaceTab settingsWorkspaceTab in settingsWorkspaceTabs)
                 {
+                    // 彩蛋还没找到时不占位置
+                    if (settingsWorkspaceTab.TabIndex == EasterTab && !easterRevealed) continue;
                     int tabWidth = Math.Min(width, Math.Max(Theme.S(124), TextRenderer.MeasureText(settingsWorkspaceTab.Text, Theme.UI(10f, true), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + Theme.S(44)));
                     if (tabX > 0 && tabX + tabWidth > width)
                     {
@@ -768,6 +776,7 @@ namespace PaviseApp
                     LayoutAiSettings(settingsTabPanels[AiTab]);
                     LayoutAboutViewport();
                     LayoutContributors(settingsTabPanels[ContributorsTab]);
+                    LayoutEasterEgg(settingsTabPanels[EasterTab]);
                     if (!aboutSelected) height = Math.Min(lowerBound, top2 + dBPanel2.AutoScrollMinSize.Height + Theme.S(8));
                     settingsWorkspaceSurface.Height = height;
                     dBPanel2.Height = Math.Max(1, height - top2 - Theme.S(8));
@@ -782,66 +791,86 @@ namespace PaviseApp
                 arrangingSettingsWorkspace = false;
             }
         }
+        private static string PanelText(string chinese, string english, string portuguese)
+        {
+            return Lang.Effective == Lang.Portuguese ? portuguese : Lang.Text(chinese, english);
+        }
+
         private void LayoutSettingsGeneral(DBPanel panel)
         {
-            // 常规与维护合在一页 两列时按行配对 卸载放最底
-            SettingsWorkspaceTile[] grid = {
-                SettingsTile(panel, "SettingsStartup"), SettingsTile(panel, "SettingsExitGrace"),
-                SettingsTile(panel, "SettingsAutoHide"), SettingsTile(panel, "SettingsLanguage"),
-                SettingsTile(panel, "SettingsUpdateOff"), SettingsTile(panel, "SettingsLogs"),
-                SettingsTile(panel, "SettingsShader"), SettingsTile(panel, "SettingsReset")
-            };
-            SettingsWorkspaceTile uninstall = SettingsTile(panel, "SettingsUninstall");
-            foreach (SettingsWorkspaceTile tile in grid) if (tile == null) return;
-            if (uninstall == null)
-            {
-                return;
-            }
-            Point autoScrollPosition = new Point(0, -panel.AutoScrollPosition.Y);
+            var startup = SettingsTile(panel, "SettingsStartup");
+            var behavior = SettingsTile(panel, "SettingsAutoHide");
+            var updates = SettingsTile(panel, "SettingsUpdateOff");
+            var language = SettingsTile(panel, "SettingsLanguage");
+            var grace = SettingsTile(panel, "SettingsExitGrace");
+            var logs = SettingsTile(panel, "SettingsLogs");
+            var shader = SettingsTile(panel, "SettingsShader");
+            var reset = SettingsTile(panel, "SettingsReset");
+            var uninstall = SettingsTile(panel, "SettingsUninstall");
+            var tiles = new[] { startup, behavior, updates, language, grace, logs, shader, reset, uninstall };
+            foreach (var tile in tiles) if (tile == null) return;
+            startup.GroupTitle = PanelText("启动与行为", "Startup & behavior", "Inicialização e comportamento");
+            language.GroupTitle = PanelText("语言与退局", "Language & game exit", "Idioma e saída do jogo");
+            logs.GroupTitle = PanelText("日志与维护", "Logs & maintenance", "Logs e manutenção");
+            reset.GroupTitle = PanelText("重置与卸载", "Reset & uninstall", "Redefinição e desinstalação");
+
+            Point saved = new Point(0, -panel.AutoScrollPosition.Y);
             panel.AutoScrollPosition = Point.Empty;
             int width = SettingsContentWidth(panel);
-            int gap = 1;
-            int top = 0;
-            bool twoColumns = width >= Theme.S(760);
-            int column = (width - gap) / 2;
-            for (int i = 0; i < grid.Length; )
+            bool wide = width >= Theme.S(810);
+            int split = wide ? (width - 1) / 2 : width;
+            int rightWidth = wide ? width - split - 1 : width;
+            int[] heights = new int[tiles.Length];
+            for (int i = 0; i < tiles.Length; i++)
             {
-                if (twoColumns)
-                {
-                    int height = Math.Max(grid[i].MeasureHeight(column), grid[i + 1].MeasureHeight(width - column - gap));
-                    grid[i].SetBounds(0, top, column, height);
-                    grid[i + 1].SetBounds(column + gap, top, width - column - gap, height);
-                    top += height;
-                    i += 2;
-                }
-                else
-                {
-                    grid[i].SetBounds(0, top, width, grid[i].MeasureHeight(width));
-                    top = grid[i].Bottom;
-                    i++;
-                }
+                bool right = i == 3 || i == 4 || i >= 7;
+                heights[i] = tiles[i].MeasureHeight(right ? rightWidth : split);
             }
-            int gridBottom = top;
-            uninstall.SetBounds(0, top, width, uninstall.MeasureHeight(width));
-            top = uninstall.Bottom;
-            for (int i = 0; i < grid.Length; i++)
+            // 开关和选择器各自紧凑排列，仅对齐两个分组的底边。
+            if (wide)
             {
-                grid[i].TabIndex = i;
-                grid[i].BottomSeparator = true;
-                grid[i].ArrangeContent();
+                int delta = heights[0] + heights[1] + heights[2] - heights[3] - heights[4];
+                int start = delta > 0 ? 3 : 0, count = delta > 0 ? 2 : 3;
+                int extra = Math.Abs(delta);
+                for (int i = 0; i < count; i++)
+                    heights[start + i] += extra * (i + 1) / count - extra * i / count;
+                heights[5] = heights[7] = Math.Max(heights[5], heights[7]);
+                heights[6] = heights[8] = Math.Max(heights[6], heights[8]);
             }
-            uninstall.TabIndex = grid.Length;
-            uninstall.BottomSeparator = false;
-            uninstall.ArrangeContent();
-            SettingsWorkspaceCategoryPanel category = panel as SettingsWorkspaceCategoryPanel;
+            int leftY = 0, rightY = 0;
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                var tile = tiles[i];
+                bool right = wide && (i == 3 || i == 4 || i >= 7);
+                tile.TabIndex = i;
+                tile.BottomSeparator = i != 8 && !(wide && i == 6);
+                tile.SetBounds(right ? split + 1 : 0, right ? rightY : leftY,
+                    right ? rightWidth : split, heights[i]);
+                if (right) rightY += heights[i]; else leftY += heights[i];
+                tile.ArrangeContent();
+            }
+            var category = panel as SettingsWorkspaceCategoryPanel;
             if (category != null)
             {
-                category.DivisionX = twoColumns ? width / 2 : 0;
-                category.DivisionBottom = twoColumns ? gridBottom - Theme.S(8) : 0;
+                category.DivisionX = wide ? split : 0;
+                category.DivisionBottom = wide ? leftY - Theme.S(4) : 0;
                 category.Invalidate();
             }
-            panel.AutoScrollMinSize = new Size(0, top);
-            panel.AutoScrollPosition = autoScrollPosition;
+            panel.AutoScrollMinSize = new Size(0, leftY);
+            panel.AutoScrollPosition = saved;
+        }
+        // 彩蛋页 只有游戏游玩一行
+        private void LayoutEasterEgg(DBPanel panel)
+        {
+            SettingsWorkspaceTile game = SettingsTile(panel, "SettingsGame");
+            if (game == null) return;
+            panel.AutoScrollPosition = Point.Empty;
+            int width = SettingsContentWidth(panel);
+            game.SetBounds(0, 0, width, game.MeasureHeight(width));
+            game.TabIndex = 0;
+            game.BottomSeparator = false;
+            game.ArrangeContent();
+            panel.AutoScrollMinSize = new Size(0, game.Bottom);
         }
         private void LayoutSettingsAppearance(DBPanel panel)
         {
@@ -851,6 +880,50 @@ namespace PaviseApp
         {
             control.SetBounds(Theme.S(x), Theme.S(y) + pageWhitelist.AutoScrollPosition.Y, Theme.S(Math.Max(1, width)), Theme.S(Math.Max(1, height)));
         }
+        private void SetWhiteDashboard(bool wide)
+        {
+            if (whiteFilters.VerticalChoices == wide) return;
+            Control toolbar = wide ? whiteContent : pageWhitelist;
+            toolbar.Controls.AddRange(new Control[] { processRulesTabs, whitePick, whiteAddMenuButton });
+            whiteFilters.VerticalChoices = wide;
+            whiteFilters.DrawChoice = wide ? (Action<Graphics, Rectangle, int, float>)PaintWhiteSource : null;
+            processRulesTabs.DrawChoice = wide ? (Action<Graphics, Rectangle, int, float>)PaintWhiteTab : null;
+            processRulesTabs.WrapChoices = !wide;
+            processRulesTabs.TabStop = !wide;
+            Color bg = wide ? Theme.Card : Theme.Bg;
+            whiteFilters.BackColor = processRulesTabs.BackColor = whiteSearchPanel.BackColor = whiteCount.BackColor = lblWhiteHint.BackColor = bg;
+            whitePick.Bg = whiteAddMenuButton.Bg = whiteMoreButton.Bg = btnRemoveWhitelist.Bg = bg;
+            lblWhiteHint.ForeColor = wide ? Theme.Dim : Theme.Faint;
+            whiteRailWidth = 0;
+            SyncWhitelistRemoveAction();
+            whiteContent.Invalidate();
+        }
+
+        private void LayoutWhiteDashboard(int width, int height)
+        {
+            const int margin = 18, top = 10, rail = 252, gap = 12, toolbar = 62, footer = 52;
+            int h = height - top - 8, right = width - margin * 2, x = rail + gap;
+            whiteRailWidth = Theme.S(rail);
+            WhiteBounds(whiteContent, margin, top, right, h);
+            int titleTop = Math.Min(198, h - 290);
+            SetOverviewBounds(processRulesTabs, 16, titleTop, rail - 32, 36);
+            SetOverviewBounds(whiteFilters, 12, titleTop + 40, rail - 24, Math.Min(212, h-titleTop-112));
+            int pick = Math.Max(124, Dpi.U(TextRenderer.MeasureText(whitePick.Text, DsType.Font(DsText.Body, true)).Width)+22);
+            int add = Math.Max(80, Dpi.U(TextRenderer.MeasureText(whiteAddMenuButton.Text, DsType.Font(DsText.Body, true)).Width)+22);
+            int actionX = right - 14 - 36 - 8 - add - 8 - pick;
+            int search = Math.Min(388, actionX - x - 28);
+            SetOverviewBounds(whiteSearchPanel, x+14, 13, search, 36);
+            whiteSearch.SetBounds(Theme.S(40),Theme.S(9),whiteSearchPanel.Width-Theme.S(50),Theme.S(24));
+            SetOverviewBounds(whitePick, actionX, 13, pick, 36);
+            SetOverviewBounds(whiteAddMenuButton, actionX+pick+8, 13, add, 36);
+            SetOverviewBounds(whiteMoreButton, right-50,13,36,36);
+            SetOverviewBounds(whitePanel, x, toolbar+10, right-x, h-toolbar-footer-20);
+            int remove = Math.Max(116, Dpi.U(TextRenderer.MeasureText(btnRemoveWhitelist.Text, btnRemoveWhitelist.Font).Width)+24);
+            SetOverviewBounds(whiteCount, x+38, h-footer, 120, footer);
+            SetOverviewBounds(lblWhiteHint, x+164, h-footer, right-x-192-remove, footer);
+            SetOverviewBounds(btnRemoveWhitelist, right-remove-12, h-footer+9, remove, 34);
+        }
+
         private void LayoutWhitelistViewport()
         {
             if (whiteArranging || pageWhitelist == null || processRulesTabs == null
@@ -863,6 +936,16 @@ namespace PaviseApp
             int scrollY = Math.Max(0, -pageWhitelist.AutoScrollPosition.Y);
             try
             {
+                bool wide = pageWhitelist.Width >= Theme.S(920) && pageWhitelist.Height >= Theme.S(480);
+                SetWhiteDashboard(wide);
+                if (wide)
+                {
+                    pageWhitelist.AutoScrollPosition = Point.Empty;
+                    pageWhitelist.AutoScrollMinSize = Size.Empty;
+                    pageWhitelist.AutoScroll = false;
+                    LayoutWhiteDashboard(Dpi.U(pageWhitelist.ClientSize.Width), Dpi.U(pageWhitelist.ClientSize.Height));
+                    return;
+                }
                 for (int attempt = 0; attempt < 2; attempt++)
                 {
                     int clientWidth = pageWhitelist.ClientSize.Width;
@@ -966,7 +1049,7 @@ namespace PaviseApp
                 {
                     if (dBPanel == pageAbout) continue;
                     dBPanel.SetBounds(0, height, width, Math.Max(1, remainingTop - height));
-                    if (dBPanel != pageOverview && dBPanel != pageLibrary && dBPanel != pageWhitelist && dBPanel != pagePolicy && dBPanel != pageAntiCheat && dBPanel != pageAbout && dBPanel != pageCoreScheduling && dBPanel != pageSettings && dBPanel != pageAudit && dBPanel != pageGraphics)
+                    if (dBPanel != pageOverview && dBPanel != pageLibrary && dBPanel != pageWhitelist && dBPanel != pagePolicy && dBPanel != pageAntiCheat && dBPanel != pageAbout && dBPanel != pageCoreScheduling && dBPanel != pageSettings && dBPanel != pageAudit && dBPanel != pageGraphics && dBPanel != pageIrq)
                     {
                         dBPanel.AutoScroll = true;
                     }

@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace PaviseApp
 {
@@ -12,8 +16,14 @@ namespace PaviseApp
         {
             yield return new McpTool("get_gpu_overclock",
                 "Read GPU overclocking: driver ranges (NVIDIA core/mem are offsets in MHz, AMD core/mem are absolute max clocks in MHz; power is percent of default), "
-                + "the applied or edited profile, the 5 saved profile slots, apply-at-startup, the pause reason after a crash or driver reset, status and live telemetry.",
-                new McpSchema(), true, args => McpReadGpuOverclock());
+                + "the applied profile, pending changes on the Overclock page, five named slots, apply-at-startup, recovery status and live telemetry.",
+                new McpSchema(), true, args => McpGpuOverclockState());
+
+            yield return new McpTool("gpu_overclock_draft",
+                "Apply or discard the pending changes on the Overclock page. Applying uses the same operation as Apply Changes. Read the draft and present it for user approval before applying.",
+                new McpSchema().Str("action", "Apply Changes or Undo Changes.", true, new[] { "apply", "discard" })
+                    .Str("draft_token", "Token from the current pending changes. Required for applying.", false)
+                    .Bool("confirmed", "True only after the user approves applying this draft.", false), false, McpGpuOverclockDraft);
 
             yield return new McpTool("set_gpu_overclock",
                 "Change and immediately apply GPU overclocking (clocks, memory, power, temperature, fan, core voltage, voltage-frequency curve / undervolt). Omitted fields keep only active settings still controlled by Pavise. List fields in 'defaults' to restore their original values. "
@@ -30,8 +40,8 @@ namespace PaviseApp
                     .Str("curve", "NVIDIA voltage-frequency curve offsets 'mV:offsetMHz' separated by commas; each offset applies from that voltage up to the next listed one. Replaces the core offset.", false)
                     .Str("defaults", "Comma list of items to return to default: core, mem, power_percent, temp_limit, locked_core, voltage, curve.", false)
                     .Str("fan_mode", "auto, fixed or curve.", false, new[] { "auto", "fixed", "curve" })
-                    .Int("fan_percent", "Fixed fan speed percent.", false, 0, 100)
-                    .Str("fan_curve", "Fan curve points 'tempC:percent' separated by commas, e.g. '40:30,60:50,75:75,85:100'.", false), false,
+                    .Int("fan_percent", "Fixed fan speed percent. Selects fixed mode if fan_mode is omitted.", false, 0, 100)
+                    .Str("fan_curve", "Fan curve points 'tempC:percent' separated by commas. Selects curve mode if fan_mode is omitted.", false), false,
                 McpSetGpuOverclock);
 
             yield return new McpTool("reset_gpu_overclock",
@@ -41,58 +51,167 @@ namespace PaviseApp
                 {
                     string reason;
                     if (!GpuOverclock.Reset(out reason)) throw new McpToolException(reason);
-                    return McpReadGpuOverclock();
+                    return McpGpuOverclockState();
                 });
 
             yield return new McpTool("set_gpu_overclock_options",
-                "Apply-at-startup switch and clearing the pause after a crash or driver reset. Clearing the pause does not apply the overclock.",
+                "Configure startup or clear a pause without applying overclocking.",
                 new McpSchema().Bool("apply_at_startup", "Apply the saved overclock when Pavise starts.", false)
                     .Bool("clear_pause", "true to clear the pause.", false), false,
                 args =>
                 {
+                    if (args.Has("prefer_pavise")) throw new McpToolException("Unsupported option. Omit prefer_pavise.");
                     if (!args.Has("apply_at_startup") && !args.Has("clear_pause")) throw new McpToolException("Pass apply_at_startup or clear_pause");
                     if (args.Has("clear_pause") && args.Bool("clear_pause") && !GpuOverclock.ClearSuspend())
                         throw new McpToolException("Could not clear the pause. Complete GPU recovery first.");
-                    if (args.Has("apply_at_startup")) GpuOverclock.ApplyAtStartup = args.Bool("apply_at_startup");
-                    return McpReadGpuOverclock();
+                    if (args.Has("apply_at_startup"))
+                    {
+                        bool startup = args.Bool("apply_at_startup");
+                        GpuOverclock.ApplyAtStartup = startup;
+                        if (GpuOverclock.ApplyAtStartup != startup) throw new McpToolException("Could not save Apply at startup");
+                    }
+                    SyncMcpGpuProfiles();
+                    return McpGpuOverclockState();
                 });
 
             yield return new McpTool("gpu_overclock_profile",
-                "Manage the 5 overclock profile slots: save the current profile into a slot, load a slot (applies it immediately), or clear a slot.",
-                new McpSchema().Str("action", "save, load or clear.", true, new[] { "save", "load", "clear" })
-                    .Int("slot", "Slot 1-5.", true, 1, GpuOverclock.SlotCount), false,
+                "Create, save, rename, load or delete a GPU profile. Saving and deleting do not write to the GPU. Loading immediately applies the saved settings.",
+                new McpSchema().Str("action", "Choose a profile operation. clear is an alias for delete.", true, new[] { "create", "save", "rename", "load", "clear", "delete" })
+                    .Int("slot", "Slot 1-5. For create, omit to use the first free slot.", false, 1, GpuOverclock.SlotCount)
+                    .Str("name", "Profile name, 1-16 characters. Required for rename. Optional for create or save.", false)
+                    .Str("source", "What to save for create or save. current is the current saved configuration. draft is the settings on the Overclock page.", false, new[] { "current", "draft" }), false,
                 McpGpuOverclockProfile);
+        }
+
+        private object McpGpuOverclockDraft(McpArgs args)
+        {
+            if (args.Str("action") == "discard")
+            {
+                OnUi(() =>
+                {
+                    if (gpuOcBusy) throw new McpToolException("GPU changes are in progress");
+                    if (!GpuOcDirty) throw new McpToolException("There are no pending GPU changes");
+                    UndoGpuOcDraft();
+                });
+                return McpGpuOverclockState();
+            }
+
+            if (!args.Has("confirmed") || !args.Bool("confirmed"))
+                throw new McpToolException("User confirmation is required to apply the GPU draft");
+            string token = args.Str("draft_token");
+            var completion = new TaskCompletionSource<string>();
+            bool wait = InvokeRequired;
+            int generation = mcpInvokingGeneration ?? Volatile.Read(ref mcpGeneration);
+            OnUi(() =>
+            {
+                if (gpuOcBusy) throw new McpToolException("GPU changes are in progress");
+                if (!GpuOcDirty) throw new McpToolException("There are no pending GPU changes");
+                if (GpuOverclock.SuspendReason.Length != 0) throw new McpToolException("Overclocking is paused");
+                if (token != McpGpuDraftToken())
+                    throw new McpToolException("The pending GPU changes changed. Read the updated draft and confirm again.");
+                ApplyGpuOc((ok, reason) => completion.TrySetResult(ok ? null :
+                    string.IsNullOrWhiteSpace(reason) ? "GPU changes could not be applied" : reason));
+            });
+            if (!wait) return McpMap("state", "applying");
+            while (!completion.Task.Wait(1000))
+                if (IsDisposed || generation != Volatile.Read(ref mcpGeneration)) throw new McpToolException("MCP server is stopping");
+            if (completion.Task.Result != null) throw new McpToolException(completion.Task.Result);
+            return McpGpuOverclockState();
+        }
+
+        private string McpGpuDraftToken()
+        {
+            GpuOcProfile profile = ExpectedGpuOc(ReadGpuOcControls());
+            profile.BindTo(gpuOcCaps);
+            string draft = profile.Encode() + (gpuOcKeepLivePower ? "|live-power" : "");
+            using (SHA256 hash = SHA256.Create())
+                return Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(draft)));
+        }
+
+        private Dictionary<string, object> McpGpuOverclockState()
+        {
+            var result = McpReadGpuOverclock();
+            result["applyingDraft"] = false;
+            result["draft"] = null;
+            if (gpuOcBar == null) return result;
+            OnUi(() =>
+            {
+                result["applyingDraft"] = gpuOcBusy;
+                result["draft"] = GpuOcDirty
+                    ? McpMap("token", McpGpuDraftToken(), "profile", McpOcProfile(ExpectedGpuOc(ReadGpuOcControls())))
+                    : null;
+            });
+            return result;
+        }
+
+        private void SyncMcpGpuProfiles()
+        {
+            if (gpuOcBar == null) return;
+            OnUi(() =>
+            {
+                if (gpuOcBar == null || gpuOcBar.IsDisposed || gpuOcBusy) return;
+                gpuOcSnapshot = ReadGpuOcSnapshotQuick(gpuOcSnapshot);
+                for (int i = 0; i < gpuOcNames.Length; i++) gpuOcNames[i] = SlotName(i + 1);
+                RefreshGpuOcState();
+            });
         }
 
         private object McpGpuOverclockProfile(McpArgs args)
         {
-            int slot = args.Int("slot");
             string action = args.Str("action");
-            if (action == "save")
+            bool creating = action == "create";
+            int slot = creating && !args.Has("slot") ? GpuOverclock.FirstFreeSlot() : args.Int("slot");
+            if (slot == 0) throw new McpToolException("All five GPU profiles are occupied");
+            string name = args.StrOr("name", null);
+            if (name != null && GpuOverclock.NormalizeSlotName(name) == null)
+                throw new McpToolException("Profile name must have 1 to 16 characters");
+            switch (action)
             {
-                if (!GpuOverclock.SaveSlot(slot, GpuOverclock.Current)) throw new McpToolException("Could not save the profile slot");
+                case "create":
+                case "save":
+                    bool occupied;
+                    GpuOcProfile old = GpuOverclock.ReadSlot(slot, out occupied);
+                    if (creating && occupied) throw new McpToolException("The selected slot is occupied");
+                    if (occupied && old == null) throw new McpToolException("The selected profile could not be read");
+                    GpuOcProfile saved = args.StrOr("source", "current") == "draft" ? OnUi(() =>
+                    {
+                        if (gpuOcCaps == null || gpuOcDraft == null || gpuOcBusy)
+                            throw new McpToolException("The Overclock page has no editable draft");
+                        return ExpectedGpuOc(ReadGpuOcControls());
+                    }) : GpuOverclock.Current;
+                    if (!GpuOverclock.SaveSlot(slot, saved, !occupied, name))
+                        throw new McpToolException("Could not save the GPU profile");
+                    break;
+                case "rename":
+                    if (!GpuOverclock.RenameSlot(slot, args.Str("name")))
+                        throw new McpToolException("Could not rename the GPU profile");
+                    break;
+                case "clear":
+                case "delete":
+                    if (!GpuOverclock.ClearSlot(slot)) throw new McpToolException("Could not delete the GPU profile");
+                    break;
+                case "load":
+                    GpuOcProfile profile = GpuOverclock.Slot(slot);
+                    if (profile == null) throw new McpToolException("The GPU profile is empty or unreadable");
+                    string reason;
+                    if (!GpuOverclock.Apply(profile, out reason)) throw new McpToolException(reason);
+                    Settings.SaveStr(GpuOverclock.SlotKey, slot.ToString(CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    throw new McpToolException("Unknown GPU profile operation");
             }
-            else if (action == "clear")
-            {
-                if (!GpuOverclock.ClearSlot(slot)) throw new McpToolException("Could not clear the profile slot");
-            }
-            else if (action == "load")
-            {
-                GpuOcProfile profile = GpuOverclock.Slot(slot);
-                if (profile == null) throw new McpToolException("Slot " + slot.ToString(CultureInfo.InvariantCulture) + " is empty");
-                string reason;
-                if (!GpuOverclock.Apply(profile, out reason)) throw new McpToolException(reason);
-                Settings.SaveStr(GpuOverclock.SlotKey, slot.ToString(CultureInfo.InvariantCulture));
-            }
-            else throw new McpToolException("action must be save, load or clear");
-            return McpReadGpuOverclock();
+            SyncMcpGpuProfiles();
+            var result = McpGpuOverclockState();
+            result["action"] = action;
+            result["slot"] = slot;
+            return result;
         }
 
         private object McpSetGpuOverclock(McpArgs args)
         {
             string reason;
             if (!GpuOverclock.EditActive(p => EditGpuOverclock(args, p), out reason)) throw new McpToolException(reason);
-            return McpReadGpuOverclock();
+            return McpGpuOverclockState();
         }
 
         private static void EditGpuOverclock(McpArgs args, GpuOcProfile p)
@@ -145,6 +264,10 @@ namespace PaviseApp
                 string mode = args.Str("fan_mode");
                 p.FanMode = mode == "fixed" ? GpuFanMode.Fixed : mode == "curve" ? GpuFanMode.Curve : GpuFanMode.Auto;
             }
+            else if (args.Has("fan_percent") && args.Has("fan_curve"))
+                throw new McpToolException("Choose a fan mode when providing both a fixed speed and a curve");
+            else if (args.Has("fan_percent")) p.FanMode = GpuFanMode.Fixed;
+            else if (args.Has("fan_curve")) p.FanMode = GpuFanMode.Curve;
             if (args.Has("fan_percent")) p.FanFixed = args.Int("fan_percent");
             if (args.Has("fan_curve"))
             {
@@ -193,7 +316,7 @@ namespace PaviseApp
             return McpMap("points", caps.Curve.Length, "offsetMin", caps.CurveOffsetMin, "offsetMax", caps.CurveOffsetMax, "stock", points);
         }
 
-        private static object McpReadGpuOverclock()
+        private static Dictionary<string, object> McpReadGpuOverclock()
         {
             GpuOcCaps caps = GpuOverclock.Caps;
             object capabilities = null;
@@ -216,13 +339,21 @@ namespace PaviseApp
                         "loadPercent", t.LoadPercent, "fanPercent", t.FanPercent, "fanRpm", t.FanRpm, "vramUsedMb", t.VramUsedMb, "vramTotalMb", t.VramTotalMb);
             }
             var slots = new List<object>();
-            for (int i = 1; i <= GpuOverclock.SlotCount; i++) slots.Add(McpMap("slot", i, "profile", McpOcProfile(GpuOverclock.Slot(i))));
+            for (int i = 1; i <= GpuOverclock.SlotCount; i++)
+            {
+                bool occupied;
+                GpuOcProfile profile = GpuOverclock.ReadSlot(i, out occupied);
+                slots.Add(McpMap("slot", i, "name", occupied ? GpuOverclock.SlotName(i) : null,
+                    "occupied", occupied, "profile", McpOcProfile(profile)));
+            }
+            int appliedSlot = GpuOverclock.AppliedSlot;
             return McpMap("available", caps != null, "unavailableReason", caps == null ? GpuOverclock.UnavailableReason : null,
                 "capabilities", capabilities, "active", GpuOverclock.Active, "status", GpuOverclock.Status,
                 "paused", GpuOverclock.SuspendReason.Length > 0 ? GpuOverclock.SuspendReason : null,
                 "appliedProfile", McpOcProfile(GpuOverclock.ActiveProfile),
+                "preferPavise", true, "priorityConfigurable", false, "priorityNotice", GpuOverclock.PriorityNotice,
                 "applyAtStartup", GpuOverclock.ApplyAtStartup, "profile", McpOcProfile(GpuOverclock.Current),
-                "activeSlot", GpuOverclock.ActiveSlot > 0 ? (object)GpuOverclock.ActiveSlot : null, "slots", slots, "telemetry", telemetry);
+                "activeSlot", appliedSlot > 0 ? (object)appliedSlot : null, "slots", slots, "telemetry", telemetry);
         }
     }
 }

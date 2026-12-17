@@ -98,6 +98,33 @@ namespace PaviseApp
             return StringProperty(instanceId, ServiceKey);
         }
 
+        internal static string PhysicalDeviceObject(string instanceId)
+        {
+            return StringProperty(instanceId, new DEVPROPKEY { fmtid = ServiceKey.fmtid, pid = 16u });
+        }
+
+        internal static string DeviceDescription(string instanceId)
+        {
+            return StringProperty(instanceId, new DEVPROPKEY { fmtid = ServiceKey.fmtid, pid = 2u });
+        }
+
+        private static readonly Guid DriverProperties = new Guid("a8b865dd-2e3d-4094-ad97-e593a70c75d6");
+
+        internal static string DriverKey(string instanceId)
+        {
+            return StringProperty(instanceId, new DEVPROPKEY { fmtid = ServiceKey.fmtid, pid = 11u });
+        }
+
+        internal static string DriverDescription(string instanceId)
+        {
+            return StringProperty(instanceId, new DEVPROPKEY { fmtid = DriverProperties, pid = 4u });
+        }
+
+        internal static string DriverMatchingId(string instanceId)
+        {
+            return StringProperty(instanceId, new DEVPROPKEY { fmtid = DriverProperties, pid = 8u });
+        }
+
         internal static string FriendlyName(string instanceId)
         {
             return StringProperty(instanceId, FriendlyNameKey);

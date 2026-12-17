@@ -639,6 +639,7 @@ namespace PaviseApp
             }
             return envResidueOther || NvGameResidueGate(envResidueNvList);
         }
+
         private bool NvGameResidueGate(bool hasResidue)
         {
             if (hasResidue)

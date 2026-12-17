@@ -145,7 +145,7 @@ int run(const ManagedTarget& target, HANDLE parent, HANDLE stop, unsigned factor
     Binding binding;
     Reporter report(factor);
     unsigned failures = 0;
-    FrameTime retryAt{}, stableSince{}, inspectAt{};
+    FrameTime retryAt{}, stableSince{}, inspectAt{}, armedUntil{};
     bool frameReady = false;
     const HANDLE lifetime[] = {stop, parent, target.process};
     for (;;) {
@@ -230,9 +230,13 @@ int run(const ManagedTarget& target, HANDLE parent, HANDLE stop, unsigned factor
         FrameTime due = inspectAt;
         if (desired && retryAt > now) due = std::min(due, retryAt);
         if (active) due = std::min(due, binding.session->Deadline());
-        LARGE_INTEGER delay{};
-        delay.QuadPart = -std::max<long long>(1, duration_cast<nanoseconds>(due - now).count() / 100);
-        if (!SetWaitableTimer(timer.value, &delay, 0, nullptr, nullptr, FALSE)) throw std::runtime_error("Cannot arm managed timer.");
+        // 只有下一次呈现或窗口检查的时间改变才重设计时器。
+        if (due != armedUntil) {
+            LARGE_INTEGER delay{};
+            delay.QuadPart = -std::max<long long>(1, duration_cast<nanoseconds>(due - now).count() / 100);
+            if (!SetWaitableTimer(timer.value, &delay, 0, nullptr, nullptr, FALSE)) throw std::runtime_error("Cannot arm managed timer.");
+            armedUntil = due;
+        }
         HANDLE ready = active ? binding.session->ReadyEvent() : nullptr;
         HANDLE handles[5];
         DWORD count = 0;
@@ -246,6 +250,7 @@ int run(const ManagedTarget& target, HANDLE parent, HANDLE stop, unsigned factor
         }
         handles[count++] = timer.value;
         DWORD event = MsgWaitForMultipleObjectsEx(count, handles, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (event == WAIT_OBJECT_0 + count - 1) armedUntil = {};
         if (event == WAIT_FAILED) throw std::runtime_error("Managed wait failed.");
         if (event < WAIT_OBJECT_0 + 3) {
             report.end(event == WAIT_OBJECT_0 ? "stop" : "exit");

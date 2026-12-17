@@ -611,7 +611,8 @@ namespace PaviseApp
                         }
                         if (!ThreadBoostSelection.IsLegacy(decodeResult4) && GameProfile.IsRetiredOverrideKey(decodeResult4))
                         {
-                            if (decodeResult4 == "BackgroundGovernanceMode") migratedOverrides = true;
+                            if (decodeResult4 == "BackgroundGovernanceMode" || GameProfile.IsRetiredIGpuOverride(decodeResult4))
+                                migratedOverrides = true;
                             if (PerformancePolicy.IsRetiredSceneRule(decodeResult4))
                             {
                                 processedCount++;

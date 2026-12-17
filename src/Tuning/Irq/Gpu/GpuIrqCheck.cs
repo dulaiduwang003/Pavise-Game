@@ -29,6 +29,12 @@ namespace PaviseApp
 
         private static readonly IrqAffinityEngine engine = new IrqAffinityEngine("GpuIrqAutoOn", "GpuIrqAuto_", "GPU IRQ ");
 
+        internal static bool OwnsOrUnknown(string id)
+        {
+            List<string> ids;
+            return !engine.TryTouchedDevices(out ids) || ids.Exists(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        }
+
         public static bool HasResidue
         {
             get
@@ -51,7 +57,7 @@ namespace PaviseApp
         {
             if (state != null && state.Phase == GpuIrqPhase.Pending)
             {
-                return RebootState(state.DeviceId) == IrqRebootState.AwaitingReboot;
+                return RebootState(state.DeviceId) != IrqRebootState.Rebooted;
             }
             return false;
         }
@@ -194,6 +200,8 @@ namespace PaviseApp
                 {
                     continue;
                 }
+                if (devices.Exists(other => other != null && other != device &&
+                    string.Equals(other.Service, device.Service, StringComparison.OrdinalIgnoreCase))) continue;
                 DriverInterrupt driverInterrupt = null;
                 foreach (DriverInterrupt driver in drivers)
                 {
@@ -252,8 +260,8 @@ namespace PaviseApp
                     {
                         if (device2 != null && string.Equals(device2.Service, ServiceOf(driver.Driver), StringComparison.OrdinalIgnoreCase))
                         {
-                            device = device2.Name;
-                            break;
+                            if (device.Length != 0) { device = ""; break; }
+                            device = device2.Name ?? "";
                         }
                     }
                 }
@@ -499,7 +507,17 @@ namespace PaviseApp
                     }
                     gpuIrqState.Seen = gpuIrqSample.Seen;
                     string reason;
-                    if (Verify(gpuIrqSample, gpuIrqState, DisplayResetSinceBoot(), out reason))
+                    // The historical DPC check alone cannot prove interrupt placement.
+                    bool? placement = ConfirmIsr(gpuIrqState, cancelled);
+                    if (!placement.HasValue || (cancelled != null && cancelled()))
+                    {
+                        gpuIrqResult.Outcome = cancelled != null && cancelled() ? GpuIrqOutcome.Cancelled : GpuIrqOutcome.Failed;
+                        gpuIrqResult.Detail = Lang.Text("重启后 ISR 证据不足，保留原备份。", "Insufficient ISR evidence after restart. Backup retained.");
+                        return gpuIrqResult;
+                    }
+                    if (!placement.Value) reason = "irqcheck.reason.ignored";
+                    else reason = "";
+                    if (placement.Value && Verify(gpuIrqSample, gpuIrqState, DisplayResetSinceBoot(), out reason))
                     {
                         gpuIrqState.Phase = GpuIrqPhase.Applied;
                         gpuIrqState.Reason = "";
@@ -726,6 +744,25 @@ namespace PaviseApp
         internal static Func<string, bool> RestoreForTest = null;
 #endif
 
+        private static bool? ConfirmIsr(GpuIrqState state, Func<bool> cancelled)
+        {
+#if PAVISE_SELFTEST
+            // Legacy self-tests must never open a kernel logger.
+            return null;
+#else
+            try
+            {
+                if (RebootState(state.DeviceId) != IrqRebootState.Rebooted) return null;
+                var report = IrqObservation.Capture(3, () => cancelled != null && cancelled());
+                var endpoint = report.Inventory.Find(state.DeviceId);
+                if (endpoint == null || endpoint.Device.DriverVersion != state.DriverVersion ||
+                    !IrqPolicyValues.Pin(state.Target).Same(IrqPolicy.Store.Read(state.DeviceId))) return null;
+                return report.Placement(endpoint, state.Target);
+            }
+            catch (Exception) { return null; }
+#endif
+        }
+
         private static IrqRebootState RebootState(string deviceId)
         {
 #if PAVISE_SELFTEST
@@ -741,10 +778,16 @@ namespace PaviseApp
             if (WriteForTest == null) throw new InvalidOperationException("Unmocked GPU interrupt affinity write");
             return WriteForTest(deviceId, mask, out failure);
 #else
-            bool enableSucceeded = engine.Enable(new List<string> { deviceId }, mask);
+            bool blocked = false;
+            bool enableSucceeded = IrqPolicy.Exclusive(delegate
+            {
+                blocked = IrqPolicy.Store.Backup(deviceId) != null || !IrqPolicy.CanAssign(IrqInventory.Read().Find(deviceId));
+                return !blocked && engine.Enable(new List<string> { deviceId }, mask);
+            });
             if (!enableSucceeded)
             {
-                failure = engine.LastResult.Describe();
+                failure = blocked ? Lang.Text("存在中断备份或无法确认独占资源", "IRQ backup exists or exclusive resources unconfirmed") :
+                    engine.LastResult.Describe();
             }
             return enableSucceeded;
 #endif

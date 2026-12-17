@@ -9,7 +9,8 @@ namespace PaviseApp
     {
         MemoryIntegrity, VirtualizationSecurity, Hypervisor,
         CpuBasic, CpuExpanded, AudioIdle,
-        NetworkThrottling, BackgroundCpuReserve, GamesScheduling, GamesGpuPriority, GamesIoPriority
+        NetworkThrottling, BackgroundCpuReserve, GamesScheduling, GamesGpuPriority, GamesIoPriority,
+        KernelAutologgers
     }
 
     internal static partial class PerformanceTuning
@@ -76,17 +77,19 @@ namespace PaviseApp
                 return LegacyEnhancementRequested(PerformanceActionCatalog.CpuMitigations)
                     && (part == SystemEnhancementPart.CpuBasic || CpuMitigationsExpanded);
             if (part == SystemEnhancementPart.AudioIdle) return LegacyEnhancementRequested(PerformanceActionCatalog.AudioIdle);
+            if (part == SystemEnhancementPart.KernelAutologgers) return Settings.LoadCached(AutologgerSlimTweak.PreferenceKey, false);
             return (ReadEnhancementMask(EnvironmentMultimediaPartsKey, PerformanceActionCatalog.MultimediaProfile,
                 (int)MultimediaParts.All) & (int)MultimediaPart(part)) != 0;
         }
 
         private static bool EnhancementRequested(SystemEnhancementPart part, int vbs, int multimedia,
-            bool cpu, bool expanded, bool audio)
+            bool cpu, bool expanded, bool audio, bool autologgers)
         {
             if (part <= SystemEnhancementPart.Hypervisor) return (vbs & (int)VbsPart(part)) != 0;
             if (part == SystemEnhancementPart.CpuBasic) return cpu;
             if (part == SystemEnhancementPart.CpuExpanded) return cpu && expanded;
             if (part == SystemEnhancementPart.AudioIdle) return audio;
+            if (part == SystemEnhancementPart.KernelAutologgers) return autologgers;
             return (multimedia & (int)MultimediaPart(part)) != 0;
         }
 
@@ -105,6 +108,7 @@ namespace PaviseApp
             if (part <= SystemEnhancementPart.Hypervisor) return EnvironmentVbsKey;
             if (part <= SystemEnhancementPart.CpuExpanded) return PerformanceActionCatalog.CpuMitigations;
             if (part == SystemEnhancementPart.AudioIdle) return PerformanceActionCatalog.AudioIdle;
+            if (part == SystemEnhancementPart.KernelAutologgers) return AutologgerSlimTweak.PreferenceKey;
             return PerformanceActionCatalog.MultimediaProfile;
         }
 
@@ -123,13 +127,14 @@ namespace PaviseApp
             bool cpu = LegacyEnhancementRequested(PerformanceActionCatalog.CpuMitigations);
             bool expanded = CpuMitigationsExpanded;
             bool audio = LegacyEnhancementRequested(PerformanceActionCatalog.AudioIdle);
+            bool autologgers = Settings.LoadCached(AutologgerSlimTweak.PreferenceKey, false);
             RecheckVbsProblems(vbs);
             EnhancementLiveEffect[] live = null;
             lock (gate)
             {
                 foreach (SystemEnhancementPart part in SystemEnhancementParts)
                 {
-                    bool requested = EnhancementRequested(part, vbs, multimedia, cpu, expanded, audio);
+                    bool requested = EnhancementRequested(part, vbs, multimedia, cpu, expanded, audio, autologgers);
                     bool supported = part != SystemEnhancementPart.CpuExpanded || expansionSupported;
                     string group = EnhancementGroup(part);
                     string key = EnhancementKey(part);
@@ -160,6 +165,7 @@ namespace PaviseApp
                         state = ResolveEnhancementLiveState(state, requested, live[(int)part]);
                     }
                     if (working) state = applying ? "working" : "restoring";
+                    else if (retiredCpuRecoveryFailed && group == PerformanceActionCatalog.CpuMitigations) state = "restore-failed";
                     else if (!supported) state = "unsupported";
                     result[(int)part] = new SystemEnhancementObservation
                     { Requested = requested, Supported = supported, Busy = working, State = state };
@@ -210,7 +216,7 @@ namespace PaviseApp
 
         internal static EnvironmentBundleObservation ReadEnvironmentBundle(SystemEnhancementObservation[] parts = null)
         {
-            var result = new EnvironmentBundleObservation { State = "off" };
+            var result = new EnvironmentBundleObservation { State = "off", RestartRequired = retiredCpuRestartRequired };
             foreach (SystemEnhancementObservation row in parts ?? ReadSystemEnhancements())
             {
                 if (row.Requested) result.EnabledCount++;
@@ -219,6 +225,7 @@ namespace PaviseApp
                 if (row.State == "failed" || row.State == "stopped" || row.State == "restore-failed") result.State = row.State;
             }
             if (result.Busy) result.State = "working";
+            else if (retiredCpuRecoveryFailed) result.State = "restore-failed";
             else if (result.State == "off")
             {
                 if (result.RestartRequired) result.State = "pending-reboot";
@@ -237,7 +244,7 @@ namespace PaviseApp
                 if (EnvironmentWorkClosing || busy.Contains(key) || busy.Contains(group)) return false;
                 enhancementWork.Add(part, on);
                 busy.Add(key);
-                if (group == PerformanceActionCatalog.CpuMitigations || group == PerformanceActionCatalog.AudioIdle) busy.Add(group);
+                if (group == PerformanceActionCatalog.CpuMitigations || group == PerformanceActionCatalog.AudioIdle || group == AutologgerSlimTweak.PreferenceKey) busy.Add(group);
             }
             try
             {
@@ -289,7 +296,7 @@ namespace PaviseApp
                 enhancementWork.Remove(part);
                 busy.Remove(EnhancementKey(part));
                 string group = EnhancementGroup(part);
-                if (group == PerformanceActionCatalog.CpuMitigations || group == PerformanceActionCatalog.AudioIdle) busy.Remove(group);
+                if (group == PerformanceActionCatalog.CpuMitigations || group == PerformanceActionCatalog.AudioIdle || group == AutologgerSlimTweak.PreferenceKey) busy.Remove(group);
                 Monitor.PulseAll(gate);
             }
         }
@@ -302,8 +309,34 @@ namespace PaviseApp
             if (group == PerformanceActionCatalog.MultimediaProfile)
                 return ChangeMaskedEnhancement(part, on, EnvironmentMultimediaPartsKey, (int)MultimediaParts.All, (int)MultimediaPart(part));
             if (group == PerformanceActionCatalog.CpuMitigations) return ChangeCpuEnhancement(part, on);
+            if (group == AutologgerSlimTweak.PreferenceKey) return ChangeAutologgerEnhancement(on);
             if (!Settings.SaveDurable(group, on)) throw new InvalidOperationException("Environment preference persistence failed");
             return ApplyEnvironment(group, on);
+        }
+
+        private static bool ChangeAutologgerEnhancement(bool on)
+        {
+            string key = EnhancementKey(SystemEnhancementPart.KernelAutologgers);
+            if (!Settings.SaveDurable(AutologgerSlimTweak.PreferenceKey, on))
+                throw new InvalidOperationException("Environment preference persistence failed");
+            bool changed = false;
+            Func<bool> prepare = delegate { return !EnvironmentWorkClosing && SaveEnvironmentBoot(key); };
+            bool success = on
+                ? AutologgerSlimTweak.Apply(prepare, out changed)
+                : !AutologgerSlimTweak.HasResidue || RestoreWithBudget(
+                    new PerformanceActionStore.Receipt { Id = AutologgerSlimTweak.PreferenceKey, Target = SystemEnhancementPart.KernelAutologgers.ToString() }, 3,
+                    delegate
+                    {
+                        bool restored;
+                        bool ok = AutologgerSlimTweak.Restore(prepare, out restored);
+                        changed |= restored;
+                        return ok;
+                    });
+            string state = EnhancementCompletionState(key, on, changed, success);
+            SetState(key, state);
+            if (!success)
+                Logger.Info(Logger.Format("系统增强 {0} | {1}", "System enhancement {0} | {1}", SystemEnhancementPart.KernelAutologgers, Lang.T("env.enhance.state." + state)));
+            return success;
         }
 
         private static bool ChangeMaskedEnhancement(SystemEnhancementPart part, bool on, string maskKey, int all, int bit)
@@ -447,8 +480,79 @@ namespace PaviseApp
             return succeeded;
         }
 
+        private static volatile bool retiredCpuRecoveryFailed, retiredCpuRestartRequired;
+
+        internal static bool RecoverRetiredCpuMitigations()
+        {
+            lock (SystemConfigurationGate.Sync)
+            {
+                retiredCpuRecoveryFailed = true;
+                try
+                {
+                    if (!RestoreRetiredCpuSettings()) return false;
+                }
+                catch (FormatException) { return false; }
+                catch (OverflowException) { return false; }
+                catch (UnauthorizedAccessException) { return false; }
+                catch (System.Security.SecurityException) { return false; }
+                catch (System.IO.IOException) { return false; }
+                retiredCpuRecoveryFailed = false;
+                retiredCpuRestartRequired = State(PerformanceActionCatalog.CpuMitigations) == "restore-pending-reboot";
+                return true;
+            }
+        }
+
+        private static bool RestoreRetiredCpuSettings()
+        {
+            const string id = PerformanceActionCatalog.CpuMitigations;
+            string[] targets = PerformanceActionBackend.EnvironmentTargets(id);
+            var pending = new List<PerformanceActionStore.Receipt>();
+            // 只查这两个固定目标。先核对两份记录，再处理写入中断或已提交的旧版设置。
+            foreach (string target in targets)
+            {
+                string raw;
+                if (!Settings.TryLoadStr(PerformanceActionStore.Slot(id, target), out raw)) return false;
+                if (raw.Length == 0) continue;
+                var receipt = PerformanceActionStore.Unpack(raw);
+                if (receipt.Id != id || receipt.Target != target || PerformanceActionStore.Pack(receipt) != raw) return false;
+                if (CpuMitigationPolicy.IsRetiredChange(receipt.Original, receipt.Expected,
+                    target.EndsWith("\nFeatureSettingsOverrideMask", StringComparison.Ordinal)))
+                    pending.Add(receipt);
+            }
+
+            bool ignored;
+            if (pending.Count == 0 && !Settings.TryLoadStoredBool(CpuMitigationPolicy.RetiredPreferenceKey, out ignored)) return true;
+            bool changed = false;
+            Func<bool> beforeWrite = delegate
+            {
+                if (!SaveEnvironmentBoot(id)) return false;
+                changed = true;
+                return true;
+            };
+            foreach (var receipt in pending)
+            {
+                // Restore 会在写入前比对当前值和回执，外部已改动的字段只解除托管。
+                if (!RestoreWithBudget(receipt, 5, () => PerformanceActionBackend.RestoreRetiredCpuSetting(receipt, beforeWrite)))
+                {
+                    SetState(id, "restore-failed");
+                    return false;
+                }
+            }
+            if (pending.Count != 0) ActionFailureStore.CancelApply(id, "system");
+            if (changed)
+            {
+                SetState(id, "restored");
+                Logger.Info(Logger.Text("已恢复旧版 CPU 缓解策略的原值，请重启电脑。",
+                    "Restored the CPU settings saved by an earlier version. Restart Windows to finish."));
+            }
+            return Settings.TryRemove(SystemEnhancementStatePrefix + "CpuDeepState", true)
+                && Settings.TryRemove(SystemEnhancementStatePrefix + "CpuDeepBoot", true)
+                && Settings.TryRemove(CpuMitigationPolicy.RetiredPreferenceKey, true);
+        }
+
         private static bool ChangeCpuEnhancement(SystemEnhancementPart part, bool on)
         {
+            if (retiredCpuRecoveryFailed && !RecoverRetiredCpuMitigations()) return false;
             string id = PerformanceActionCatalog.CpuMitigations;
             string expandedKey = CpuMitigationPolicy.ExpandedPreferenceKey;
             bool basic = LegacyEnhancementRequested(id);

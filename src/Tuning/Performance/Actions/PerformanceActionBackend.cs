@@ -143,6 +143,11 @@ namespace PaviseApp
             return RestoreDirect(r, null);
         }
 
+        internal static bool RestoreRetiredCpuSetting(PerformanceActionStore.Receipt receipt, Func<bool> prepare)
+        {
+            return receipt.Id == PerformanceActionCatalog.CpuMitigations && RestoreDirect(receipt, prepare);
+        }
+
         internal static bool RestoreMultimedia(PerformanceActionStore.Receipt receipt, Func<bool> prepare)
         {
             if (receipt.Id != PerformanceActionCatalog.MultimediaProfile || !MultimediaProfile.Owns(receipt.Target))

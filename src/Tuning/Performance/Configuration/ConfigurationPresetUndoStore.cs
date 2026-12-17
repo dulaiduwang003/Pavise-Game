@@ -51,9 +51,18 @@ namespace PaviseApp
                     var changes = new List<ConfigurationPresetChange>();
                     for (int i = 0; i < count; i++)
                     {
-                        ConfigurationPresetEntry entry = entries[reader.ReadString()];
+                        string key = reader.ReadString();
                         string gameId = reader.ReadString(), name = reader.ReadString();
                         string before = reader.ReadString(), applied = reader.ReadString(), ownership = reader.ReadString();
+                        // 跳过已下线的极限预设项，保留同一批其他设置的撤销记录。
+                        if (key == LaboratoryGpu.ClockKey || key == LaboratoryGpu.PowerKey || key == "env.enhance.cpuDeep")
+                        {
+                            if (preset != ConfigurationPresetKind.Extreme || gameId.Length != 0 ||
+                                before != "off" || applied != "on" || ownership.Length == 0 ||
+                                !identities.Add(Identity(key, gameId))) throw new InvalidDataException();
+                            continue;
+                        }
+                        ConfigurationPresetEntry entry = entries[key];
                         Guid oldPlan;
                         bool validBefore = before == "on" || before == "off";
                         if (entry.Key == ConfigurationPresetCatalog.Power)

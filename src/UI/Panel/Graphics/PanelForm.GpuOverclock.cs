@@ -14,6 +14,7 @@ namespace PaviseApp
         {
             internal Label Title, Hint;
             internal ValueSlider Slider;
+            internal PillButton Undo;
             internal string Reason = "";
             internal string Range = "";
         }
@@ -21,15 +22,25 @@ namespace PaviseApp
         private sealed class GpuOcSnapshot
         {
             internal bool Active, Startup;
-            internal string Status = "", Suspend = "";
+            internal string Status = "", Suspend = "", PriorityNotice = "";
             internal GpuOcProfile Current = new GpuOcProfile();
             internal GpuOcProfile Applied = new GpuOcProfile();
             internal GpuOcProfile[] Slots = new GpuOcProfile[GpuOverclock.SlotCount];
+            internal readonly bool[] Occupied = new bool[GpuOverclock.SlotCount];
             internal int ActiveSlot;
+
+            internal void ReadSlots()
+            {
+                ActiveSlot = GpuOverclock.AppliedSlot;
+                for (int i = 0; i < Slots.Length; i++)
+                    Slots[i] = GpuOverclock.ReadSlot(i + 1, out Occupied[i]);
+            }
         }
 
         private const int GpuOcRowCore = 0, GpuOcRowMem = 1, GpuOcRowVolt = 2, GpuOcRowPower = 3, GpuOcRowTemp = 4, GpuOcRowLock = 5;
         private const int GpuOcHistorySeconds = 60;
+        private const string GpuOcRiskKey = "GpuOcRiskAcknowledgedV1";
+        private bool gpuOcRiskAcknowledged;
 
         private RoundPanel gpuOcBar, gpuOcBanner, gpuOcMonitorCard, gpuOcFanCard, gpuOcProfileCard;
         private Label gpuOcName, gpuOcStatus, gpuOcMessage, gpuOcBannerTitle, gpuOcBannerText;
@@ -39,15 +50,13 @@ namespace PaviseApp
         private DBPanel gpuOcScroll, gpuOcContent;
         private ReadoutStrip gpuOcReadouts;
         private TechTabs gpuOcTabs;
-        private RoundPanel[] gpuOcClockPanels;
-        private Label gpuOcNoCurve, gpuOcWarning;
+        private DBPanel[] gpuOcClockPanels;
+        private Label gpuOcNoCurve;
         private GpuOcRow[] gpuOcRows;
         private GpuOcRow gpuOcFanFixed;
         private Toggle gpuOcLockToggle, gpuOcStartup;
         private TierPicker gpuOcFanMode;
         private HistoryGraph gpuOcFanHistory;
-        private Label gpuOcFanLive, gpuOcFanTemp, gpuOcFanCaption;
-        private GpuFanRotor gpuOcRotor;
         private sealed class GpuFanRotor : DBPanel
         {
             private UiClock.VisibleFrame frames;
@@ -131,6 +140,7 @@ namespace PaviseApp
         private GpuOcCaps gpuOcCaps;
         private string gpuOcUnavailable;
         private bool gpuOcProbed, gpuOcProbing, gpuOcPageActive, gpuOcBusy, gpuOcDraftEdited, gpuOcSyncing, gpuOcGap;
+        private bool gpuOcKeepLivePower;
         private GpuOcProfile gpuOcDraft;
         private GpuOcSnapshot gpuOcSnapshot;
         private string gpuOcResult;
@@ -145,42 +155,43 @@ namespace PaviseApp
             Native.Dark(pageGraphics);
             gpuOcSnapshot = gpuOcSnapshot ?? new GpuOcSnapshot();
 
-            gpuOcBar = MakeConsolePanel(pageGraphics, 20, 10, ContentW, 56, true);
+            gpuOcWorkspace = MakeConsolePanel(pageGraphics, 0, 0, 720, 525, false);
+            gpuOcWorkspace.Name = "GpuOcWorkspace";
+            gpuOcBar = MakeConsolePanel(pageGraphics, 0, 0, 720, 65, false);
             gpuOcBar.Name = "GpuOcToolbar";
-            gpuOcName = CardLabel(gpuOcBar, AutoText("正在读取显卡…", "Reading the GPU…"), 18, 8, 400, 22, 10.5f, true, Theme.Fg);
-            gpuOcName.Name = "GpuOcName";
-            gpuOcStatus = CardLabel(gpuOcBar, "", 18, 30, 400, 18, 8.5f, false, Theme.Dim);
-            gpuOcStatus.Name = "GpuOcStatus";
             gpuOcMessage = CardLabel(gpuOcBar, "", 0, 0, 300, 36, 8.5f, false, Theme.Warning);
             gpuOcMessage.Name = "GpuOcMessage";
             gpuOcMessage.TextAlign = ContentAlignment.MiddleRight;
             gpuOcReset = new PillButton(AutoText("恢复默认", "Reset"), BtnKind.Normal) { Name = "GpuOcReset", Bg = Theme.Card, TabIndex = 1 };
             gpuOcReset.AccessibleDescription = AutoText("把显卡恢复为驱动默认设置", "Restore the GPU's driver defaults");
-            gpuOcReset.Click += delegate { ResetGpuOc(); };
-            gpuOcApply = new PillButton(AutoText("应用", "Apply"), BtnKind.Primary) { Name = "GpuOcApply", Bg = Theme.Card, TabIndex = 2 };
+            gpuOcReset.Click += delegate
+            {
+                if (PaviseDialog.Confirm(this, gpuOcReset.Text, gpuOcReset.AccessibleDescription + Environment.NewLine +
+                    AutoText("未应用的修改会被清除，已保存的配置档将保留。", "Pending edits will be cleared. Saved profiles are kept."), DlgKind.Warn)) ResetGpuOc();
+            };
+            gpuOcApply = new PillButton(AutoText("应用更改", "Apply"), BtnKind.Primary) { Name = "GpuOcApply", Bg = Theme.Card, TabIndex = 2 };
             gpuOcApply.AccessibleDescription = AutoText("把当前修改写入显卡", "Write the current changes to the GPU");
             gpuOcApply.Click += delegate { ApplyGpuOc(); };
-            gpuOcBar.Controls.Add(gpuOcReset);
+            gpuOcWorkspace.Controls.Add(gpuOcReset);
             gpuOcBar.Controls.Add(gpuOcApply);
 
-            gpuOcScroll = new DBPanel { Name = "GpuOcScroll", BackColor = Theme.Bg, AutoScroll = true };
+            gpuOcScroll = new DBPanel { Name = "GpuOcScroll", BackColor = Theme.Card, AutoScroll = true };
             Native.Dark(gpuOcScroll);
-            pageGraphics.Controls.Add(gpuOcScroll);
-            gpuOcContent = new DBPanel { Name = "GpuOcContent", BackColor = Theme.Bg };
+            gpuOcWorkspace.Controls.Add(gpuOcScroll);
+            gpuOcContent = new DBPanel { Name = "GpuOcContent", BackColor = Theme.Card };
             gpuOcScroll.Controls.Add(gpuOcContent);
 
-            gpuOcTabs = new TechTabs { Name = "GpuOcTabs", AccessibleName = AutoText("显卡设置", "GPU settings") };
+            gpuOcTabs = new TechTabs { Name = "GpuOcTabs", BackColor = Theme.Card, DrawItem = PaintGpuTab, AccessibleName = AutoText("显卡设置", "GPU settings") };
             gpuOcTabs.SetTabs(new[] {
                 AutoText("频率与功耗", "Clocks"), AutoText("风扇控制", "Fan"),
-                AutoText("电压曲线", "V/F curve"), AutoText("配置档", "Profiles")
+                AutoText("电压曲线", "V/F curve")
             }, null);
-            pageGraphics.Controls.Add(gpuOcTabs);
+            gpuOcWorkspace.Controls.Add(gpuOcTabs);
             gpuOcNoCurve = CardLabel(gpuOcContent, AutoText("此显卡不支持电压频率曲线。", "Voltage-frequency curves are unavailable on this GPU."), 0, 0, 400, 32, 9f, false, Theme.Dim);
-            gpuOcWarning = CardLabel(gpuOcContent, AutoText("超频可能导致游戏或显卡驱动崩溃。", "Overclocking can crash games or the graphics driver."), 0, 0, 400, 24, 8.5f, false, Theme.Dim);
             gpuOcTabs.IndexChanged += delegate
             {
                 gpuOcScroll.AutoScrollPosition = Point.Empty;
-                if (gpuOcSlots.Mode != ProfileSlotMode.Load) SetGpuOcSlotMode(ProfileSlotMode.Load);
+                gpuOcProfileCard.Visible = false;
                 LayoutGpuOcPage();
             };
             BuildGpuOcBanner();
@@ -235,20 +246,6 @@ namespace PaviseApp
             gpuOcBanner.Controls.Add(gpuOcBannerButton);
         }
 
-        private void BuildGpuOcMonitor()
-        {
-            gpuOcMonitorCard = MakeConsolePanel(pageGraphics, 0, 0, 600, 64, false);
-            gpuOcMonitorCard.Name = "GpuOcMonitor";
-            gpuOcReadouts = new ReadoutStrip { Name = "GpuOcReadouts", AccessibleName = AutoText("显卡实时读数", "GPU live readings") };
-            gpuOcReadouts.SetCaptions(new[]
-            {
-                AutoText("核心频率", "Core clock"), AutoText("显存频率", "Memory clock"), AutoText("温度", "Temperature"),
-                AutoText("功耗", "Power"), AutoText("GPU 占用", "GPU load"), AutoText("风扇", "Fan"), AutoText("显存占用", "VRAM used"),
-                AutoText("核心电压", "Core voltage")
-            });
-            gpuOcMonitorCard.Controls.Add(gpuOcReadouts);
-        }
-
         private GpuOcRow MakeGpuOcRow(Control parent, string name, string title, int step, int largeStep)
         {
             var row = new GpuOcRow();
@@ -264,13 +261,21 @@ namespace PaviseApp
         private void BuildGpuOcClocks()
         {
             gpuOcRows = new GpuOcRow[6];
-            gpuOcClockPanels = new RoundPanel[gpuOcRows.Length];
+            gpuOcClockPanels = new DBPanel[gpuOcRows.Length];
+            int[] symbols = {4,5,3,0,2,6};
             for (int i = 0; i < gpuOcRows.Length; i++)
             {
-                RoundPanel panel = MakeConsolePanel(gpuOcContent, 0, 0, 600, 50, false);
-                panel.Name = "GpuOcClockRow" + i;
+                int id = i;
+                var panel = new DBPanel { BackColor = Theme.Card, Name = "GpuOcClockRow" + i };
                 gpuOcClockPanels[i] = panel;
-                CardLabel(panel, (i + 1).ToString("00"), 10, 8, 24, 16, 7f, false, Theme.Faint);
+                gpuOcContent.Controls.Add(panel);
+                panel.Paint += delegate(object sender, PaintEventArgs args)
+                {
+                    using (var line = new Pen(Theme.Stroke)) args.Graphics.DrawLine(line, 4,0,panel.Width-4,0);
+                    GpuOcRow row = gpuOcRows[id];
+                    GpuGlyph.Draw(args.Graphics, symbols[id], new Rectangle(Theme.S(10), panel.Height/2-Theme.S(19), Theme.S(17),Theme.S(17)),
+                        row != null && row.Slider.Modified ? Theme.Accent : Theme.Dim);
+                };
             }
             gpuOcRows[GpuOcRowCore] = MakeGpuOcRow(gpuOcClockPanels[GpuOcRowCore], "GpuOcCore", AutoText("核心频率", "Core clock"), 1, 25);
             gpuOcRows[GpuOcRowMem] = MakeGpuOcRow(gpuOcClockPanels[GpuOcRowMem], "GpuOcMem", AutoText("显存频率", "Memory clock"), 1, 25);
@@ -278,6 +283,8 @@ namespace PaviseApp
             gpuOcRows[GpuOcRowPower] = MakeGpuOcRow(gpuOcClockPanels[GpuOcRowPower], "GpuOcPower", AutoText("功耗上限", "Power limit"), 1, 5);
             gpuOcRows[GpuOcRowTemp] = MakeGpuOcRow(gpuOcClockPanels[GpuOcRowTemp], "GpuOcTemp", AutoText("温度上限", "Temperature limit"), 1, 5);
             gpuOcRows[GpuOcRowLock] = MakeGpuOcRow(gpuOcClockPanels[GpuOcRowLock], "GpuOcLock", AutoText("锁定核心频率", "Lock core clock"), 1, 25);
+            gpuOcAutoClock = CardLabel(gpuOcClockPanels[GpuOcRowLock], AutoText("自动", "Auto"), 0,0,92,24,9f,false,Theme.Dim);
+            gpuOcAutoClock.TextAlign = ContentAlignment.MiddleRight;
             gpuOcLockToggle = MakeSwitch(false, null);
             gpuOcLockToggle.Name = "GpuOcLockToggle";
             gpuOcLockToggle.Compact = true;
@@ -292,8 +299,24 @@ namespace PaviseApp
             };
             for (int i = 0; i < gpuOcRows.Length; i++)
             {
+                int rowIndex = i;
+                GpuOcRow row = gpuOcRows[i];
+                row.Title.Font = Theme.UI(10f, true);
+                row.Hint.Font = Theme.UI(8.6f, false);
+                row.Slider.WithSteps = row.Slider.ShowScale = true;
+                if (i != GpuOcRowLock)
+                {
+                    row.Undo = new GpuUndoButton { Name = "GpuOcUndoRow" + i, Bg = Theme.Card, AccessibleName = AutoText("撤销修改", "Undo") + " " + row.Title.Text };
+                    row.Undo.Click += delegate { UndoGpuOcRow(rowIndex); };
+                    gpuOcClockPanels[i].Controls.Add(row.Undo);
+                }
                 gpuOcRows[i].Slider.TabIndex = i;
-                gpuOcRows[i].Slider.ValueChanged += delegate { if (!gpuOcSyncing) EditGpuOcDraft(); };
+                gpuOcRows[i].Slider.ValueChanged += delegate(object sender, EventArgs args)
+                {
+                    if (gpuOcSyncing) return;
+                    if (sender == gpuOcRows[GpuOcRowPower].Slider) gpuOcKeepLivePower = false;
+                    EditGpuOcDraft();
+                };
             }
         }
 
@@ -323,13 +346,6 @@ namespace PaviseApp
                 AccessibleName = AutoText("风扇转速趋势", "Fan speed history")
             };
             gpuOcFanCard.Controls.Add(gpuOcFanHistory);
-            gpuOcRotor = new GpuFanRotor { Name = "GpuOcRotor", BackColor = Theme.Card, TabStop = false };
-            gpuOcFanCard.Controls.Add(gpuOcRotor);
-            gpuOcFanCaption = CardLabel(gpuOcFanCard, AutoText("当前转速", "Current speed"), 0, 0, 180, 20, 9f, false, Theme.Dim);
-            gpuOcFanLive = CardLabel(gpuOcFanCard, "--", 0, 0, 180, 36, 18f, true, Theme.Fg);
-            gpuOcFanLive.Name = "GpuOcFanLive";
-            gpuOcFanTemp = CardLabel(gpuOcFanCard, "GPU  --", 0, 0, 180, 20, 9f, false, Theme.Dim);
-            gpuOcFanTemp.Name = "GpuOcFanTemp";
             gpuOcFanNote = CardLabel(gpuOcFanCard, AutoText("由显卡驱动按温度自动调节转速。", "The graphics driver adjusts fan speed by temperature."), 18, 0, 400, 40, 9f, false, Theme.Dim);
             gpuOcFanNote.Name = "GpuOcFanNote";
             gpuOcFanNote.AutoEllipsis = false;
@@ -355,6 +371,10 @@ namespace PaviseApp
             gpuOcCurveHint = CardLabel(gpuOcFanCard, AutoText("拖动点调整，双击空白处加点，右键删点", "Drag points to adjust, double-click empty space to add, right-click to remove"), 0, 0, 300, 30, 7.8f, false, Theme.Faint);
             gpuOcCurveHint.Name = "GpuOcCurveHint";
             gpuOcCurveHint.TextAlign = ContentAlignment.MiddleLeft;
+            gpuOcFanFixed.Slider.WithSteps = true;
+            gpuOcFanFixed.Slider.ValueBoxWidth = 147;
+            gpuOcNodeTemp = MakeNodeInput(true);
+            gpuOcNodeSpeed = MakeNodeInput(false);
         }
 
         private void BuildGpuOcVfCurve()
@@ -423,48 +443,6 @@ namespace PaviseApp
             gpuOcVfCard.Controls.Add(gpuOcUvApply);
         }
 
-        private void BuildGpuOcProfiles()
-        {
-            gpuOcProfileCard = MakeConsolePanel(gpuOcContent, 0, 0, 600, 260, false);
-            gpuOcProfileCard.Name = "GpuOcProfiles";
-            gpuOcProfileTitle = CardLabel(gpuOcProfileCard, AutoText("配置档", "Profiles"), 18, 12, 400, 22, 10f, true, Theme.Fg);
-            gpuOcSlots = new ProfileSlotBar { Name = "GpuOcSlots", Bg = Theme.Card, AccessibleName = AutoText("配置档", "Profiles") };
-            gpuOcSlots.SlotInvoked += OnGpuOcSlot;
-            gpuOcProfileCard.Controls.Add(gpuOcSlots);
-            gpuOcSave = new PillButton(AutoText("保存", "Save"), BtnKind.Normal) { Name = "GpuOcSaveSlot", Bg = Theme.Card };
-            gpuOcSave.AccessibleDescription = AutoText("先点保存，再点一个配置档位置", "Click Save, then choose a profile slot");
-            gpuOcSave.Click += delegate { SetGpuOcSlotMode(gpuOcSlots.Mode == ProfileSlotMode.Save ? ProfileSlotMode.Load : ProfileSlotMode.Save); };
-            gpuOcClear = new PillButton(AutoText("清除", "Clear"), BtnKind.Normal) { Name = "GpuOcClearSlot", Bg = Theme.Card };
-            gpuOcClear.AccessibleDescription = AutoText("先点清除，再点要清空的配置档", "Click Clear, then choose the profile to empty");
-            gpuOcClear.Click += delegate { SetGpuOcSlotMode(gpuOcSlots.Mode == ProfileSlotMode.Clear ? ProfileSlotMode.Load : ProfileSlotMode.Clear); };
-            gpuOcProfileCard.Controls.Add(gpuOcSave);
-            gpuOcProfileCard.Controls.Add(gpuOcClear);
-            gpuOcSlotHint = CardLabel(gpuOcProfileCard, "", 0, 0, 300, 32, 8.5f, false, Theme.Dim);
-            gpuOcSlotHint.Name = "GpuOcSlotHint";
-            gpuOcSlotHint.TextAlign = ContentAlignment.MiddleLeft;
-            gpuOcStartupTitle = CardLabel(gpuOcProfileCard, AutoText("启动时应用超频", "Apply overclock at startup"), 18, 0, 400, 20, 9f, true, Theme.Fg);
-            gpuOcStartupDesc = CardLabel(gpuOcProfileCard, AutoText("Pavise 启动后自动应用上次应用的设置。上次没有正常退出时不会应用。",
-                "Pavise applies the last applied settings when it starts. Skipped if Pavise did not exit normally last time."), 18, 0, 400, 34, 8.5f, false, Theme.Dim);
-            gpuOcStartupDesc.AutoEllipsis = false;
-            gpuOcStartup = MakeSwitch(false, null);
-            gpuOcStartup.Name = "GpuOcApplyAtStartup";
-            gpuOcStartup.Compact = true;
-            gpuOcStartup.AccessibleName = gpuOcStartupTitle.Text;
-            gpuOcStartup.AccessibleDescription = gpuOcStartupDesc.Text;
-            gpuOcStartup.CheckedChanged += delegate
-            {
-                if (gpuOcSyncing) return;
-                GpuOverclock.ApplyAtStartup = gpuOcStartup.Checked;
-                gpuOcSnapshot.Startup = gpuOcStartup.Checked;
-            };
-            gpuOcProfileCard.Controls.Add(gpuOcStartup);
-            gpuOcSafety = CardLabel(gpuOcProfileCard, AutoText("超频可能导致游戏或显卡驱动崩溃。Pavise 退出、关机、异常退出后再启动或检测到显卡驱动重置时，会把显卡恢复为默认设置。",
-                "Overclocking can crash games or the graphics driver. Pavise restores the GPU's defaults when it exits, when Windows shuts down, on the next start after an abnormal exit, and when a graphics driver reset is detected."),
-                18, 0, 400, 40, 8f, false, Theme.Faint);
-            gpuOcSafety.Name = "GpuOcSafetyNote";
-            gpuOcSafety.AutoEllipsis = false;
-        }
-
         private static int GpuOcTextHeight(Label label, int width)
         {
             Size size = TextRenderer.MeasureText(label.Text, label.Font, new Size(Math.Max(1, Theme.S(width)), int.MaxValue), TextFormatFlags.TextBoxControl | TextFormatFlags.WordBreak);
@@ -481,113 +459,9 @@ namespace PaviseApp
             control.SetBounds(Theme.S(x), Theme.S(y), Theme.S(Math.Max(1, w)), Theme.S(Math.Max(1, h)));
         }
 
-        private void LayoutGpuOcPage()
-        {
-            if (gpuOcBar == null || gpuOcBar.IsDisposed || pageGraphics == null) return;
-            int pageW = Math.Max(480, Dpi.U(pageGraphics.ClientSize.Width));
-            int pageH = Math.Max(200, Dpi.U(pageGraphics.ClientSize.Height));
-            int side = 20, bar = Dpi.U(SystemInformation.VerticalScrollBarWidth);
-            int barW = pageW - side - Math.Max(side, bar + 12);
-            int readoutH = Dpi.U(gpuOcReadouts.MeasureHeight(Theme.S(barW - 36)));
-            int monitorH = readoutH + 20;
-            GpuOcBounds(gpuOcMonitorCard, side, 12, barW, monitorH);
-            GpuOcBounds(gpuOcReadouts, 18, 10, barW - 36, readoutH);
-            int barTop = 12 + monitorH + 12;
-            GpuOcBounds(gpuOcBar, side, barTop, barW, 56);
-            GpuOcBounds(gpuOcTabs, side, barTop + 66, barW, 34);
-            int applyW = GpuOcButtonWidth(gpuOcApply, 112), resetW = GpuOcButtonWidth(gpuOcReset, 112);
-            GpuOcBounds(gpuOcApply, barW - 16 - applyW, 11, applyW, 34);
-            GpuOcBounds(gpuOcReset, barW - 16 - applyW - 10 - resetW, 11, resetW, 34);
-            int buttonsW = applyW + resetW + 10;
-            int messageW = Math.Min(320, Math.Max(80, (barW - buttonsW - 60) / 2 - 20));
-            int messageX = barW - 16 - buttonsW - 14 - messageW;
-            GpuOcBounds(gpuOcMessage, messageX, 10, messageW, 36);
-            int nameW = Math.Max(80, messageX - 18 - 12);
-            GpuOcBounds(gpuOcName, 18, 7, nameW, 24);
-            GpuOcBounds(gpuOcStatus, 18, 31, nameW, 18);
-
-            int scrollTop = barTop + 112;
-            GpuOcBounds(gpuOcScroll, side, scrollTop, pageW - side - 8, Math.Max(40, pageH - scrollTop - 4));
-            int cw = barW;
-            int y = 0, gap = 14;
-
-            if (gpuOcBanner.Visible)
-            {
-                bool button = gpuOcBannerButton.Visible;
-                int textW = cw - 36 - (button ? 160 : 0);
-                int textH = Math.Max(20, GpuOcTextHeight(gpuOcBannerText, textW));
-                int h = Math.Max(button ? 66 : 50, 36 + textH + 12);
-                GpuOcBounds(gpuOcBanner, 0, y, cw, h);
-                GpuOcBounds(gpuOcBannerTitle, 18, 12, textW, 22);
-                GpuOcBounds(gpuOcBannerText, 18, 36, textW, textH);
-                GpuOcBounds(gpuOcBannerButton, cw - 18 - 140, (h - 34) / 2, 140, 34);
-                y += h + gap;
-            }
-
-            int tab = gpuOcTabs.Index;
-            bool curve = gpuOcCaps != null && gpuOcCaps.CurveSupported && gpuOcCaps.Curve.Length >= 2;
-            foreach (RoundPanel panel in gpuOcClockPanels) panel.Visible = tab == 0;
-            gpuOcFanCard.Visible = tab == 1;
-            gpuOcVfCard.Visible = tab == 2 && curve;
-            gpuOcNoCurve.Visible = tab == 2 && !curve;
-            gpuOcProfileCard.Visible = tab == 3;
-            gpuOcWarning.Visible = tab == 0;
-            int available = pageH - scrollTop - 12;
-            switch (tab)
-            {
-                case 0:
-                    y = LayoutGpuOcClocks(cw, y, available);
-                    break;
-                case 1:
-                    GpuFanMode mode = CurrentGpuOcFanMode();
-                    int fanH = mode == GpuFanMode.Curve ? Math.Max(310, Math.Min(540, available))
-                        : mode == GpuFanMode.Fixed ? Math.Max(294, Math.Min(394, available)) : Math.Max(240, Math.Min(340, available));
-                    if (cw < 720) fanH += 50;
-                    LayoutGpuOcFanCard(cw, fanH, mode);
-                    GpuOcBounds(gpuOcFanCard, 0, y, cw, fanH);
-                    y += fanH;
-                    break;
-                case 2:
-                    int vfH = curve ? LayoutGpuOcVfCard(cw, available) : 44;
-                    if (curve) GpuOcBounds(gpuOcVfCard, 0, y, cw, vfH);
-                    else GpuOcBounds(gpuOcNoCurve, 12, y, cw - 24, vfH);
-                    y += vfH;
-                    break;
-                case 3:
-                    int profileH = LayoutGpuOcProfileCard(cw);
-                    GpuOcBounds(gpuOcProfileCard, 0, y, cw, profileH);
-                    y += profileH;
-                    break;
-            }
-            y += 6;
-            gpuOcContent.SetBounds(gpuOcScroll.AutoScrollPosition.X, gpuOcScroll.AutoScrollPosition.Y, Theme.S(cw), Theme.S(y));
-        }
-
         private GpuFanMode CurrentGpuOcFanMode()
         {
             return gpuOcFanMode == null ? GpuFanMode.Auto : (GpuFanMode)Math.Max(0, Math.Min(2, gpuOcFanMode.Index));
-        }
-
-        private int LayoutGpuOcClocks(int w, int y, int available)
-        {
-            int pitch = Math.Max(50, Math.Min(62, (available - 26) / gpuOcRows.Length));
-            int h = pitch - 7;
-            int sliderX = Math.Max(240, w * 43 / 100);
-            for (int i = 0; i < gpuOcRows.Length; i++)
-            {
-                GpuOcRow row = gpuOcRows[i];
-                GpuOcBounds(gpuOcClockPanels[i], 0, y, w, h);
-                GpuOcBounds(row.Title, 40, (h - 38) / 2, sliderX - 48, 20);
-                row.Hint.TextAlign = ContentAlignment.MiddleLeft;
-                GpuOcBounds(row.Hint, 40, (h - 38) / 2 + 20, sliderX - 48, 18);
-                bool locked = i == GpuOcRowLock;
-                row.Slider.Visible = !locked || gpuOcLockToggle.Checked;
-                GpuOcBounds(row.Slider, sliderX, (h - 32) / 2, w - sliderX - (locked ? 80 : 16), 32);
-                if (locked) GpuOcBounds(gpuOcLockToggle, w - 60, (h - 24) / 2, 44, 24);
-                y += pitch;
-            }
-            GpuOcBounds(gpuOcWarning, 4, y, w - 8, 24);
-            return y + 24;
         }
 
         private void LayoutGpuOcRow(GpuOcRow row, int titleX, int y, int w)
@@ -603,60 +477,7 @@ namespace PaviseApp
             GpuOcBounds(row.Slider, x, y + 24, width, 32);
         }
 
-        private int LayoutGpuOcVfCard(int w, int available)
-        {
-            int inner = w - 36;
-            GpuOcBounds(gpuOcVfTitle, 18, 12, inner - 260, 22);
-            GpuOcBounds(gpuOcVfUse, w - 18 - 44, 11, 44, 24);
-            GpuOcBounds(gpuOcVfUseLabel, w - 18 - 44 - 8 - 240, 12, 240, 22);
-            int y = 42;
-            int descH = Math.Max(18, GpuOcTextHeight(gpuOcVfDesc, inner));
-            GpuOcBounds(gpuOcVfDesc, 18, y, inner, descH);
-            y += descH + 8;
-            int uvH = Math.Max(18, GpuOcTextHeight(gpuOcUvDesc, inner));
-            int controlsH = inner >= 760 ? 166 : 384;
-            int chartH = Math.Max(164, Math.Min(340, available - y - controlsH - uvH));
-            GpuOcBounds(gpuOcVf, 18, y, inner, chartH);
-            y += chartH + 14;
-            int resetW = GpuOcButtonWidth(gpuOcVfReset, 112);
-            if (inner >= 760)
-            {
-                gpuOcVfShift.Hint.TextAlign = ContentAlignment.MiddleLeft;
-                GpuOcBounds(gpuOcVfShift.Title, 18, y, 210, 20);
-                GpuOcBounds(gpuOcVfShift.Hint, 18, y + 20, 210, 18);
-                GpuOcBounds(gpuOcVfShift.Slider, 240, y, inner - resetW - 246, 32);
-                GpuOcBounds(gpuOcVfReset, w - 18 - resetW, y, resetW, 32);
-                y += 46;
-            }
-            else
-            {
-                gpuOcVfShift.Hint.TextAlign = ContentAlignment.MiddleRight;
-                LayoutGpuOcRowAt(gpuOcVfShift, 18, 0, y, inner - resetW - 24);
-                GpuOcBounds(gpuOcVfReset, w - 18 - resetW, y + 24, resetW, 32);
-                y += 72;
-            }
-            GpuOcBounds(gpuOcUvTitle, 18, y, inner, 20);
-            GpuOcBounds(gpuOcUvDesc, 18, y + 22, inner, uvH);
-            y += 22 + uvH + 8;
-            int buttonW = GpuOcButtonWidth(gpuOcUvApply, 132);
-            GpuOcRow[] rows = { gpuOcUvVolt, gpuOcUvFreq, gpuOcUvLower };
-            if (inner >= 760)
-            {
-                int colW = (inner - buttonW - 16 * 3) / 3;
-                for (int i = 0; i < rows.Length; i++) LayoutGpuOcRowAt(rows[i], 18 + i * (colW + 16), 0, y, colW);
-                GpuOcBounds(gpuOcUvApply, w - 18 - buttonW, y + 24, buttonW, 32);
-                y += 66;
-            }
-            else
-            {
-                foreach (GpuOcRow row in rows) { LayoutGpuOcRowAt(row, 18, 0, y, inner); y += 66; }
-                GpuOcBounds(gpuOcUvApply, 18, y, buttonW, 32);
-                y += 44;
-            }
-            return y + 10;
-        }
-
-        private void UpdateGpuOcFan(GpuTelemetry t)
+        private void UpdateGpuOcFan(GpuTelemetry t, int missing)
         {
             bool rpm = t.FanRpm >= 0;
             int speed = rpm ? t.FanRpm : t.FanPercent;
@@ -668,11 +489,13 @@ namespace PaviseApp
                 gpuOcFanHistory.FixedMax = rpm ? 0 : 100;
                 gpuOcFanHistory.MinimumScale = rpm ? 500 : 100;
             }
-            if (gpuOcGap && gpuOcFanHistory.Count > 0) gpuOcFanHistory.Push(double.NaN);
+            if (missing >= GpuOcHistorySeconds - 1) gpuOcFanHistory.Clear();
+            else if (gpuOcFanHistory.Count > 0)
+                for (int i = 0; i < missing; i++) gpuOcFanHistory.Push(double.NaN);
             gpuOcFanHistory.Push(speed);
-            gpuOcRotor.SetReading(t.FanRpm, t.FanPercent);
-            gpuOcFanLive.Text = speed < 0 ? AutoText("暂无读数", "No data") : GpuOcKnown(speed, rpm ? " RPM" : "%");
-            gpuOcFanTemp.Text = "GPU  " + GpuOcKnown(t.TempC, " °C");
+            gpuOcMiniRotor.SetReading(t.FanRpm, t.FanPercent);
+            gpuOcFanNow.Text = speed < 0 ? "—" : (rpm ? GpuOcKnown(t.FanRpm, " RPM") + (t.FanPercent >= 0 ? "  /  " : "") : "")
+                + (t.FanPercent >= 0 ? GpuOcKnown(t.FanPercent, "%") : "");
         }
 
         private static void PaintGpuOcFan(Graphics g, int size, int percent, float angle, float trail)
@@ -746,85 +569,31 @@ namespace PaviseApp
             }
         }
 
-        private void LayoutGpuOcFanCard(int w, int h, GpuFanMode mode)
+        // 只在用户进入页面时提示。构建界面和离屏截图都不应消耗首次确认。
+        private bool ConfirmGpuOcRisk()
         {
-            bool supported = gpuOcCaps != null && gpuOcCaps.FanSupported;
-            bool fixedMode = supported && mode == GpuFanMode.Fixed;
-            bool curve = supported && mode == GpuFanMode.Curve;
-            bool narrow = w < 720;
-            int pickerW = narrow ? w - 36 : Math.Min(420, w / 2);
-            GpuOcBounds(gpuOcFanTitle, 18, 18, narrow ? w - 36 : w - pickerW - 48, 24);
-            GpuOcBounds(gpuOcFanMode, w - 18 - pickerW, narrow ? 49 : 14, pickerW, 32);
-            int y = narrow ? 95 : 59;
-            gpuOcFanNote.Visible = !fixedMode && !curve;
-            gpuOcFanFixed.Title.Visible = gpuOcFanFixed.Hint.Visible = gpuOcFanFixed.Slider.Visible = fixedMode;
-            gpuOcCurve.Visible = gpuOcCurveAdd.Visible = gpuOcCurveRemove.Visible = gpuOcCurveHint.Visible = curve;
-            gpuOcFanHistory.Visible = gpuOcRotor.Visible = !curve;
-            gpuOcFanCaption.Visible = !curve || w >= 600;
-            if (curve)
+            if (shotMode || gpuOcRiskAcknowledged) return true;
+            if (Settings.Load(GpuOcRiskKey, false))
             {
-                int buttonsY = h - 48;
-                GpuOcBounds(gpuOcCurve, 18, y, w - 36, buttonsY - 10 - y);
-                int addW = GpuOcButtonWidth(gpuOcCurveAdd, 96), removeW = GpuOcButtonWidth(gpuOcCurveRemove, 106);
-                GpuOcBounds(gpuOcCurveAdd, 18, buttonsY, addW, 32);
-                GpuOcBounds(gpuOcCurveRemove, 26 + addW, buttonsY, removeW, 32);
-                int hintX = 38 + addW + removeW;
-                gpuOcCurveHint.Visible = w >= 830;
-                GpuOcBounds(gpuOcCurveHint, hintX, buttonsY, w - hintX - 306, 32);
-                gpuOcFanLive.Font = DsType.Font(DsText.Body, true);
-                gpuOcFanLive.TextAlign = gpuOcFanTemp.TextAlign = ContentAlignment.MiddleRight;
-                gpuOcFanCaption.TextAlign = ContentAlignment.MiddleRight;
-                GpuOcBounds(gpuOcFanCaption, w - 292, buttonsY, 100, 32);
-                GpuOcBounds(gpuOcFanLive, w - 190, buttonsY, 84, 32);
-                GpuOcBounds(gpuOcFanTemp, w - 104, buttonsY, 86, 32);
-                return;
+                gpuOcRiskAcknowledged = true;
+                return true;
             }
-            if (fixedMode)
-            {
-                LayoutGpuOcRow(gpuOcFanFixed, 18, y, w);
-                y += 76;
-            }
-            else
-            {
-                int noteH = Math.Max(20, GpuOcTextHeight(gpuOcFanNote, w - 36));
-                GpuOcBounds(gpuOcFanNote, 18, y, w - 36, noteH);
-                y += noteH + 16;
-            }
-            int chartX = narrow ? 176 : Math.Min(338, w * 35 / 100);
-            int center = (y + h - 18) / 2;
-            int diameter = Math.Min(Math.Min(146, chartX - 162), h - y - 32);
-            gpuOcRotor.Visible = !narrow;
-            GpuOcBounds(gpuOcRotor, 20, center - diameter / 2, diameter, diameter);
-            int x = narrow ? 18 : diameter + 38;
-            int labelW = chartX - x - 8;
-            gpuOcFanLive.Font = Theme.UI(labelW < 142 ? 13f : 17f, true);
-            gpuOcFanLive.TextAlign = gpuOcFanTemp.TextAlign = ContentAlignment.MiddleLeft;
-            gpuOcFanCaption.TextAlign = ContentAlignment.MiddleLeft;
-            GpuOcBounds(gpuOcFanCaption, x, center - 43, labelW, 20);
-            GpuOcBounds(gpuOcFanLive, x, center - 21, labelW, 40);
-            GpuOcBounds(gpuOcFanTemp, x, center + 23, labelW, 20);
-            GpuOcBounds(gpuOcFanHistory, chartX, y, w - chartX - 18, h - y - 18);
-        }
+            if (!Visible || !IsHandleCreated || !IsWindowEnabled(Handle) || WindowState == FormWindowState.Minimized) return false;
 
-        private int LayoutGpuOcProfileCard(int w)
-        {
-            GpuOcBounds(gpuOcProfileTitle, 18, 12, w - 36, 22);
-            GpuOcBounds(gpuOcSlots, 18, 44, w - 36, 58);
-            int saveW = GpuOcButtonWidth(gpuOcSave, 104), clearW = GpuOcButtonWidth(gpuOcClear, 104);
-            GpuOcBounds(gpuOcSave, 18, 114, saveW, 32);
-            GpuOcBounds(gpuOcClear, 18 + saveW + 8, 114, clearW, 32);
-            int hintX = 18 + saveW + 8 + clearW + 14;
-            GpuOcBounds(gpuOcSlotHint, hintX, 114, w - hintX - 18, 32);
-            int y = 164;
-            int textW = w - 36 - 70;
-            GpuOcBounds(gpuOcStartupTitle, 18, y, textW, 20);
-            int descH = Math.Max(18, GpuOcTextHeight(gpuOcStartupDesc, textW));
-            GpuOcBounds(gpuOcStartupDesc, 18, y + 22, textW, descH);
-            GpuOcBounds(gpuOcStartup, w - 18 - 46, y + 6, 46, 24);
-            y += 22 + descH + 14;
-            int safetyH = Math.Max(18, GpuOcTextHeight(gpuOcSafety, w - 36));
-            GpuOcBounds(gpuOcSafety, 18, y, w - 36, safetyH);
-            return y + safetyH + 16;
+            string title = AutoText("显卡超频风险提示", "GPU overclocking risks");
+            string body = AutoText("频率、电压、功耗或风扇设置不当可能导致显卡过热、花屏、系统崩溃或数据丢失，严重时可能损坏硬件。",
+                "Incorrect clock, voltage, power or fan settings can cause overheating, visual artifacts, crashes or data loss. In severe cases, hardware may be damaged.")
+                + "\r\n\r\n" + AutoText("请先保存工作。每次只小幅调整一项，确认稳定后再继续。如出现异常，请停止调节并选择「恢复默认」。",
+                "Save your work first. Change one setting at a time in small steps and check stability. If problems occur, stop and select Reset.")
+                + "\r\n\r\n" + AutoText("进入此页面不会更改显卡设置。", "Opening this page does not change GPU settings.");
+            if (!PaviseDialog.Confirm(this, title, body, DlgKind.Warn, AutoText("我已了解", "I understand"), Lang.T("dlg.cancel")))
+                return false;
+
+            gpuOcRiskAcknowledged = true;
+            bool saved;
+            if (!Settings.SaveDurable(GpuOcRiskKey, true) || !Settings.TryLoadBool(GpuOcRiskKey, false, out saved) || !saved)
+                Logger.Info(Logger.Text("显卡超频风险提示已确认，但确认状态未能保存", "Could not save the GPU overclocking risk acknowledgement"));
+            return true;
         }
 
         private void SetGpuOcPageActive(bool active)
@@ -836,7 +605,7 @@ namespace PaviseApp
             {
                 gpuOcTimer.Stop();
                 gpuOcGap = true;
-                if (gpuOcSlots != null && !gpuOcSlots.IsDisposed) SetGpuOcSlotMode(ProfileSlotMode.Load);
+                if (gpuOcProfileCard != null) gpuOcProfileCard.Visible = false;
                 return;
             }
             if (!gpuOcProbed || gpuOcCaps == null) ProbeGpuOc();
@@ -871,9 +640,9 @@ namespace PaviseApp
                 s.Status = GpuOverclock.Status;
                 s.Suspend = GpuOverclock.SuspendReason;
                 s.Startup = GpuOverclock.ApplyAtStartup;
+                s.PriorityNotice = GpuOverclock.PriorityNotice;
                 s.Current = GpuOverclock.Current;
-                s.ActiveSlot = GpuOverclock.ActiveSlot;
-                for (int i = 0; i < s.Slots.Length; i++) s.Slots[i] = GpuOverclock.Slot(i + 1);
+                s.ReadSlots();
             }
             catch (Exception error)
             {
@@ -950,7 +719,7 @@ namespace PaviseApp
                 row.Slider.SetRange(0, 0, 0);
                 row.Slider.Format = delegate { return "--"; };
             }
-            row.Range = supported ? GpuOcRange(format, min, max, showDefault ? (int?)fallback : null) : row.Reason;
+            row.Range = supported ? GpuOcRange(format, min, max, showDefault && fallback >= min && fallback <= max ? (int?)fallback : null) : row.Reason;
             row.Hint.Text = row.Range;
             row.Slider.AccessibleDescription = row.Hint.Text;
         }
@@ -964,7 +733,11 @@ namespace PaviseApp
                 SetGpuOcControlsEnabled(false);
                 return;
             }
-            gpuOcName.Text = string.IsNullOrEmpty(caps.Name) ? AutoText("显卡", "GPU") : caps.Name;
+            string name = string.IsNullOrEmpty(caps.Name) ? AutoText("显卡", "GPU") : caps.Name;
+            string vendor = caps.Vendor == GpuOcVendor.Nvidia ? "NVIDIA GeForce" : "AMD Radeon";
+            gpuOcDevice.Text = vendor;
+            gpuOcName.Text = name.StartsWith(vendor + " ", StringComparison.OrdinalIgnoreCase) ? name.Substring(vendor.Length).TrimStart() : name;
+            gpuOcName.AccessibleName = name;
             bool offset = caps.ClockKind == GpuClockKind.Offset;
             gpuOcRows[GpuOcRowCore].Title.Text = offset ? AutoText("核心频率偏移", "Core clock offset") : AutoText("核心最高频率", "Maximum core clock");
             gpuOcRows[GpuOcRowMem].Title.Text = offset ? AutoText("显存频率偏移", "Memory clock offset") : AutoText("显存最高频率", "Maximum memory clock");
@@ -987,7 +760,7 @@ namespace PaviseApp
             ConfigureGpuOcVfCurve(caps);
             gpuOcFanNote.Text = caps.FanSupported ? AutoText("由显卡驱动按温度自动调节转速。", "The graphics driver adjusts fan speed by temperature.")
                 : AutoText("此显卡不支持调节风扇。", "Fan control is not supported on this GPU.");
-            if (gpuOcDraft == null) gpuOcDraft = gpuOcSnapshot.Current.ClampTo(caps);
+            if (gpuOcDraft == null) gpuOcDraft = CurrentGpuOcDraft(gpuOcSnapshot);
             LoadGpuOcDraft();
             SetGpuOcControlsEnabled(true);
         }
@@ -1015,8 +788,8 @@ namespace PaviseApp
             gpuOcFanFixed.Slider.Enabled = fan;
             gpuOcCurve.Enabled = fan;
             gpuOcSlots.Enabled = on;
-            gpuOcSave.Enabled = on;
-            gpuOcClear.Enabled = on;
+            gpuOcNew.Enabled = gpuOcPick.Enabled = on;
+            gpuOcUndo.Enabled = on && GpuOcDirty;
             gpuOcStartup.Enabled = caps != null;
             SyncGpuOcCurveButtons();
         }
@@ -1027,6 +800,16 @@ namespace PaviseApp
             bool on = gpuOcCurve.Enabled;
             gpuOcCurveAdd.Enabled = on && gpuOcCurve.PointCount < GpuOcProfile.FanCurveMaxPoints;
             gpuOcCurveRemove.Enabled = on && gpuOcCurve.PointCount > 2 && gpuOcCurve.SelectedIndex >= 0;
+            SyncNodeInputs();
+        }
+
+        private GpuOcProfile CurrentGpuOcDraft(GpuOcSnapshot snapshot)
+        {
+            gpuOcKeepLivePower = snapshot.Active;
+            if (gpuOcCaps.AcceptsPower(snapshot.Current.PowerPercent)) return snapshot.Current.ClampTo(gpuOcCaps);
+            gpuOcResultFailed = true;
+            gpuOcResult = AutoText("功耗上限超出当前范围，未载入配置", "Power limit outside current range. Profile not loaded.");
+            return new GpuOcProfile().ClampTo(gpuOcCaps);
         }
 
         private void LoadGpuOcDraft()
@@ -1060,17 +843,28 @@ namespace PaviseApp
             LayoutGpuOcPage();
         }
 
+        // An untouched slider can show a clamped fallback (e.g. a 95% power cap).
+        // Keep an explicitly saved default when another row changes. Moving back
+        // to a genuine default still releases that setting as before.
+        private int? ReadGpuOcSlider(int row, int? previous, int fallback)
+        {
+            ValueSlider slider = gpuOcRows[row].Slider;
+            if (slider.Value != slider.Default || previous == slider.Value) return slider.Value;
+            if (previous.HasValue && slider.Default != fallback) return slider.Value;
+            return null;
+        }
+
         private GpuOcProfile ReadGpuOcControls()
         {
             GpuOcCaps caps = gpuOcCaps;
             var p = new GpuOcProfile();
             if (caps == null) return p;
-            int v = gpuOcRows[GpuOcRowCore].Slider.Value;
-            if (caps.CoreSupported && v != gpuOcRows[GpuOcRowCore].Slider.Default) p.Core = v;
-            v = gpuOcRows[GpuOcRowMem].Slider.Value;
-            if (caps.MemSupported && v != gpuOcRows[GpuOcRowMem].Slider.Default) p.Mem = v;
-            v = gpuOcRows[GpuOcRowVolt].Slider.Value;
-            if (caps.VoltageSupported && v != gpuOcRows[GpuOcRowVolt].Slider.Default) p.Voltage = v;
+            GpuOcProfile previous = gpuOcDraft ?? new GpuOcProfile();
+            if (caps.CoreSupported) p.Core = ReadGpuOcSlider(GpuOcRowCore, previous.Core, caps.CoreDefault);
+            if (caps.MemSupported) p.Mem = ReadGpuOcSlider(GpuOcRowMem, previous.Mem, caps.MemDefault);
+            if (caps.VoltageSupported) p.Voltage = ReadGpuOcSlider(GpuOcRowVolt, previous.Voltage, caps.VoltageDefault);
+            if (caps.PowerSupported) p.PowerPercent = ReadGpuOcSlider(GpuOcRowPower, previous.PowerPercent, 100);
+            if (caps.TempSupported) p.TempLimit = ReadGpuOcSlider(GpuOcRowTemp, previous.TempLimit, caps.TempDefault);
             if (GpuOcCurveInUse)
             {
                 p.Core = null;
@@ -1078,10 +872,6 @@ namespace PaviseApp
                 int[] offsets = gpuOcVf.Offsets;
                 for (int i = 0; i < caps.Curve.Length; i++) p.VfCurve.Add(new GpuVfOffset(caps.Curve[i].VoltageMv, offsets[i]));
             }
-            v = gpuOcRows[GpuOcRowPower].Slider.Value;
-            if (caps.PowerSupported && v != 100) p.PowerPercent = v;
-            v = gpuOcRows[GpuOcRowTemp].Slider.Value;
-            if (caps.TempSupported && v != caps.TempDefault) p.TempLimit = v;
             if (caps.LockSupported && gpuOcLockToggle.Checked) p.LockedCore = gpuOcRows[GpuOcRowLock].Slider.Value;
             p.FanMode = caps.FanSupported ? CurrentGpuOcFanMode() : GpuFanMode.Auto;
             p.FanFixed = gpuOcFanFixed.Slider.Value;
@@ -1131,8 +921,14 @@ namespace PaviseApp
             gpuOcSnapshot = snapshot;
             if (!gpuOcDraftEdited && !gpuOcBusy && gpuOcCaps != null)
             {
-                gpuOcDraft = snapshot.Current.ClampTo(gpuOcCaps);
+                gpuOcSelectedSlot = snapshot.ActiveSlot;
+                gpuOcDraft = CurrentGpuOcDraft(snapshot);
                 LoadGpuOcDraft();
+            }
+            else if (gpuOcDraftEdited && gpuOcKeepLivePower && !gpuOcBusy && gpuOcDraft != null)
+            {
+                gpuOcDraft.PowerPercent = snapshot.Active ? snapshot.Applied.PowerPercent : null;
+                gpuOcRows[GpuOcRowPower].Slider.SetSilently(gpuOcDraft.PowerPercent ?? 100);
             }
             RefreshGpuOcState();
         }
@@ -1148,9 +944,10 @@ namespace PaviseApp
             else
             {
                 string kind = caps.ClockKind == GpuClockKind.Offset ? AutoText("频率按偏移调节", "Clocks are offsets") : AutoText("频率按最高值调节", "Clocks are maximum values");
-                gpuOcStatus.Text = s.Status + " · " + kind;
+                gpuOcStatus.Text = s.Status;
+                gpuOcStatus.AccessibleDescription = kind;
             }
-            gpuOcStatus.ForeColor = suspended || s.Active && !s.Applied.SameAs(s.Current) ? Theme.Warning : s.Active ? Theme.Green : Theme.Dim;
+            gpuOcStatus.ForeColor = suspended || s.PriorityNotice.Length > 0 || s.Active && !s.Applied.SameAs(s.Current) ? Theme.Warning : s.Active ? Theme.Green : Theme.Dim;
             bool dirty = GpuOcDirty;
             if (gpuOcBusy) { gpuOcMessage.Text = AutoText("正在写入显卡…", "Writing to the GPU…"); gpuOcMessage.ForeColor = Theme.Dim; }
             else if (!string.IsNullOrEmpty(gpuOcResult)) { gpuOcMessage.Text = gpuOcResult; gpuOcMessage.ForeColor = gpuOcResultFailed ? Theme.Danger : Theme.Green; }
@@ -1189,16 +986,34 @@ namespace PaviseApp
                 gpuOcBannerButton.Visible = false;
                 gpuOcBanner.Visible = true;
             }
+            else if (s.Active && s.PriorityNotice.Length > 0)
+            {
+                gpuOcBannerTitle.Text = AutoText("超频设置冲突 · Pavise 优先", "Tuning conflict · Pavise priority");
+                gpuOcBannerText.Text = s.PriorityNotice;
+                gpuOcBannerTitle.ForeColor = Theme.Warning;
+                gpuOcBanner.Border = Theme.Warning;
+                gpuOcBannerButton.Visible = false;
+                gpuOcBanner.Visible = true;
+            }
+            else if (!gpuOcBusy && gpuOcResultFailed && !string.IsNullOrEmpty(gpuOcResult))
+            {
+                gpuOcBannerTitle.Text = AutoText("未完成更改", "Changes incomplete");
+                gpuOcBannerText.Text = gpuOcResult;
+                gpuOcBannerTitle.ForeColor = Theme.Danger;
+                gpuOcBanner.Border = Theme.Danger;
+                gpuOcBannerButton.Visible = false;
+                gpuOcBanner.Visible = true;
+            }
             else gpuOcBanner.Visible = false;
             gpuOcBanner.Invalidate();
 
             gpuOcSyncing = true;
-            try { gpuOcStartup.SetSilently(s.Startup); }
+            try
+            {
+                gpuOcStartup.SetSilently(s.Startup);
+            }
             finally { gpuOcSyncing = false; }
-            var summaries = new string[GpuOverclock.SlotCount];
-            for (int i = 0; i < summaries.Length; i++) summaries[i] = s.Slots[i] == null ? null : GpuOcSummary(s.Slots[i]);
-            gpuOcSlots.SetSlots(summaries, s.ActiveSlot - 1);
-            SyncGpuOcSlotHint();
+            SyncGpuOcActions(s, dirty);
             if (bannerWas != gpuOcBanner.Visible || buttonWas != gpuOcBannerButton.Visible || bannerText != gpuOcBannerText.Text) LayoutGpuOcPage();
         }
 
@@ -1219,78 +1034,15 @@ namespace PaviseApp
             return parts.Count == 0 ? AutoText("默认", "Default") : string.Join(" · ", parts.ToArray());
         }
 
-        private void SetGpuOcSlotMode(ProfileSlotMode mode)
-        {
-            if (gpuOcSlots == null || gpuOcSlots.IsDisposed) return;
-            gpuOcSlots.Mode = mode;
-            gpuOcSave.Kind = mode == ProfileSlotMode.Save ? BtnKind.Primary : BtnKind.Normal;
-            gpuOcClear.Kind = mode == ProfileSlotMode.Clear ? BtnKind.Danger : BtnKind.Normal;
-            gpuOcSave.Invalidate();
-            gpuOcClear.Invalidate();
-            SyncGpuOcSlotHint();
-            if (mode != ProfileSlotMode.Load && gpuOcSlots.CanFocus) gpuOcSlots.Focus();
-        }
-
-        private string gpuOcSlotNote;
-
-        private void SyncGpuOcSlotHint()
-        {
-            ProfileSlotMode mode = gpuOcSlots.Mode;
-            gpuOcSlotHint.ForeColor = mode == ProfileSlotMode.Load ? Theme.Dim : mode == ProfileSlotMode.Save ? Theme.Accent : Theme.Danger;
-            gpuOcSlotHint.Text = mode == ProfileSlotMode.Save ? AutoText("选择要保存到的位置，再点一次保存取消", "Choose a slot to save to; click Save again to cancel")
-                : mode == ProfileSlotMode.Clear ? AutoText("选择要清除的配置档，再点一次清除取消", "Choose a profile to clear; click Clear again to cancel")
-                : !string.IsNullOrEmpty(gpuOcSlotNote) ? gpuOcSlotNote
-                : AutoText("点编号读取配置档，读取后点应用生效", "Click a number to load a profile, then click Apply");
-        }
-
-        private void OnGpuOcSlot(int index)
-        {
-            if (gpuOcCaps == null || gpuOcBusy) return;
-            int slot = index + 1;
-            string number = slot.ToString(CultureInfo.InvariantCulture);
-            ProfileSlotMode mode = gpuOcSlots.Mode;
-            if (mode == ProfileSlotMode.Save)
-            {
-                bool ok = GpuOverclock.SaveSlot(slot, ExpectedGpuOc(ReadGpuOcControls()));
-                gpuOcSlotNote = ok ? AutoText("已保存到配置档 ", "Saved to profile ") + number : AutoText("保存失败", "Could not save");
-            }
-            else if (mode == ProfileSlotMode.Clear)
-            {
-                bool ok = GpuOverclock.ClearSlot(slot);
-                gpuOcSlotNote = ok ? AutoText("已清除配置档 ", "Cleared profile ") + number : AutoText("清除失败", "Could not clear");
-            }
-            else
-            {
-                GpuOcProfile stored = GpuOverclock.Slot(slot);
-                if (stored == null) gpuOcSlotNote = AutoText("配置档 ", "Profile ") + number + AutoText(" 是空的，先点保存再选它", " is empty; click Save, then choose it");
-                else if (stored.Bound && !stored.Matches(gpuOcCaps))
-                    gpuOcSlotNote = AutoText("该配置档属于其他显卡，未读取", "This profile belongs to a different GPU and was not loaded.");
-                else
-                {
-                    gpuOcDraft = stored.ClampTo(gpuOcCaps);
-                    gpuOcDraftEdited = true;
-                    gpuOcResult = null;
-                    LoadGpuOcDraft();
-                    gpuOcSlotNote = AutoText("已读取配置档 ", "Loaded profile ") + number + AutoText("，点应用生效", "; click Apply to use it");
-                }
-            }
-            gpuOcSlots.Mode = ProfileSlotMode.Load;
-            gpuOcSave.Kind = gpuOcClear.Kind = BtnKind.Normal;
-            gpuOcSave.Invalidate();
-            gpuOcClear.Invalidate();
-            gpuOcSnapshot = ReadGpuOcSnapshotQuick(gpuOcSnapshot);
-            RefreshGpuOcState();
-        }
-
         private static GpuOcSnapshot ReadGpuOcSnapshotQuick(GpuOcSnapshot previous)
         {
             var s = new GpuOcSnapshot();
             if (previous != null) { s.Active = previous.Active; s.Status = previous.Status; s.Applied = previous.Applied; }
             s.Suspend = GpuOverclock.SuspendReason;
             s.Startup = GpuOverclock.ApplyAtStartup;
+            if (previous != null) s.PriorityNotice = previous.PriorityNotice;
             s.Current = GpuOverclock.Current;
-            s.ActiveSlot = GpuOverclock.ActiveSlot;
-            for (int i = 0; i < s.Slots.Length; i++) s.Slots[i] = GpuOverclock.Slot(i + 1);
+            s.ReadSlots();
             return s;
         }
 
@@ -1302,7 +1054,7 @@ namespace PaviseApp
             gpuOcBusy = true;
             gpuOcApply.Tag = source == gpuOcApply ? (object)true : null;
             gpuOcReset.Tag = source == gpuOcReset ? (object)true : null;
-            SetGpuOcSlotMode(ProfileSlotMode.Load);
+            gpuOcProfileCard.Visible = false;
             SetGpuOcControlsEnabled(true);
             RefreshGpuOcState();
             ThreadPool.QueueUserWorkItem(delegate
@@ -1325,13 +1077,14 @@ namespace PaviseApp
             });
         }
 
-        private void ApplyGpuOc()
+        private void ApplyGpuOc(Action<bool, string> completed = null)
         {
             if (gpuOcCaps == null) return;
             GpuOcProfile wanted = ReadGpuOcControls();
+            bool keepLivePower = gpuOcKeepLivePower;
             RunGpuOc(gpuOcApply, delegate(out string reason)
             {
-                bool ok = GpuOverclock.Apply(wanted, out reason);
+                bool ok = GpuOverclock.ApplyDraft(wanted, keepLivePower, out reason);
                 if (ok) MarkGpuOcSlot(true);
                 return ok;
             }, delegate(bool ok, string reason)
@@ -1340,10 +1093,15 @@ namespace PaviseApp
                 gpuOcResult = ok ? AutoText("已应用", "Applied") : AutoText("应用失败：", "Apply failed: ") + reason;
                 if (ok)
                 {
+                    gpuOcSlotNote = null;
+                    gpuOcSelectedSlot = gpuOcSnapshot.ActiveSlot;
                     gpuOcDraftEdited = false;
-                    gpuOcDraft = gpuOcSnapshot.Current.ClampTo(gpuOcCaps);
+                    gpuOcDraft = CurrentGpuOcDraft(gpuOcSnapshot);
                     LoadGpuOcDraft();
                 }
+                else if (gpuOcSnapshot.Active && gpuOcSnapshot.Suspend.Length == 0)
+                    gpuOcSlotNote = AutoText("已保留原配置和本次修改，点击应用重试", "Previous profile and draft kept. Click Apply to retry.");
+                if (completed != null) completed(ok, reason);
             });
         }
 
@@ -1360,6 +1118,9 @@ namespace PaviseApp
                 gpuOcResultFailed = !ok;
                 gpuOcResult = ok ? AutoText("已完成恢复", "Recovery completed") : AutoText("恢复失败：", "Reset failed: ") + reason;
                 if (!ok) return;
+                gpuOcSlotNote = null;
+                gpuOcKeepLivePower = false;
+                gpuOcSelectedSlot = 0;
                 gpuOcDraftEdited = false;
                 gpuOcDraft = new GpuOcProfile().ClampTo(gpuOcCaps);
                 LoadGpuOcDraft();
@@ -1368,13 +1129,7 @@ namespace PaviseApp
 
         private static void MarkGpuOcSlot(bool applied)
         {
-            string current = applied ? GpuOverclock.Current.Encode() : null;
-            int match = 0;
-            for (int i = 1; applied && i <= GpuOverclock.SlotCount && match == 0; i++)
-            {
-                GpuOcProfile stored = GpuOverclock.Slot(i);
-                if (stored != null && stored.Encode() == current) match = i;
-            }
+            int match = applied ? GpuOverclock.AppliedSlot : 0;
             Settings.SaveStr(GpuOverclock.SlotKey, match > 0 ? match.ToString(CultureInfo.InvariantCulture) : "");
         }
 
@@ -1402,7 +1157,8 @@ namespace PaviseApp
             foreach (GpuOcRow row in rows)
                 if (row.Slider.Editing) { row.Slider.EndEdit(false); return true; }
             if (gpuOcFanFixed.Slider.Editing) { gpuOcFanFixed.Slider.EndEdit(false); return true; }
-            if (gpuOcSlots.Mode != ProfileSlotMode.Load) { SetGpuOcSlotMode(ProfileSlotMode.Load); return true; }
+            if (gpuOcNodeTemp.Editing || gpuOcNodeSpeed.Editing) { gpuOcNodeTemp.EndEdit(false); gpuOcNodeSpeed.EndEdit(false); return true; }
+            if (gpuOcProfileCard.Visible) { gpuOcProfileCard.Visible = false; gpuOcPick.Focus(); return true; }
             return false;
         }
 
@@ -1416,7 +1172,7 @@ namespace PaviseApp
                 {
                     try
                     {
-                        var t = new GpuTelemetry();
+                        var t = new GpuTelemetry { IncludeDashboardSensors = true };
                         bool ok = GpuOverclock.ReadTelemetry(t);
                         bool active = GpuOverclock.Active;
                         string status = GpuOverclock.Status, suspend = GpuOverclock.SuspendReason;
@@ -1574,20 +1330,10 @@ namespace PaviseApp
         private void PresentGpuOcTelemetry(GpuTelemetry t)
         {
             if (gpuOcReadouts == null || gpuOcReadouts.IsDisposed) return;
-            gpuOcReadouts.SetValue(0, GpuOcKnown(t.CoreMHz, " MHz"));
-            gpuOcReadouts.SetValue(1, GpuOcKnown(t.MemMHz, " MHz"));
-            gpuOcReadouts.SetValue(2, GpuOcKnown(t.TempC, " °C"));
-            gpuOcReadouts.SetValue(3, t.PowerW < 0 ? "--" : t.PowerW.ToString("0", CultureInfo.InvariantCulture) + " W");
-            gpuOcReadouts.SetValue(4, GpuOcKnown(t.LoadPercent, "%"));
-            gpuOcReadouts.SetValue(5, t.FanPercent >= 0 ? GpuOcKnown(t.FanPercent, "%") : GpuOcKnown(t.FanRpm, " RPM"));
-            string vram = "--";
-            if (t.VramUsedMb >= 0 && t.VramTotalMb > 0)
-                vram = (t.VramUsedMb / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " / " + (t.VramTotalMb / 1024.0).ToString("0.#", CultureInfo.InvariantCulture) + " GB";
-            else if (t.VramUsedMb >= 0) vram = (t.VramUsedMb / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
-            gpuOcReadouts.SetValue(6, vram);
-            gpuOcReadouts.SetValue(7, GpuOcKnown(t.VoltageMv, " mV"));
+            gpuOcWatchDot.ForeColor = t.CoreMHz >= 0 || t.TempC >= 0 || t.LoadPercent >= 0 || t.PowerW >= 0 ? Theme.Accent : Theme.Faint;
+            int missing = gpuOcReadouts.Present(t, gpuOcGap);
             gpuOcVf.SetLive(t.VoltageMv, t.CoreMHz);
-            UpdateGpuOcFan(t);
+            UpdateGpuOcFan(t, missing);
             gpuOcGap = false;
             gpuOcCurve.CurrentTemp = t.TempC;
         }

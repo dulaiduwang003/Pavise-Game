@@ -119,7 +119,7 @@ namespace PaviseApp
             pageHooks[4] = new PageHook(pageGraphics, SetGpuOcPageActive, null);
             pageHooks[5] = new PageHook(pageEnvironment, null, null);
             pageHooks[6] = new PageHook(pageAudit, null, null);
-            pageHooks[11] = new PageHook(pageIrq, null, null);
+            pageHooks[11] = new PageHook(pageIrq, OnIrqActive, null);
             pageHooks[7] = new PageHook(pageLog, delegate(bool active)
             {
                 if (active)
@@ -379,7 +379,7 @@ namespace PaviseApp
                 }
             }
         }
-        private bool PreparePageReveal(DBPanel page)
+        private bool PreparePageReveal(DBPanel page, int direction = 0)
         {
             if (!base.IsHandleCreated || !base.Visible || UiClock.Frozen || UiClock.Suspended || introActive || introPending || outroActive || moveSizeLoop)
             {
@@ -389,7 +389,7 @@ namespace PaviseApp
             {
                 pageReveal = new PageReveal(this);
             }
-            return pageReveal.Prepare(page as WorkspacePanel);
+            return pageReveal.Prepare(page as WorkspacePanel, direction);
         }
         private void StopPageReveal()
         {

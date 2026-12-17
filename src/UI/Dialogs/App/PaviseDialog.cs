@@ -65,7 +65,8 @@ namespace PaviseApp
 
         private Rectangle titleRect;
 
-        private const TextFormatFlags BodyTextFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+        private const TextFormatFlags BodyTextFlags = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl
+            | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
 
         private sealed class DialogBodyText : Control
         {

@@ -74,6 +74,21 @@ namespace PaviseApp
         internal int CurveOffsetMin, CurveOffsetMax;
         internal int[] CurveDriverIndexes = new int[0];
 
+        internal bool ValidPowerRaw(long raw)
+        {
+            // ADLX reports a signed offset from 100%. NVML reports an absolute limit in mW.
+            return PowerSupported && PowerRawMin <= raw && raw <= PowerRawMax
+                && (Vendor == GpuOcVendor.Amd || raw > 0 && raw < uint.MaxValue);
+        }
+
+        internal bool AcceptsPower(int? percent)
+        {
+            if (!percent.HasValue) return true;
+            if (!PowerSupported || percent.Value < PowerPercentMin || percent.Value > PowerPercentMax) return false;
+            long raw = PowerRawFromPercent(percent.Value);
+            return ValidPowerRaw(raw) && PowerPercentFromRaw(raw) == percent.Value;
+        }
+
         internal long PowerRawFromPercent(int percent)
         {
             if (Vendor == GpuOcVendor.Amd) return percent - 100;
@@ -108,6 +123,8 @@ namespace PaviseApp
     internal sealed class GpuTelemetry
     {
         internal int CoreMHz = -1, MemMHz = -1, TempC = -1, LoadPercent = -1, FanPercent = -1, FanRpm = -1, VoltageMv = -1;
+        internal bool IncludeDashboardSensors;
+        internal int MemoryC = -1;
         internal double PowerW = -1;
         internal long VramUsedMb = -1, VramTotalMb = -1;
     }

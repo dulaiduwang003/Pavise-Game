@@ -15,8 +15,6 @@ namespace PaviseApp
 
         private float progress;
 
-        private Motion shown;
-
         private Motion fill;
 
         private string caption = "";
@@ -89,7 +87,7 @@ namespace PaviseApp
         {
             get
             {
-                int sOffset = RingCenterY + (int)CoreRadius + Theme.S(22) + Theme.S(24);
+                int sOffset = RingCenterY + (int)(CoreRadius * (state == AuditScanState.Scanning ? 1.64f : 1f)) + Theme.S(22) + Theme.S(24);
                 if (hint.Length > 0)
                 {
                     sOffset += Theme.S(26);
@@ -103,8 +101,6 @@ namespace PaviseApp
             SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             BackColor = Theme.Bg;
             base.TabStop = false;
-            shown.Speed = 0.18f;
-            shown.Set(0f);
             fill.Speed = 0.12f;
             fill.Set(0f);
         }
@@ -121,8 +117,8 @@ namespace PaviseApp
             Hint = detail;
             progress = 0f;
             fill.Set(0f);
-            shown.To(1f);
-            Animate(true);
+            Animate(false);
+            Invalidate();
         }
 
         public void BeginScan(string text)
@@ -138,8 +134,8 @@ namespace PaviseApp
             progress = 0f;
             fill.Set(0f);
             phase = 0f;
-            shown.Set(1f);
             Animate(true);
+            Invalidate();
         }
 
         public void ReportProgress(float value, string text)
@@ -167,7 +163,7 @@ namespace PaviseApp
         private void Animate(bool on)
         {
             UiClock.Frame -= OnFrame;
-            if (on && base.Visible && !paintFallback)
+            if (on && state == AuditScanState.Scanning && base.Visible && !paintFallback)
             {
                 UiClock.Frame += OnFrame;
                 UiClock.Wake();
@@ -197,31 +193,16 @@ namespace PaviseApp
 
         private void OnFrame(object sender, EventArgs e)
         {
-            if (!base.Visible || paintFallback)
+            if (state != AuditScanState.Scanning || !base.Visible || paintFallback)
             {
                 UiClock.Frame -= OnFrame;
                 return;
             }
-            bool stepSucceeded = shown.Step();
-            stepSucceeded |= fill.Step();
-            if (state == AuditScanState.Scanning)
-            {
-                phase += 0.022f;
-                if (phase > 1000f)
-                {
-                    phase -= 1000f;
-                }
-                UiClock.Wake();
-                Invalidate();
-            }
-            else if (stepSucceeded)
-            {
-                Invalidate();
-            }
-            else
-            {
-                UiClock.Frame -= OnFrame;
-            }
+            fill.Step();
+            phase += 0.022f;
+            if (phase > 1000f) phase -= 1000f;
+            UiClock.Wake();
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -413,11 +394,13 @@ namespace PaviseApp
             paintStage = "core-glow";
             DrawCore(g, cx, ringCenterYSnapshot, coreRadius, scanning);
             paintStage = "caption";
-            DrawText(g, ringCenterYSnapshot + coreRadius);
+            // Keep the caption and progress track clear of the outer rotating ticks and corner brackets.
+            float bottom = ringCenterYSnapshot + coreRadius * (scanning ? 1.64f : 1f);
+            DrawText(g, bottom);
             paintStage = "progress";
             if (scanning)
             {
-                DrawProgressBar(g, ringCenterYSnapshot + coreRadius);
+                DrawProgressBar(g, bottom);
             }
         }
 
@@ -673,7 +656,7 @@ namespace PaviseApp
             }
             Rectangle rectangle = new Rectangle(Theme.S(16), ringBottomOffset, base.Width - Theme.S(32), Theme.S(24));
             Font font = Theme.UI(11f, true);
-            using (SolidBrush brush = new SolidBrush(Col.Alpha(Theme.Fg, (int)(255f * Math.Max(0.25f, shown.Value)))))
+            using (SolidBrush brush = new SolidBrush(Theme.Fg))
             {
                 StringFormat stringFormat = new StringFormat();
                 stringFormat.Alignment = StringAlignment.Center;
@@ -691,7 +674,7 @@ namespace PaviseApp
             }
             Rectangle rectangle2 = new Rectangle(Theme.S(24), ringBottomOffset + Theme.S(24), base.Width - Theme.S(48), Theme.S(24));
             Font font2 = Theme.UI(8.6f, false);
-            using (SolidBrush brush2 = new SolidBrush(Col.Alpha(Theme.Dim, (int)(255f * Math.Max(0.25f, shown.Value)))))
+            using (SolidBrush brush2 = new SolidBrush(Theme.Dim))
             {
                 StringFormat stringFormat2 = new StringFormat();
                 stringFormat2.Alignment = StringAlignment.Center;

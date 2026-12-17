@@ -133,7 +133,7 @@ namespace PaviseApp
             messages.Add("dlg.tag.danger", new string[2] { "警告", "Warning" });
             messages.Add("dlg.tag.done", new string[2] { "完成", "Done" });
             messages.Add("sec.maint", new string[2] { "维护", "Maintenance" });
-            messages.Add("nav.graphics", new string[2] { "显卡", "Graphics" });
+            messages.Add("nav.graphics", new string[2] { "超频", "Overclock" });
             messages.Add("nav.audit", new string[2] { "系统体检", "System Checkup" });
             messages.Add("nav.irq", new string[2] { "设备中断", "Device Interrupts" });
             messages.Add("btn.clean", new string[2] { "清理", "Clean" });

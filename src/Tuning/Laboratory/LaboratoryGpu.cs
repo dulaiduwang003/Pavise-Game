@@ -5,7 +5,7 @@ using System.Text;
 
 namespace PaviseApp
 {
-    // 只接收会话请求 偏好及游戏适用条件由调用方负责
+    // 仅恢复旧版本留下的 GPU 回执。对局和预设不再接管显卡功耗或频率。
     internal static class LaboratoryGpu
     {
         internal const string PowerKey = "LabGpuPowerMaxV1";
@@ -16,8 +16,7 @@ namespace PaviseApp
         private sealed class Control
         {
             internal string Key, Receipt, Zh = "关闭", En = "Off";
-            internal bool Active, Yielded, Requested, RecoveryPending;
-            internal DateTime Next;
+            internal bool RecoveryPending;
             internal LaboratoryFailureBudget Failures = new LaboratoryFailureBudget();
         }
         private static readonly Control power = new Control { Key = PowerKey, Receipt = PowerReceipt };
@@ -29,11 +28,9 @@ namespace PaviseApp
             {
                 if (value <= session) return;
                 session = value;
-                foreach (Control c in new[] { power, clock }) { c.Failures.BeginSession(value); c.Next = DateTime.MinValue; c.Yielded = false; }
+                foreach (Control c in new[] { power, clock }) c.Failures.BeginSession(value);
             }
         }
-        internal static void Update(bool powerEnabled, bool clocksEnabled, long expectedSession)
-        { lock (sync) if (expectedSession == session) Update(powerEnabled, clocksEnabled); }
         internal static bool HasResidue
         {
             get
@@ -49,7 +46,6 @@ namespace PaviseApp
         {
             internal string Vendor, Id;
             internal long Current, Maximum, Minimum, Context;
-            internal bool RejectedWithoutChange;
         }
         private sealed class Receipt
         {
@@ -65,19 +61,10 @@ namespace PaviseApp
                 return c == null ? "" : PerformancePolicy.Text(c.Zh, c.En);
             }
         }
-        internal static void Update(bool powerEnabled, bool clocksEnabled)
-        {
-            lock (sync)
-            {
-                UpdateOne(power, powerEnabled);
-                UpdateOne(clock, clocksEnabled);
-            }
-        }
         internal static bool Restore()
         {
             lock (sync)
             {
-                power.Requested = clock.Requested = false;
                 bool a = RestoreOne(power), b = RestoreOne(clock);
                 return a & b;
             }
@@ -119,13 +106,6 @@ namespace PaviseApp
             string check;
             return Load(key, out check) && check == value;
         }
-        private static string Encode(Receipt r)
-        {
-            return "1;" + r.Device.Vendor + ";" + Convert.ToBase64String(Encoding.UTF8.GetBytes(r.Device.Id))
-                + ";" + r.Original.ToString(CultureInfo.InvariantCulture)
-                + ";" + r.Applied.ToString(CultureInfo.InvariantCulture)
-                + ";" + r.Device.Context.ToString(CultureInfo.InvariantCulture);
-        }
         private static bool ValidLimits(string key, string vendor, long original, long applied)
         {
             if (original > applied) return false;
@@ -151,114 +131,6 @@ namespace PaviseApp
             }
             catch { return false; }
         }
-        private static void UpdateOne(Control c, bool enabled)
-        {
-            if (!enabled)
-            {
-                if (!c.Requested && Now < c.Next) return;
-                c.Requested = false;
-                if (RestoreOne(c)) { c.Yielded = false; c.Next = DateTime.MaxValue; }
-                else c.Next = Now.AddSeconds(30);
-                return;
-            }
-            if (!c.Requested) { c.Requested = true; c.Next = DateTime.MinValue; c.Yielded = false; }
-            if (OverclockOwns(c))
-            {
-                if (c.Active || c.RecoveryPending) RestoreOne(c);
-                c.Active = false;
-                Status(c, "显卡超频已接管此项", "GPU overclocking owns this setting");
-                return;
-            }
-            if (c.Yielded || Now < c.Next) return;
-            c.Next = Now.AddSeconds(15);
-            if (c.RecoveryPending && !RestoreOne(c)) return;
-            if (!c.Active && !c.Failures.CanAttempt("apply", Now.Ticks, 1)) { RestoreOne(c); return; }
-            string raw;
-            if (!Load(c.Receipt, out raw)) { c.Failures.Failed("apply", Now.Ticks, 1, c.Key); Status(c, "无法读取恢复记录", "Recovery record is unreadable"); return; }
-            if (c.Active)
-            {
-                Receipt existing;
-                if (raw.Length == 0 || !Decode(c.Key, raw, out existing))
-                { c.Active = false; c.Yielded = true; Status(c, "恢复记录异常，停止干预", "Recovery record changed; intervention stopped"); return; }
-                // NVML 无法读取请求中的锁频范围 不能把瞬时 MHz 当作所有权证据 也不能每次采样都重写请求
-
-                if (c.Key == ClockKey && existing.Device.Vendor == "nv") return;
-                Sample current; string reason;
-                if (!Probe(c.Key, existing.Device, out current, out reason))
-                { Status(c, "暂时无法核验；保留恢复记录", "Cannot verify now; recovery record retained"); return; }
-                if (current.Current != existing.Applied || current.Context != existing.Device.Context)
-                {
-                    if (!RestoreOne(c)) { Status(c, "外部设置已变更，恢复记录待清理", "External setting changed; record cleanup pending"); return; }
-                    c.Active = false; c.Yielded = true;
-                    Status(c, "外部设置已接管，本局停止干预", "External setting took ownership; yielded for this session");
-                }
-                return;
-            }
-            // 申请新会话租约前 先完成前一进程的恢复
-            if (raw.Length > 0 && !RestoreOne(c)) return;
-            if (!c.Failures.CanAttempt("apply", Now.Ticks, 1)) return;
-            Sample sample; string why;
-            if (!Probe(c.Key, null, out sample, out why))
-            { c.Next = Now.AddSeconds(60); Status(c, "不可用：" + why, "Unavailable: " + why); return; }
-            if (!ValidLimits(c.Key, sample.Vendor, sample.Current, sample.Maximum))
-            { c.Failures.Failed("apply", Now.Ticks, 1, c.Key); Status(c, "驱动返回的范围无效", "Driver returned an invalid range"); return; }
-            if (sample.Current == sample.Maximum && !(c.Key == ClockKey && sample.Vendor == "nv"))
-            { Status(c, "当前已是上限，无需修改", "Already at the limit; no change needed"); return; }
-            var receipt = new Receipt { Device = sample, Original = sample.Current, Applied = sample.Maximum };
-            if (!Save(c.Receipt, Encode(receipt)))
-            { c.Failures.Failed("apply", Now.Ticks, 1, c.Key); Status(c, "恢复记录保存失败，未修改", "Recovery record could not be saved; unchanged"); return; }
-            bool wrote = Write(c.Key, sample, sample.Maximum);
-            if (!wrote && sample.RejectedWithoutChange)
-            {
-                c.Failures.Failed("apply", Now.Ticks, 1, c.Key);
-                bool cleared = Save(c.Receipt, "");
-                c.Next = Now.AddSeconds(60);
-                Status(c, cleared ? "驱动不支持或拒绝该设置，未修改" : "驱动拒绝设置，恢复记录待清理",
-                    cleared ? "Driver unsupported or request rejected; unchanged" : "Driver rejected request; record cleanup pending");
-                return;
-            }
-            Sample check; string ignored;
-            bool verified = wrote && (c.Key == ClockKey && sample.Vendor == "nv"
-                || Probe(c.Key, sample, out check, out ignored) && check.Current == receipt.Applied && check.Context == sample.Context);
-            if (!verified)
-            {
-                c.Failures.Failed("apply", Now.Ticks, 1, c.Key);
-                bool restored = RestoreOne(c);
-                c.Next = Now.AddSeconds(60);
-                Status(c, restored ? "驱动拒绝或核验失败，已撤回" : "驱动写入未核验，等待恢复",
-                    restored ? "Driver rejected request or verification failed; reverted" : "Write not verified; recovery pending");
-                return;
-            }
-            c.Active = true;
-            if (c.Key == ClockKey && sample.Vendor == "nv")
-                Status(c, "驱动已接受 " + sample.Maximum + " MHz 锁频请求；关闭恢复自动调频",
-                    "Driver accepted " + sample.Maximum + " MHz lock request; disabling restores automatic clocks");
-            else Status(c, c.Key == ClockKey ? "最大频率下限已写入并核验" : "驱动功耗上限已写入并核验",
-                c.Key == ClockKey ? "Maximum clock floor applied and verified" : "Driver power limit applied and verified");
-        }
-        private static bool OverclockOwns(Control c)
-        {
-#if PAVISE_LAB_GPU_CHECKS
-            return false;
-#else
-            return c.Key == PowerKey ? GpuOverclock.ClaimsPower : GpuOverclock.ClaimsLockedClock;
-#endif
-        }
-
-        internal static bool ReleaseFor(bool powerItem)
-        {
-            lock (sync)
-            {
-                Control c = powerItem ? power : clock;
-                string raw;
-                if (Load(c.Receipt, out raw) && raw.Length == 0 && !c.Active) return true;
-                bool ok = RestoreOne(c);
-                c.Active = false;
-                Status(c, "显卡超频已接管此项", "GPU overclocking owns this setting");
-                return ok;
-            }
-        }
-
         private static bool RestoreOne(Control c)
         {
             if (!c.Failures.CanAttempt("restore", Now.Ticks, 3)) { c.Failures.ReportRecovery("restore", 3); return false; }
@@ -275,7 +147,7 @@ namespace PaviseApp
         {
             string raw;
             if (!Load(c.Receipt, out raw)) { Status(c, "无法读取恢复记录", "Recovery record is unreadable"); return false; }
-            if (raw.Length == 0) { c.Active = false; Status(c, "关闭", "Off"); return true; }
+            if (raw.Length == 0) { Status(c, "关闭", "Off"); return true; }
             Receipt r;
             if (!Decode(c.Key, raw, out r)) { Status(c, "恢复记录损坏，保留待处理", "Invalid recovery record retained"); return false; }
             bool valid = c.Key == ClockKey
@@ -283,6 +155,12 @@ namespace PaviseApp
                     : r.Original > 0 && r.Device.Context == r.Applied
                 : r.Device.Context == 0 && (r.Device.Vendor != "nv" || r.Original > 0);
             if (!valid) { Status(c, "恢复记录与功能不匹配，保留待处理", "Recovery record does not match feature; retained"); return false; }
+            // Never let a stale legacy receipt undo an overlapping OC profile.
+            if (GpuOverclock.OwnsLegacySetting(c.Key == PowerKey))
+            {
+                Status(c, "显卡超频恢复记录尚未结清", "Overclock recovery pending");
+                return false;
+            }
             if (c.Key == ClockKey && r.Device.Vendor == "nv")
             {
                 // 显式接管约定 NVML 不能读取原先锁频范围 重置只能回到驱动自动频率 不能编造原值
@@ -304,15 +182,8 @@ namespace PaviseApp
                 // 其他写入方已改设置时 直接让出所有权 不再写入
             }
             if (!Save(c.Receipt, "")) { Status(c, "设置已恢复，记录清理待重试", "Setting restored; record cleanup pending"); return false; }
-            c.Active = false; Status(c, "关闭", "Off"); return true;
+            Status(c, "关闭", "Off"); return true;
         }
-        internal static string PreferenceBlock(string key)
-        {
-            Sample sample;
-            string reason;
-            return Probe(key, null, out sample, out reason) ? null : reason;
-        }
-
         private static bool Probe(string key, Sample wanted, out Sample sample, out string reason)
         {
 #if PAVISE_LAB_GPU_CHECKS
@@ -320,26 +191,7 @@ namespace PaviseApp
             return ProbeForTest(key, wanted, out sample, out reason);
 #else
             sample = null; reason = PerformancePolicy.Text("未找到唯一独立显卡", "No unique discrete GPU");
-            string vendor;
-            if (wanted != null) vendor = wanted.Vendor;
-            else
-            {
-                GpuAdapter target = null;
-                foreach (GpuAdapter adapter in GpuInventory.Adapters())
-                {
-                    if (adapter.Integrated) continue;
-                    if (target != null)
-                    {
-                        reason = target.IntegratedKnown && adapter.IntegratedKnown
-                            ? PerformancePolicy.Text("检测到多个独显设备，需指定目标", "Multiple discrete GPU devices require an explicit target")
-                            : PerformancePolicy.Text("显卡类型未完全核验，无法确认唯一独显", "GPU types are not fully verified; no unique discrete target confirmed");
-                        return false;
-                    }
-                    target = adapter;
-                }
-                if (target == null) return false;
-                vendor = target.Vendor == GpuVendor.Nvidia ? "nv" : target.Vendor == GpuVendor.Amd ? "amd" : "";
-            }
+            string vendor = wanted.Vendor;
             if (vendor == "nv") return Nvml.Read(key, wanted, out sample, out reason);
             if (vendor == "amd") return AmdRead(key, wanted, out sample, out reason);
             reason = PerformancePolicy.Text("显卡厂商不支持", "GPU vendor is unsupported"); return false;
@@ -382,26 +234,16 @@ namespace PaviseApp
             }
         }
 
-        internal static bool ReadAmdClock(IntPtr gpu, string id, bool acquiring, out Sample sample, out string reason)
+        internal static bool ReadAmdClock(IntPtr gpu, string id, out Sample sample, out string reason)
         {
             sample = null;
-            // Navi 4 起最高频率是相对偏移量 旧回执只核对记录值 恢复时仍可写回原下限
-            if (acquiring && !AmdClockMaximumIsAbsolute(AdlxApi.GpuMicroArchitecture(gpu)))
-            {
-                reason = PerformancePolicy.Text("无法确认此架构提供绝对最高频率", "An absolute maximum clock could not be confirmed for this GPU architecture");
-                return false;
-            }
+            // 旧版回执按记录的频率核对，只允许恢复原下限。
             bool supported;
             int current, maximum;
             AdlxIntRange range;
             if (!AdlxApi.GfxMinGet(gpu, out supported, out current, out maximum, out range) || !supported)
             {
                 reason = PerformancePolicy.Text("AMD 驱动无法提供核心频率范围", "AMD driver clock range is unavailable");
-                return false;
-            }
-            if (acquiring && (current <= 0 || !range.Contains(current) || maximum < current || !range.Contains(maximum)))
-            {
-                reason = PerformancePolicy.Text("驱动不支持设为当前最高频率或恢复原下限", "The driver cannot set the floor to the current maximum or restore the original floor");
                 return false;
             }
             sample = new Sample { Vendor = "amd", Id = id, Current = current, Maximum = maximum, Minimum = range.Min, Context = maximum };
@@ -421,8 +263,7 @@ namespace PaviseApp
                 foreach (IntPtr gpu in devices)
                 {
                     string pnp = AdlxApi.GpuPnpString(gpu);
-                    if (wanted == null ? AdlxApi.GpuType(gpu) != AdlxApi.GpuTypeDiscrete
-                        : !string.Equals(wanted.Id, pnp, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(wanted.Id, pnp, StringComparison.OrdinalIgnoreCase)) continue;
                     if (found != IntPtr.Zero) { reason = PerformancePolicy.Text("AMD 目标设备不唯一", "AMD target device is ambiguous"); return false; }
                     found = gpu; id = pnp;
                 }
@@ -433,7 +274,7 @@ namespace PaviseApp
                     if (!AdlxApi.PowerLimitGet(found, out supported, out current, out maximum) || !supported) return false;
                     sample = new Sample { Vendor = "amd", Id = id, Current = current, Maximum = maximum };
                 }
-                else return ReadAmdClock(found, id, wanted == null, out sample, out reason);
+                else return ReadAmdClock(found, id, out sample, out reason);
                 return true;
             }
             catch { return false; }
@@ -471,33 +312,21 @@ namespace PaviseApp
         {
             [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2")] private static extern int Init();
             [DllImport("nvml.dll", EntryPoint = "nvmlShutdown")] private static extern int Shutdown();
-            [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetCount_v2")] private static extern int Count(out uint count);
-            [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")] private static extern int ByIndex(uint index, out IntPtr gpu);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByUUID", CharSet = CharSet.Ansi)] private static extern int ByUuid(string uuid, out IntPtr gpu);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUUID", CharSet = CharSet.Ansi)] private static extern int Uuid(IntPtr gpu, StringBuilder uuid, uint length);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimit")] private static extern int Power(IntPtr gpu, out uint value);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimitConstraints")] private static extern int PowerRange(IntPtr gpu, out uint min, out uint max);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetPowerManagementLimit")] private static extern int SetPower(IntPtr gpu, uint value);
-            [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetMaxClockInfo")] private static extern int MaxClock(IntPtr gpu, uint domain, out uint mhz);
-            [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetGpuLockedClocks")] private static extern int SetClock(IntPtr gpu, uint min, uint max);
             [DllImport("nvml.dll", EntryPoint = "nvmlDeviceResetGpuLockedClocks")] private static extern int ResetClock(IntPtr gpu);
             private static bool Handle(Sample wanted, out IntPtr gpu, out string id)
             {
                 gpu = IntPtr.Zero; id = null;
-                if (wanted != null)
-                {
-                    if (ByUuid(wanted.Id, out gpu) != 0) return false;
-                }
-                else
-                {
-                    uint count;
-                    if (Count(out count) != 0 || count != 1 || ByIndex(0, out gpu) != 0) return false;
-                }
+                if (ByUuid(wanted.Id, out gpu) != 0) return false;
                 var buffer = new StringBuilder(96);
                 if (Uuid(gpu, buffer, (uint)buffer.Capacity) != 0) return false;
                 id = buffer.ToString();
                 return id.StartsWith("GPU-", StringComparison.OrdinalIgnoreCase)
-                    && (wanted == null || string.Equals(wanted.Id, id, StringComparison.OrdinalIgnoreCase));
+                    && string.Equals(wanted.Id, id, StringComparison.OrdinalIgnoreCase);
             }
             internal static bool Read(string key, Sample wanted, out Sample sample, out string reason)
             {
@@ -509,17 +338,9 @@ namespace PaviseApp
                     opened = true; IntPtr gpu; string id;
                     if (!Handle(wanted, out gpu, out id)) return false;
                     uint current, minimum, maximum;
-                    if (key == PowerKey)
-                    {
-                        if (Power(gpu, out current) != 0 || PowerRange(gpu, out minimum, out maximum) != 0
-                            || current < minimum || current > maximum) return false;
-                        sample = new Sample { Vendor = "nv", Id = id, Current = current, Minimum = minimum, Maximum = maximum };
-                    }
-                    else
-                    {
-                        if (MaxClock(gpu, 0, out maximum) != 0 || maximum == 0) return false;
-                        sample = new Sample { Vendor = "nv", Id = id, Current = -1, Maximum = maximum };
-                    }
+                    if (key != PowerKey || Power(gpu, out current) != 0 || PowerRange(gpu, out minimum, out maximum) != 0
+                        || current < minimum || current > maximum) return false;
+                    sample = new Sample { Vendor = "nv", Id = id, Current = current, Minimum = minimum, Maximum = maximum };
                     return true;
                 }
                 catch { return false; }
@@ -533,21 +354,12 @@ namespace PaviseApp
                     if (value <= 0 || value > uint.MaxValue || Init() != 0) return false;
                     opened = true; IntPtr gpu; string id;
                     if (!Handle(device, out gpu, out id)) return false;
-                    if (key == ClockKey)
-                    {
-                        int rc = SetClock(gpu, (uint)value, (uint)value);
-                        device.RejectedWithoutChange = rc == 2 || rc == 3 || rc == 4;
-                        return rc == 0;
-                    }
+                    if (key != PowerKey) return false;
                     uint minimum, maximum, current;
                     if (PowerRange(gpu, out minimum, out maximum) != 0 || value < minimum || value > maximum
                         || Power(gpu, out current) != 0 || current != device.Current) return false;
-                    int result = SetPower(gpu, (uint)value);
-                    device.RejectedWithoutChange = result == 2 || result == 3 || result == 4;
-                    return result == 0;
+                    return SetPower(gpu, (uint)value) == 0;
                 }
-                catch (EntryPointNotFoundException) { device.RejectedWithoutChange = true; return false; }
-                catch (DllNotFoundException) { device.RejectedWithoutChange = true; return false; }
                 catch { return false; }
                 finally { if (opened) try { Shutdown(); } catch { } }
             }
@@ -576,7 +388,7 @@ namespace PaviseApp
         {
             session = 0;
             foreach (Control c in new[] { power, clock })
-            { c.Failures = new LaboratoryFailureBudget(); c.Active = c.Requested = c.Yielded = c.RecoveryPending = false; c.Next = DateTime.MinValue; Status(c, "关闭", "Off"); }
+            { c.Failures = new LaboratoryFailureBudget(); c.RecoveryPending = false; Status(c, "关闭", "Off"); }
         }
 #endif
     }

@@ -20,6 +20,7 @@ namespace PaviseApp
         private GpuSpoofSnapshot last;
         private int reading;
         private bool refreshPending;
+        private int readRetries;
         private int readingGameState;
         private bool? gameBusy;
         private int snapshotVersion;
@@ -79,10 +80,23 @@ namespace PaviseApp
                 TabIndex = 2,
                 Visible = false
             };
-            retryLink.LinkClicked += delegate { RequestGpuAction(null); };
+            retryLink.LinkClicked += delegate
+            {
+                if (last != null && !string.IsNullOrEmpty(last.Error))
+                {
+                    RetryRead();
+                    return;
+                }
+                RequestGpuAction(null);
+            };
             Controls.Add(retryLink);
             TrackChildHover(retryLink);
-            gameStateTimer.Tick += delegate { QueueGameStateRead(); };
+            gameStateTimer.Tick += delegate
+            {
+                QueueGameStateRead();
+                if (readRetries > 0 && last != null && last.ReadIssue != GpuSpoofReadIssue.Ledger)
+                    RetryRead();
+            };
             PanelStateChanged += OnPanelStateChanged;
             SyncControls();
         }
@@ -152,6 +166,7 @@ namespace PaviseApp
                 return;
             }
             last = null;
+            readRetries = 2;
             snapshotVersion++;
             SyncControls();
             gameStateTimer.Start();
@@ -184,6 +199,16 @@ namespace PaviseApp
             return s.On || s.GameSeesFake == true;
         }
 
+        // 读取失败只刷新清单，不走重启驱动的重试路径。
+        private void RetryRead()
+        {
+            if (!DisplayActive || last == null || string.IsNullOrEmpty(last.Error) || gameBusy != false
+                || ChangeBusy || SystemRestartRequired || Volatile.Read(ref reading) != 0) return;
+            if (readRetries > 0) readRetries--;
+            QueueRead(refreshInventory: true);
+            SyncControls();
+        }
+
         // 打开卡片时在后台刷新清单
         private void QueueRead(bool refreshInventory = false)
         {
@@ -214,6 +239,10 @@ namespace PaviseApp
                             if (version == snapshotVersion)
                             {
                                 last = snapshot;
+                                if (string.IsNullOrEmpty(snapshot.Error))
+                                    Logger.RepeatedRecovered("gpu-name-read");
+                                else
+                                    Logger.RepeatedWarn("gpu-name-read", snapshot.ReadErrorText);
                                 SyncControls();
                             }
                         });
@@ -281,10 +310,14 @@ namespace PaviseApp
                 gpuPicker.SetSilently(last.SelectedTier.HasValue ? (int)last.SelectedTier.Value : -1);
             gpuPicker.Enabled = ready && (last.Available || last.CanRestore);
             bool showRetry = ready && NeedsAdapterRestart(last);
-            bool retryChanged = retryAvailable != showRetry;
-            retryAvailable = showRetry;
-            retryLink.Visible = showRetry;
-            retryLink.Enabled = showRetry;
+            bool readFailed = last != null && !string.IsNullOrEmpty(last.Error);
+            bool showRead = readFailed && !busy && !rebootRequired && gameBusy == false;
+            string linkTitle = Lang.T(showRead ? "env.gpu.spoof.reread" : "env.gpu.spoof.retry");
+            bool retryChanged = retryAvailable != (showRetry || showRead) || retryLink.Text != linkTitle;
+            retryLink.Text = retryLink.AccessibleName = linkTitle;
+            retryAvailable = showRetry || showRead;
+            retryLink.Visible = retryAvailable;
+            retryLink.Enabled = retryAvailable && (!showRead || Volatile.Read(ref reading) == 0);
             retryLink.LinkColor = Theme.Accent;
             retryLink.VisitedLinkColor = Theme.Accent;
             retryLink.ActiveLinkColor = Theme.Fg;
@@ -391,7 +424,7 @@ namespace PaviseApp
         private void RequestGpuAction(GpuSpoofTier? tier)
         {
             if (!DisplayActive || last == null || gameBusy != false || SessionBlocksChange()
-                || (tier.HasValue ? !gpuPicker.Enabled || !NeedsTierChange(tier.Value) : !retryAvailable)
+                || (tier.HasValue ? !gpuPicker.Enabled || !NeedsTierChange(tier.Value) : !retryAvailable || !NeedsAdapterRestart(last))
                 || Interlocked.CompareExchange(ref changeBusy, 1, 0) != 0)
             {
                 SyncControls();
@@ -501,7 +534,7 @@ namespace PaviseApp
                 restarted = tier.HasValue
                     ? GpuSpoof.ChangeTier(tier.Value, out rebootRequired, out error, sessionBlocked)
                     : GpuSpoof.RestartAdapters(out rebootRequired, out error, sessionBlocked);
-                outcome.Snapshot = outcome.Written = GpuSpoof.Read();
+                outcome.Snapshot = outcome.Written = GpuSpoof.Read(refreshInventory: !restarted);
                 for (int second = 0; keepSettling() && restarted && !rebootRequired
                     && !ReadbackConfirmed(outcome.Snapshot) && second < SettleSeconds; second++)
                 {
@@ -666,7 +699,7 @@ namespace PaviseApp
             }
             else if (!string.IsNullOrEmpty(s.Error))
             {
-                text = Lang.T("env.gpu.spoof.state.error");
+                text = s.ReadErrorText;
                 color = Theme.Warning;
             }
             else if (s.Partial)
@@ -693,6 +726,11 @@ namespace PaviseApp
             else if (!s.CanRestart)
             {
                 text = Lang.T(s.Uncertain ? "env.gpu.spoof.state.uncertain" : "env.gpu.spoof.state.none");
+                color = Theme.Faint;
+            }
+            else if (s.Records > 0 && s.ReadbackMatches == true && s.DriverRestored == s.Records)
+            {
+                text = Lang.T("env.gpu.spoof.state.driverrestored");
                 color = Theme.Faint;
             }
             else if (s.CanRestore)

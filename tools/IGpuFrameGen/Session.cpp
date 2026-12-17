@@ -14,6 +14,36 @@ static FrameClock::duration Milliseconds(double value) {
     return duration_cast<FrameClock::duration>(duration<double, std::milli>(value));
 }
 
+void FrameHeadroom::Observe(double intervalMs, unsigned displayHz, bool missedOriginal) {
+    if (!displayHz || intervalMs <= 0 || intervalMs >= 125) {
+        *this = {};
+        return;
+    }
+    // 暂停时限制单次长帧的权重，避免偶发抖动造成覆盖层频繁显隐。
+    elapsedMs_ += timingOnly_ ? std::min(intervalMs, 2000.0 / displayHz) : intervalMs;
+    ++intervals_;
+    if (missedOriginal) ++misses_;
+    if (elapsedMs_ < (timingOnly_ ? 200.0 : 450.0) || intervals_ < 6) return;
+    const double utilization = intervals_ * 1000.0 / (displayHz * elapsedMs_);
+    if (timingOnly_) {
+        // 明显降帧立即恢复。接近阈值时要看到连续三个窗口有余量，
+        // 否则一次捕获抖动就会让覆盖层反复出现。
+        spareWindows_ = utilization <= resumeAt_ ? spareWindows_ + 1 : 0;
+        if (utilization <= 0.68 || spareWindows_ >= 3) timingOnly_ = false;
+    } else {
+        // 捕获本身也可能跟不上。原帧已频繁被挤掉时提前交还屏幕，
+        // 等更明确的余量再恢复。低帧源继续按原有调度预算补帧。
+        const bool pressure = utilization >= 0.75 && misses_ >= 2 && misses_ * 10 >= intervals_;
+        if (utilization >= 0.88 || pressure) {
+            timingOnly_ = true;
+            resumeAt_ = pressure ? 0.72 : 0.85;
+            spareWindows_ = 0;
+        }
+    }
+    intervals_ = misses_ = 0;
+    elapsedMs_ = 0;
+}
+
 FrameSchedule::FrameSchedule(unsigned factor) : factor_(factor) {
     if (!IsFrameMultiplier(factor)) throw std::invalid_argument("Frame multiplier must be 2, 3, 4 or 6.");
 }
@@ -67,8 +97,10 @@ unsigned FrameSchedule::Due(FrameTime now, bool newerCapture, FrameClock::durati
         return next_;
     }
     const FrameTime originalAt = start_ + slot_ * (factor_ - 1);
+    // 即使名义上的每个相位都容得下一次刷新，队列反压也可能耗掉
+    // 最后一格。按当前剩余时间留给原帧，避免白算即将过期的中间帧。
     const bool reserveOriginal = fractionalPair_ ? start_ + period_ < now + refresh
-        : slot_ < refresh * 85 / 100 && originalAt <= now + refresh * 9 / 10;
+        : originalAt <= now + refresh * 9 / 10;
     if (newerCapture || reserveOriginal)
         SkipTo(factor_, counts);
     while (next_ < factor_ && now >= PhaseEnd()) SkipTo(next_ + 1, counts);
@@ -192,6 +224,7 @@ bool Session::UpdateVisibility() {
             const unsigned hz = GetMonitorInfoW(monitor_, &info) && EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
                                 mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : 0;
             if (hz != refreshHz_) {
+                headroom_ = {};
                 refreshHz_ = hz;
                 refresh_ = hz ? Milliseconds(1000.0 / hz) : FrameClock::duration{};
                 if (capture_) capture_->SetDisplayRefresh(hz);
@@ -209,6 +242,7 @@ bool Session::UpdateVisibility() {
 void Session::Pause() {
     // 切走游戏后解除直通 下次回到前台重新尝试补帧
     bypassed_ = false;
+    headroom_ = {};
     if (!visible_) return;
     ShowWindow(output_, SW_HIDE);
     capture_.reset();
@@ -268,7 +302,8 @@ void Session::Process(bool captureReady) {
     ComPtr<ID3D11Texture2D> texture;
     SIZE size{};
     int64_t timestamp{};
-    if (!captureReady || !capture_->Next(texture, size, timestamp) || (lastTimestamp_ && timestamp <= lastTimestamp_)) {
+    const bool timingOnly = headroom_.TimingOnly();
+    if (!captureReady || !capture_->Next(texture, size, timestamp, timingOnly) || (lastTimestamp_ && timestamp <= lastTimestamp_)) {
         PresentDue(false);
         return;
     }
@@ -277,16 +312,28 @@ void Session::Process(bool captureReady) {
     const bool continuous = lastTimestamp_ && interval > 0 && interval < 125 &&
         size.cx == previousSize_.cx && size.cy == previousSize_.cy;
     if (!continuous) {
+        headroom_ = {};
         schedule_.Cancel(counts_);
         interpolator_->DiscardHistory();
         periodMs_ = 0;
     } else {
         // Push 替换输入视图前先结算这一对
-        PresentDue(true);
+        const auto dropped = counts_.droppedOriginals;
+        if (!timingOnly) PresentDue(true);
         periodMs_ = periodMs_ == 0 ? interval : periodMs_ * .75 + interval * .25;
+        headroom_.Observe(interval, refreshHz_, counts_.droppedOriginals != dropped);
     }
     lastTimestamp_ = timestamp;
     previousSize_ = size;
+    if (headroom_.TimingOnly() != timingOnly) {
+        if (headroom_.TimingOnly()) ShowWindow(output_, SW_HIDE);
+        schedule_.Cancel(counts_);
+        interpolator_->DiscardHistory();
+        periodMs_ = 0;
+    }
+    // 进入时的第一帧尚有纹理，退出时的最后一帧只有时间戳。
+    // 均由游戏直接显示，不能记作核显提交或丢帧。
+    if (timingOnly || headroom_.TimingOnly()) return;
     interpolator_->Push(texture.Get(), size.cx, size.cy);
     if (!IsWindowVisible(output_))
         SetWindowPos(output_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -295,12 +342,12 @@ void Session::Process(bool captureReady) {
     CheckProtection();
 }
 
-// 每 120 张捕获核对一次 原帧被跳过达到 15% 说明补帧拖慢了画面 转为直通
+// 只对实际参加调度的原帧计数。暂停期间的时间戳不能稀释丢帧率。
 void Session::CheckProtection() {
     constexpr unsigned long long window = 120;
-    if (counts_.captures - protectionStart_.captures < window) return;
     const auto originals = counts_.originals - protectionStart_.originals;
     const auto dropped = counts_.droppedOriginals - protectionStart_.droppedOriginals;
+    if (originals + dropped < window) return;
     protectionStart_ = counts_;
     if (dropped && dropped * 100 >= (originals + dropped) * 15) Bypass();
 }

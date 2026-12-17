@@ -66,6 +66,8 @@ namespace PaviseApp
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.DisableFullscreenOptimizations)),
                 new McpGameSetting(PolicyCatalog.KeyGameControlFlowGuard, "on = disable Control Flow Guard for the exe, default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.DisableControlFlowGuard)),
+                new McpGameSetting(PolicyCatalog.KeyGameCetShadowStack, "on = disable hardware-enforced stack protection (CET User Shadow Stack) for the exe, default off",
+                    McpOnOff, new[] { "1", "0" }, p => McpOn(p.DisableCetShadowStack)),
                 new McpGameSetting(PolicyCatalog.KeyAutoCores, "CPU range switch; turning on needs a saved range (set_game_core_range), default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).AutoCoresAllowed)),
                 new McpGameSetting(PolicyCatalog.KeyGameScheduling, "render thread affinity switch; uses the saved mode (set_game_render_affinity) or auto dual core, default off",
@@ -195,7 +197,7 @@ namespace PaviseApp
                 args => McpSetCoreRange(args));
 
             yield return new McpTool("set_game_render_affinity",
-                "Save a game's render thread affinity mode: auto (auto dual core, picks two physical cores) or manual (pin to 1-4 chosen logical CPUs inside the game's CPU range). "
+                "Save a game's render thread affinity mode: auto (two physical cores for rendering, with a separate pair for the main thread on busy hybrid CPUs when eligible) or manual (pin to 1-4 chosen logical CPUs inside the game's CPU range). "
                 + "In manual mode, whole_core_avoidance keeps the game's other threads off the chosen cores. Saving a mode does not turn the switch on unless enabled is true. Applies from the next game session.",
                 new McpSchema().Str("game_id", "Game id from list_games.").Str("mode", "auto or manual.", true, new[] { "auto", "manual" })
                     .IntList("cpus", "Manual mode: 1-4 logical CPU indexes.", false)

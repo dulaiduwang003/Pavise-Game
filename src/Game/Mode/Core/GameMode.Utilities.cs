@@ -491,7 +491,8 @@ namespace PaviseApp
             if (frameOn && pid > 0 && birth > 0 && admitted())
             {
                 // 线程档位按本局提优范围 开局定下后整局不变
-                FrameCoordination.ConfigureTargets(BoostScope.PresentPriority(pass.Scope), BoostScope.WorkerPriority(pass.Scope));
+                FrameCoordination.ConfigureTargets(BoostScope.PresentPriority(pass.Scope), BoostScope.WorkerPriority(pass.Scope),
+                    pass.CpuBoost && pass.Scope == BoostScopeKind.Process);
                 FrameCoordination.SyncAutomaticPhase(session, pid, birth, FrameAutomaticConfiguration());
                 FrameCoordination.Ensure(pid, birth, pass.RendererName, admitted, out pass.ThreadBoostStopped,
                     owner => ThreadCaptureForegroundOwner(owner, pid, birth, session, epoch, profileId));
@@ -531,7 +532,7 @@ namespace PaviseApp
                 RaiseLibraryChanged();
                 return;
             }
-            if (key == "GameDisableFullscreenOptimizationsV1" || key == PolicyCatalog.KeyGameControlFlowGuard)
+            if (key == "GameDisableFullscreenOptimizationsV1" || key == PolicyCatalog.KeyGameControlFlowGuard || key == PolicyCatalog.KeyGameCetShadowStack)
             {
                 ExeLaunchSettings.Invalidate();
                 ExeLaunchSettings.Sync(true, -1L);

@@ -31,6 +31,24 @@ namespace PaviseApp
             }
         }
 
+#if PAVISE_SELFTEST
+        internal static Func<int, long, uint> PriorityClassForTest;
+#endif
+        internal static uint ReadPriorityClass(int pid, long birth)
+        {
+            if (pid <= 0 || birth <= 0) return 0;
+#if PAVISE_SELFTEST
+            if (PriorityClassForTest != null) return PriorityClassForTest(pid, birth);
+#endif
+            IntPtr handle = Native.OpenProcess(4096, false, pid);
+            if (handle == IntPtr.Zero) return 0;
+            try
+            {
+                return Native.QueryProcessIdentityState(handle, birth) == 0 ? Native.GetPriorityClass(handle) : 0;
+            }
+            finally { Native.CloseHandle(handle); }
+        }
+
         private static int ThreadState(IntPtr h, FrameThreadReceipt id, out int priority)
         {
             priority = 0;
@@ -55,6 +73,7 @@ namespace PaviseApp
             {
                 return 1;
             }
+            id.CpuTime = kernel + user;
             priority = Native.GetThreadPriority(h);
             if (priority != int.MaxValue)
             {
@@ -92,6 +111,7 @@ namespace PaviseApp
 
         public bool Set(FrameThreadReceipt id, int expected, int desired)
         {
+            id.PriorityWritten = false;
             if (ProcessState(id.Pid, id.ProcessBirth) != 0)
             {
                 return false;
@@ -104,7 +124,9 @@ namespace PaviseApp
             try
             {
                 int priority;
-                return ThreadState(intPtr, id, out priority) == 0 && priority == expected && Native.SetThreadPriority(intPtr, desired) && Native.GetThreadPriority(intPtr) == desired;
+                if (ThreadState(intPtr, id, out priority) != 0 || priority != expected) return false;
+                id.PriorityWritten = Native.SetThreadPriority(intPtr, desired);
+                return id.PriorityWritten && Native.GetThreadPriority(intPtr) == desired;
             }
             finally
             {

@@ -70,6 +70,12 @@ void Estimate(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     GroupMemoryBarrierWithGroupSync();
     if (lane < 29) scores[lane] = Score(Candidate(lane));
     GroupMemoryBarrierWithGroupSync();
+    // 零位移的九个采样点完全匹配时，平局规则必选静止块。
+    // 整个线程组读取同一分数，跳过候选排序和第二轮搜索。
+    if (scores[12] == 0) {
+        if (lane == 0) blockOutput[group.xy] = float4(0,0,1,0);
+        return;
+    }
     if (lane == 0) {
         uint best = 12; // Prefer stationary blocks when several candidates tie.
         float second = 2;

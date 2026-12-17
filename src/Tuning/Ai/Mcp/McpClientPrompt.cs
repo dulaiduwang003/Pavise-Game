@@ -43,25 +43,50 @@ namespace PaviseApp
                 : Lang.Text("网页版 AI 不能直接操作软件，会打开完整提示词，复制过去问它怎么调。", "Web AI cannot operate Pavise; this opens the full prompt to copy and ask how to tune.");
         }
 
+        // 复制文本、MCP 常用任务和服务器指引共用执行边界。协议层固定使用英文。
+        internal const string ActionPolicyEnglish = "Keep advice and previews read-only. When asked to act, execute authorized, supported, reversible routine edits without asking again. Finish independent authorized work and group open questions. Honor client and tool approvals. Require specific consent for device changes, overclocking, reduced security, irreversible deletion and foreground tests.";
+
+        internal const string ReportingPolicyEnglish = "Use plain language and Pavise UI labels in all replies. Keep tool names and calls internal. Say “I'll check Pavise's current status.”";
+
+        internal static string ActionPolicy
+        {
+            get
+            {
+                return Lang.Text("咨询或预览时只读。明确要求执行时，直接完成授权范围内受支持、可逆的常规调整，不重复请示。遇到阻碍先做其他已授权项，待定项集中询问。遵守客户端和工具要求。改动设备、超频、降低安全防护、不可逆删除和前台测试须专项授权。", ActionPolicyEnglish)
+                    + Environment.NewLine + Lang.Text("计划、进度、确认和结果必须使用自然语言与 Pavise 界面名称。工具名和调用仅用于内部执行。例如「我会获取 Pavise 当前状态」。", ReportingPolicyEnglish);
+            }
+        }
+
+        internal static string ReadFirst
+        {
+            get { return Lang.Text("先用 get_tuning_context 查看硬件和当前设置。缺信息先用相关只读工具查，只通过 Pavise 工具改动。",
+                "Start with get_tuning_context. Resolve gaps with relevant read tools. Make changes only through Pavise tools."); }
+        }
+
         internal static string Build(McpClient client, string endpoint, string token, string goal)
         {
             if (!UsesMcp(client)) throw new ArgumentException("Web AI uses the full tuning prompt");
-            goal = (goal ?? "").Trim();
-            var text = new StringBuilder(1200);
-            text.AppendLine(Lang.Text("帮我用 Pavise 调优这台电脑的游戏性能。", "Help me tune this PC's gaming performance with Pavise."));
-            text.AppendLine(Lang.Text("1. 先把 Pavise 添加为 MCP 服务器（只连本机，不联网）：", "1. First add Pavise as an MCP server (local only, no internet):"));
+            goal = (goal ?? "").Replace("\0", "").Trim();
+            var text = new StringBuilder(1400);
+            text.AppendLine(Lang.Text("用 Pavise 处理下面的游戏调优目标。请勿在回复中显示密钥。",
+                "Use Pavise for the goal below. Keep the token out of replies."));
+            text.AppendLine(Lang.Text("已连接就直接使用，否则添加本机 MCP 服务。",
+                "Reuse the local MCP connection if available. Otherwise add Pavise locally."));
             text.AppendLine(Lang.Text("   地址：", "   URL: ") + endpoint + Lang.Text("（HTTP 传输）", " (HTTP transport)"));
             text.AppendLine(Lang.Text("   请求头：", "   Header: ") + "Authorization: Bearer " + token);
             text.AppendLine(Lang.Text("   Claude Code 可以直接运行：", "   Claude Code can run: ") + "claude mcp add --transport http pavise " + endpoint + " --header \"Authorization: Bearer " + token + "\"");
-            text.AppendLine(Lang.Text("   其他工具按各自的方式添加；如果要重启才能加载，请告诉我。", "   Other tools: add it their own way; tell me if a restart is needed to load it."));
-            text.AppendLine(Lang.Text("2. 接入后先调用 get_tuning_context，读取本机硬件、全部功能和当前设置。", "2. Call get_tuning_context first to read this PC's hardware, every feature and the current settings."));
-            text.AppendLine(Lang.Text("   Pavise 的所有改动都能回滚：对局里的功能退局自动恢复，其他改动把同一个选项关掉就恢复原值，可以放心尝试。只通过 Pavise 的工具修改，不要自己去改注册表或系统设置。",
-                "   Every Pavise change can be rolled back: in-game features restore when the game exits, and anything else returns to its original value when you turn the same option off, so feel free to try. Change things only through Pavise's tools; never edit the registry or system settings yourself."));
-            text.AppendLine(Lang.Text("   调优至少覆盖运行模式、电源计划和后台治理；有英雄联盟就处理它的专属开关、压制家族进程和插件清理；顺手查外设驱动有没有被压制、游戏有没有被误加进白名单。",
-                "   Cover at least the run mode, power plan and background governance; with League of Legends also its card switches, family process suppression and add-on cleanup; and check that peripheral drivers are not governed and no game was added to the whitelist by mistake."));
-            text.AppendLine(Lang.Text("3. 我的目标：", "3. My goal: ") + (goal.Length > 0 ? goal : Lang.Text("没有特别要求，按这台电脑的情况给出稳妥的调优。", "nothing specific; tune safely for this PC.")));
-            text.Append(Lang.Text("4. 先告诉我你打算改什么、为什么，我同意后再改。改完调用 get_status 确认结果。跟我说话时用 Pavise 界面上的叫法（比如白名单），不要直接写工具名。",
-                "4. Tell me what you plan to change and why, and change it only after I agree. Afterwards call get_status to confirm the result. When talking to me, use the names shown in Pavise (such as whitelist), not tool names."));
+            text.AppendLine(Lang.Text("   如需重启客户端才能加载，请告诉我。",
+                "   Let me know if the client needs a restart."));
+            text.AppendLine();
+            text.Append(Lang.Text("我的目标：", "My goal: "));
+            text.AppendLine(goal.Length > 0 ? goal : Lang.Text("优先改善本机的 1% Low、帧率和输入响应。给出高性能方案，我确认后直接应用。",
+                "Prioritize 1% lows, FPS and input latency. Recommend the best settings for this PC and apply them once I approve."));
+            text.AppendLine(ReadFirst);
+            text.AppendLine(ActionPolicy);
+            text.AppendLine(Lang.Text("根据本机情况给出首选方案，包括适用的进阶选项。即使没有跑分，也要说明当前值 → 建议值、预期作用和代价。只对缺少授权的项等我确认。",
+                "Rank relevant options, including advanced ones. Even without benchmarks, give current → target values, reasons and costs. Wait only on items needing approval."));
+            text.Append(Lang.Text("改后读回对应设置，用 get_status 核对运行状态。用界面名称区分已生效、待生效和未完成项。无实测不报提升数字。",
+                "Read back edited settings. Check runtime with get_status. Use UI names for active, pending and blocked items. Only report measured gains."));
             if (Lang.Effective == Lang.TraditionalChinese) text.AppendLine().Append("請以繁體中文回答。");
             return text.ToString();
         }

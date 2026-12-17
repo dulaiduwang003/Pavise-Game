@@ -6,7 +6,7 @@ using System.Threading;
 
 namespace PaviseApp
 {
-    internal static class GpuOverclock
+    internal static partial class GpuOverclock
     {
         internal const string ReceiptKey = "GpuOcReceiptV1";
         internal const string ActiveKey = "GpuOcActiveV1";
@@ -15,6 +15,7 @@ namespace PaviseApp
         internal const string SlotKey = "GpuOcSlotV1";
         internal const string SuspendKey = "GpuOcSuspendV1";
         internal const string SlotPrefix = "GpuOcProfileV1_";
+        internal const string SlotNamePrefix = "GpuOcSlotNameV1_";
         internal const int SlotCount = 5;
 
         private const int VerifyIntervalMs = 30000;
@@ -50,6 +51,7 @@ namespace PaviseApp
             lock (sync)
             {
                 driver = null; caps = null; active = false; applied = null; stopping = false;
+                ClearPriorityNotice();
                 ForgetFans();
                 nextVerify = nextFan = 0;
                 SetStatus("未启用", "Off");
@@ -113,7 +115,15 @@ namespace PaviseApp
             get { lock (sync) return active && applied != null ? applied.Clone() : new GpuOcProfile(); }
         }
 
-        internal static string Status { get { lock (sync) return PerformancePolicy.Text(statusZh, statusEn); } }
+        internal static string Status
+        {
+            get
+            {
+                lock (sync) return active && priorityNotice.Length > 0
+                    ? PerformancePolicy.Text("超频设置冲突 · Pavise 优先", "Tuning conflict · Pavise priority")
+                    : PerformancePolicy.Text(statusZh, statusEn);
+            }
+        }
 
         internal static string SuspendReason { get { return Settings.LoadStr(SuspendKey, ""); } }
 
@@ -129,6 +139,28 @@ namespace PaviseApp
             {
                 int slot;
                 return int.TryParse(Settings.LoadStr(SlotKey, ""), NumberStyles.None, CultureInfo.InvariantCulture, out slot) && slot >= 1 && slot <= SlotCount ? slot : 0;
+            }
+        }
+
+        // Saving a draft selects a slot, but only an exact match with the verified
+        // profile on this GPU can be shown as currently applied.
+        internal static int AppliedSlot
+        {
+            get
+            {
+                lock (sync)
+                {
+                    if (!active || applied == null) return 0;
+                    int selected = ActiveSlot, match = 0;
+                    for (int i = 1; i <= SlotCount; i++)
+                    {
+                        GpuOcProfile stored = Slot(i);
+                        if (stored == null || !stored.Matches(caps) || !stored.SameAs(applied)) continue;
+                        if (i == selected) return i;
+                        if (match == 0) match = i;
+                    }
+                    return match;
+                }
             }
         }
 
@@ -152,36 +184,101 @@ namespace PaviseApp
 
         internal static GpuOcProfile Slot(int slot)
         {
-            GpuOcProfile profile;
-            if (slot < 1 || slot > SlotCount) return null;
-            return GpuOcProfile.TryDecode(Settings.LoadStr(SlotPrefix + slot.ToString(CultureInfo.InvariantCulture), ""), out profile) ? profile : null;
+            bool occupied;
+            return ReadSlot(slot, out occupied);
         }
 
-        internal static bool SaveSlot(int slot, GpuOcProfile profile)
+        // Malformed settings and read failures are never eligible for auto-allocation.
+        internal static GpuOcProfile ReadSlot(int slot, out bool occupied)
+        {
+            occupied = true;
+            if (slot < 1 || slot > SlotCount) return null;
+            string encoded;
+            if (!Settings.TryLoadStr(SlotPrefix + slot.ToString(CultureInfo.InvariantCulture), out encoded)) return null;
+            occupied = !string.IsNullOrEmpty(encoded);
+            GpuOcProfile profile;
+            return occupied && GpuOcProfile.TryDecode(encoded, out profile) ? profile : null;
+        }
+
+        internal static bool IsSlotFree(int slot)
+        {
+            bool occupied;
+            ReadSlot(slot, out occupied);
+            return !occupied;
+        }
+
+        internal static int FirstFreeSlot()
+        {
+            for (int i = 1; i <= SlotCount; i++)
+                if (IsSlotFree(i)) return i;
+            return 0;
+        }
+
+        internal static string SlotName(int slot)
+        {
+            string name = Settings.LoadStr(SlotNamePrefix + slot.ToString(CultureInfo.InvariantCulture), "").Trim();
+            return name.Length == 0 ? Lang.Text("配置档 ", "Profile ") + slot : name;
+        }
+
+        internal static string NormalizeSlotName(string name)
+        {
+            string text = (name ?? "").Trim();
+            if (text.Length < 1 || text.Length > 16) return null;
+            foreach (char c in text)
+                if (char.IsControl(c)) return null;
+            return text;
+        }
+
+        internal static bool RenameSlot(int slot, string name)
+        {
+            name = NormalizeSlotName(name);
+            if (name == null || slot < 1 || slot > SlotCount) return false;
+            lock (sync)
+                return !stopping && Slot(slot) != null
+                    && Settings.SaveStr(SlotNamePrefix + slot.ToString(CultureInfo.InvariantCulture), name);
+        }
+
+        internal static bool SaveSlot(int slot, GpuOcProfile profile, bool requireEmpty = false, string name = null)
         {
             if (slot < 1 || slot > SlotCount || profile == null) return false;
+            if (name != null && (name = NormalizeSlotName(name)) == null) return false;
             lock (sync)
             {
                 if (stopping || profile.Bound && !profile.Matches(caps)) return false;
+                string index = slot.ToString(CultureInfo.InvariantCulture);
+                string profileKey = SlotPrefix + index, nameKey = SlotNamePrefix + index;
+                string original, oldName = "";
+                if (!Settings.TryLoadStr(profileKey, out original)
+                    || requireEmpty && original.Length != 0
+                    || name != null && !Settings.TryLoadStr(nameKey, out oldName)) return false;
                 var saved = profile.Clone();
                 if (caps != null) saved.BindTo(caps);
-                return Settings.SaveStr(SlotPrefix + slot.ToString(CultureInfo.InvariantCulture), saved.Encode())
-                    && Settings.SaveStr(SlotKey, slot.ToString(CultureInfo.InvariantCulture));
+                if (!Settings.SaveStr(profileKey, saved.Encode())) return false;
+                if ((name == null || Settings.SaveStr(nameKey, name)) && Settings.SaveStr(SlotKey, index)) return true;
+                if (name != null) Settings.SaveStr(nameKey, oldName);
+                Settings.SaveStr(profileKey, original);
+                return false;
             }
         }
 
         internal static bool ClearSlot(int slot)
         {
             if (slot < 1 || slot > SlotCount) return false;
-            if (ActiveSlot == slot) Settings.SaveStr(SlotKey, "");
-            return Settings.SaveStr(SlotPrefix + slot.ToString(CultureInfo.InvariantCulture), "");
+            lock (sync)
+            {
+                string index = slot.ToString(CultureInfo.InvariantCulture);
+                if (!Settings.SaveStr(SlotPrefix + index, "")) return false;
+                if (ActiveSlot == slot && !Settings.SaveStr(SlotKey, "")) return false;
+                return Settings.SaveStr(SlotNamePrefix + index, "");
+            }
         }
 
-        private static volatile bool claimingPower, claimingLock;
-
-        internal static bool ClaimsPower { get { GpuOcReceipt r; return claimingPower || !LoadReceipt(out r) || r != null && r.Power != null; } }
-
-        internal static bool ClaimsLockedClock { get { GpuOcReceipt r; return claimingLock || !LoadReceipt(out r) || r != null && r.LockApplied; } }
+        internal static bool OwnsLegacySetting(bool power)
+        {
+            GpuOcReceipt receipt;
+            return !LoadReceipt(out receipt) || receipt != null && (power ? receipt.Power != null :
+                receipt.LockApplied || receipt.MinimumCore != null || receipt.Core != null || receipt.CurveApplied != null);
+        }
 
         internal static bool HasResidue { get { GpuOcReceipt r; return !LoadReceipt(out r) || r != null; } }
 
@@ -272,6 +369,7 @@ namespace PaviseApp
                 }
                 active = false;
                 applied = null;
+                ClearPriorityNotice();
                 return true;
             }
         }
@@ -324,12 +422,18 @@ namespace PaviseApp
             return Apply(profile, true, out reason);
         }
 
+        internal static bool ApplyDraft(GpuOcProfile profile, bool keepLivePower, out string reason)
+        {
+            return Apply(profile, true, out reason, null, keepLivePower);
+        }
+
         internal static bool EditActive(Action<GpuOcProfile> edit, out string reason)
         {
             return Apply(null, true, out reason, edit);
         }
 
-        private static bool Apply(GpuOcProfile profile, bool user, out string reason, Action<GpuOcProfile> edit = null)
+        private static bool Apply(GpuOcProfile profile, bool user, out string reason, Action<GpuOcProfile> edit = null,
+            bool keepLivePower = false)
         {
             bool ok;
             lock (sync)
@@ -340,6 +444,11 @@ namespace PaviseApp
                     return false;
                 }
                 GpuOcProfile wanted = profile ?? new GpuOcProfile();
+                if (keepLivePower)
+                {
+                    wanted = wanted.Clone();
+                    wanted.PowerPercent = active ? applied.PowerPercent : null;
+                }
                 if (edit != null)
                 {
                     // Merge partial edits with verified live ownership, never a saved draft.
@@ -356,8 +465,7 @@ namespace PaviseApp
                     }
                     edit(wanted);
                 }
-                claimingPower = wanted.PowerPercent.HasValue;
-                claimingLock = wanted.LockedCore.HasValue;
+                WriteProgress progress = WriteProgress.None;
                 try
                 {
                     if (!user && (active || HasResidue || SuspendReason.Length > 0 || !Settings.Load(ActiveKey, false)))
@@ -365,17 +473,16 @@ namespace PaviseApp
                         reason = PerformancePolicy.Text("超频状态已变化，取消自动应用", "Overclocking state changed. Automatic apply cancelled.");
                         return false;
                     }
-                    ok = ApplyLocked(wanted, user, out reason);
+                    ok = ApplyLocked(wanted, user, ref progress, out reason);
                 }
                 catch (Exception error)
                 {
                     reason = PerformancePolicy.Text("显卡驱动调用失败 ", "GPU driver call failed ") + error.GetType().Name;
                     GpuOcReceipt receipt;
-                    if (!LoadReceipt(out receipt) || receipt != null && !RestoreLocked(receipt, "apply-exception")) MarkRestorePending();
+                    if (!LoadReceipt(out receipt) || receipt != null && !RestoreLocked(receipt, "apply-exception", progress == WriteProgress.AwaitingPower)) MarkRestorePending();
                     else { Deactivate(); SetStatus(reason, reason); }
                     ok = false;
                 }
-                finally { claimingPower = claimingLock = false; }
             }
             Notify();
             return ok;
@@ -398,24 +505,84 @@ namespace PaviseApp
             return true;
         }
 
-        private static bool ReadOriginals(GpuOcProfile p, out GpuOcState state)
+        // Retry reads only. Each attempt must stand on its own, including all originals
+        // needed to release the previous profile. Never splice partial snapshots.
+        private static bool ReadUntil(GpuOcReceipt.Item power, Predicate<GpuOcState> ready, out GpuOcState state,
+            long? priorPower = null)
         {
-            return driver.Read(caps, out state) && state != null
-                && (!p.Core.HasValue || state.HasCore) && (!p.Mem.HasValue || state.HasMem)
-                && (!p.PowerPercent.HasValue || state.HasPower) && (!p.TempLimit.HasValue || state.HasTemp)
-                && (!p.Voltage.HasValue || state.HasVoltage)
-                && (!p.LockedCore.HasValue || caps.Vendor != GpuOcVendor.Amd
-                    || driver is IGpuNativeTuning && state.HasCore && state.MinimumCore.HasValue)
-                && (p.VfCurve == null && !(p.Core.HasValue && caps.CurveSupported) || CanRestoreCurve(state.CurveOffsets))
-                && (p.FanMode == GpuFanMode.Auto || ValidFans(state) && (caps.NativeFanCurvePoints == 0
-                    || driver is IGpuNativeTuning && AdlxOcDriver.PlanFans(p, state, caps.NativeFanCurvePoints) != null));
+            state = null;
+            long? previous = priorPower;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(attempt == 1 ? 20 : 60);
+                try
+                {
+                    if (!driver.Read(caps, out state)) state = null;
+                }
+                catch (Exception error)
+                {
+                    state = null;
+                    Logger.RepeatedInfo("gpu-oc-read", "GPU settings read failed " + error.GetType().Name);
+                }
+                if (state == null) { previous = null; continue; }
+                if (state.HasPower && !caps.ValidPowerRaw(state.PowerRaw)) state.HasPower = false;
+                // An unexpected sample must repeat before it can replace an original,
+                // release ownership, or trigger a priority write.
+                long? sample = state.HasPower ? (long?)state.PowerRaw : null;
+                if (sample.HasValue && previous != sample && (power != null ? !power.Owns(sample.Value) : priorPower.HasValue))
+                    state.HasPower = false;
+                previous = sample;
+                if (ready(state)) return true;
+            }
+            return false;
         }
 
-        private static void StageArray(ref int[] original, ref int[] appliedValues, out int[] previous, int[] current, int[] target)
+        private static string MissingOriginal(GpuOcProfile p, GpuOcReceipt r, GpuOcState s)
+        {
+            if (s == null) return PerformancePolicy.Text("显卡设置", "GPU settings");
+            bool amdLock = p != null && p.LockedCore.HasValue && caps.Vendor == GpuOcVendor.Amd;
+            if ((p != null && p.PowerPercent.HasValue || r != null && r.Power != null) && !s.HasPower)
+                return PerformancePolicy.Text("功耗上限", "Power limit");
+            if ((amdLock || p != null && p.Core.HasValue || r != null && r.Core != null) && !s.HasCore)
+                return PerformancePolicy.Text("核心频率", "Core clock");
+            if ((amdLock || r != null && r.MinimumCore != null) && (!(driver is IGpuNativeTuning) || !s.MinimumCore.HasValue))
+                return PerformancePolicy.Text("核心最低频率", "Minimum core clock");
+            if ((p != null && p.Mem.HasValue || r != null && r.Mem != null) && !s.HasMem)
+                return PerformancePolicy.Text("显存频率", "Memory clock");
+            if ((p != null && p.TempLimit.HasValue || r != null && r.Temp != null) && !s.HasTemp)
+                return PerformancePolicy.Text("温度上限", "Temperature limit");
+            if ((p != null && p.Voltage.HasValue || r != null && r.Voltage != null) && !s.HasVoltage)
+                return PerformancePolicy.Text("核心电压", "Core voltage");
+            if ((p != null && (p.VfCurve != null || p.Core.HasValue && caps.CurveSupported) || r != null && r.CurveOriginal != null)
+                && !CanRestoreCurve(s.CurveOffsets))
+                return PerformancePolicy.Text("电压频率曲线", "Voltage-frequency curve");
+            bool fan = p != null && p.FanMode != GpuFanMode.Auto;
+            if ((fan || r != null && r.FansTouched) && !ValidFans(s)) return PerformancePolicy.Text("风扇", "Fan");
+            if (fan && caps.NativeFanCurvePoints > 0 && (!(driver is IGpuNativeTuning) || AdlxOcDriver.PlanFans(p, s, caps.NativeFanCurvePoints) == null)
+                || r != null && r.NativeFanOriginal != null && (s.NativeFans == null || s.NativeFans.Length != r.NativeFanOriginal.Length))
+                return PerformancePolicy.Text("风扇曲线", "Fan curve");
+            return null;
+        }
+
+        private static bool ReadOriginals(GpuOcProfile p, GpuOcReceipt receipt, out GpuOcState state, out string reason,
+            GpuOcState before = null)
+        {
+            reason = "";
+            long? priorPower = before != null && before.HasPower && p.PowerPercent.HasValue ? (long?)before.PowerRaw : null;
+            if (ReadUntil(receipt == null ? null : receipt.Power, s => MissingOriginal(p, receipt, s) == null, out state, priorPower)) return true;
+            string field = MissingOriginal(p, receipt, state);
+            reason = string.Format(PerformancePolicy.Text("{0}暂时无法读取，请重试", "{0} unavailable. Please retry."), field);
+            Logger.RepeatedInfo("gpu-oc-original", reason);
+            return false;
+        }
+
+        private static void StageArray(ref int[] original, ref int[] appliedValues, out int[] previous, int[] current, int[] target,
+            bool keepOriginal)
         {
             previous = null;
-            if (!SameInts(current, appliedValues)) original = (int[])current.Clone();
-            else if (!SameInts(current, target)) previous = appliedValues;
+            bool owned = SameInts(current, appliedValues);
+            if (original == null || !keepOriginal && !owned) original = (int[])current.Clone();
+            if (owned && !SameInts(current, target)) previous = appliedValues;
             appliedValues = target;
         }
 
@@ -426,7 +593,9 @@ namespace PaviseApp
             return result;
         }
 
-        private static bool ApplyLocked(GpuOcProfile requested, bool user, out string reason)
+        private enum WriteProgress { None, AwaitingPower, Changed }
+
+        private static bool ApplyLocked(GpuOcProfile requested, bool user, ref WriteProgress progress, out string reason)
         {
             if (SuspendReason.Length != 0 || fanReleasePending || !active && HasResidue)
             {
@@ -444,6 +613,11 @@ namespace PaviseApp
                 reason = PerformancePolicy.Text("请确认当前显卡并重新保存配置", "Check the current GPU and save the profile again.");
                 return false;
             }
+            if (!caps.AcceptsPower(requested.PowerPercent))
+            {
+                reason = PerformancePolicy.Text("当前显卡不支持此功耗上限，请重新选择", "Choose a power limit supported by the current GPU.");
+                return false;
+            }
             GpuOcProfile p = requested.ClampTo(caps);
             p.BindTo(caps);
             // ADLX locks by moving both bounds. Keep the user's independent maximum for unlock.
@@ -457,7 +631,6 @@ namespace PaviseApp
                 reason = PerformancePolicy.Text("此配置包含当前显卡不支持的项目", "This profile contains unsupported GPU settings");
                 return false;
             }
-            if (p.IsEmpty) return ResetLocked(out reason);
             GpuOcReceipt receipt;
             if (!LoadReceipt(out receipt) || active && receipt == null)
             {
@@ -472,11 +645,11 @@ namespace PaviseApp
                 return false;
             }
             GpuOcState state;
-            if (!ReadOriginals(p, out state))
-            {
-                reason = PerformancePolicy.Text("原始设置读取不完整，未应用", "Could not read all original GPU settings. Profile not applied.");
-                return false;
-            }
+            // Applying an empty slot also releases the old profile. Preflight that
+            // transition before allowing Reset to make a partial recovery.
+            if (p.IsEmpty && receipt == null) return ResetLocked(out reason);
+            if (!ReadOriginals(p, receipt, out state, out reason)) return false;
+            if (p.IsEmpty) return ResetLocked(out reason, receipt, state);
             int fanTemp = -1;
             if (p.FanMode == GpuFanMode.Curve && caps.NativeFanCurvePoints == 0)
             {
@@ -488,20 +661,17 @@ namespace PaviseApp
                 }
                 fanTemp = sample.TempC;
             }
-            bool releasePower = p.PowerPercent.HasValue && (receipt == null || receipt.Power == null);
-            bool releaseLock = p.LockedCore.HasValue && (receipt == null || !receipt.LockApplied);
-            if (releasePower && !ReleaseLaboratory(true) || releaseLock && !ReleaseLaboratory(false))
+            bool recovered;
+            if (!RestoreLegacyGpu(out recovered))
             {
-                reason = PerformancePolicy.Text("实验室的显卡设置还没恢复，未修改", "The laboratory GPU setting is not restored yet; nothing changed");
+                reason = PerformancePolicy.Text("旧版显卡设置未恢复，未修改", "Previous GPU settings could not be restored");
                 SetStatus(reason, reason);
                 return false;
             }
-            if ((releasePower || releaseLock) && !ReadOriginals(p, out state))
-            {
-                reason = PerformancePolicy.Text("读取显卡当前设置失败", "Could not read the GPU's current settings");
-                SetStatus(reason, reason);
-                return false;
-            }
+            // Recheck an initial power/clock baseline and any values changed by actual migration.
+            bool newLimit = p.PowerPercent.HasValue && (receipt == null || receipt.Power == null);
+            bool newLock = p.LockedCore.HasValue && (receipt == null || !receipt.LockApplied);
+            if ((recovered || newLimit || newLock) && !ReadOriginals(p, receipt, out state, out reason, state)) return false;
             if (receipt == null) receipt = new GpuOcReceipt { Vendor = caps.Vendor, DeviceId = caps.DeviceId };
             var drop = new List<string>();
             if (receipt.Core != null && (!coreTarget.HasValue || receipt.MinimumCore != null && !p.LockedCore.HasValue)) drop.Add("core");
@@ -518,20 +688,25 @@ namespace PaviseApp
                 MarkRestorePending();
                 return false;
             }
-            if (drop.Count > 0 && !ReadOriginals(p, out state))
+            if (drop.Count > 0 && !ReadOriginals(p, receipt, out state, out reason, state))
             {
-                reason = PerformancePolicy.Text("读取显卡当前设置失败", "Could not read the GPU's current settings");
                 if (receipt.IsEmpty) { Deactivate(); SetStatus(reason, reason); }
                 else MarkRestorePending();
                 return false;
             }
+            string previousRecord = active && drop.Count == 0 && !recovered
+                && !receipt.FansTouched && !receipt.LockApplied && p.FanMode == GpuFanMode.Auto && !p.LockedCore.HasValue
+                && TuningMatches(receipt, state) ? receipt.Encode() : null;
             if (p.Voltage.HasValue) receipt.Voltage = GpuOcReceipt.Item.Stage(receipt.Voltage, state.Voltage, p.Voltage.Value);
             if (p.VfCurve != null || p.Core.HasValue && caps.CurveSupported)
             {
                 // A global core offset can overwrite an existing per-voltage curve.
                 int[] target = p.VfCurve != null ? GpuOcProfile.ExpandCurve(p.VfCurve, caps.Curve)
                     : UniformOffsets(caps.Curve.Length, p.Core.Value);
-                StageArray(ref receipt.CurveOriginal, ref receipt.CurveApplied, out receipt.CurvePrevious, state.CurveOffsets, target);
+                if (p.Core.HasValue && receipt.Core != null && state.Core == p.Core && receipt.Core.Applied == state.Core
+                    && SameInts(state.CurveOffsets, receipt.CurveApplied))
+                    target = receipt.CurveApplied;
+                StageArray(ref receipt.CurveOriginal, ref receipt.CurveApplied, out receipt.CurvePrevious, state.CurveOffsets, target, true);
             }
             if (coreTarget.HasValue) receipt.Core = GpuOcReceipt.Item.Stage(receipt.Core, state.Core, coreTarget.Value);
             if (p.Mem.HasValue) receipt.Mem = GpuOcReceipt.Item.Stage(receipt.Mem, state.Mem, p.Mem.Value);
@@ -547,7 +722,7 @@ namespace PaviseApp
             if (p.FanMode != GpuFanMode.Auto && caps.NativeFanCurvePoints > 0)
             {
                 StageArray(ref receipt.NativeFanOriginal, ref receipt.NativeFanApplied, out receipt.NativeFanPrevious,
-                    state.NativeFans, AdlxOcDriver.PlanFans(p, state, caps.NativeFanCurvePoints));
+                    state.NativeFans, AdlxOcDriver.PlanFans(p, state, caps.NativeFanCurvePoints), false);
             }
             if (p.FanMode != GpuFanMode.Auto && !receipt.FansTouched)
             {
@@ -562,47 +737,19 @@ namespace PaviseApp
                 else SetStatus(reason, reason);
                 return false;
             }
-            var failed = new List<string>();
-            if (receipt.Power != null && !driver.SetPowerRaw(caps, receipt.Power.Applied)) failed.Add(PerformancePolicy.Text("功耗上限", "power limit"));
-            if (receipt.Temp != null && !driver.SetTempLimit(caps, (int)receipt.Temp.Applied)) failed.Add(PerformancePolicy.Text("温度上限", "temperature limit"));
-            if (p.Voltage.HasValue && receipt.Voltage == null) failed.Add(PerformancePolicy.Text("核心电压", "core voltage"));
-            if (p.VfCurve != null && receipt.CurveApplied == null) failed.Add(PerformancePolicy.Text("电压频率曲线", "voltage-frequency curve"));
-            if (receipt.Voltage != null && !driver.SetVoltage(caps, (int)receipt.Voltage.Applied)) failed.Add(PerformancePolicy.Text("核心电压", "core voltage"));
-            if (receipt.Core != null && receipt.MinimumCore == null && !driver.SetCore(caps, (int)receipt.Core.Applied)) failed.Add(PerformancePolicy.Text("核心频率", "core clock"));
-            if (p.LockedCore.HasValue && !driver.SetLockedCore(caps, p.LockedCore.Value)) failed.Add(PerformancePolicy.Text("锁定频率", "locked clock"));
-            if (receipt.Mem != null && !driver.SetMem(caps, (int)receipt.Mem.Applied)) failed.Add(PerformancePolicy.Text("显存频率", "memory clock"));
-            if (p.VfCurve != null && !driver.SetCurveOffsets(caps, receipt.CurveApplied)) failed.Add(PerformancePolicy.Text("电压频率曲线", "voltage-frequency curve"));
             int fanSpeed = fanTemp >= 0 ? GpuOcProfile.CurveSpeed(p.FanCurve, fanTemp) : p.FanMode == GpuFanMode.Fixed ? p.FanFixed : -1;
-            if (fanSpeed >= 0 && caps.NativeFanCurvePoints == 0 && !SetAllFans(fanSpeed)) failed.Add(PerformancePolicy.Text("风扇转速", "fan speed"));
-            if (receipt.NativeFanApplied != null && !((IGpuNativeTuning)driver).SetNativeFans(caps, receipt.NativeFanApplied))
-                failed.Add(PerformancePolicy.Text("风扇曲线", "fan curve"));
+            var failed = new List<string>();
+            string rejected = WriteTargets(p, receipt, state, fanSpeed, ref progress);
             bool adjustedCurve = false;
-            GpuOcState check;
-            if (failed.Count == 0 && driver.Read(caps, out check) && check != null)
+            if (rejected != null) failed.Add(rejected);
+            else
             {
-                if (fanSpeed >= 0 && caps.NativeFanCurvePoints == 0 && !FansMatch(check))
-                    failed.Add(PerformancePolicy.Text("风扇转速核验", "fan speed check"));
-                if (receipt.NativeFanApplied != null && !SameInts(check.NativeFans, receipt.NativeFanApplied))
-                    failed.Add(PerformancePolicy.Text("风扇曲线核验", "fan curve check"));
-                if (receipt.MinimumCore != null && check.MinimumCore != receipt.MinimumCore.Applied)
-                    failed.Add(PerformancePolicy.Text("核心最低频率核验", "minimum clock check"));
-                if (receipt.Core != null && (!check.HasCore || check.Core != receipt.Core.Applied)) failed.Add(PerformancePolicy.Text("核心频率核验", "core clock check"));
-                if (receipt.Mem != null && (!check.HasMem || check.Mem != receipt.Mem.Applied)) failed.Add(PerformancePolicy.Text("显存频率核验", "memory clock check"));
-                if (receipt.Power != null && (!check.HasPower || check.PowerRaw != receipt.Power.Applied)) failed.Add(PerformancePolicy.Text("功耗上限核验", "power limit check"));
-                if (receipt.Temp != null && (!check.HasTemp || check.TempLimit != receipt.Temp.Applied)) failed.Add(PerformancePolicy.Text("温度上限核验", "temperature limit check"));
-                if (receipt.Voltage != null && (!check.HasVoltage || check.Voltage != receipt.Voltage.Applied)) failed.Add(PerformancePolicy.Text("核心电压核验", "core voltage check"));
-                if (receipt.CurveApplied != null && !SameInts(check.CurveOffsets, receipt.CurveApplied))
-                {
-                    // Some drivers leave the V/F table unchanged when changing the global offset.
-                    if (receipt.Core != null && SameInts(check.CurveOffsets, state.CurveOffsets))
-                    {
-                        receipt.CurveApplied = (int[])check.CurveOffsets.Clone();
-                        adjustedCurve = true;
-                    }
-                    else failed.Add(PerformancePolicy.Text("电压频率曲线核验", "voltage-frequency curve check"));
-                }
+                GpuOcState check;
+                if (!ReadUntil(null, s => TuningMatches(receipt, s)
+                    && (fanSpeed < 0 || caps.NativeFanCurvePoints > 0 || FansMatch(s))
+                    && (receipt.NativeFanApplied == null || SameInts(s.NativeFans, receipt.NativeFanApplied)), out check))
+                    adjustedCurve = CheckReadback(receipt, state, check, fanSpeed, failed);
             }
-            else if (failed.Count == 0) failed.Add(PerformancePolicy.Text("回读", "read-back"));
             if (failed.Count == 0 && (receipt.CommitTargets() || adjustedCurve) && !SaveReceipt(receipt))
                 failed.Add(PerformancePolicy.Text("保存恢复记录", "saving recovery record"));
             if (failed.Count == 0 && user && !Settings.SaveStr(CurrentKey, p.Encode()))
@@ -610,7 +757,19 @@ namespace PaviseApp
             if (failed.Count > 0)
             {
                 reason = PerformancePolicy.Text("驱动拒绝或核验失败：", "Driver rejected the change or verification failed: ") + string.Join(PerformancePolicy.Text("、", ", "), failed.ToArray());
-                bool restored = RestoreLocked(receipt, "apply-failed");
+                if (rejected != null && progress == WriteProgress.None && previousRecord != null
+                    && PreviousProfileIntact(receipt, state))
+                {
+                    GpuOcReceipt previous;
+                    if (!GpuOcReceipt.TryDecode(previousRecord, out previous) || !SaveReceipt(previous))
+                    {
+                        MarkRestorePending();
+                        reason = Status;
+                    }
+                    Logger.RepeatedInfo("gpu-oc-switch", reason);
+                    return false;
+                }
+                bool restored = RestoreLocked(receipt, "apply-failed", progress == WriteProgress.AwaitingPower);
                 if (!restored) MarkRestorePending();
                 else
                 {
@@ -621,27 +780,132 @@ namespace PaviseApp
                 return false;
             }
             applied = p;
+            ClearPriorityNotice();
             lastFanTemp = fanTemp;
             lastFanSpeed = fanSpeed;
             fanFailures = 0;
             nextFan = NowMs + FanIntervalMs;
             active = true;
             Settings.Save(ActiveKey, true);
-            nextVerify = NowMs + VerifyIntervalMs;
+            nextVerify = NowMs + VerificationDelay;
             SetStatus("已生效", "Applied");
             Logger.Info("显卡超频已生效：" + Describe(p), "GPU overclock applied: " + Describe(p));
             reason = "";
             return true;
         }
 
-        private static bool ReleaseLaboratory(bool power)
+        // A rejected first change can leave the previous profile completely intact.
+        // Check every affected value, including additions to the previous profile.
+        private static bool PreviousProfileIntact(GpuOcReceipt r, GpuOcState before)
         {
-#if PAVISE_GPU_OC_CHECKS
-            return true;
-#else
-            try { return LaboratoryGpu.ReleaseFor(power); }
+            GpuOcState check;
+            return ReadUntil(null, s => ReadableTuning(r, s)
+                && (r.Power == null || s.PowerRaw == before.PowerRaw)
+                && (r.Temp == null || s.TempLimit == before.TempLimit)
+                && (r.Core == null || s.Core == before.Core)
+                && (r.Mem == null || s.Mem == before.Mem)
+                && (r.Voltage == null || s.Voltage == before.Voltage)
+                && (r.CurveApplied == null || SameInts(s.CurveOffsets, before.CurveOffsets)), out check);
+        }
+
+        private static bool ConfirmPower(long target)
+        {
+            GpuOcState confirmed;
+            return ReadUntil(null, s => s.HasPower && s.PowerRaw == target, out confirmed);
+        }
+
+        // Verify a changed power limit before any dependent tuning. Keep a final
+        // full-profile check because the remaining setters can affect each other.
+        private static string WriteTargets(GpuOcProfile p, GpuOcReceipt r, GpuOcState state, int fanSpeed, ref WriteProgress progress)
+        {
+            if (r.Power != null && state.PowerRaw != r.Power.Applied)
+            {
+                progress = WriteProgress.AwaitingPower;
+                if (!driver.SetPowerRaw(caps, r.Power.Applied))
+                {
+                    progress = WriteProgress.None;
+                    return PerformancePolicy.Text("功耗上限", "power limit");
+                }
+                if (!ConfirmPower(r.Power.Applied))
+                    return PerformancePolicy.Text("功耗上限核验", "power limit check");
+                progress = WriteProgress.Changed;
+            }
+            if (r.Temp != null && state.TempLimit != r.Temp.Applied)
+            {
+                if (!driver.SetTempLimit(caps, (int)r.Temp.Applied)) return PerformancePolicy.Text("温度上限", "temperature limit");
+                progress = WriteProgress.Changed;
+            }
+            if (r.Voltage != null && state.Voltage != r.Voltage.Applied)
+            {
+                if (!driver.SetVoltage(caps, (int)r.Voltage.Applied)) return PerformancePolicy.Text("核心电压", "core voltage");
+                progress = WriteProgress.Changed;
+            }
+            bool curveChanged = r.CurveApplied != null && !SameInts(state.CurveOffsets, r.CurveApplied);
+            if (r.Core != null && r.MinimumCore == null && (state.Core != r.Core.Applied || curveChanged))
+            {
+                if (!driver.SetCore(caps, (int)r.Core.Applied)) return PerformancePolicy.Text("核心频率", "core clock");
+                progress = WriteProgress.Changed;
+            }
+            if (p.LockedCore.HasValue)
+            {
+                if (!driver.SetLockedCore(caps, p.LockedCore.Value)) return PerformancePolicy.Text("锁定频率", "locked clock");
+                progress = WriteProgress.Changed;
+            }
+            if (r.Mem != null && state.Mem != r.Mem.Applied)
+            {
+                if (!driver.SetMem(caps, (int)r.Mem.Applied)) return PerformancePolicy.Text("显存频率", "memory clock");
+                progress = WriteProgress.Changed;
+            }
+            if (p.VfCurve != null && (r.CurveApplied == null || curveChanged))
+            {
+                if (r.CurveApplied == null || !driver.SetCurveOffsets(caps, r.CurveApplied))
+                    return PerformancePolicy.Text("电压频率曲线", "voltage-frequency curve");
+                progress = WriteProgress.Changed;
+            }
+            if (fanSpeed >= 0 && caps.NativeFanCurvePoints == 0 && !SetAllFans(fanSpeed))
+                return PerformancePolicy.Text("风扇转速", "fan speed");
+            if (r.NativeFanApplied != null && !((IGpuNativeTuning)driver).SetNativeFans(caps, r.NativeFanApplied))
+                return PerformancePolicy.Text("风扇曲线", "fan curve");
+            return null;
+        }
+        // Diagnose only the final snapshot. Some drivers leave the V/F table unchanged
+        // when applying a global offset, so retain its exact verified contents.
+        private static bool CheckReadback(GpuOcReceipt r, GpuOcState before, GpuOcState check, int fanSpeed, List<string> failed)
+        {
+            if (check == null) { failed.Add(PerformancePolicy.Text("回读", "read-back")); return false; }
+            if (fanSpeed >= 0 && caps.NativeFanCurvePoints == 0 && !FansMatch(check))
+                failed.Add(PerformancePolicy.Text("风扇转速核验", "fan speed check"));
+            if (r.NativeFanApplied != null && !SameInts(check.NativeFans, r.NativeFanApplied))
+                failed.Add(PerformancePolicy.Text("风扇曲线核验", "fan curve check"));
+            if (r.MinimumCore != null && check.MinimumCore != r.MinimumCore.Applied)
+                failed.Add(PerformancePolicy.Text("核心最低频率核验", "minimum clock check"));
+            if (r.Core != null && (!check.HasCore || check.Core != r.Core.Applied)) failed.Add(PerformancePolicy.Text("核心频率核验", "core clock check"));
+            if (r.Mem != null && (!check.HasMem || check.Mem != r.Mem.Applied)) failed.Add(PerformancePolicy.Text("显存频率核验", "memory clock check"));
+            if (r.Power != null && (!check.HasPower || check.PowerRaw != r.Power.Applied)) failed.Add(PerformancePolicy.Text("功耗上限核验", "power limit check"));
+            if (r.Temp != null && (!check.HasTemp || check.TempLimit != r.Temp.Applied)) failed.Add(PerformancePolicy.Text("温度上限核验", "temperature limit check"));
+            if (r.Voltage != null && (!check.HasVoltage || check.Voltage != r.Voltage.Applied)) failed.Add(PerformancePolicy.Text("核心电压核验", "core voltage check"));
+            if (r.CurveApplied != null && !SameInts(check.CurveOffsets, r.CurveApplied))
+            {
+                if (r.Core != null && SameInts(check.CurveOffsets, before.CurveOffsets))
+                {
+                    r.CurveApplied = (int[])check.CurveOffsets.Clone();
+                    return true;
+                }
+                failed.Add(PerformancePolicy.Text("电压频率曲线核验", "voltage-frequency curve check"));
+            }
+            return false;
+        }
+
+        private static bool RestoreLegacyGpu(out bool recovered)
+        {
+            recovered = false;
+            try
+            {
+                if (!LaboratoryGpu.HasResidue) return true;
+                recovered = LaboratoryGpu.Restore();
+                return recovered;
+            }
             catch { return false; }
-#endif
         }
 
         internal static bool Reset(out string reason)
@@ -656,6 +920,7 @@ namespace PaviseApp
         {
             active = false;
             applied = null;
+            ClearPriorityNotice();
             Settings.Save(ActiveKey, false);
         }
 
@@ -669,11 +934,11 @@ namespace PaviseApp
             Logger.Warn("显卡超频恢复未完成，保留恢复记录并暂停超频", "GPU overclock recovery pending. Record retained and overclocking paused.");
         }
 
-        private static bool ResetLocked(out string reason)
+        private static bool ResetLocked(out string reason, GpuOcReceipt receipt = null, GpuOcState preflight = null)
         {
             reason = "";
-            GpuOcReceipt receipt;
-            if (!LoadReceipt(out receipt) || active && receipt == null || receipt != null && !RestoreLocked(receipt, "reset"))
+            if ((receipt == null && !LoadReceipt(out receipt)) || (active && receipt == null)
+                || (receipt != null && !RestoreLocked(receipt, "reset", false, preflight)))
             {
                 MarkRestorePending();
                 reason = Status;
@@ -699,13 +964,14 @@ namespace PaviseApp
             return true;
         }
 
-        private static bool RestoreLocked(GpuOcReceipt receipt, string phase)
+        private static bool RestoreLocked(GpuOcReceipt receipt, string phase, bool awaitingPower = false, GpuOcState preflight = null)
         {
             if (receipt == null) return true;
             try
             {
                 if (!receipt.Matches(caps))
                 {
+                    preflight = null;
                     string ignored;
                     driver = null; caps = null;
                     if (!EnsureCaps(out ignored) || !receipt.Matches(caps))
@@ -714,8 +980,15 @@ namespace PaviseApp
                         return false;
                     }
                 }
-                GpuOcState state;
-                if (!driver.Read(caps, out state) || state == null) return false;
+                GpuOcState state = preflight;
+                // Restore independent readable settings even when one field remains
+                // unavailable. Its receipt must survive for the next recovery.
+                if (state == null) ReadUntil(receipt.Power, s => MissingOriginal(null, receipt, s) == null, out state);
+                if (state == null) return false;
+                // After a setter reports success, even repeated echoes of the old
+                // value cannot prove that a delayed write will never land.
+                if ((awaitingPower || phase == "exit" && SuspendReason == "restore-pending")
+                    && receipt.Power != null && state.PowerRaw != receipt.Power.Applied) state.HasPower = false;
                 bool ok = RestoreItemsLocked(receipt, new List<string> { "curve", "core", "mem", "voltage", "power", "temp", "lock", "fan" }, state);
                 if (ok) Logger.Info("显卡超频已完成恢复（" + phase + "）", "GPU overclock recovery completed (" + phase + ")");
                 return ok;
@@ -757,13 +1030,13 @@ namespace PaviseApp
             {
                 if (core != null && state.Core != core.Original)
                 {
-                    if (!driver.SetCore(caps, (int)core.Original) || !driver.Read(caps, out state) || state == null
-                        || !state.HasCore || state.Core != core.Original || state.CurveOffsets == null) return false;
+                    if (!driver.SetCore(caps, (int)core.Original) || !ReadUntil(null,
+                        s => s.HasCore && s.Core == core.Original && s.CurveOffsets != null && s.CurveOffsets.Length == original.Length, out state)) return false;
                 }
                 if (!SameInts(state.CurveOffsets, original))
                 {
-                    if (!driver.SetCurveOffsets(caps, original) || !driver.Read(caps, out state) || state == null
-                        || !SameInts(state.CurveOffsets, original) || core != null && (!state.HasCore || state.Core != core.Original)) return false;
+                    if (!driver.SetCurveOffsets(caps, original) || !ReadUntil(null, s => SameInts(s.CurveOffsets, original)
+                        && (core == null || s.HasCore && s.Core == core.Original), out state)) return false;
                 }
             }
             receipt.Core = null;
@@ -812,7 +1085,7 @@ namespace PaviseApp
             if (verify.Count != 0)
             {
                 GpuOcState check;
-                if (!driver.Read(caps, out check) || check == null || !verify.TrueForAll(matches => matches(check))) return false;
+                if (!ReadUntil(null, s => verify.TrueForAll(matches => matches(s)), out check)) return false;
             }
             if (!SaveReceipt(receipt)) return false;
             if (!receipt.FansTouched) ForgetFans();
@@ -867,8 +1140,8 @@ namespace PaviseApp
                 if (SameInts(state.NativeFans, receipt.NativeFanOriginal)
                     || !SameInts(state.NativeFans, receipt.NativeFanApplied) && !SameInts(state.NativeFans, receipt.NativeFanPrevious)) return true;
                 GpuOcState confirmed;
-                return native.SetNativeFans(caps, receipt.NativeFanOriginal) && driver.Read(caps, out confirmed)
-                    && confirmed != null && SameInts(confirmed.NativeFans, receipt.NativeFanOriginal);
+                return native.SetNativeFans(caps, receipt.NativeFanOriginal)
+                    && ReadUntil(null, s => SameInts(s.NativeFans, receipt.NativeFanOriginal), out confirmed);
             }
             if (!ValidFans(state) || receipt.FanManual.Length != caps.FanCount || receipt.FanTarget.Length != caps.FanCount
                 || ownedFanTargets != null && ownedFanTargets.Length != caps.FanCount) return false;
@@ -885,14 +1158,19 @@ namespace PaviseApp
             }
             if (written == 0) return ok;
             GpuOcState check;
-            if (!driver.Read(caps, out check) || !ValidFans(check)) return false;
+            return ReadUntil(null, s => RestoredFansMatch(receipt, s, written, automatic), out check) && ok;
+        }
+
+        private static bool RestoredFansMatch(GpuOcReceipt receipt, GpuOcState check, int written, bool automatic)
+        {
+            if (!ValidFans(check)) return false;
             for (int i = 0; i < caps.FanCount; i++)
             {
                 if ((written & (1 << i)) == 0) continue;
                 bool manual = !automatic && receipt.FanManual[i];
                 if (check.FanManual[i] != manual || manual && check.FanTarget[i] != receipt.FanTarget[i]) return false;
             }
-            return ok;
+            return true;
         }
 
         internal static GpuFanPoint[] NativeCurve(List<GpuFanPoint> curve, int points)
@@ -925,8 +1203,8 @@ namespace PaviseApp
                 }
                 if (active && now >= nextVerify)
                 {
-                    nextVerify = now + VerifyIntervalMs;
-                    try { bool readable; changed |= VerifyLocked(out readable); }
+                    nextVerify = now + VerificationDelay;
+                    try { bool readable; changed |= VerifyLocked(out readable, true); }
                     catch (Exception error)
                     {
                         Logger.RepeatedInfo("gpu-oc-verify", "GPU verification failed " + error.GetType().Name);
@@ -1032,71 +1310,36 @@ namespace PaviseApp
             Settings.SaveStr(SlotKey, "");
         }
 
-        private static bool VerifyLocked(out bool readable)
+        private static bool VerifyLocked(out bool readable, bool periodic = false)
         {
             readable = false;
             GpuOcReceipt receipt;
             GpuOcState state;
-            if (!LoadReceipt(out receipt) || receipt == null || !receipt.Matches(caps) || !driver.Read(caps, out state) || state == null) return false;
-            readable = (receipt.Core == null || state.HasCore) && (receipt.Mem == null || state.HasMem)
-                && (receipt.Power == null || state.HasPower) && (receipt.Temp == null || state.HasTemp)
-                && (receipt.Voltage == null || state.HasVoltage) && (receipt.MinimumCore == null || state.MinimumCore.HasValue)
-                && (receipt.CurveApplied == null || state.CurveOffsets != null && state.CurveOffsets.Length == receipt.CurveApplied.Length)
-                && (!receipt.FansTouched || ValidFans(state)) && (receipt.NativeFanApplied == null
+            if (!LoadReceipt(out receipt) || receipt == null || !receipt.Matches(caps)) return false;
+            if (!ReadUntil(receipt.Power, s => ReadableTuning(receipt, s), out state) && state == null) return false;
+            bool tuningReadable = ReadableTuning(receipt, state);
+            readable = tuningReadable && (!receipt.FansTouched || ValidFans(state)) && (receipt.NativeFanApplied == null
                     || state.NativeFans != null && state.NativeFans.Length == receipt.NativeFanApplied.Length);
-            var yielded = new List<string>();
-            bool changedCore = receipt.Core != null && state.HasCore && state.Core != receipt.Core.Applied;
-            bool changedCurve = receipt.CurveApplied != null && state.CurveOffsets != null
-                && state.CurveOffsets.Length == receipt.CurveApplied.Length && !SameInts(state.CurveOffsets, receipt.CurveApplied);
-            if (changedCore || changedCurve)
-            {
-                receipt.Core = null;
-                receipt.CurveOriginal = receipt.CurveApplied = receipt.CurvePrevious = null;
-                yielded.Add(changedCore ? PerformancePolicy.Text("核心频率", "core clock")
-                    : PerformancePolicy.Text("电压频率曲线", "voltage-frequency curve"));
-            }
-            if (receipt.MinimumCore != null && state.MinimumCore.HasValue && state.MinimumCore != receipt.MinimumCore.Applied)
-            {
-                receipt.MinimumCore = null;
-                receipt.LockApplied = false;
-                yielded.Add(PerformancePolicy.Text("核心最低频率", "minimum clock"));
-            }
+            // Every active, verifiable tuning target has priority. Fan control still
+            // yields independently when a different controller takes over.
+            bool noticeChanged = periodic && PriorityActive
+                && CheckPriority(receipt, state, ChangedTuning(receipt, state), tuningReadable);
             if (receipt.NativeFanApplied != null && state.NativeFans != null && state.NativeFans.Length == receipt.NativeFanApplied.Length
                 && !SameInts(state.NativeFans, receipt.NativeFanApplied))
             {
                 receipt.ForgetFanTargets();
-                yielded.Add(PerformancePolicy.Text("风扇曲线", "fan curve"));
-            }
-            if (receipt.Mem != null && state.HasMem && state.Mem != receipt.Mem.Applied) { receipt.Mem = null; yielded.Add(PerformancePolicy.Text("显存频率", "memory clock")); }
-            if (receipt.Power != null && state.HasPower && state.PowerRaw != receipt.Power.Applied) { receipt.Power = null; yielded.Add(PerformancePolicy.Text("功耗上限", "power limit")); }
-            if (receipt.Temp != null && state.HasTemp && state.TempLimit != receipt.Temp.Applied) { receipt.Temp = null; yielded.Add(PerformancePolicy.Text("温度上限", "temperature limit")); }
-            if (receipt.Voltage != null && state.HasVoltage && state.Voltage != receipt.Voltage.Applied) { receipt.Voltage = null; yielded.Add(PerformancePolicy.Text("核心电压", "core voltage")); }
-            bool release = receipt.FansTouched && applied.FanMode != GpuFanMode.Auto && caps.NativeFanCurvePoints == 0
-                && ValidFans(state) && !FansMatch(state);
-            if (yielded.Count == 0) return release && ReleaseFans(state, false);
-            if (!SaveReceipt(receipt))
-            {
-                if (SoftwareCurve) ReleaseFans(state, true);
-                MarkRestorePending();
+                if (!SaveReceipt(receipt)) { MarkRestorePending(); return true; }
+                applied.FanMode = GpuFanMode.Auto;
+                SaveRemainingProfile();
+                SetStatus("其他程序已接管风扇，已停止调速", "External control detected. Pavise yielded the fans.");
+                Logger.Warn(statusZh, statusEn);
+                if (receipt.IsEmpty) Deactivate();
                 return true;
             }
-            if (receipt.Core == null) applied.Core = null;
-            if (receipt.Mem == null) applied.Mem = null;
-            if (receipt.Power == null) applied.PowerPercent = null;
-            if (receipt.Temp == null) applied.TempLimit = null;
-            if (receipt.Voltage == null) applied.Voltage = null;
-            if (receipt.CurveApplied == null) applied.VfCurve = null;
-            if (!receipt.LockApplied || caps.Vendor == GpuOcVendor.Amd && receipt.Core == null) applied.LockedCore = null;
-            if (!receipt.FansTouched) applied.FanMode = GpuFanMode.Auto;
-            SaveRemainingProfile();
-            string list = string.Join(PerformancePolicy.Text("、", ", "), yielded.ToArray());
-            SetStatus("其他程序改动了" + list + "，已让出这些项", "Another program changed the " + list + "; those items were yielded");
-            Logger.Warn("显卡超频：外部改动了" + list + "，已让出", "GPU overclock: the " + list + " changed externally and were yielded");
-            if (receipt.IsEmpty) Deactivate();
-            if (release) ReleaseFans(state, false);
-            return true;
+            bool release = receipt.FansTouched && applied.FanMode != GpuFanMode.Auto && caps.NativeFanCurvePoints == 0
+                && ValidFans(state) && !FansMatch(state);
+            return (release && ReleaseFans(state, false)) || noticeChanged;
         }
-
         private static void StartResetWatcher()
         {
 #if !PAVISE_GPU_OC_CHECKS

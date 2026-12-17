@@ -116,6 +116,20 @@ namespace PaviseApp
                         graphics.DrawLine(pen, 17, 22, 17, 6);
                         graphics.DrawLine(pen, 24, 22, 24, 16);
                         break;
+                    case "gamepad":
+                        graphics.DrawArc(pen, 3, 9, 10, 16, 90, 180);
+                        graphics.DrawArc(pen, 19, 9, 10, 16, 270, 180);
+                        graphics.DrawLine(pen, 8, 9, 24, 9);
+                        graphics.DrawLine(pen, 8, 25, 12, 25);
+                        graphics.DrawLine(pen, 20, 25, 24, 25);
+                        graphics.DrawLine(pen, 12, 25, 14, 21);
+                        graphics.DrawLine(pen, 20, 25, 18, 21);
+                        graphics.DrawLine(pen, 14, 21, 18, 21);
+                        graphics.DrawLine(pen, 9, 14, 9, 19);
+                        graphics.DrawLine(pen, 6.5f, 16.5f, 11.5f, 16.5f);
+                        graphics.DrawEllipse(pen, 21, 13, 1.5f, 1.5f);
+                        graphics.DrawEllipse(pen, 23.5f, 17, 1.5f, 1.5f);
+                        break;
                     case "handheld":
                         graphics.DrawRectangle(pen, 3, 8, 26, 17);
                         graphics.DrawRectangle(pen, 10, 11, 12, 11);

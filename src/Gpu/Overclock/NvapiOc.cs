@@ -120,25 +120,129 @@ namespace PaviseApp
             }
         }
 
-        internal static bool ReadCurrentVoltage(out int millivolts)
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int FnTach(IntPtr handle, out uint rpm);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int FnThermal(IntPtr handle, uint sensor, ref ThermalSettings settings);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ThermalSensor
         {
-            millivolts = -1;
+            internal int Controller, Minimum, Maximum, Current, Target;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ThermalSettings
+        {
+            internal uint Version, Count;
+            internal ThermalSensor First, Second, Third;
+        }
+
+        // Share the single-GPU session with the existing voltage read. Only the
+        // visible dashboard requests these optional sensors, never the fan worker.
+        internal static void ReadSensors(GpuTelemetry sample)
+        {
             lock (sync)
             {
-                if (!Ready()) return false;
+                if (!Ready()) return;
                 try
                 {
                     IntPtr b = Alloc(CurrentVoltageSize);
                     try
                     {
-                        if (Call(IdCurrentVoltage, b) != 0) return false;
-                        millivolts = Marshal.ReadInt32(b, CurrentVoltageValue) / 1000;
-                        return millivolts > 0;
+                        if (Call(IdCurrentVoltage, b) == 0)
+                        {
+                            int mv = Marshal.ReadInt32(b, CurrentVoltageValue) / 1000;
+                            if (mv > 0) sample.VoltageMv = mv;
+                        }
                     }
                     finally { Marshal.FreeHGlobal(b); }
+                    if (!sample.IncludeDashboardSensors) return;
+                    IntPtr tach = QueryInterface(0x5f608315); // NvAPI_GPU_GetTachReading
+                    uint rpm;
+                    if (tach != IntPtr.Zero && ((FnTach)Marshal.GetDelegateForFunctionPointer(tach, typeof(FnTach)))(gpu, out rpm) == 0
+                        && rpm <= 30000) sample.FanRpm = (int)rpm;
+
+                    IntPtr thermal = QueryInterface(0xe3640a56); // NvAPI_GPU_GetThermalSettings
+                    if (thermal != IntPtr.Zero)
+                    {
+                        var settings = new ThermalSettings { Version = (uint)Marshal.SizeOf(typeof(ThermalSettings)) | (2u << 16) };
+                        const uint allTargets = 15;
+                        const int memoryTarget = 2;
+                        if (((FnThermal)Marshal.GetDelegateForFunctionPointer(thermal, typeof(FnThermal)))(gpu, allTargets, ref settings) == 0
+                            && settings.Count <= 3)
+                        {
+                            for (int i = 0; i < settings.Count; i++)
+                            {
+                                var t = i == 0 ? settings.First : i == 1 ? settings.Second : settings.Third;
+                                if (t.Target == memoryTarget && t.Current > 0 && t.Current < 160)
+                                    sample.MemoryC = Math.Max(sample.MemoryC, t.Current);
+                            }
+                        }
+                    }
+                    // GeForce cards report only the core sensor publicly; GDDR6X junction
+                    // temperature comes from the private sensor table instead.
+                    if (sample.MemoryC <= 0)
+                    {
+                        int junction = ReadMemoryJunction();
+                        if (junction > 0) sample.MemoryC = junction;
+                    }
                 }
                 finally { Release(); }
             }
+        }
+
+        // NvAPI_GPU_ThermalGetSensors (private). Layout: version, mask, 8 reserved
+        // ints, then 32 sensor slots in 1/256 °C; slot 9 is memory junction.
+        private const uint IdThermalSensors = 0x65FE3AAD;
+        private const int ThermalSensorsSize = 8 + 8 * 4 + 32 * 4, ThermalSensorsMask = 4, ThermalSensorsValues = 8 + 8 * 4;
+        private const int MemoryJunctionSlot = 9;
+        private static uint thermalSensorsMask; // 0 = not probed yet
+        private static bool thermalSensorsUnsupported;
+
+        private static int QueryThermalSensors(uint mask, int slot)
+        {
+            IntPtr b = Marshal.AllocHGlobal(ThermalSensorsSize);
+            try
+            {
+                for (int i = 0; i < ThermalSensorsSize; i += 4) Marshal.WriteInt32(b, i, 0);
+                Marshal.WriteInt32(b, 0, ThermalSensorsSize | (2 << 16));
+                Marshal.WriteInt32(b, ThermalSensorsMask, unchecked((int)mask));
+                if (Call(IdThermalSensors, b) != 0) return int.MinValue;
+                return slot < 0 ? 0 : Marshal.ReadInt32(b, ThermalSensorsValues + slot * 4);
+            }
+            finally { Marshal.FreeHGlobal(b); }
+        }
+
+        // Caller holds sync and an initialized session.
+        private static int ReadMemoryJunction()
+        {
+            if (thermalSensorsUnsupported) return -1;
+            try
+            {
+                if (thermalSensorsMask == 0)
+                {
+                    // The driver rejects masks naming sensors the card lacks, so
+                    // widen bit by bit and keep every bit it accepted.
+                    uint accepted = 0;
+                    for (int bit = 0; bit < 32; bit++)
+                    {
+                        if (QueryThermalSensors(1u << bit, -1) == int.MinValue) break;
+                        accepted |= 1u << bit;
+                    }
+                    if ((accepted & (1u << MemoryJunctionSlot)) == 0)
+                    {
+                        thermalSensorsUnsupported = true;
+                        return -1;
+                    }
+                    thermalSensorsMask = accepted;
+                }
+                int raw = QueryThermalSensors(thermalSensorsMask, MemoryJunctionSlot);
+                if (raw == int.MinValue || raw <= 0) return -1;
+                int celsius = (raw + 128) / 256;
+                return celsius > 0 && celsius < 160 ? celsius : -1;
+            }
+            catch (EntryPointNotFoundException) { thermalSensorsUnsupported = true; return -1; }
         }
 
         private static bool ReadMask(byte[] mask)

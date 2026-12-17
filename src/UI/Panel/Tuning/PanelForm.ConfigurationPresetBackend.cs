@@ -252,7 +252,7 @@ namespace PaviseApp
                         }
                         else if (part == SystemEnhancementPart.AudioIdle && PerformanceActionBackend.EnvironmentTargets(PerformanceActionCatalog.AudioIdle).Length == 0)
                             return Unsupported();
-                        else if (part >= SystemEnhancementPart.NetworkThrottling
+                        else if (part >= SystemEnhancementPart.NetworkThrottling && part <= SystemEnhancementPart.GamesIoPriority
                             && !HasMultimediaTarget(part, read == null ? ReadMultimediaTargets() : read.MultimediaTargets.Value))
                             return Unsupported();
                     }
@@ -276,8 +276,6 @@ namespace PaviseApp
                 }
                 else if (key == LaboratoryPower.EppKey && value != target && target == "on" && !LaboratoryEppEligibility.Current.Available)
                     return Unsupported();
-                else if ((key == LaboratoryGpu.ClockKey || key == LaboratoryGpu.PowerKey) && value != null && value != target && target == "on")
-                    return LaboratoryGpu.PreferenceBlock(key);
                 return value == null ? ConfigurationPresetText.ReadFailed : null;
             }
 
@@ -470,9 +468,7 @@ namespace PaviseApp
                 case LaboratoryPower.IdleKey:
                     string idle;
                     return Settings.TryLoadStr(key, out idle) ? LaboratorySelection.CanonicalIdle(idle) : null;
-                case LaboratoryPower.EppKey:
-                case LaboratoryGpu.ClockKey:
-                case LaboratoryGpu.PowerKey: return Settings.TryLoadBool(key, false, out on) ? On(on) : null;
+                case LaboratoryPower.EppKey: return Settings.TryLoadBool(key, false, out on) ? On(on) : null;
                 default:
                     SystemEnhancementPart? part = ConfigurationPresetCatalog.Find(key).Enhancement;
                     return part.HasValue ? On(PerformanceTuning.SystemEnhancementRequested(part.Value))

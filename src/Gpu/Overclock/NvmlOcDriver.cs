@@ -128,14 +128,19 @@ namespace PaviseApp
                 catch (EntryPointNotFoundException) { }
                 if (c.CoreSupported) { c.CoreMin = core.MinClockOffsetMHz; c.CoreMax = core.MaxClockOffsetMHz; }
                 if (c.MemSupported) { c.MemMin = mem.MinClockOffsetMHz / MemScale; c.MemMax = mem.MaxClockOffsetMHz / MemScale; }
-                uint pmin, pmax, pdef;
-                if (PowerRange(gpu, out pmin, out pmax) == Success && PowerDefault(gpu, out pdef) == Success && pdef > 0 && pmax > pmin)
+                try
                 {
-                    c.PowerSupported = true;
-                    c.PowerDefaultRaw = pdef; c.PowerRawMin = pmin; c.PowerRawMax = pmax;
-                    c.PowerPercentMin = (int)Math.Ceiling(pmin * 100.0 / pdef);
-                    c.PowerPercentMax = (int)Math.Floor(pmax * 100.0 / pdef);
+                    uint pmin, pmax, pdef;
+                    if (PowerRange(gpu, out pmin, out pmax) == Success && PowerDefault(gpu, out pdef) == Success
+                        && pdef > 0 && pdef < uint.MaxValue && pmax > pmin && pmax < uint.MaxValue)
+                    {
+                        c.PowerDefaultRaw = pdef; c.PowerRawMin = pmin; c.PowerRawMax = pmax;
+                        c.PowerPercentMin = Math.Max(1, (int)Math.Ceiling(pmin * 100.0 / pdef));
+                        c.PowerPercentMax = (int)Math.Floor(pmax * 100.0 / pdef);
+                        c.PowerSupported = c.PowerPercentMin <= c.PowerPercentMax;
+                    }
                 }
+                catch (EntryPointNotFoundException) { }
                 uint tmin, tcur, tmax;
                 if (Threshold(gpu, AcousticMin, out tmin) == Success && Threshold(gpu, AcousticCurr, out tcur) == Success
                     && Threshold(gpu, AcousticMax, out tmax) == Success && tmax > tmin && tmin > 0)
@@ -211,7 +216,12 @@ namespace PaviseApp
                 if (caps.CoreSupported && GetOffsets(gpu, ref core) == Success) { s.Core = core.ClockOffsetMHz; s.HasCore = true; }
                 if (caps.MemSupported && GetOffsets(gpu, ref mem) == Success) { s.Mem = mem.ClockOffsetMHz / MemScale; s.HasMem = true; }
                 uint value;
-                if (caps.PowerSupported && Power(gpu, out value) == Success) { s.PowerRaw = value; s.HasPower = true; }
+                try
+                {
+                    if (caps.PowerSupported && Power(gpu, out value) == Success && caps.ValidPowerRaw(value))
+                    { s.PowerRaw = value; s.HasPower = true; }
+                }
+                catch (EntryPointNotFoundException) { }
                 if (caps.TempSupported && Threshold(gpu, AcousticCurr, out value) == Success) { s.TempLimit = (int)value; s.HasTemp = true; }
                 int boost;
                 if (caps.VoltageSupported && NvapiOc.ReadVoltageBoost(out boost)) { s.Voltage = boost; s.HasVoltage = true; }
@@ -276,10 +286,9 @@ namespace PaviseApp
                 uint value;
                 if (Clock(gpu, ClockGraphics, out value) == Success) t.CoreMHz = (int)value;
                 if (Clock(gpu, ClockMem, out value) == Success) t.MemMHz = (int)value;
-                int mv;
-                if (NvapiOc.ReadCurrentVoltage(out mv)) t.VoltageMv = mv;
+                NvapiOc.ReadSensors(t);
                 if (Temperature(gpu, TempGpu, out value) == Success) t.TempC = (int)value;
-                if (PowerUsage(gpu, out value) == Success) t.PowerW = value / 1000.0;
+                if (PowerUsage(gpu, out value) == Success && value != uint.MaxValue) t.PowerW = value / 1000.0;
                 Utilization rates;
                 if (Usage(gpu, out rates) == Success) t.LoadPercent = (int)rates.Gpu;
                 if (caps.FanCount > 0 && FanSpeed(gpu, 0, out value) == Success) t.FanPercent = (int)value;
@@ -313,7 +322,7 @@ namespace PaviseApp
 
         public bool SetPowerRaw(GpuOcCaps caps, long raw)
         {
-            if (raw < caps.PowerRawMin || raw > caps.PowerRawMax) return false;
+            if (caps == null || !caps.ValidPowerRaw(raw)) return false;
             return Write(caps, gpu => SetPower(gpu, (uint)raw));
         }
 

@@ -73,18 +73,22 @@ namespace PaviseApp
                     Value = (filterKeysSwallowing ? Lang.T("t.systemaudit.107") : (anyNeedsFix ? Lang.T("t.systemaudit.108") : Lang.T("t.systemaudit.1"))),
                     Note = (filterKeysSwallowing ? (Lang.T("t.systemaudit.109") + facts.Access.DelayBeforeAcceptanceMs + Lang.T("t.systemaudit.110")) : (anyNeedsFix ? Lang.T("t.systemaudit.111") : Lang.T("t.systemaudit.112"))),
                     Evidence = "机制明确",
-                    Warn = anyNeedsFix
+                    Warn = anyNeedsFix,
+                    FixKey = "accessibility"
                 });
             }
-            if (facts.ThreadDpc.HasValue)
+            if (facts.ThreadDpc.HasValue || ThreadDpcTweak.RepairedByPavise)
             {
+                bool cleared = !facts.ThreadDpc.HasValue;
+                bool pending = cleared && ThreadDpcTweak.PendingReboot;
                 report.Machine.Add(new AuditRow
                 {
                     Name = Lang.T("t.systemaudit.121"),
-                    Value = Lang.T("t.systemaudit.120") + facts.ThreadDpc.Value,
-                    Note = Lang.T("t.systemaudit.124"),
+                    Value = !cleared ? (Lang.T("t.systemaudit.120") + facts.ThreadDpc.Value) : (pending ? Lang.T("t.systemaudit.threaddpc.cleared") : Lang.T("t.systemaudit.1")),
+                    Note = cleared ? Lang.T("t.systemaudit.threaddpc.cleared.note") : Lang.T("t.systemaudit.124"),
                     Evidence = "机制明确",
-                    Warn = true
+                    Warn = !cleared,
+                    FixKey = "threaddpc"
                 });
             }
         }

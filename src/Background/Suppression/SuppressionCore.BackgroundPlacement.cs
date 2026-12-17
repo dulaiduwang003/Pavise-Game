@@ -234,10 +234,10 @@ namespace PaviseApp
                 {
                     return false;
                 }
-                if (squeezeAffValue != 0 && reason == SuppressReason.Background
-                    && PeripheralCatalog.IsInputChainProcess(name, Native.ImagePath(processHandle)))
+                if (squeezeAffValue != 0 && reason == SuppressReason.Background)
                 {
-                    return false;
+                    string path = Native.ImagePath(processHandle);
+                    if (PeripheralCatalog.IsInputChainProcess(name, path)) return false;
                 }
                 lock (sync)
                 {

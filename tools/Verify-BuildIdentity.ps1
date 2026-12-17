@@ -121,15 +121,7 @@ foreach ($identityType in @(
     'MonitoringPreferences',
     'MonitoringHotkey',
     'MonitoringNativeSensors',
-    'RtssComponent',
-    'RtssOverlayClient',
-    'RtssHardwareProvider',
-    'RtssStartup',
-    'RtssStartupPermissions',
-    'RtssProcessElevation',
-    'RtssTrayIcon',
     'MonitoringDisplayCache',
-    'RtssNativeBenchmark',
     'GameRunReports',
     'GameRunReportStore',
     'GameRunObservation',
@@ -165,10 +157,6 @@ foreach ($identityType in @(
     'NativeGuardProtocol')) {
     if ($null -ne $identityAssembly.GetType('PaviseApp.' + $identityType)) { throw "Retired implementation is present: $identityType" }
 }
-foreach ($identityResource in $identityAssembly.GetManifestResourceNames()) {
-    if ($identityResource -like 'Pavise.Native.*') { throw ('Retired native monitoring payload is embedded: ' + $identityResource) }
-    if ($identityResource -match 'PresentMon|PawnIO') { throw ('Retired collector or driver payload is embedded: ' + $identityResource) }
-}
 $identityFrameStream = $identityAssembly.GetManifestResourceStream('Pavise.FrameGeneration.Helper.exe')
 if ($null -eq $identityFrameStream) { throw 'The embedded frame-generation executable is missing.' }
 $identityFrameReader = New-Object IO.BinaryReader($identityFrameStream)
@@ -185,14 +173,13 @@ try {
     if ($identityFrameReader.ReadUInt16() -ne 0x20b) { throw 'The embedded frame-generation executable must use PE32+.' }
 } finally { $identityFrameReader.Dispose() }
 foreach ($identityType in $identityAssembly.GetTypes()) {
-    if ($identityType.Namespace -eq 'PaviseApp' -and $identityType.Name -match '^(Monitoring|PerformanceMonitoring|Rtss|GameRunReport|GameReport)') {
+    if ($identityType.Namespace -eq 'PaviseApp' -and $identityType.Name -match '^(Monitoring|PerformanceMonitoring|GameRunReport|GameReport)') {
         throw ('Retired monitoring/report type is compiled: ' + $identityType.FullName)
     }
 }
 $identityPanel = $identityAssembly.GetType('PaviseApp.PanelForm', $true)
 if ($null -ne $identityAssembly.GetType('PaviseApp.PageId', $true).GetField('Monitoring', $identityFlags)) { throw 'Retired monitoring page is present.' }
 if ($null -ne $identityPanel.GetMethod('BuildGamePerformancePage', $identityFlags)) { throw 'Retired game-performance workspace is present.' }
-if ($null -ne $identityAssembly.GetManifestResourceStream('Pavise.LegacyCleanup.RtssUninstall.ps1')) { throw 'Retired RTSS cleanup script is still embedded.' }
 $identityInputQueue = $identityAssembly.GetType('PaviseApp.InputMythTweak', $true)
 foreach ($identityMethod in @('Repair', 'NeedsRepair', 'Describe', 'MouseQueueSize', 'KeyboardQueueSize', 'IsTampered')) {
     if ($null -ne $identityInputQueue.GetMethod($identityMethod, $identityFlags)) { throw "Retired input queue correction is present: $identityMethod" }

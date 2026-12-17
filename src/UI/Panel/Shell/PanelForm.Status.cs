@@ -44,7 +44,6 @@ namespace PaviseApp
             AuditReport previous = auditReport;
             if (previous == null)
             {
-                auditIrqFix = null;
                 StartAudit();
             }
             else
@@ -53,8 +52,6 @@ namespace PaviseApp
                 {
                     return;
                 }
-                GpuIrqResult irqFix = auditIrqFix;
-                auditIrqFix = null;
                 int version = Interlocked.Increment(ref auditRunVersion);
                 SetAuditButtons(false);
                 lblAuditStatus.Text = PerformancePolicy.Text("正在刷新检查结果…", "Refreshing the results…");
@@ -67,10 +64,10 @@ namespace PaviseApp
                         {
 #if PAVISE_SELFTEST || PAVISE_PERFLAB
                             if (AuditRefreshForTest == null) throw new InvalidOperationException("Audit refresh was not mocked");
-                            if (AuditRefreshForTest != null) report = AuditRefreshForTest(previous, irqFix);
+                            if (AuditRefreshForTest != null) report = AuditRefreshForTest(previous);
                             else
 #endif
-                            report = SystemAudit.Refresh(previous, irqFix);
+                            report = SystemAudit.Refresh(previous);
                         }
                         catch
                         {
@@ -475,6 +472,7 @@ namespace PaviseApp
             SyncPerformanceTuningEnvironment();
             SyncEnvironmentGameDvr();
             SyncEnvironmentWindowed();
+            SyncEnvironmentNicLowLatency();
             QueueEnvironmentObservation(false);
         }
         private void SyncEnvironmentPerformanceOptions()
@@ -576,6 +574,19 @@ namespace PaviseApp
                 : snapshot.WindowedOwned ? Lang.T(snapshot.WindowedOn ? "env.windowed.owned.on" : "env.windowed.owned.off")
                 : Lang.T(snapshot.WindowedOn ? "lock.external" : "env.graphics.off");
             cardEnvironmentWindowed.SetStatus(status, snapshot.WindowedOwned && snapshot.WindowedReadable ? Theme.Accent : Theme.Dim);
+        }
+        private void SyncEnvironmentNicLowLatency()
+        {
+            if (swEnvironmentNicLowLatency == null || cardEnvironmentNicLowLatency == null)
+            {
+                return;
+            }
+            bool pending = NicLowLatencyTweak.RestorePending;
+            bool active = !pending && (NicLowLatencyTweak.OwnsState || Settings.Load(NicLowLatencyTweak.PreferenceKey, false));
+            swEnvironmentNicLowLatency.SetSilently(active || pending);
+            swEnvironmentNicLowLatency.Enabled = true;
+            cardEnvironmentNicLowLatency.SetStatus(Lang.T(pending ? "env.niclowlat.pending" : active ? "env.niclowlat.state.on" : "env.graphics.off"),
+                active ? Theme.Accent : Theme.Dim);
         }
         private void SyncPerformanceTuningEnvironment()
         {
@@ -1053,7 +1064,9 @@ namespace PaviseApp
             if (lblWhiteHint != null && !lblWhiteHint.IsDisposed)
             {
                 WhitelistItem whitelistItem = ((lstWhite == null) ? null : lstWhite.SelectedItem);
-                lblWhiteHint.Text = ((whitelistItem == null) ? AutoText("拖入 EXE 或快捷方式即可添加", "Drop an EXE or shortcut to add it") : (whitelistItem.Keyword != null) ? AutoText("名称或文件信息包含此词的程序按外设保护", "Apps whose name or file details contain this word are protected as peripherals") : (whitelistItem.Automatic ? AutoText("双击或点详情查看匹配范围", "Double-click or open details to view matching rules") : ((whitelistItem.View != null && whitelistItem.View.Required) ? AutoText("系统依赖，保持保护", "System dependency · protected") : ((whitelistItem.View != null && whitelistItem.View.PlatformId != null) ? AutoText("移除后按普通后台规则处理", "Removal applies normal background rules") : AutoText("保护此应用与已验证的子进程", "Protects this app and verified descendants")))));
+                lblWhiteHint.Text = ((whitelistItem == null) ? (whiteFilters != null && whiteFilters.VerticalChoices
+                    ? PanelText("选择规则查看匹配范围和可用操作", "Select a rule to see its scope and actions", "Selecione uma regra para ver o escopo e as ações")
+                    : AutoText("拖入 EXE 或快捷方式即可添加", "Drop an EXE or shortcut to add it")) : (whitelistItem.Keyword != null) ? AutoText("名称或文件信息包含此词的程序按外设保护", "Apps whose name or file details contain this word are protected as peripherals") : (whitelistItem.Automatic ? AutoText("双击或点详情查看匹配范围", "Double-click or open details to view matching rules") : ((whitelistItem.View != null && whitelistItem.View.Required) ? AutoText("系统依赖，保持保护", "System dependency · protected") : ((whitelistItem.View != null && whitelistItem.View.PlatformId != null) ? AutoText("移除后按普通后台规则处理", "Removal applies normal background rules") : AutoText("保护此应用与已验证的子进程", "Protects this app and verified descendants")))));
             }
         }
         internal void RefreshWhitelist(bool deep)
@@ -1353,6 +1366,7 @@ namespace PaviseApp
             SyncAutoHideBaseline(gameActive, ref lastGameActive, ref autoHideArmed);
             if (!shouldRunUi)
             {
+                StopPageReveal();
                 SetOverviewTelemetryActive(false);
                 if (gpuSpoofCard != null) gpuSpoofCard.SetPageActive(false);
                 SetGpuOcPageActive(false);

@@ -158,6 +158,7 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameFrameGeneration:
             case "GameDisableFullscreenOptimizationsV1":
             case PolicyCatalog.KeyGameControlFlowGuard:
+            case PolicyCatalog.KeyGameCetShadowStack:
                 return "0";
             default:
                 if (preferenceReads != null)

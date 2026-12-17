@@ -32,7 +32,8 @@ namespace PaviseApp
 
             internal bool Matches(ResourceJobLimits want)
             {
-                return Applied != null && Applied.Affinity == want.Affinity && (SkipIo || AcceptedIoBandwidth == want.IoBandwidth);
+                return Applied != null && Applied.Affinity == want.Affinity
+                    && (SkipIo || AcceptedIoBandwidth == want.IoBandwidth);
             }
         }
 
@@ -130,10 +131,14 @@ namespace PaviseApp
         private ResourceJobLimits DesiredResourceLimits(Entry e, int pid)
         {
             if (ClassifyResourceJob(e, pid) != ResourceJobKind.Governed) return null;
-            // 安全候选不足时只限磁盘
-            ulong affinity = resourceJobInsufficientSafeCores ? 0 : resourceJobAffinity;
-            if (!resourceJobInsufficientSafeCores && (affinity == 0 || AffinityOwnedElsewhere(e))) return null;
-            return new ResourceJobLimits { Affinity = affinity, IoBandwidth = BackgroundGovernancePolicy.IoBandwidth };
+            // 只有原来需要收核或核心候选不足、须单独限盘的后台才创建 Job。
+            ulong affinity = resourceJobInsufficientSafeCores || AffinityOwnedElsewhere(e) ? 0 : resourceJobAffinity;
+            if (!resourceJobInsufficientSafeCores && affinity == 0) return null;
+            return new ResourceJobLimits
+            {
+                Affinity = affinity,
+                IoBandwidth = BackgroundGovernancePolicy.IoBandwidth
+            };
         }
 
         // 只有压到 Isolated 的普通后台才进 Job 本来就不压的进程不会走到这里
@@ -162,8 +167,9 @@ namespace PaviseApp
                     else if (kind == ResourceJobKind.Exempt) exempt++;
                     ResourceJob job;
                     if (!resourceJobs.TryGetValue(item.Key, out job) || job.Creation != item.Value.Creation) continue;
-                    if (job.Unusable) unusable++;
-                    else if (job.Applied != null && job.Applied.Affinity != 0) affinity++;
+                    if (job.Unusable) { unusable++; continue; }
+                    if (job.Applied == null) continue;
+                    if (job.Applied.Affinity != 0) affinity++;
                     else if (job.AcceptedIoBandwidth != 0) diskOnly++;
                 }
                 line = Logger.Format("后台资源 Job 汇总：限核心={0} 仅限磁盘={1} 反作弊跳过={2} 豁免={3} 未生效={4}",
@@ -301,7 +307,8 @@ namespace PaviseApp
                 Entry live;
                 ResourceJobLimits want = DesiredResourceLimits(entry, pid);
                 if (!map.TryGetValue(pid, out live) || live != entry || entry.ResourceJobName != job.Name
-                    || want == null || want.Affinity != limits.Affinity) return;
+                    || want == null || want.Affinity != limits.Affinity
+                    || want.IoBandwidth != limits.IoBandwidth) return;
                 entry.ResourceJobMayHaveIo = previousDisk;
                 if (job.Applied == null || job.Applied.Affinity != limits.Affinity)
                 {
@@ -356,32 +363,36 @@ namespace PaviseApp
         private void ApplyResourceIo(IResourceJobPlatform platform, ResourceJob job, Entry entry, long bandwidth, bool previouslyOwned)
         {
             entry.ResourceJobMayHaveIo = true;
-            string reason;
-            try
+            if (bandwidth != 0)
             {
-                if (platform.SetIoBandwidth(job.Job, bandwidth, out reason))
+                string reason;
+                try
                 {
-                    job.AcceptedIoBandwidth = bandwidth;
-                    return;
+                    if (platform.SetIoBandwidth(job.Job, bandwidth, out reason))
+                    {
+                        job.AcceptedIoBandwidth = bandwidth;
+                        return;
+                    }
                 }
+                catch (Exception error)
+                {
+                    previouslyOwned = true;
+                    reason = "exception:" + error.GetType().Name;
+                }
+                job.SkipIo = true;
+                if (resourceJobReasonsLogged.Add("disk-limit:" + reason))
+                    Logger.Info(Logger.Format("后台磁盘限速已跳过：进程={0} 原因={1}；其余限额照旧", "Background disk cap skipped: process={0} reason={1}; other limits retained", entry.Name, reason));
             }
-            catch (Exception error)
-            {
-                previouslyOwned = true;
-                reason = "exception:" + error.GetType().Name;
-            }
-            job.SkipIo = true;
-            job.AcceptedIoBandwidth = 0;
-            if (resourceJobReasonsLogged.Add("disk-limit:" + reason))
-                Logger.Info(Logger.Format("后台磁盘限速已跳过：进程={0} 原因={1}；其余限额照旧", "Background disk cap skipped: process={0} reason={1}; other limits retained", entry.Name, reason));
+            // 磁盘解除失败需保留回执与旧值，下一轮继续核对。
             string clearReason;
-            if (previouslyOwned && !ClearResourceIo(platform, job.Job, out clearReason))
+            if ((previouslyOwned || bandwidth == 0) && !ClearResourceIo(platform, job.Job, out clearReason))
             {
                 if (resourceJobReasonsLogged.Add("disk-restore:" + clearReason))
                     Logger.Warn(Logger.Format("后台磁盘限速未能解除：进程={0} 原因={1}；保留恢复记录",
                         "Background disk cap restore incomplete: process={0} reason={1}; restore record kept", entry.Name, clearReason));
                 return;
             }
+            job.AcceptedIoBandwidth = 0;
             entry.ResourceJobMayHaveIo = false;
             SaveBackgroundResourceCleanup();
         }

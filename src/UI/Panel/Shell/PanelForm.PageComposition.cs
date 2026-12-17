@@ -61,6 +61,19 @@ namespace PaviseApp
             {
                 int aboutPageValue6 = 47 + i * 44;
                 Label label3 = AddAboutRow(roundPanel, i, Lang.T(textEntries[i]).ToUpperInvariant(), textEntries2[i], aboutPageValue6, aboutPageValue3, i == 2 || i == 3);
+                if (i == 0)
+                {
+                    // 彩蛋 快速连点三次作者邮箱 每两下间隔不超过 0.6 秒
+                    label3.MouseDown += delegate
+                    {
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        easterClicks = now - easterLastClick < System.Diagnostics.Stopwatch.Frequency * 6 / 10 ? easterClicks + 1 : 1;
+                        easterLastClick = now;
+                        if (easterClicks < 3) return;
+                        easterClicks = 0;
+                        RevealEasterEgg();
+                    };
+                }
                 if (i == 2 || i == 3)
                 {
                     string targetUrl = ((i == 2) ? App.RepoUrl : App.RepoUrl + "/blob/dev/LICENSE");
@@ -162,7 +175,7 @@ namespace PaviseApp
             ResetEnvironmentObservation();
             environmentPerformanceSwitches.Clear();
             environmentPerformanceCards.Clear();
-            performanceGrid = new PerformanceFeatureGrid { Name = "PerformanceGrid" };
+            performanceGrid = new PerformanceFeatureGrid { Name = "PerformanceGrid", Dashboard = true };
             pagePolicy.Controls.Add(performanceGrid);
             LayoutPerformanceViewport();
 
@@ -179,6 +192,7 @@ namespace PaviseApp
             }
             BuildEnvironmentRecordingOption(performanceGrid, ref y);
             BuildEnvironmentWindowedOption(performanceGrid, ref y);
+            BuildEnvironmentNicLowLatencyOption(performanceGrid, ref y);
             BuildPerformanceTuningEnvironment(performanceGrid, ref y);
             BuildEnvironmentTimerOptions(performanceGrid, ref y);
             BuildLaboratoryOptions(performanceGrid, ref y);
@@ -591,6 +605,7 @@ namespace PaviseApp
             BuildAutomationPage();
             BuildCoreSchedulingPage();
             BuildGpuOverclockPage();
+            BuildInterruptPage();
             BuildAuditPage();
             BuildLogPage();
             BuildSettingsPage();
@@ -721,14 +736,16 @@ namespace PaviseApp
             };
             string[] icons = new string[(int)PageId.Count]
             {
-                "game", "tiles", "settings", "acshield", "gpu", "chip", "chart", "log", "gear", "info",
+                "game", "gamepad", "settings", "acshield", "gpu", "chip", "pulse", "log", "gear", "info",
                 "white", "chip", "chip"
             };
             string[] cloneResult = (string[])textEntries.Clone();
             cloneResult[1] = PerformancePolicy.Text("游戏库", "Library");
             cloneResult[(int)PageId.Policy] = Lang.T("v20.advanced.nav.system");
-            nav = new NavRail(cloneResult, icons, new int[7] { 0, 1, 10, 2, 4, 6, 8 }, null, null, 0);
+            cloneResult[(int)PageId.Interrupt] = Lang.T("nav.irq");
+            nav = new NavRail(cloneResult, icons, new int[8] { 0, 1, 10, 2, 4, 11, 6, 8 }, null, null, 0);
             nav.Name = "MainNavigation";
+            nav.DockDividers = new[] { 3, 6 };
             nav.ShowBranding = false;
             nav.SelectionChanged = ShowPage;
             nav.ItemInvoked = delegate(int page)
