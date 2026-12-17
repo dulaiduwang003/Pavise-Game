@@ -22,11 +22,14 @@ jobs:
         run: |
           $zigArchive = Join-Path $env:RUNNER_TEMP 'zig-x86_64-windows-0.15.2.zip'
           $zigFolder = Join-Path $env:RUNNER_TEMP 'pavise-zig'
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://ziglang.org/download/0.15.2/zig-x86_64-windows-0.15.2.zip' -OutFile $zigArchive
+          curl.exe --fail --location --silent --show-error --connect-timeout 15 --max-time 120 --retry 1 --retry-max-time 155 --output $zigArchive 'https://ziglang.org/download/0.15.2/zig-x86_64-windows-0.15.2.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Zig download failed' }
           if ((Get-FileHash -LiteralPath $zigArchive -Algorithm SHA256).Hash -ine '3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c') {
             throw 'Zig archive SHA-256 does not match'
           }
-          Expand-Archive -LiteralPath $zigArchive -DestinationPath $zigFolder
+          New-Item -ItemType Directory -Path $zigFolder | Out-Null
+          tar.exe -xf $zigArchive -C $zigFolder
+          if ($LASTEXITCODE -ne 0) { throw 'Zig extraction failed' }
           Join-Path $zigFolder 'zig-x86_64-windows-0.15.2' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build without starting Pavise
         shell: cmd
