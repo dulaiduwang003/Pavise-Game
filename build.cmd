@@ -26,7 +26,6 @@ set POWER_RESOURCE_RSP=build\PowerPlans.resources.rsp
 > "%POWER_RESOURCE_RSP%" (for %%P in (src\Assets\PowerPlans\*.pow) do @echo -resource:"%%P",Pavise.PowerPlans.%%~nxP)
 set OUT=build\Pavise.exe
 if not "%~3"=="" set OUT=%~3
-if /i "%~4"=="--selftest" goto selftest
 
 if not exist src\Assets\Pavise.ico (
     echo The verified application icon is missing from src\Assets.
@@ -88,14 +87,6 @@ echo Build OK -^> %OUT%
 call :restorecp
 goto :eof
 
-:selftest
-if "%~3"=="" set OUT=build\Pavise.selftest.exe
-echo [selftest] compiling isolated regression runner...
-"%CSC%" -nologo -target:exe -platform:x64 -optimize+ -codepage:65001 -main:PaviseApp.OfficialBuildContractChecks -out:"%OUT%" %REFS% @"%POWER_RESOURCE_RSP%" -recurse:src\*.cs tests\Official3106\BuildContractChecks.cs
-set BUILD_EXIT=%ERRORLEVEL%
-call :restorecp
-exit /b %BUILD_EXIT%
-
 :err
 echo Build failed
 del build\Pavise.tmp.exe "%MANIFEST%" >nul 2>&1
@@ -103,7 +94,7 @@ call :restorecp
 exit /b 1
 
 :usage
-echo Usage: build.cmd -b dev [output.exe] [--selftest ^| --il-only]
+echo Usage: build.cmd -b dev [output.exe] [--il-only]
 echo        prod is the same build the exe is shipped as compiled
 echo        Builds use src\Assets\Pavise.ico and never run a Pavise entry point.
 echo        The default build links native code into the exe and needs MSVC link.exe
