@@ -40,9 +40,10 @@ namespace PaviseApp
             return ThreadTimeCritical;
         }
 
+        // 主逻辑线程只高于正常一档 提到实时级会在后台负载下拖慢游戏
         internal static int WorkerPriority(BoostScopeKind scope)
         {
-            return ThreadTimeCritical;
+            return ThreadAboveNormal;
         }
 
         internal static int PinnedPriority(BoostScopeKind scope)

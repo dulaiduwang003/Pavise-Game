@@ -44,7 +44,7 @@ namespace PaviseApp
 
             yield return new McpTool("run_checkup_fix",
                 "Run one checkup repair or restore. Keys: memcompress (enable memory compression, AuditMemoryCompression), gpuirqrestore (restore legacy checkup GPU IRQ placement "
-                + "if a record remains, AuditGpuIrqRestore; use Device Interrupts tools for new assignments), msi (set GPU MSISupported back to 1, needs reboot, AuditMsi), "
+                + "if a record remains, AuditGpuIrqRestore; use Device Interrupts tools for new assignments), msi (set GPU MSISupported back to 1 and restart the display driver so it applies immediately, AuditMsi), "
                 + "net (repair NetworkThrottlingIndex, AuditNetworkThrottle), linkmetric (prefer wired route, AuditLinkMetric), fth (Fault Tolerant Heap exclusions, AuditFth), "
                 + "refreshrate (set primary monitor to highest refresh rate at current resolution), accessibility (clear Filter/Sticky/ToggleKeys active & hotkey flags), "
                 + "gamedvr (disable Windows Game DVR background recording), mpo (clear DWM OverlayTestMode=5, needs reboot), threaddpc (remove ThreadDpcEnable, needs reboot), "

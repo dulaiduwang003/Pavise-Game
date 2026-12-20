@@ -17,6 +17,9 @@ namespace PaviseApp
         // 为真时用户可以停用该组 为假时锁定
         internal bool Editable;
 
+        // 停用后仍保护的部分 null 表示停用后整组都不保护
+        internal Func<string, string, bool> DisabledMatch;
+
         // 焦点阻塞原因后缀；null 表示不参与焦点分类
 
         // 本组的数据来源类型 漏接自检据此判断目录类是否已登记
@@ -42,6 +45,8 @@ namespace PaviseApp
             new BuiltinProtectionGroup
             {
                 Id = "anticheat",
+                // 锁定组 普通后台治理（Job 锁核 磁盘限速等）一律不碰反作弊 包括 ACE
+                // 逐游戏「ACE 压制」不经过这里 由 AceSuppression 单独按进程写入和归还 ACE 的状态只有它一个所有者
                 Match = delegate(string name, string path) { return AntiCheatCatalog.IsAntiCheatProcess(name, path); },
                 RuntimeProtected = true,
                 Sources = new Type[] { typeof(AntiCheatCatalog) }
@@ -75,6 +80,8 @@ namespace PaviseApp
                 Match = delegate(string name, string path) { return OverlayMatch(name, path); },
                 RuntimeProtected = false,
                 Editable = true,
+                // 覆盖层组只管第三方覆盖层 Steam 的覆盖层宿主仍由 Steam 平台行决定
+                DisabledMatch = delegate(string name, string path) { return OverlayHostCatalog.IsSteamPlatformHost(name, path); },
                 Sources = new Type[] { typeof(OverlayHostCatalog) }
             },
             new BuiltinProtectionGroup
@@ -113,13 +120,6 @@ namespace PaviseApp
                 Match = delegate(string name, string path) { return SelfProtectedRoster.Contains(name); },
                 RuntimeProtected = false,
                 Sources = new Type[] { typeof(SelfProtectedRoster), typeof(ProtectedGameRoster) }
-            },
-            new BuiltinProtectionGroup
-            {
-                Id = "wegame",
-                Match = delegate(string name, string path) { return WeGameRuntimeProtection.IsCriticalRuntime(name, path); },
-                RuntimeProtected = true,
-                Sources = new Type[] { typeof(WeGameRuntimeProtection) }
             }
         };
 
@@ -169,8 +169,7 @@ namespace PaviseApp
             foreach (BuiltinProtectionGroup group in Groups)
             {
                 if (!group.RuntimeProtected || group.Match == null) continue;
-                if (!Active(group)) continue;
-                if (group.Match(name, path)) return true;
+                if (Matches(group, name, path)) return true;
             }
             return false;
         }
@@ -180,12 +179,20 @@ namespace PaviseApp
         {
             BuiltinProtectionGroup group = FindGroup(id);
             if (group == null || group.Match == null) return false;
-            if (!Active(group))
-            {
-                // 覆盖层组只管第三方覆盖层 Steam 的覆盖层宿主仍由 Steam 平台行决定
-                return id == "overlay" && OverlayHostCatalog.IsSteamPlatformHost(name, path);
-            }
-            return group.Match(name, path);
+            return Matches(group, name, path);
+        }
+
+        // 启用时按整组判定 停用时只剩 DisabledMatch 声明的部分
+        private static bool Matches(BuiltinProtectionGroup group, string name, string path)
+        {
+            if (Active(group)) return group.Match(name, path);
+            return group.DisabledMatch != null && group.DisabledMatch(name, path);
+        }
+
+        // 后台治理问反作弊是否受保护一律查白名单的反作弊组 不在各处直接查名单
+        internal static bool IsAntiCheatProtected(string name, string path)
+        {
+            return IsProtecting("anticheat", name, path);
         }
     }
 }

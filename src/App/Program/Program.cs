@@ -23,7 +23,6 @@ namespace PaviseApp
         private static void Main(string[] args)
         {
             DllSearchHardening.Apply();
-            if (IrqBench.TryRunChild(args)) return;
             int securityProbeExit;
             if (SecurityStartupProbe.TryRunHelper(args, out securityProbeExit))
             { Environment.ExitCode = securityProbeExit; return; }

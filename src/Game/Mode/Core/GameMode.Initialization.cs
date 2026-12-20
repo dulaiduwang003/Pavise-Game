@@ -24,6 +24,7 @@ namespace PaviseApp
             "NvSmoothMotion",
             "GmCacheWarmV2",
             "NvLowLat", "GameLowLatencyOn", "NvUllUnsupDrv", "NvFailStreak_prerender", "ActionFailure_Migrated_NvFailStreak_prerender",
+            RetiredNicLowLatency.PreferenceKey, "LabEppYieldV1", "GameNvLowLatencyV1",
             "DirectXOwned_VRROptimizeEnable",
             "PrivacySetting_EnvPrivacyBackgroundGlobalV1", "PrivacySetting_EnvPrivacyBackgroundGlobalV1Phase"
         };
@@ -42,6 +43,7 @@ namespace PaviseApp
             modeLockGame = new ModeLockGameIdentity(this);
             autoAdd = new AutoAddCoordinator(this);
             rendererProbes = new RendererProbeCoordinator(this);
+            FrameCoordination.IdentificationExhaustedNotify = OnIdentificationExhausted;
             dataDir = dir;
             InitializeGameNvDeliveryMetadata();
             PurgeRetiredIrqObservation(dir);
@@ -122,8 +124,8 @@ namespace PaviseApp
             pauseServicesOn = false;
             Settings.Remove("GmPauseServices");
             InitializeStandbyCleaner();
-            nvMaxPerf = Settings.Load("NvMaxPerf", false);
-            nvShaderCacheMax = Settings.Load("NvShaderCache", false);
+            // 旧的着色器缓存无上限开关只清掉 已写入的驱动项由恢复记录还原
+            Settings.Remove("NvShaderCache");
             nvRebarOn = Settings.Load("NvRebar", false);
             nvDlssMode = Settings.LoadStr("NvDlss", "off");
             // 桌面合成调度已下线 DWM 的 MMCSS 请求只随本进程存活 不留系统残留 只需清除旧开关
@@ -133,8 +135,6 @@ namespace PaviseApp
             Settings.Remove("GpuPrefStage");
             Settings.Remove("GmWsTrimV1");
             Settings.Remove("GmIdlePolicyV1");
-            // 计时器节拍已下线 开关值不再有意义 启动配置的恢复只看 Pavise 自己的记录
-            Settings.Remove("AutoTimerTick");
             Settings.Remove("AutoBackgroundCoreLayoutV1");
             Settings.Remove("AutoLaptopPerformanceV1");
             Settings.Remove("GmLaptopPerfV1");
@@ -343,6 +343,8 @@ namespace PaviseApp
                         profiles.Clear();
                         profiles.AddRange(list2);
                     }
+                    MigrateGlobalNvMaxPerfLocked();
+                    QueueKeptNvSyncLocked(profiles);
                 }
             }
             catch

@@ -239,9 +239,11 @@ namespace PaviseApp
                 }
                 return SaveCriticalThreadEnabled(profileId, expected, expectedEnabled, false);
             }
+            // 只能保存手动选核
+            if (rule.IsUnified && rule.Automatic && !rule.ManualTarget && rule.PinsRenderThread)
+                return Lang.T("lib.threads.enable.choose");
             if (rule.Automatic && !rule.ManualTarget)
-                rule = !rule.IsUnified ? CriticalThreadRule.Auto(true, rule.Layout)
-                    : rule.PinsRenderThread ? CriticalThreadRule.UnifiedDefault() : CriticalThreadRule.UnifiedStrategy(rule.Strategy, false);
+                rule = !rule.IsUnified ? CriticalThreadRule.Auto(true, rule.Layout) : CriticalThreadRule.UnifiedStrategy(rule.Strategy, false);
             if (rule.IsUnified && rule.ManualTarget) rule = CriticalThreadRule.ParseForRuntime(rule.Encode());
             lock (sync)
             {
@@ -353,9 +355,10 @@ namespace PaviseApp
                     GameProfile next = current.Clone();
                     if (enabledValue)
                     {
+                        // 没有手动选核时先在调整窗口选 CPU
                         CriticalThreadRule runtime = CriticalThreadRule.ParseForRuntime(expectedRule);
                         if (runtime == null || runtime.IsOff)
-                            next.Overrides[CriticalThreadRule.Key] = CriticalThreadRule.UnifiedDefault().Encode();
+                            return Lang.T("lib.threads.enable.choose");
                     }
                     string desired = enabledValue ? "1" : "0";
                     next.Overrides[PolicyCatalog.KeyGameScheduling] = desired;

@@ -7,11 +7,6 @@ namespace PaviseApp
         internal static string Text(string zh, string en, string ja)
         { return Lang.Cur == 2 ? ja : Lang.Text(zh, en); }
 
-        internal static string SingleCoreName()
-        {
-            return PerformancePolicy.Text("自动双核", "Auto dual core");
-        }
-
         // 摘要按运行规则解析 旧方案显示换算后的模式 手动显示所选 CPU
         internal static string StrategyName(CriticalThreadRule rule)
         {
@@ -20,14 +15,7 @@ namespace PaviseApp
             string avoid = PerformancePolicy.Text(" · 整核避让", " · whole-core avoidance");
             if (effective.IsManualPin)
                 return PerformancePolicy.Text("手动 · ", "Manual · ") + "CPU" + CpuTopology.DescribeRanges(effective.ManualMask) + (effective.ClearCore ? avoid : "");
-            return SingleCoreName();
-        }
-
-        internal static string SingleCoreHint()
-        {
-            return PerformancePolicy.Text(
-                "从画面提交事件识别渲染线程。10 秒内，渲染线程占游戏 CPU 时间达 35% 或单核占用达 90%，就固定到两颗最合适的物理核，减少换核。同档先避开繁忙核和中断占用高的核，再优先选共享三级缓存的核。主逻辑线程可用第三颗核。未达门槛时，混合架构 CPU 上若性能核繁忙，渲染和主逻辑可各用两颗不同的性能核。其他线程的范围不变。满足条件时，GPU 瓶颈的游戏也会固定。",
-                "Identifies the render thread from frame presentation events and pins it to the two most suitable physical cores to reduce migration when it uses at least 35% of game CPU time or 90% of one core over 10 seconds. Within a tier it favors less busy cores, then lower interrupt load and cores sharing L3 cache. The main thread may use a third core. Below those thresholds, busy hybrid CPUs may use a separate pair of performance cores for each thread. Other threads keep their CPU ranges. This also applies to GPU-bound games.");
+            return PerformancePolicy.Text("关闭", "Off");
         }
 
         internal static string ManualHint()
@@ -40,8 +28,8 @@ namespace PaviseApp
         internal static string StrategyHint(CriticalThreadRule rule)
         {
             CriticalThreadRule effective = rule == null ? null : CriticalThreadRule.ParseForRuntime(rule.Encode());
-            if (effective == null || effective.IsOff) return "";
-            return effective.IsManualPin ? ManualHint() : SingleCoreHint();
+            if (effective == null || effective.IsOff || !effective.IsManualPin) return "";
+            return ManualHint();
         }
 
         // 整核避让只移动游戏线程
@@ -66,8 +54,8 @@ namespace PaviseApp
             if (layout != CriticalThreadLayout.Unified)
                 return Text("旧布局不再运行，仅恢复已有记录。", "Legacy layouts no longer run; existing records are recovery-only.", "Legacy layouts no longer run; existing records are recovery-only.");
             return PerformancePolicy.Text(
-                "选择自动双核或手动。亲和性只决定线程在哪些核心上跑，不改优先级；优先级由深度调优里的性能优先级和游戏线程提优负责。",
-                "Choose Auto dual core or Manual. Affinity only decides which cores threads run on; priority comes from Performance priority and Game thread boost in Advanced tuning.");
+                "选择要固定的 CPU。亲和性只决定线程在哪些核心上跑，不改优先级；优先级由深度调优里的性能优先级和游戏线程提优负责。",
+                "Choose the CPUs to pin. Affinity only decides which cores threads run on; priority comes from Performance priority and Game thread boost in Advanced tuning.");
         }
 
         internal static string Help()
@@ -75,8 +63,8 @@ namespace PaviseApp
             string separator = PerformancePolicy.Text("：", ": ");
             var parts = new List<string>
             {
-                SingleCoreName() + separator + SingleCoreHint(),
                 PerformancePolicy.Text("手动", "Manual") + separator + ManualHint(),
+                PerformancePolicy.Text("不固定时由 Windows 调度。", "Without pinning, Windows schedules the thread."),
                 PerformancePolicy.Text(
                     "仅手动模式可开启整核避让，让其他游戏线程避开渲染线程所在的物理核。可能影响非常依赖多线程的游戏，系统任务仍可使用这些核心。",
                     "Whole-core avoidance is available in Manual mode only. It keeps other game threads off the render thread's physical cores and may slow heavily threaded games. System tasks can still use these cores."),

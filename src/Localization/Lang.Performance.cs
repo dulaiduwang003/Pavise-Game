@@ -147,16 +147,6 @@ namespace PaviseApp
             messages.Add("env.windowed.owned.on", new string[2] { "已由 Pavise 开启", "Enabled by Pavise" });
             messages.Add("env.windowed.owned.off", new string[2] { "已由 Pavise 关闭", "Disabled by Pavise" });
             messages.Add("env.windowed.failed", new string[2] { "窗口化游戏优化没有改成，系统设置保持原样。", "Windowed game optimizations could not be changed; the Windows setting was left as it was." });
-            messages.Add("env.niclowlat", new string[2] { "网卡低延迟模式", "Low-latency network adapter mode" });
-            messages.Add("env.niclowlat.summary", new string[2] { "调整默认网卡的 TCP 与驱动设置。重载时网络可能短暂断开。", "Adjust TCP and driver settings. Reloading the adapter may interrupt the connection." });
-            messages.Add("env.niclowlat.desc", new string[2] { "调整当前默认物理网卡的 TCP 确认、TCP/UDP 包合并（含 URO）、中断节流和节能选项。实际效果取决于驱动和游戏协议。退出 Pavise 后保留，关闭时按记录恢复。", "Adjust TCP acknowledgments, TCP/UDP packet coalescing (including URO), interrupt moderation and power saving on the default physical adapter. Results depend on the driver and game protocol. Changes persist after exit. Turn off to restore recorded values." });
-            messages.Add("env.niclowlat.state.on", new string[2] { "已由 Pavise 开启", "Enabled by Pavise" });
-            messages.Add("env.niclowlat.pending", new string[2] { "需关闭重试恢复", "Turn off to retry restore" });
-            messages.Add("env.niclowlat.failed", new string[2] { "操作未完成，请检查网卡状态。若仍有恢复记录，请在对局外再次关闭该功能。", "The operation did not finish. Check the adapter. If a restore record remains, turn the feature off again outside a match." });
-            messages.Add("env.niclowlat.confirm", new string[2] { "此操作将更改或恢复物理网卡设置。对局外可能重载网卡并短暂断网，对局内只写设置，可能需要稍后手动重载。是否继续？", "This will change or restore physical adapter settings. Reloading outside a match may briefly disconnect the network. During a match, a manual reload may be needed later. Continue?" });
-            messages.Add("env.niclowlat.ai.purpose", new string[2] { "为当前活跃物理默认网关网卡设置TcpAckFrequency=1与TCPNoDelay=1，关闭Windows全局UDP接收段合并(URO)，并按驱动已声明项关闭中断节流、RSC/LSO/包合并与EEE节能", "Sets TcpAckFrequency=1 and TCPNoDelay=1 on the active physical default-gateway NIC, disables Windows global UDP Receive Segment Coalescing Offload (URO), and disables declared driver interrupt moderation, RSC/LSO/coalescing, and EEE" });
-            messages.Add("env.niclowlat.ai.scene", new string[2] { "适合尝试降低网络抖动。需要用户明确确认。对局外可能重载网卡导致短暂断网，对局内只写设置，可能需手动重载后生效。", "Intended for network jitter. Explicit confirmation is required. The connection may drop briefly when the adapter reloads outside a match. During a match, settings may require a later reload." });
-            messages.Add("env.niclowlat.ai.operation", new string[2] { "环境页独立开关", "Environment page switch" });
             messages.Add("env.enhance.title", new string[3] { "系统增强", "System enhancements", "システム強化" });
             messages.Add("env.enhance.adjust", new string[3] { "调整", "Adjust", "調整" });
             messages.Add("env.enhance.close", new string[3] { "关闭", "Close", "閉じる" });
@@ -216,6 +206,7 @@ namespace PaviseApp
             messages.Add("env.enhance.ai.cpu-expanded", new string[3] { "仅支持扩展缓解的设备可用，关闭基础开关会同时关闭扩展。", "Available on devices that support expanded mitigations. Turning the basic switch off also turns this off.", "拡張緩和策に対応する機器で使用できます。基本のスイッチをオフにすると、このスイッチもオフになります。" });
             messages.Add("env.enhance.ai.games", new string[3] { "适用于登记到 MMCSS Games 任务的线程。", "Applies to threads registered for the MMCSS Games task.", "MMCSS の Games タスクに登録したスレッドが対象です。" });
             messages.Add("env.performance.needadmin", new string[3] { "修改系统设置需要管理员权限。", "Administrator rights are required to change system settings.", "システム設定を変更するには管理者権限が必要です。" });
+            messages.Add("env.timertick.manual", new string[2] { "固定系统时钟节拍，帧时间更平稳。需重启生效，关闭即恢复。", "Keeps the system clock on a constant tick for steadier frame times. Restart to apply; turning it off restores it." });
             messages.Add("env.gtimer.manual", new string[2] { "对局中按本机实测选档，退局释放：先找略高于 0.5 ms 的最细一档；本机没有就实测 0.5 ms 本身，不理想再往上找到 1 ms 为止。正好 0.5 ms 时 Sleep(1) 常会多等一跳，约 1.5 ms。实际精度由系统决定，可能增加功耗。全局配置从 Windows 11 起支持，配置或还原后需重启电脑。", "During matches, picks a step by measuring this PC and releases it afterwards: first the finest step just above 0.5 ms; if there is none, it measures 0.5 ms itself and, if that is slow, looks further up to 1 ms. At exactly 0.5 ms, Sleep(1) often waits an extra tick and takes about 1.5 ms. Windows determines the actual resolution; power use may rise. The global configuration needs Windows 11 or later and a restart after configuring or restoring." });
             messages.Add("env.performance.savefail", new string[2] { "设置未能保存，已保留原来的选择。", "Could not save the setting; your previous choice was preserved." });
             messages.Add("env.performance.off", new string[2] { "已关闭", "Off" });
@@ -225,12 +216,6 @@ namespace PaviseApp
             messages.Add("env.performance.failed", new string[2] { "执行受限 · 查看日志", "Could not apply or restore; see logs" });
             messages.Add("env.performance.requested", new string[2] { "对局计时请求已执行", "Match timer request active" });
             messages.Add("env.performance.ready", new string[2] { "配置已就绪", "Configuration ready" });
-            messages.Add("shader.busy", new string[2] { "正在清理", "Cleaning" });
-            messages.Add("shader.confirm", new string[2] { "清空 NVIDIA、AMD、Intel、DirectX 着色器缓存？\r\n\r\n先退出游戏；首次启动会重新编译并更卡。", "Clear NVIDIA, AMD, Intel, and DirectX shader caches?\r\n\r\nExit games first; first launches will recompile and stutter more." });
-            messages.Add("shader.freed", new string[2] { "已清理着色器缓存，释放 {0}", "Shader caches cleared, freed {0}" });
-            messages.Add("shader.ingame", new string[2] { "游戏正在运行，清理会立即造成卡顿；请退出游戏后重试。", "A game is running; cleaning would cause immediate stutter. Exit the game first." });
-            messages.Add("shader.skip", new string[2] { "{0} 个项目未能清理，已跳过（可能被占用、权限不足或包含目录链接）。", "{0} items could not be cleaned and were skipped (in use, access denied or linked paths)." });
-            messages.Add("shader.note", new string[2] { "每个游戏下次启动都可能重新编译着色器，首次运行可能额外卡顿。", "Each game may recompile shaders on its next launch; the first run may stutter extra." });
             messages.Add("tm.autostart", new string[2] { "开机自启", "Launch at startup" });
             messages.Add("log.fthtweak.1", new string[2] { "容错堆排除名单写入失败 未摘任何垫片指针 系统保持原样", "Failed to write the fault-tolerant-heap exclusion list; no shim pointer was removed and the system is unchanged" });
             messages.Add("log.fthtweak.2", new string[2] { "容错堆垫片指针摘除失败 ", "Failed to remove the fault-tolerant-heap shim pointer " });
@@ -285,7 +270,7 @@ namespace PaviseApp
             messages.Add("log.msimodetweak.2", new string[2] { "MSI 修复 写入失败 ", "MSI fix: write failed " });
             messages.Add("log.msimodetweak.3", new string[2] { "MSI 修复 清单无法持久化 已全部还原", "MSI fix: list cannot be persisted, all reverted" });
             messages.Add("log.msimodetweak.4", new string[2] { "MSI 修复 已为 ", "MSI fix: for " });
-            messages.Add("log.msimodetweak.5", new string[2] { " 个显卡设备写回 MSISupported=1 重启后生效", " GPU device(s) wrote back MSISupported=1, takes effect after reboot" });
+            messages.Add("log.msimodetweak.5", new string[2] { " 个显卡设备写回 MSISupported=1，已重启显卡驱动立即生效", " GPU device(s) wrote back MSISupported=1; the display driver restarted and it is active" });
             messages.Add("log.nettweak.1", new string[2] { "网络限流校正 当前值正常 无需改动", "Network throttling fix: current value is normal, no changes needed" });
             messages.Add("log.nettweak.2", new string[2] { "网络限流校正 写入或回读失败 未改动", "Network throttling fix: write or read-back failed, unchanged" });
             messages.Add("log.nettweak.3", new string[2] { "网络限流校正 已改回系统默认 ", "Network throttling fix: changed back to the system default " });
@@ -295,6 +280,10 @@ namespace PaviseApp
             messages.Add("log.nvdrstweaks.5", new string[2] { "DLSS 覆写 本机显卡不是 RTX 卡 没有 DLSS 超分能力 该项跳过", "DLSS override: this machine's GPU is not an RTX card and has no DLSS upscaling capability; item skipped" });
             messages.Add("log.nvdrstweaks.6", new string[2] { "DLSS 覆写 需要 566.14 及以上驱动 本机 ", "DLSS override requires driver 566.14 or newer; this machine has " });
             messages.Add("t.nvdrstweaks.7", new string[2] { "未知版本", "unknown version" });
+            messages.Add("log.timerticktweak.1", new string[2] { "计时器节拍 读取启动配置失败 未做改动", "Timer tick: failed to read the boot configuration, nothing changed" });
+            messages.Add("log.timerticktweak.2", new string[2] { "计时器节拍 快照无法持久化 未做改动", "Timer tick: snapshot could not be persisted, nothing changed" });
+            messages.Add("log.timerticktweak.3", new string[2] { "计时器节拍 写入失败 ", "Timer tick: write failed " });
+            messages.Add("log.timerticktweak.4", new string[2] { "计时器节拍 三项已写入 重启后生效", "Timer tick: all three values written, takes effect after reboot" });
             messages.Add("log.timerticktweak.5", new string[2] { "计时器节拍 已还原 重启后生效", "Timer tick: restored, takes effect after reboot" });
             messages.Add("log.timerticktweak.6", new string[2] { "计时器节拍 部分项未能还原 快照保留可重试", "Timer tick: some values could not be restored; snapshot kept for retry" });
             messages.Add("log.gtimer.1", new string[2] { "全局计时器 注册表写入失败 未做改动", "Global timer: registry write failed, nothing changed" });

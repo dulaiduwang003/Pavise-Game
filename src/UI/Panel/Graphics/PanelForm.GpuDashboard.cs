@@ -141,7 +141,7 @@ namespace PaviseApp
                     cw -= Dpi.U(SystemInformation.VerticalScrollBarWidth)+2;
                     needed = LayoutGpuOcBody(cw,available);
                 }
-                GpuOcBounds(gpuOcContent,0,0,cw,needed);
+                gpuOcContent.Size = new Size(Theme.S(cw), Theme.S(needed));
                 gpuOcScroll.AutoScrollMinSize = new Size(0, Theme.S(needed));
                 if (gpuOcProfileCard.Visible) PositionGpuOcMenu();
             }
@@ -151,9 +151,9 @@ namespace PaviseApp
         private int LayoutGpuOcBody(int w, int available)
         {
             int y = 0;
-            if (gpuOcBanner.Visible)
+            if (gpuOcBannerMode != GpuOcBannerMode.Hidden)
             {
-                bool button = gpuOcBannerButton.Visible;
+                bool button = gpuOcBannerMode == GpuOcBannerMode.Resume;
                 int tw = w - 52 - (button ? 160 : 0);
                 int lines = Math.Max(22,GpuOcTextHeight(gpuOcBannerText,tw));
                 int h = Math.Max(66,48+lines);
@@ -194,14 +194,29 @@ namespace PaviseApp
                 int center = pitch / 2;
                 bool locked = i == GpuOcRowLock;
                 GpuOcBounds(gpuOcClockPanels[i],9,y,w-18,pitch);
+                y+=pitch;
                 row.Title.Font = Theme.UI(10f, true);
                 if (TextRenderer.MeasureText(row.Title.Text, row.Title.Font).Width > Theme.S(sx-33))
                     row.Title.Font = Theme.UI(8.8f, true);
                 GpuOcBounds(row.Title,33,center-22,sx-33,23);
                 GpuOcBounds(row.Hint,9,center+2,sx-9,21);
                 row.Hint.TextAlign = ContentAlignment.MiddleLeft;
-                row.Slider.Visible = !locked || gpuOcLockToggle.Checked;
                 row.Slider.ValueBoxWidth = w < 630 ? 124 : 151;
+                if (i == GpuOcRowPower)
+                {
+                    bool readOnly = gpuOcCaps != null && gpuOcCaps.PowerLimitReadOnly;
+                    gpuOcDefaultPower.Visible = gpuOcEnforcedPower.Visible = readOnly;
+                    row.Undo.Visible = !readOnly;
+                    if (readOnly)
+                    {
+                        row.Slider.Visible = false;
+                        int currentLeft = w - 69 - row.Slider.ValueBoxWidth;
+                        GpuOcBounds(gpuOcDefaultPower,sx,center-14,currentLeft-sx,28);
+                        GpuOcBounds(gpuOcEnforcedPower,currentLeft,center-14,row.Slider.ValueBoxWidth,28);
+                        continue;
+                    }
+                }
+                row.Slider.Visible = !locked || gpuOcLockToggle.Checked;
                 GpuOcBounds(row.Slider,sx,center-27,w-sx-(locked ? 87 : 69),54);
                 if (locked)
                 {
@@ -210,7 +225,6 @@ namespace PaviseApp
                     GpuOcBounds(gpuOcLockToggle,w-78,center-12,44,24);
                 }
                 else GpuOcBounds(row.Undo,w-61,center-15,32,30);
-                y+=pitch;
             }
             return y;
         }

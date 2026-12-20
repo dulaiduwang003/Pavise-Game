@@ -12,13 +12,10 @@ namespace PaviseApp
 #if PAVISE_SELFTEST || PAVISE_PERFLAB
         internal Func<bool> StartupTaskQueryForTest;
         internal Func<bool, int> StartupTaskChangeForTest;
-        internal Func<long> ShaderMeasureForTest;
         internal Action<Action> UiStateWorkQueueForTest;
         internal Action<Action> UiStatePostForTest;
         internal Action<string> StartupTaskWarningForTest;
-        internal Func<CacheSweep.Result> ShaderCleanForTest;
         internal Func<string, bool> SettingsConfirmationForTest;
-        internal Action<bool, string> ShaderCleanupMessageForTest;
         internal Action<string> SettingsOperationWarningForTest;
 #endif
         private bool QueryStartupTaskState()
@@ -48,22 +45,6 @@ namespace PaviseApp
                 return TaskHelper.DeleteStartupTask();
             }
             return TaskHelper.CreateStartupTask();
-        }
-        private long MeasureSettingsShaderCache()
-        {
-#if PAVISE_SELFTEST || PAVISE_PERFLAB
-            if (ShaderMeasureForTest == null) throw new InvalidOperationException("Shader cache query was not mocked");
-            return ShaderMeasureForTest();
-#endif
-            return ShaderCache.MeasureBytes();
-        }
-        private CacheSweep.Result CleanSettingsShaderCache()
-        {
-#if PAVISE_SELFTEST || PAVISE_PERFLAB
-            if (ShaderCleanForTest == null) throw new InvalidOperationException("Shader cache cleanup was not mocked");
-            return ShaderCleanForTest();
-#endif
-            return ShaderCache.Clean();
         }
         private bool ConfirmSettingsAction(string key, DlgKind kind)
         {
@@ -119,7 +100,6 @@ namespace PaviseApp
 
                 RealExit = true;
                 StopMcp();
-                StopIrqOnShutdown();
                 auditCancelRequested = true;
                 Interlocked.Increment(ref slowVersion);
                 uiActive = false;
@@ -195,11 +175,6 @@ namespace PaviseApp
             try
             {
                 SetResetActionsEnabled(false);
-                if (ShaderCleanupBusy)
-                {
-                    ShowSettingsOperationWarning(PerformancePolicy.Text("着色器缓存正在清理，请完成后重试", "Shader cleanup is in progress; retry when it finishes"));
-                    return false;
-                }
                 if (Volatile.Read(ref auditBusy) == AuditFixInProgress)
                 {
                     ShowSettingsOperationWarning(PerformancePolicy.Text("系统体检正在修复，请完成后重试", "Checkup fixes are in progress; retry when they finish"));
@@ -219,7 +194,7 @@ namespace PaviseApp
                     ShowSettingsOperationWarning(Lang.T(inGameMessage));
                     return false;
                 }
-                if (runtimeShutdownBusy || ShaderCleanupBusy || Volatile.Read(ref auditBusy) == AuditFixInProgress)
+                if (runtimeShutdownBusy || Volatile.Read(ref auditBusy) == AuditFixInProgress)
                 {
                     return false;
                 }
@@ -275,9 +250,9 @@ namespace PaviseApp
                 Lang.T("sec.app"),
                 Lang.T("sec.appearance"),
                 "AI",
+                PerformancePolicy.Text("高级功能", "Advanced"),
                 PerformancePolicy.Text("鸣谢", "Credits"),
-                Lang.T("nav.about"),
-                PerformancePolicy.Text("小彩蛋", "Easter egg")
+                Lang.T("nav.about")
             };
             settingsTabs.SetTabs(labels, null);
             pageSettings.Controls.Add(settingsTabs);
@@ -320,7 +295,6 @@ namespace PaviseApp
                 settingsWorkspaceTab.Name = "SettingsCategory" + j;
                 settingsWorkspaceTab.Selected = j == 0;
                 settingsWorkspaceTab.TabIndex = j;
-                settingsWorkspaceTab.Visible = j != EasterTab || easterRevealed;
                 SettingsWorkspaceTab settingsWorkspaceTab2 = settingsWorkspaceTab;
                 settingsWorkspaceTab2.AccessibleName = labels[j];
                 settingsWorkspaceTab2.Click += delegate
@@ -329,7 +303,7 @@ namespace PaviseApp
                 };
                 settingsWorkspaceTab2.NavigationRequested = delegate(Keys key)
                 {
-                    int indexValue = DsKeys.NavigateHorizontal(key, index2, easterRevealed ? labels.Length : EasterTab);
+                    int indexValue = DsKeys.NavigateHorizontal(key, index2, labels.Length);
                     if (indexValue >= 0)
                     {
                         settingsTabs.Index = indexValue;

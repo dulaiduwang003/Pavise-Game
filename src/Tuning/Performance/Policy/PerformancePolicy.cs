@@ -17,6 +17,10 @@ namespace PaviseApp
                 }
                 break;
             case "AmdAntiLag":
+            // 「显卡最高性能」是游戏卡片里的逐游戏开关 旧的全局值在启动时迁移
+            case "NvMaxPerf":
+            // 旧的着色器缓存无上限值不读取 已写入的驱动项按恢复记录还原
+            case "NvShaderCache":
             case "GmGpuPowerMax":
             case "GmWsTrimV1":
             case "GmLaptopPerfV1":
@@ -26,8 +30,6 @@ namespace PaviseApp
             case "AutoBackgroundCoreLayoutV1":
             case "GmBoostMemoryV1":
             case "GmDwmBoost":
-            // 计时器节拍实测和公开测试都没有可测收益 已下线 只按记录恢复启动配置
-            case "AutoTimerTick":
                 break;
             }
             return true;
@@ -48,6 +50,7 @@ namespace PaviseApp
             {
             default:
                 return key == "GmStandbyCleanerV2";
+            case "AutoTimerTick":
             case "AutoGlobalTimer":
                 return true;
             }
@@ -61,6 +64,7 @@ namespace PaviseApp
             case "EnvAudioIdleV1":
             case PerformanceActionCatalog.MultimediaProfile:
             case "EnvVbsDisabledV1":
+            case "AutoTimerTick":
             case "AutoGlobalTimer":
                 return true;
             default:
@@ -80,6 +84,10 @@ namespace PaviseApp
             {
                 return value;
             }
+            if (key == "AutoTimerTick")
+            {
+                return TimerTickTweak.OwnsState;
+            }
             if (key != "AutoGlobalTimer")
             {
                 return false;
@@ -97,9 +105,10 @@ namespace PaviseApp
             case "GmAutoCoresV2":
             case "GameFamilyBackground":
             case "GameNvRebarV1":
-            case PolicyCatalog.KeyGameLowLatency:
+            case PolicyCatalog.KeyGameNvMaxPerf:
             case PolicyCatalog.KeyGameFrameGeneration:
             case PolicyCatalog.KeyGameFrameMultiplier:
+            case PolicyCatalog.KeyGameAceSuppression:
                 return true;
             }
         }

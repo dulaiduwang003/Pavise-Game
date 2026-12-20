@@ -575,6 +575,28 @@ namespace PaviseApp
                     Application.DoEvents();
                 }
             }
+            // 截图模式 game-config 额外输出第一款游戏的深度调优窗口
+            if (previewMode == "game-config" && lstGames != null && lstGames.Items.Count > 0)
+            {
+                GameLibraryItem first = lstGames.Items[0] as GameLibraryItem;
+                if (first != null)
+                {
+                    using (var dlg = new GameConfigurationDialog(first, new LibraryGameConfiguration(this, first), GameIcon(first.Profile.ExecutablePath)))
+                    {
+                        dlg.StartPosition = FormStartPosition.Manual;
+                        dlg.Location = new Point(-32000, -32000);
+                        dlg.ShowInTaskbar = false;
+                        dlg.Show();
+                        Application.DoEvents();
+                        using (Bitmap shot = new Bitmap(dlg.Width, dlg.Height))
+                        {
+                            dlg.DrawToBitmap(shot, new Rectangle(0, 0, dlg.Width, dlg.Height));
+                            shot.Save(System.IO.Path.ChangeExtension(path, null) + "-config.png", ImageFormat.Png);
+                        }
+                        dlg.Close();
+                    }
+                }
+            }
             using (Bitmap bitmap = new Bitmap(base.ClientSize.Width, base.ClientSize.Height))
             {
                 DrawToBitmap(bitmap, new Rectangle(0, 0, base.ClientSize.Width, base.ClientSize.Height));

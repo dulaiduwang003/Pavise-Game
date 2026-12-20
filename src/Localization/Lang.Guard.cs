@@ -17,7 +17,6 @@ namespace PaviseApp
             messages.Add("background.governance.ai.purpose", new string[2] { "开启后对局中普通后台逐进程设 Idle、EcoQoS、最低 I/O 和内存优先级，并用 Job 共同限在 3 个逻辑核（混合架构优先能效核，避开游戏绑定核）、磁盘 10 MiB/s；逻辑核不超过 4 个或超过 64 个时只调优先级。", "When on, ordinary background processes get Idle, EcoQoS and the lowest I/O and memory priority during games, and a Job confines them to the same 3 logical cores (efficiency cores first on hybrid CPUs, never the game's pinned cores) with a 10 MiB/s disk cap; 4 or fewer or more than 64 logical cores only get the lower priorities." });
             messages.Add("background.governance.ai.scene", new string[2] { "智能切出释放，竞技切出保留，切到前台的程序当场解除限制。反作弊、系统服务、Windows 目录、游戏及其子孙进程、白名单、输入法、外设、音频语音、直播录屏和平台不受治理，也不进 Job。关闭治理或退局时解除全部 Job 限额并恢复优先级。", "Switching away releases governance in Smart and keeps it in Competitive; the program you switch to is released at once. Anti-cheat, system services, Windows components, games and their descendants, the whitelist, input methods, peripherals, audio and voice, streaming and platforms are never governed and never get a Job. Turning governance off or leaving the game clears every Job limit and restores priorities." });
             messages.Add("cpucap.title", new string[3] { "已下架的 CPU 限额记录", "Retired CPU cap records", "廃止されたCPU制限の記録" });
-            messages.Add("auto.nvshader", new string[3] { "NVIDIA 着色器缓存无上限", "NVIDIA unlimited shader cache", "NVIDIA シェーダーキャッシュ無制限" });
             messages.Add("auto.fso", new string[3] { "禁用全屏优化", "Disable fullscreen optimizations", "全画面最適化を無効化" });
             messages.Add("auto.fso.configured", new string[3] { "已配置 · 下次启动生效", "Set for next launch", "設定済み・次回起動時に適用" });
             messages.Add("auto.cfg.configured", new string[2] { "CFG 已配置 · 下次启动生效", "CFG set for next launch" });
@@ -93,6 +92,7 @@ namespace PaviseApp
             messages.Add("ac.neac.n", new string[2] { "NEAC 反作弊 网易", "NEAC anti-cheat, NetEase" });
             messages.Add("ac.neac.d", new string[2] { "部分网易游戏，另有内核组件", "Some NetEase games; also has kernel components" });
             messages.Add("ac.protectiononly", new string[2] { "仅保护 · 不压制、不绑核", "Protection only · no suppression or core pinning" });
+            messages.Add("ac.ace.scope", new string[2] { "后台治理仅保护 · 可在游戏深度调优开启「ACE 压制」", "Protected from background governance · ACE suppression can be turned on per game in Advanced tuning" });
             messages.Add("ac.punkbuster.n", new string[2] { "PunkBuster Even Balance", "PunkBuster Even Balance" });
             messages.Add("ac.punkbuster.d", new string[2] { "战地 4 等游戏的 PnkBstr 服务；仅保护，不提供压制开关", "PnkBstr services used by Battlefield 4 and other games; protection only, no suppression switch" });
             messages.Add("ac.ngs.n", new string[2] { "Nexon Game Security", "Nexon Game Security" });

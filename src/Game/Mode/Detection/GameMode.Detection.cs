@@ -949,14 +949,11 @@ namespace PaviseApp
         {
             gamePids = new HashSet<int>();
             List<GameProfile> list;
-            GameDetection registeredGame;
             lock (sync)
             {
-                registeredGame = standaloneGame;
-                list = registeredGame == null ? DetectionProfilesLocked() : null;
-                if (list != null) CaptureGameFamily(all, list);
+                list = DetectionProfilesLocked();
+                CaptureGameFamily(all, list);
             }
-            if (registeredGame != null) return FindStandaloneGame(registeredGame, gamePids);
             ObserveRendererForegroundChange();
             string armedProfile = null;
             string armedVia = null;

@@ -270,10 +270,6 @@ try {
         & (Join-Path $sourceRoot 'tools\IGpuFrameGen\build.ps1') -OutputDirectory $frameGenBuild | Out-Host
         $frameGenExecutable = Get-Item -LiteralPath (Join-Path $frameGenBuild 'PaviseFrameGen.exe') -ErrorAction Stop
         $linkLines.Add('/ASSEMBLYRESOURCE:"' + $frameGenExecutable.FullName + '",Pavise.FrameGeneration.Helper.exe')
-        $dpcBuild = Join-Path $work 'dpc-bench'
-        & (Join-Path $sourceRoot 'tools\DevBench\Build-DevBench.ps1') -OutputDirectory $dpcBuild | Out-Host
-        $dpcExecutable = Get-Item -LiteralPath (Join-Path $dpcBuild 'PaviseDevBench.exe') -ErrorAction Stop
-        $linkLines.Add('/ASSEMBLYRESOURCE:"' + $dpcExecutable.FullName + '",Pavise.Dpc.Workload')
     }
     $linkResponse = Join-Path $work 'link.rsp'
     [IO.File]::WriteAllLines($linkResponse, [string[]]$linkLines, [Text.Encoding]::Unicode)

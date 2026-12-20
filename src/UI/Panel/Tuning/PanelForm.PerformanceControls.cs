@@ -19,12 +19,10 @@ namespace PaviseApp
             switch (key)
             {
             case "GameNvRebarV1":
-            case PolicyCatalog.KeyGameLowLatency:
+            case PolicyCatalog.KeyGameNvMaxPerf:
             case "GameDisableFullscreenOptimizationsV1":
             case PolicyCatalog.KeyGameControlFlowGuard:
             case PolicyCatalog.KeyGameCetShadowStack:
-            case "NvMaxPerf":
-            case "NvShaderCache":
             case "WindowedOptimizations":
                 return PerformanceRestartScope.ProcessRestart;
             default:
@@ -44,9 +42,6 @@ namespace PaviseApp
             case "GmPauseDl":
             case PolicyCatalog.KeyStandbyCleaner:
             case "GmAwake":
-            case "NvMaxPerf":
-            case "NvShaderCache":
-            case "LabEppYieldV1":
             case "LabCpuIdleStrategyV1":
                 return PerformanceLifetime.Session;
             default:
@@ -104,6 +99,12 @@ namespace PaviseApp
 
         // 环境页按目录逐项生成适合在页面上配置的全局策略
         // 后台治理 电源 计时器 待机清理有专用控件 逐游戏项在游戏库
+        // NVIDIA 专属项只在游戏会用到 NVIDIA 显卡时出现 AMD 电脑上看不到
+        internal static bool VendorOptionVisible(string key)
+        {
+            return PolicyCatalog.VendorOptionVisible(key);
+        }
+
         internal static bool IsManualPolicyCard(string key)
         {
             if (PerformancePolicy.IsIntent(key) || PerformancePolicy.IsRetired(key)
@@ -239,9 +240,6 @@ namespace PaviseApp
         {
             switch (key)
             {
-            case "NvMaxPerf":
-            case "NvShaderCache":
-                return NvApi.Available;
             case "PowerPlanOn":
                 return !PowerPlan.NoSwitchSelected;
             default:
@@ -274,10 +272,6 @@ namespace PaviseApp
                 return AutoText("开局暂停可控制的 Windows 更新服务，退局恢复。智能切出时恢复，竞技切出时保持暂停。", "Pauses eligible Windows Update services at match start and restores them on exit. Smart restores them on switch-out, and Competitive keeps the pause.");
             case "GmAwake":
                 return AutoText("游戏前台时阻止屏幕与电脑自动休眠。", "Prevents automatic display and system sleep while the game is foreground.");
-            case "NvMaxPerf":
-                return AutoText("为游戏配置 NVIDIA 最高性能偏好，下次启动核实。", "Configures NVIDIA maximum performance for games; verify on next launch.");
-            case "NvShaderCache":
-                return AutoText("配置 NVIDIA 着色器缓存容量，下次启动核实。", "Configures NVIDIA shader cache capacity; verify on next launch.");
             default:
                 return AutoText("由你决定是否启用，按适用条件执行。", "Choose whether to enable this feature; it runs when eligible.");
             }
@@ -341,26 +335,14 @@ namespace PaviseApp
             case "GmPauseUpdate":
                 card.Summary = AutoText("对局期间暂缓更新，退局恢复", "Pause updates during matches, restore on exit");
                 break;
-            case "NvMaxPerf":
-                card.Summary = AutoText("可在启动前预设电源偏好，退局恢复", "May preset power preferences before launch; restore after matches");
-                break;
-            case "NvShaderCache":
-                card.Summary = AutoText("可在启动前预设着色器缓存，退局恢复", "May preset shader caching before launch; restore after matches");
-                break;
             case "GameDvrOff":
                 card.Summary = AutoText("保护期间关闭录制，关闭保护后恢复", "Disable capture while protection is on; restore when it stops");
                 break;
             case "WindowedOptimizations":
                 card.Summary = PanelText("兼容的窗口与无边框游戏改走翻转呈现", "Flip presentation for compatible windowed and borderless games", "Usa o modelo flip em jogos compatíveis com janela ou sem bordas");
                 break;
-            case NicLowLatencyTweak.PreferenceKey:
-                card.Summary = Lang.T("env.niclowlat.summary");
-                break;
             case "AutoGlobalTimer":
                 card.Summary = AutoText("系统配置退局保留；精度请求仅限对局", "Keep system configuration after matches; request timer resolution only in matches");
-                break;
-            case "LabEppYieldV1":
-                card.Summary = AutoText("插电笔记本按功耗与瓶颈验证，失败即恢复", "Verify laptop power and bottlenecks on AC; revert on failure");
                 break;
             case "LabCpuIdleStrategyV1":
                 card.Summary = AutoText("插电时作用当前计划，退局恢复", "Current plan on AC; restore on exit");

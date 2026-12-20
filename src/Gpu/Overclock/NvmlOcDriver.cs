@@ -4,9 +4,9 @@ using System.Text;
 
 namespace PaviseApp
 {
-    internal sealed class NvmlOcDriver : IGpuOcDriver, IGpuFanSampler
+    internal sealed class NvmlOcDriver : IGpuOcDriver, IGpuFanSampler, IGpuCurveBase
     {
-        private const int Success = 0;
+        private const int Success = 0, NotSupported = 3;
         private const int ClockGraphics = 0, ClockMem = 2;
         private const int TempGpu = 0;
         private const int AcousticMin = 4, AcousticCurr = 5, AcousticMax = 6;
@@ -41,6 +41,7 @@ namespace PaviseApp
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetClockOffsets")] private static extern int GetOffsets(IntPtr gpu, ref ClockOffset info);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetClockOffsets")] private static extern int SetOffsets(IntPtr gpu, ref ClockOffset info);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimit")] private static extern int Power(IntPtr gpu, out uint milliwatts);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetEnforcedPowerLimit")] private static extern int EnforcedPower(IntPtr gpu, out uint milliwatts);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementDefaultLimit")] private static extern int PowerDefault(IntPtr gpu, out uint milliwatts);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimitConstraints")] private static extern int PowerRange(IntPtr gpu, out uint min, out uint max);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetPowerManagementLimit")] private static extern int SetPower(IntPtr gpu, uint milliwatts);
@@ -105,6 +106,19 @@ namespace PaviseApp
             }
         }
 
+        internal static void ConfigurePowerLimits(GpuOcCaps c, uint min, uint max, uint baseline, int requestedStatus)
+        {
+            c.PowerDefaultRaw = baseline;
+            c.PowerRawMin = min;
+            c.PowerRawMax = max;
+            // 部分驱动只报告范围和生效上限。无法读回软件请求值时不能接管或恢复功耗设置。
+            // 临时读取失败仍在应用时重试。
+            c.PowerLimitReadOnly = requestedStatus == NotSupported;
+            c.PowerPercentMin = Math.Max(1, (int)Math.Ceiling(min * 100.0 / baseline));
+            c.PowerPercentMax = (int)Math.Floor(max * 100.0 / baseline);
+            c.PowerSupported = !c.PowerLimitReadOnly && c.PowerPercentMin <= c.PowerPercentMax;
+        }
+
         private bool ProbeCore(out GpuOcCaps caps, out string reason)
         {
             caps = null;
@@ -130,14 +144,11 @@ namespace PaviseApp
                 if (c.MemSupported) { c.MemMin = mem.MinClockOffsetMHz / MemScale; c.MemMax = mem.MaxClockOffsetMHz / MemScale; }
                 try
                 {
-                    uint pmin, pmax, pdef;
+                    uint pmin, pmax, pdef, requested;
                     if (PowerRange(gpu, out pmin, out pmax) == Success && PowerDefault(gpu, out pdef) == Success
                         && pdef > 0 && pdef < uint.MaxValue && pmax > pmin && pmax < uint.MaxValue)
                     {
-                        c.PowerDefaultRaw = pdef; c.PowerRawMin = pmin; c.PowerRawMax = pmax;
-                        c.PowerPercentMin = Math.Max(1, (int)Math.Ceiling(pmin * 100.0 / pdef));
-                        c.PowerPercentMax = (int)Math.Floor(pmax * 100.0 / pdef);
-                        c.PowerSupported = c.PowerPercentMin <= c.PowerPercentMax;
+                        ConfigurePowerLimits(c, pmin, pmax, pdef, Power(gpu, out requested));
                     }
                 }
                 catch (EntryPointNotFoundException) { }
@@ -177,6 +188,7 @@ namespace PaviseApp
                     c.Curve = points;
                     c.CurveDriverIndexes = indexes;
                     c.CurveOffsetMin = c.CoreMin; c.CurveOffsetMax = c.CoreMax;
+                    c.CurveBaseUncertain = Array.Exists(offsets, offset => offset != 0);
                 }
                 if (!c.CoreSupported && !c.MemSupported && !c.PowerSupported && !c.TempSupported && !c.FanSupported)
                 {
@@ -227,8 +239,14 @@ namespace PaviseApp
                 if (caps.VoltageSupported && NvapiOc.ReadVoltageBoost(out boost)) { s.Voltage = boost; s.HasVoltage = true; }
                 int[] indexes, offsets;
                 GpuVfPoint[] points;
-                if (caps.CurveSupported && NvapiOc.ReadCurve(out indexes, out points, out offsets) && SameIndexes(indexes, caps.CurveDriverIndexes))
-                    s.CurveOffsets = offsets;
+                if (caps.CurveSupported)
+                {
+                    if (!NvapiOc.ReadCurve(out indexes, out points, out offsets))
+                        Logger.RepeatedInfo("gpu-oc-curve-read", "V/F curve read failed");
+                    else if (!SameIndexes(indexes, caps.CurveDriverIndexes))
+                        Logger.RepeatedInfo("gpu-oc-curve-read", "V/F point set changed: " + caps.CurveDriverIndexes.Length + " -> " + indexes.Length);
+                    else s.CurveOffsets = offsets;
+                }
                 ReadFanState(gpu, caps, s);
                 state = s;
                 return true;
@@ -289,6 +307,16 @@ namespace PaviseApp
                 NvapiOc.ReadSensors(t);
                 if (Temperature(gpu, TempGpu, out value) == Success) t.TempC = (int)value;
                 if (PowerUsage(gpu, out value) == Success && value != uint.MaxValue) t.PowerW = value / 1000.0;
+                // 生效上限只用于显示，不作为写入核验或退出恢复的原值。
+                if (caps.PowerLimitReadOnly)
+                {
+                    try
+                    {
+                        if (EnforcedPower(gpu, out value) == Success && value > 0 && value != uint.MaxValue)
+                            t.EnforcedPowerLimitW = value / 1000.0;
+                    }
+                    catch (EntryPointNotFoundException) { }
+                }
                 Utilization rates;
                 if (Usage(gpu, out rates) == Success) t.LoadPercent = (int)rates.Gpu;
                 if (caps.FanCount > 0 && FanSpeed(gpu, 0, out value) == Success) t.FanPercent = (int)value;
@@ -361,11 +389,22 @@ namespace PaviseApp
             return caps.VoltageSupported && NvapiOc.WriteVoltageBoost(value);
         }
 
+        // Also writes back originals that another tool left beyond the editor range.
+        // GpuOverclock keeps its own targets within CurveOffsetMin..CurveOffsetMax.
         public bool SetCurveOffsets(GpuOcCaps caps, int[] offsetsMHz)
         {
-            if (!caps.CurveSupported || offsetsMHz == null || offsetsMHz.Length != caps.CurveDriverIndexes.Length) return false;
-            foreach (int offset in offsetsMHz) if (offset < caps.CurveOffsetMin || offset > caps.CurveOffsetMax) return false;
+            if (!caps.CurveSupported || offsetsMHz == null || offsetsMHz.Length != caps.CurveDriverIndexes.Length
+                || !caps.CurveFits(offsetsMHz, true)) return false;
             return NvapiOc.WriteCurve(caps.CurveDriverIndexes, offsetsMHz);
+        }
+
+        public bool ReadCurveBase(GpuOcCaps caps, out GpuVfPoint[] points, out int[] offsets)
+        {
+            int[] indexes;
+            if (caps != null && caps.CurveSupported && NvapiOc.ReadCurve(out indexes, out points, out offsets)
+                && SameIndexes(indexes, caps.CurveDriverIndexes)) return true;
+            points = null; offsets = null;
+            return false;
         }
 
         private static bool SameIndexes(int[] a, int[] b)

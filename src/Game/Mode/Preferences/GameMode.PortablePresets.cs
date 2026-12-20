@@ -14,7 +14,7 @@ namespace PaviseApp
         {
             return new PortablePresetHardware(
                 preset.Requests(PolicyCatalog.KeyGameRebar) ? RebarProbe.NvidiaEnableBlockReason() : null,
-                !preset.Requests(PolicyCatalog.KeyGameLowLatency) || NvDrsTweaks.DriverAvailable(),
+                !preset.Requests(PolicyCatalog.KeyGameNvMaxPerf) || NvDrsTweaks.DriverAvailable(),
                 !preset.Requests(PolicyCatalog.KeyGameFrameGeneration) || FrameGenerationService.OsSupported);
         }
     }
@@ -33,11 +33,13 @@ namespace PaviseApp
         private string PortablePresetBlock(GameProfile profile, string key, string value, PortablePresetHardware hardware)
         {
             if (value == null || value == "0") return null;
+            // 游戏不会用到 NVIDIA 显卡时 NVIDIA 专属项不显示也不应用
+            if (!PolicyCatalog.VendorOptionVisible(key)) return "lib.rebar.driver";
             switch (key)
             {
                 case PolicyCatalog.KeyGameRebar:
                     return hardware.RebarBlock;
-                case PolicyCatalog.KeyGameLowLatency:
+                case PolicyCatalog.KeyGameNvMaxPerf:
                     return hardware.NvidiaAvailable ? null : "lib.rebar.driver";
                 case PolicyCatalog.KeyGameFrameGeneration:
                     return hardware.FrameGenerationAvailable ? null : "lib.framegen.os";
@@ -92,7 +94,7 @@ namespace PaviseApp
                         frameGeneration |= row.Key == PolicyCatalog.KeyGameFrameGeneration || row.Key == PolicyCatalog.KeyGameFrameMultiplier;
                         affinity |= row.Key == PolicyCatalog.KeyGameScheduling || row.Key == CriticalThreadRule.Key;
                         launch |= row.Key == PolicyCatalog.KeyGameFullscreenOptimizations;
-                        nvidia |= row.Key == PolicyCatalog.KeyGameRebar || row.Key == PolicyCatalog.KeyGameLowLatency;
+                        nvidia |= row.Key == PolicyCatalog.KeyGameRebar || row.Key == PolicyCatalog.KeyGameNvMaxPerf;
                     }
 
                     int position = profiles.IndexOf(current);

@@ -154,11 +154,12 @@ namespace PaviseApp
             case "GameFamilyBackground":
             case "GmAutoCoresV2":
             case "GameNvRebarV1":
-            case PolicyCatalog.KeyGameLowLatency:
+            case PolicyCatalog.KeyGameNvMaxPerf:
             case PolicyCatalog.KeyGameFrameGeneration:
             case "GameDisableFullscreenOptimizationsV1":
             case PolicyCatalog.KeyGameControlFlowGuard:
             case PolicyCatalog.KeyGameCetShadowStack:
+            case PolicyCatalog.KeyGameAceSuppression:
                 return "0";
             default:
                 if (preferenceReads != null)

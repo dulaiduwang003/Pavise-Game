@@ -482,16 +482,10 @@ namespace PaviseApp
             }
             whitelistEvaluation.PlatformProcesses = CollectPlatformMembers(all);
             Dictionary<int, long> dictionary = new Dictionary<int, long>(runtimeFamilyMembers);
+            // 平台进程没有内置运行期保护 只从家族继承里剔除
             foreach (KeyValuePair<int, PlatformProcessOwner> platformProcess in whitelistEvaluation.PlatformProcesses)
             {
-                if (PlatformRuleEnabled(platformProcess.Value))
-                {
-                    whitelistEvaluation.RuntimeProtected.Add(platformProcess.Key);
-                }
-                else
-                {
-                    dictionary.Remove(platformProcess.Key);
-                }
+                dictionary.Remove(platformProcess.Key);
             }
             whitelistEvaluation.RuntimeProtected.UnionWith(WeGameRuntimeProtection.Collect(all, selfPid, selfSession));
             whitelistEvaluation.RuntimeProtected.UnionWith(ExpandApplicationFamilyCore(whitelistEvaluation.Parents, whitelistEvaluation.RuntimeProtected, dictionary, whitelistEvaluation.Creations, whitelistEvaluation));

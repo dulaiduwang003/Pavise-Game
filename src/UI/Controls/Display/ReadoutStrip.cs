@@ -13,6 +13,7 @@ namespace PaviseApp
         internal string[] Captions;
         internal string[] Details;
         private readonly double[,] history = new double[4, 60];
+        private readonly bool[] delayed = new bool[60];
         private static readonly string[] units = { "%", "MHz", "°C", "W" };
         private int next, count;
         private GpuTelemetry sample = new GpuTelemetry();
@@ -31,13 +32,16 @@ namespace PaviseApp
         internal ReadoutStrip DetailView()
         {
             var view = new ReadoutStrip { Expanded = true, Captions = Captions, Details = Details, Height = Theme.S(348),
-                sample = sample, next = next, count = count, AccessibleName = AccessibleName, AccessibleDescription = AccessibleDescription };
+                sample = sample, next = next, count = count, lastTick = lastTick,
+                AccessibleName = AccessibleName, AccessibleDescription = AccessibleDescription };
             Array.Copy(history, view.history, history.Length);
+            Array.Copy(delayed, view.delayed, delayed.Length);
             return view;
         }
 
-        private void Push(double load, double core, double temp, double watts)
+        private void Push(double load, double core, double temp, double watts, bool skipped = false)
         {
+            delayed[next] = skipped;
             history[0, next] = load;
             history[1, next] = core;
             history[2, next] = temp;
@@ -48,14 +52,20 @@ namespace PaviseApp
 
         internal int Present(GpuTelemetry value, bool gap)
         {
+            return PresentAt(value, gap, System.Diagnostics.Stopwatch.GetTimestamp());
+        }
+
+        internal int PresentAt(GpuTelemetry value, bool gap, long now)
+        {
             int lost = 0;
-            long now = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (lastTick != 0)
+            if (count != 0)
             {
                 double seconds = (double)(now - lastTick) / System.Diagnostics.Stopwatch.Frequency;
                 lost = Math.Max(0, Math.Min(60, (int)Math.Round(seconds) - 1));
                 if (gap) lost = Math.Max(1, lost);
-                for (int i = 0; i < lost; i++) Push(-1, -1, -1, -1);
+                // 慢查询可能跳过一两次定时采样。保留时间位置，只在绘图时跨过这些空位。
+                bool shortDelay = !gap && lost <= 2;
+                for (int i = 0; i < lost; i++) Push(-1, -1, -1, -1, shortDelay);
             }
             lastTick = now;
             sample = value;
@@ -168,6 +178,7 @@ namespace PaviseApp
                 var pts = new PointF[62];
                 for (int x = 0; x <= 60; x++)
                 {
+                    if (x < 60 && delayed[(next + x) % 60]) continue;
                     double v = x == 60 ? -1 : At(i, x);
                     if (Known(v))
                     {

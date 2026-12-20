@@ -9,9 +9,9 @@ namespace PaviseApp
         // 驱动配置按游戏整体恢复 本局仅为启用过的项目记录结果 冷启动归属未知时两项都记录
         internal static string[] NvRestoreRecordKeys(IDictionary<string, string> evidence)
         {
-            string[] keys = { "NvMaxPerf", "NvShaderCache" };
+            string[] keys = { "NvMaxPerf" };
             var touched = new List<string>();
-            foreach (string key in new[] { "NvMaxPerf", "NvShaderCache", "NvRebar", PolicyCatalog.KeyGameLowLatency })
+            foreach (string key in new[] { "NvMaxPerf", "NvRebar" })
             {
                 string state;
                 if (evidence.TryGetValue(key, out state) && !string.IsNullOrEmpty(state) && state != "unchanged") touched.Add(key);
@@ -774,7 +774,10 @@ namespace PaviseApp
                     {
                         string[] keys;
                         lock (sync) keys = NvRestoreRecordKeys(automationEvidence);
-                        foreach (string key in keys) RecordAutomation(key, clean ? "restored" : "restore-failed");
+                        // 开关保留的最高性能优先没有撤销 不记成已恢复
+                        foreach (string key in keys)
+                            if (key != PolicyCatalog.KeyNvMaxPerf || !NvDrsTweaks.HasKeptMaxPerf)
+                                RecordAutomation(key, clean ? "restored" : "restore-failed");
                     }
                     return clean;
                 }
@@ -803,13 +806,14 @@ namespace PaviseApp
         {
             if (LaptopPerformance.WorkerBusy || GameDisplayLease.Current.HasResidue) return false;
             if (LaboratoryPower.HasResidue || LaboratoryGpu.HasResidue || Laboratory.SessionUnrestored) return false;
-            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue || MaintenancePause.HasResidue)
+            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue || MaintenancePause.HasResidue
+                || NvDrsTweaks.HasGameResidue)
             {
                 return false;
             }
-            string[] textEntries = new string[13]
+            string[] textEntries = new string[12]
             {
-                "PrevDoBgBw", "PrevDoSvcStopped", "PrevUpdatePaused", "PrevPresenceQos", "AmdSnap", "NvDrsList", "PrevPowerPlan", "PowerOverlaySnap",
+                "PrevDoBgBw", "PrevDoSvcStopped", "PrevUpdatePaused", "PrevPresenceQos", "AmdSnap", "PrevPowerPlan", "PowerOverlaySnap",
                 "PrevOptionalServicesPausedV1", "LaptopPerfSnap", "FrameCoordinationJournalV1", "FrameMemoryProtectionJournalV1", "FrameCoordinationTraceV1"
             };
             string[] textEntries2 = textEntries;

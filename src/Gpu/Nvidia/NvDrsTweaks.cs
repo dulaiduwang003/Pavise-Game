@@ -35,7 +35,6 @@ namespace PaviseApp
 
         public const string KeyShaderOn = "shaderon";
 
-        // 预渲染帧上限 回执名和已删除的旧低延迟不同 旧回执照常丢弃
         public const string KeyMaxFrames = "maxframes";
 
         private const char AppliedSep = '~';
@@ -106,12 +105,119 @@ namespace PaviseApp
                 "NVIDIA DRS | GPU/driver context unavailable");
         }
 
+        // 逐游戏「显卡最高性能」写进这款游戏的驱动配置后一直保留 只在关闭这款游戏的开关 移出游戏库 卸载或重置软件数据时恢复
+        // 驱动只在游戏启动时读取这项 退局撤销会让下次启动时的写入赶不上 也会顺带撤掉用户自己设的同一值
+        internal const string KeepListKey = "NvMaxPerfKeepV1";
+
+        internal static HashSet<string> KeptExecutables()
+        {
+            var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in Settings.LoadStr(KeepListKey, "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                kept.Add(name.Trim());
+            return kept;
+        }
+
+        private static bool SaveKept(HashSet<string> kept)
+        {
+            var names = new List<string>(kept);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            return Settings.SaveStr(KeepListKey, string.Join(";", names.ToArray()));
+        }
+
+        internal static bool IsKept(string executable)
+        {
+            return !string.IsNullOrEmpty(executable) && KeptExecutables().Contains(Path.GetFileName(executable));
+        }
+
+        internal static bool KeptKey(string executable, string key)
+        {
+            return (key == KeyPState || key == KeyForceP2) && IsKept(executable);
+        }
+
+        // 有保留中的最高性能优先 退局恢复时不把这项记成已恢复
+        internal static bool HasKeptMaxPerf
+        {
+            get
+            {
+                foreach (string executable in KeptExecutables())
+                {
+                    Dictionary<string, string> snapshot = ParseSnapshot(Settings.LoadStr(SnapPrefix + executable, ""));
+                    if (snapshot.ContainsKey(KeyPState) || snapshot.ContainsKey(KeyForceP2)) return true;
+                }
+                return false;
+            }
+        }
+
+        // 还没写过或被外部改掉 需要趁游戏没运行时补写
+        internal static bool NeedsKeptWrite(string executable)
+        {
+            if (!IsKept(executable)) return false;
+            string stored;
+            Dictionary<string, string> snapshot = ParseSnapshot(Settings.LoadStr(SnapPrefix + Path.GetFileName(executable), ""));
+            return !snapshot.TryGetValue(KeyPState, out stored) || stored.IndexOf(AppliedSep) < 0;
+        }
+
+        internal static bool Keep(string executable)
+        {
+            string name = Path.GetFileName(executable ?? "");
+            if (string.IsNullOrEmpty(name)) return false;
+            lock (sync)
+            {
+                HashSet<string> kept = KeptExecutables();
+                return !kept.Add(name) || SaveKept(kept);
+            }
+        }
+
+        // 只写最高性能优先 调用方保证这款游戏没有在运行或预写其他项
+        internal static bool WriteKept(string executablePath)
+        {
+            if (!IsKept(executablePath) || !DriverAvailable()) return false;
+            bool retry;
+            List<string> failed = ApplyForGame(executablePath, new NvGamePlan { MaxPerf = true, Automatic = true }, out retry);
+            return failed != null && failed.Count == 0;
+        }
+
+        // 关闭开关或移出游戏库 立即还原这款游戏的原值
+        internal static bool Release(string executable)
+        {
+            string name = Path.GetFileName(executable ?? "");
+            if (string.IsNullOrEmpty(name)) return false;
+            lock (sync)
+            {
+                HashSet<string> kept = KeptExecutables();
+                if (kept.Remove(name) && !SaveKept(kept)) return false;
+                RestoreTarget(name, KeyPState);
+                RestoreTarget(name, KeyForceP2);
+                Dictionary<string, string> snapshot = ParseSnapshot(Settings.LoadStr(SnapPrefix + name, ""));
+                return !snapshot.ContainsKey(KeyPState) && !snapshot.ContainsKey(KeyForceP2);
+            }
+        }
+
+        // 只剩保留中的最高性能优先时不算待恢复
         public static bool HasGameResidue
         {
             get
             {
-                return Settings.LoadStr("NvDrsList", "").Length > 0;
+                string list = Settings.LoadStr(ListKey, "");
+                if (list.Length == 0) return false;
+                foreach (string executable in list.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string raw;
+                    if (!Settings.TryLoadStr(SnapPrefix + executable, out raw)) return true;
+                    Dictionary<string, string> snapshot = ParseSnapshot(raw);
+                    if (snapshot.Count == 0) return true;
+                    foreach (string key in snapshot.Keys) if (!KeptKey(executable, key)) return true;
+                }
+                return false;
             }
+        }
+
+        // 重置软件数据前先还原保留的最高性能优先 否则原值记录会随设置一起清掉
+        internal static bool RestoreKept()
+        {
+            RestoreKind(KeyPState);
+            RestoreKind(KeyForceP2);
+            return !HasSnapshotFor(KeyPState) && !HasSnapshotFor(KeyForceP2);
         }
 
         internal static bool PlanSatisfied(string executable, NvGamePlan plan)
@@ -275,15 +381,6 @@ namespace PaviseApp
                     list.Add(new KeyValuePair<string, uint>("forcep2", 0u));
                 }
             }
-            if (plan.ShaderCacheMax)
-            {
-                list.Add(new KeyValuePair<string, uint>("shaderon", 1u));
-                list.Add(new KeyValuePair<string, uint>("shadercache", uint.MaxValue));
-            }
-            if (plan.LowLatency)
-            {
-                list.Add(new KeyValuePair<string, uint>("maxframes", 1u));
-            }
             if (plan.Rebar)
             {
                 list.Add(new KeyValuePair<string, uint>("rebarfeat", 1u));
@@ -430,8 +527,6 @@ namespace PaviseApp
             case "rebaropt":
             case "rebarsize":
                 return "NvRebar";
-            case "maxframes":
-                return PolicyCatalog.KeyGameLowLatency;
             case "dlssovr":
             case "dlsspreset":
                 return "NvDlss";
@@ -1199,6 +1294,12 @@ namespace PaviseApp
             foreach (string key in snapshot.Keys)
             {
                 if (onlyKey != null && key != onlyKey) continue;
+                if (onlyKey == null && KeptKey(executable, key))
+                {
+                    // 保留的项下一局照常读回核对 被外部改掉时重新写入
+                    Settings.SaveStr(SatKey(executable), "");
+                    continue;
+                }
                 string action = FailureActionFor(key);
                 List<string> keys;
                 if (!groups.TryGetValue(action, out keys)) groups[action] = keys = new List<string>();

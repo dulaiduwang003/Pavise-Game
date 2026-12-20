@@ -309,6 +309,35 @@ namespace PaviseApp
                 }
             }
         }
+        // 逐游戏 ACE 压制 不弹确认 保存后对局循环下一轮写入或归还
+        private void ToggleGameAceSuppression(GameLibraryItem item)
+        {
+            if (aceChangeBusy || item == null || item.Profile == null) return;
+            string id = item.Profile.Id;
+            GameProfile current = FindLibraryProfile(id);
+            if (current == null)
+            {
+                RefreshGames();
+                return;
+            }
+            bool enable = !PolicyResolver.For(current).AceSuppression;
+            aceChangeBusy = true;
+            try
+            {
+                if (ApplyGameSetting(id, PolicyCatalog.KeyGameAceSuppression, enable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.acesuppress"), Lang.T("lib.family.save.failed"));
+            }
+            finally
+            {
+                aceChangeBusy = false;
+                if (!base.IsDisposed && !base.Disposing)
+                {
+                    RefreshGames();
+                    SelectProfile(id);
+                }
+            }
+        }
+
         // 性能优先级和游戏线程提优只有逐游戏开关 默认开 这里保存这款游戏的开或关 下局生效
         private void ToggleGamePerformancePriority(GameLibraryItem item)
         {
@@ -345,10 +374,10 @@ namespace PaviseApp
             }
         }
 
-        // 只支持 NVIDIA 开启前确认驱动接口可用 关闭直接保存
-        private async void ToggleGameLowLatency(GameLibraryItem item)
+        // 逐游戏最高性能优先 只支持 NVIDIA 开启前确认驱动接口可用 保存后由游戏库核对立即写入或还原
+        private async void ToggleGameNvMaxPerf(GameLibraryItem item)
         {
-            if (lowLatencyChangeBusy || item == null || item.Profile == null)
+            if (nvMaxPerfChangeBusy || item == null || item.Profile == null)
             {
                 return;
             }
@@ -359,10 +388,10 @@ namespace PaviseApp
                 RefreshGames();
                 return;
             }
-            bool enable = !PolicyResolver.For(current).NvLowLatency;
+            bool enable = !PolicyResolver.For(current).NvMaxPerf;
             string targetPath = current.ExecutablePath;
             GameConfigurationDialog initiator = libraryConfigurationDialog;
-            lowLatencyChangeBusy = true;
+            nvMaxPerfChangeBusy = true;
             try
             {
                 if (enable)
@@ -379,18 +408,18 @@ namespace PaviseApp
                     }
                     if (!available)
                     {
-                        PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.lowlatency"), Lang.T("lib.rebar.driver"));
+                        PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.nvmaxperf"), Lang.T("lib.rebar.driver"));
                         return;
                     }
                 }
-                if (ApplyGameSetting(id, PolicyCatalog.KeyGameLowLatency, enable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
+                if (ApplyGameSetting(id, PolicyCatalog.KeyGameNvMaxPerf, enable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
                 {
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.lowlatency"), Lang.T("lib.family.save.failed"));
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.nvmaxperf"), Lang.T("lib.family.save.failed"));
                 }
             }
             finally
             {
-                lowLatencyChangeBusy = false;
+                nvMaxPerfChangeBusy = false;
                 if (!base.IsDisposed && !base.Disposing)
                 {
                     RefreshGames();

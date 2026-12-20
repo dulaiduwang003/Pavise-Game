@@ -59,15 +59,19 @@ namespace PaviseApp
             return Localized(items[index]);
         }
 
+        internal string FormatTitle()
+        {
+            return Lang.F("notes.title", Tag, Date);
+        }
+
         internal string FormatBody()
         {
             var body = new StringBuilder();
-            body.Append(Lang.F("notes.sub", Tag)).Append("  ").AppendLine(Date).AppendLine();
             string opening = Introduction;
             if (!string.IsNullOrEmpty(opening))
                 body.AppendLine(opening).AppendLine();
             for (int i = 0; i < Count; i++)
-                body.AppendLine(Item(i)).AppendLine();
+                body.AppendLine(Item(i));
             return body.ToString().TrimEnd();
         }
 

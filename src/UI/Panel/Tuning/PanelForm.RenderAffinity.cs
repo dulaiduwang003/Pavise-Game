@@ -60,6 +60,9 @@ namespace PaviseApp
             CriticalThreadRule stored = CriticalThreadRule.Parse(CriticalThreadRule.Raw(profile));
             if (PolicyResolver.For(profile).ValueOf(PolicyCatalog.KeyGameScheduling) != "1" || stored == null || !stored.IsUnifiedPreference || stored.IsRetiredAutomatic)
                 return Lang.T("gm.scheduling.gameoff");
+            // 旧的自动双核开着但已不再运行 提示改用手动选核
+            if (!stored.IsOff && !stored.IsManualPin && stored.PinsRenderThread)
+                return Lang.T("lib.threads.enable.choose");
             return null;
         }
 
@@ -79,7 +82,7 @@ namespace PaviseApp
             profile.Overrides.TryGetValue(PolicyCatalog.KeyBoost, out expectedResource);
             bool expectedResourceEnabled = PolicyResolver.For(profile).BoostGame;
             CriticalThreadRule initial = CriticalThreadRule.Parse(expectedRule);
-            string explanation = ThreadUi("新核心范围和渲染线程亲和性已选的 CPU 冲突。请在下面重新选核、改为自动双核，或关闭渲染线程亲和性后保存。\n", "The new CPU range conflicts with the CPUs chosen for render thread affinity. Choose other CPUs below, switch to Auto dual core, or turn render thread affinity off to save.\n") + Lang.T(conflict);
+            string explanation = ThreadUi("新核心范围和渲染线程亲和性已选的 CPU 冲突。请在下面重新选核，或关闭渲染线程亲和性后保存。\n", "The new CPU range conflicts with the CPUs chosen for render thread affinity. Choose other CPUs below, or turn render thread affinity off to save.\n") + Lang.T(conflict);
             using (var dialog = new RenderAffinityDialog(draft, initial, (rule, resource) =>
                 RecordSchedulingSave(profile.Id, PolicyCatalog.KeyAutoCores,
                     gameMode.SaveCoreConfiguration(profile.Id, expectedPlan, expectedRule, expectedEnabled, plan, enabled, rule,

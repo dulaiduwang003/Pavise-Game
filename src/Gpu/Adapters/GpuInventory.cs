@@ -90,6 +90,26 @@ namespace PaviseApp
             }
         }
 
+        // 厂商专属选项只给游戏实际会用的显卡看 有独显时按独显的厂商 只有核显时按核显的厂商
+        // 读不到显卡时两家都显示 交给各项自己的驱动检查 不因读取失败藏掉能用的选项
+        // 检查用的显卡组合 产品里始终为空 不改动真实枚举缓存
+        internal static GpuAdapter[] VendorAdaptersForTest;
+        public static bool ShowsVendorOptions(GpuVendor vendor)
+        {
+            GpuAdapter[] adapters = VendorAdaptersForTest ?? Adapters();
+            bool discrete = false, known = false;
+            foreach (GpuAdapter adapter in adapters)
+            {
+                if (adapter.Vendor == GpuVendor.Unknown) continue;
+                known = true;
+                discrete |= !adapter.Integrated;
+            }
+            if (!known) return true;
+            foreach (GpuAdapter adapter in adapters)
+                if (adapter.Vendor == vendor && (!discrete || !adapter.Integrated)) return true;
+            return false;
+        }
+
         public static bool IntegratedOnly
         {
             get

@@ -131,7 +131,7 @@ namespace PaviseApp
         internal ConfigurationPresetPreview Preview(ConfigurationPresetKind preset)
         {
             var items = new List<ConfigurationPresetItem>();
-            foreach (ConfigurationPresetEntry entry in ConfigurationPresetCatalog.For(preset))
+            foreach (ConfigurationPresetEntry entry in ConfigurationPresetCatalog.Shown(preset))
                 items.AddRange(backend.Preview(entry, entry.Value(preset)));
             return new ConfigurationPresetPreview(this, preset, items);
         }
@@ -146,7 +146,7 @@ namespace PaviseApp
                 foreach (ConfigurationPresetKind preset in ConfigurationPresetCatalog.Presets)
                 {
                     var items = new List<ConfigurationPresetItem>();
-                    foreach (ConfigurationPresetEntry entry in ConfigurationPresetCatalog.For(preset))
+                    foreach (ConfigurationPresetEntry entry in ConfigurationPresetCatalog.Shown(preset))
                     {
                         string target = entry.Value(preset);
                         var key = Tuple.Create(entry, target);

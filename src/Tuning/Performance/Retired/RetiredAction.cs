@@ -50,6 +50,22 @@ namespace PaviseApp
         {
             get { return null; }
         }
+
+        internal virtual bool HasOwnRecord
+        {
+            get { return false; }
+        }
+
+        internal virtual RetiredActionRestore.Outcome RestoreOwnRecord(out string reason)
+        {
+            reason = null;
+            return RetiredActionRestore.Outcome.RecordCleared;
+        }
+
+        internal virtual bool DiscardOwnRecord()
+        {
+            return true;
+        }
     }
 
     // 只清记录不改系统 用于很早就下架、旧版每次启动都已丢弃记录的功能

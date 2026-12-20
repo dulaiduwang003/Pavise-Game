@@ -2,9 +2,6 @@
 
 Pavise 使用 .NET Framework 和 Windows Forms。`build.cmd -b prod` 从 `src/` 递归编译 C# 源码，用 MSVC x64 和 Windows SDK 链接内置原生组件，并核验版本和资源。构建过程不会启动 Pavise。
 
-构建内置设备中断测试与四角州行动需要 Zig 0.15.2。编译前将 Zig 的目录加入 PATH。
-
-
 ## 模块入口
 
 | 位置 | 职责 |

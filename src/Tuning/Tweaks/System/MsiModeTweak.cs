@@ -121,6 +121,18 @@ namespace PaviseApp
                         Logger.Info(() => Lang.T("log.msimodetweak.2") + item.Description);
                     }
                 }
+                // 重启显卡驱动让 MSI 立即生效 无法立即重启的显卡恢复原值
+                foreach (string id in list2.ToArray())
+                {
+                    string detail;
+                    IrqRestartResult restart;
+                    try { restart = IrqDeviceRestart.Restart(id, out detail); }
+                    catch (Exception e) { restart = IrqRestartResult.Failed; detail = e.Message; }
+                    if (restart == IrqRestartResult.Restarted) continue;
+                    Reg(id).Restore();
+                    list2.Remove(id);
+                    Logger.Warn(Logger.Format("MSI 修复 {0} | 显卡驱动无法立即重启，已恢复原值 {1}", "MSI fix {0} | The display driver could not restart now; original value restored {1}", id, detail));
+                }
                 if (list2.Count == 0)
                 {
                     Logger.Error("显卡 MSI 修复未生效", "GPU MSI repair did not take effect");
@@ -158,7 +170,11 @@ namespace PaviseApp
                 string[] list = ParseList(Settings.LoadStr("MsiList", ""));
                 foreach (string instanceId in list)
                 {
-                    restoreSucceeded &= Reg(instanceId).Restore();
+                    bool restored = Reg(instanceId).Restore();
+                    restoreSucceeded &= restored;
+                    // 原设置立即生效 显卡驱动无法立即重启时在它下次启动时生效
+                    string detail;
+                    if (restored) { try { IrqDeviceRestart.Restart(instanceId, out detail); } catch { } }
                 }
                 if (restoreSucceeded)
                 {

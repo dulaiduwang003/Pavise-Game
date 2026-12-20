@@ -53,7 +53,7 @@ namespace PaviseApp
             foreach (ConfigurationPresetKind preset in ConfigurationPresetCatalog.Presets)
             {
                 var items = new List<object>();
-                foreach (ConfigurationPresetEntry entry in ConfigurationPresetCatalog.For(preset))
+                foreach (ConfigurationPresetEntry entry in ConfigurationPresetCatalog.Shown(preset))
                     items.Add(McpMap("key", entry.Key, "title", entry.Title, "targetValue", entry.Value(preset),
                         "restartRequired", entry.RestartRequired, "restartScope", McpConfigurationRestartScope(entry)));
                 presets.Add(McpMap("id", McpConfigurationPresetId(preset), "title", ConfigurationPresetCatalog.Name(preset), "items", items));

@@ -6,49 +6,37 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    // 中断选核专用。物理核只负责分组，命中、选择和中断计数始终按逻辑处理器。
+    // 中断选核专用。物理核只负责分组，命中和选择始终按逻辑处理器。
     internal sealed class IrqCoreGrid : Control
     {
-        private const int Columns = 8, Rows = 4;
         private sealed class Group
         {
             internal int[] Cpus;
             internal Rectangle Bounds;
-            internal int Ordinal;
+            internal bool Cache;
         }
         private sealed class Band
         {
             internal string Title, Summary;
             internal readonly List<Group> Groups = new List<Group>();
             internal bool Smt;
-            internal string Kind;
         }
         private sealed class Row
         {
             internal Band Band;
-            internal int Size;
+            internal int Size, Top;
             internal readonly List<Group> Groups = new List<Group>();
         }
 
+        private readonly List<Band> bands = new List<Band>();
         private readonly List<Row> rows = new List<Row>();
+        private readonly List<int> pageStarts = new List<int>();
         private readonly List<int> order = new List<int>();
         private Rectangle[] tiles = new Rectangle[0];
-        private double?[] load;
-        private IrqCounts[] data;
-        private bool isrKnown, dpcKnown, module, physical;
-        private ulong reserved;
-        private int page, focus, hot = -1, suggested;
+        private bool physical;
+        private int page, focus, hot = -1;
         private bool keyboard;
-        private int metric, heading;
-        private long peakIsr, peakDpc;
         private readonly ToolTip tip = new ToolTip { InitialDelay = 180, ReshowDelay = 90, AutoPopDelay = 12000 };
-        internal int Metric
-        {
-            get { return metric; }
-            set { if (value >= 0 && value <= 2 && value != metric) { metric = value; Invalidate(); } }
-        }
-        internal bool HasIsrPeak { get { return peakIsr > 0; } }
-        internal bool HasDpcPeak { get { return peakDpc > 0; } }
         private Rectangle previous, next, legend;
         internal Action Changed;
         internal bool Editable { get; private set; }
@@ -62,56 +50,41 @@ namespace PaviseApp
             DoubleBuffered = true;
             TabStop = true;
             SetStyle(ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            AccessibleName = T("逻辑核负载和中断分布", "Logical CPU utilization and interrupts");
+            AccessibleName = T("逻辑处理器", "Logical processors");
             AccessibleDescription = T("方向键移动，空格选择，翻页键切换核心组", "Arrows to move, Space to toggle, Page Up or Page Down to navigate");
         }
 
-        internal void Bind(double?[] values, IrqCounts[] cells, bool isr, bool dpc, bool editable, ulong mask,
-            bool driver, ulong gameCores, int recommendation)
+        internal void Bind(int count, bool editable, ulong mask)
         {
-            int count = values == null ? IrqProcessorTimes.Count() : values.Length;
-            load = values;
-            data = cells;
-            module = driver;
-            isrKnown = isr && cells != null && cells.Length == count;
-            dpcKnown = dpc && cells != null && cells.Length == count;
-            peakIsr = peakDpc = 0;
-            if (isrKnown || dpcKnown)
-                foreach (var item in data)
-                {
-                    if (isrKnown) peakIsr = Math.Max(peakIsr,item.Isr);
-                    if (dpcKnown) peakDpc = Math.Max(peakDpc,item.Dpc);
-                }
             tip.SetToolTip(this,null);
             AccessibleDescription = T("方向键移动，空格选择，翻页键切换核心组", "Arrows to move, Space to toggle, Page Up or Page Down to navigate");
             Editable = editable && count <= 64 && !CpuTopology.MultiGroup;
             Mask = mask;
-            reserved = gameCores;
-            suggested = recommendation;
             tiles = new Rectangle[count];
-            rows.Clear();
+            bands.Clear();
             order.Clear();
-            BuildRows(count);
+            BuildBands(count);
             focus = page = 0;
             hot = -1;
             keyboard = false;
             Cursor = Cursors.Default;
-            Arrange();
+            Reflow();
             Invalidate();
         }
 
-        private void BuildRows(int count)
+        private void BuildBands(int count)
         {
             var cores = CpuTopology.PhysicalCoreMasks();
             ulong seen = 0;
             physical = count > 0 && count <= 64 && !CpuTopology.MultiGroup && CpuTopology.TopologySourcesAgree && !CpuTopology.AllMaskReconciled;
             foreach (ulong core in cores)
             {
-                if ((seen & core) != 0 || core == 0 || CpuTopology.CountSetBits(core) > Columns) physical = false;
+                if ((seen & core) != 0 || core == 0 || CpuTopology.CountSetBits(core) > 8) physical = false;
                 seen |= core;
             }
             physical &= seen == CpuTopology.AllMask && seen == (count >= 64 ? ulong.MaxValue : (1UL << count) - 1);
-            var all = new Band { Title = physical ? Lang.T("core.band.all") : T("逻辑处理器", "Logical processors") };
+            var all = new Band { Title = !physical ? T("逻辑处理器", "Logical processors")
+                : CpuTopology.CoreTypesConfirmed ? Lang.T("core.band.all") : T("处理器核心 · 类型未确认", "CPU cores · type unconfirmed") };
             if (!physical)
             {
                 // 多处理器组或拓扑未确认时只显示原始逻辑编号，不根据编号猜测 SMT。
@@ -119,9 +92,10 @@ namespace PaviseApp
                 AddBand(all);
                 return;
             }
-            var perf = new Band { Title = Lang.T("core.band.perf"), Kind = "P" };
-            var eff = new Band { Title = Lang.T("core.band.eff"), Kind = "E" };
+            var perf = new Band { Title = Lang.T("core.band.perf") };
+            var eff = new Band { Title = Lang.T("core.band.eff") };
             bool hybrid = CpuTopology.Hybrid && CpuTopology.CoreTypesConfirmed;
+            ulong cache = CpuTopology.CacheHeavyMask();
             foreach (ulong core in cores)
             {
                 var ids = new List<int>();
@@ -129,7 +103,7 @@ namespace PaviseApp
                 Band band = all;
                 if (hybrid && (core & CpuTopology.PerfMask) == core && (core & CpuTopology.EffMask) == 0) band = perf;
                 if (hybrid && (core & CpuTopology.EffMask) == core && (core & CpuTopology.PerfMask) == 0) band = eff;
-                band.Groups.Add(new Group { Cpus = ids.ToArray() });
+                band.Groups.Add(new Group { Cpus = ids.ToArray(), Cache = (cache & core) != 0 });
                 if (ids.Count > 1) band.Smt = true;
             }
             AddBand(perf);
@@ -140,18 +114,10 @@ namespace PaviseApp
         private void AddBand(Band band)
         {
             if (band.Groups.Count == 0) return;
-            int total = 0, ordinal = 0;
-            Row row = null;
+            bands.Add(band);
+            int total = 0;
             foreach (var group in band.Groups)
             {
-                if (row == null || row.Size + group.Cpus.Length > Columns)
-                {
-                    row = new Row { Band = band };
-                    rows.Add(row);
-                }
-                group.Ordinal = ordinal++;
-                row.Groups.Add(group);
-                row.Size += group.Cpus.Length;
                 total += group.Cpus.Length;
                 order.AddRange(group.Cpus);
             }
@@ -198,9 +164,16 @@ namespace PaviseApp
             Invalidate();
         }
 
-        private int PageCount { get { return (rows.Count + Rows - 1) / Rows; } }
-        private int StartRow { get { return page * Rows; } }
-        private int EndRow { get { return Math.Min(rows.Count, StartRow + Rows); } }
+        private int PageCount { get { return pageStarts.Count; } }
+        private int StartRow { get { return PageCount == 0 ? 0 : pageStarts[page]; } }
+        private int EndRow { get { return page + 1 < PageCount ? pageStarts[page + 1] : rows.Count; } }
+
+        private int PageForRow(int row)
+        {
+            int index = 0;
+            while (index + 1 < PageCount && pageStarts[index + 1] <= row) index++;
+            return index;
+        }
 
         private void ChangePage(int index)
         {
@@ -219,7 +192,7 @@ namespace PaviseApp
             int remaining = index;
             int row = 0;
             while (remaining >= rows[row].Size) remaining -= rows[row++].Size;
-            ChangePage(row / Rows);
+            ChangePage(PageForRow(row));
             focus = index;
             hot = -1;
             Invalidate();
@@ -302,7 +275,7 @@ namespace PaviseApp
             {
                 keyboard = false;
                 hot = cpu;
-                tip.SetToolTip(this,cpu < 0 || (load == null && data == null) ? null : Details(cpu));
+                tip.SetToolTip(this, cpu >= 0 ? Details(cpu) : null);
                 Invalidate();
             }
         }
@@ -317,218 +290,113 @@ namespace PaviseApp
 
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); keyboard = true; Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Reflow(); }
 
         private const TextFormatFlags BaseFlags = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding |
             TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
         private const TextFormatFlags Center = TextFormatFlags.HorizontalCenter;
-        private const TextFormatFlags RightSide = TextFormatFlags.Right;
         private static void TextAt(Graphics g, string s, Font font, Rectangle bounds, Color ink, TextFormatFlags side = TextFormatFlags.Left)
         {
             if (bounds.Width > 0 && bounds.Height > 0)
                 TextRenderer.DrawText(g, s, font, bounds, ink, BaseFlags | side);
         }
 
-        private static int TextWidth(Graphics g, string s, Font font)
+        private bool NewBand(int row) { return row == StartRow || rows[row - 1].Band != rows[row].Band; }
+
+        // 与核心范围共用卡片尺寸。先按宽度放置完整的物理核，再按可用高度分页。
+        private void Reflow()
         {
-            return TextRenderer.MeasureText(g, s, font, new Size(int.MaxValue, int.MaxValue),
-                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+            rows.Clear();
+            pageStarts.Clear();
+            hot = -1;
+            tip.SetToolTip(this, null);
+            int focusRow = 0, position = 0;
+            foreach (var band in bands)
+            {
+                Row row = null;
+                int x = 0;
+                foreach (var group in band.Groups)
+                {
+                    int width = CoreMatrix.GroupWidth(group.Cpus.Length);
+                    if (row == null || x + width > Width)
+                    {
+                        row = new Row { Band = band };
+                        rows.Add(row);
+                        x = 0;
+                    }
+                    if (focus >= position && focus < position + group.Cpus.Length) focusRow = rows.Count - 1;
+                    row.Groups.Add(group);
+                    row.Size += group.Cpus.Length;
+                    position += group.Cpus.Length;
+                    x += width + S(CoreMatrix.GroupGap);
+                }
+            }
+            Paginate(Height - 1);
+            if (PageCount > 1) Paginate(Height - S(23));
+            page = PageForRow(focusRow);
+            Arrange();
         }
 
-        private bool NewBand(int row) { return row == StartRow || rows[row - 1].Band != rows[row].Band; }
+        private void Paginate(int available)
+        {
+            pageStarts.Clear();
+            int bottom = 0;
+            for (int r = 0; r < rows.Count; r++)
+            {
+                bool newBand = r == 0 || rows[r].Band != rows[r - 1].Band;
+                int top = bottom + (newBand ? S(CoreMatrix.BandGap) + S(CoreMatrix.BandHead) : S(CoreMatrix.RowGap));
+                if (r == 0 || top + CoreMatrix.GroupHeight > available)
+                {
+                    pageStarts.Add(r);
+                    top = S(CoreMatrix.BandHead);
+                }
+                rows[r].Top = top;
+                bottom = top + CoreMatrix.GroupHeight;
+            }
+        }
 
         private void Arrange()
         {
-            if (rows == null || rows.Count == 0 || Width <= 0 || Height <= 0) return;
-            Array.Clear(tiles,0,tiles.Length);
-            int lines = EndRow-StartRow, captions = 0, paired = 0, columns = 1;
-            for (int r=StartRow;r<EndRow;r++)
+            Array.Clear(tiles, 0, tiles.Length);
+            for (int r = StartRow; r < EndRow; r++)
             {
-                if (NewBand(r)) captions++;
-                if (rows[r].Band.Smt) paired++;
-                columns = Math.Max(columns,rows[r].Size);
-            }
-            if (rows.Count > 1) columns = Columns;
-            else columns = Math.Max(4,columns);
-            bool compact = Height < S(285);
-            int gap = S(compact ? 5 : 7), rail = S(compact ? 10 : 12);
-            heading = S(compact ? 25 : 31);
-            int foot = PageCount > 1 ? S(23) : 1;
-            int height = Math.Min(S(97),(Height-foot-captions*heading-paired*rail-lines*gap)/lines);
-            int y=0;
-            for(int r=StartRow;r<EndRow;r++)
-            {
-                Row row=rows[r];
-                if (NewBand(r)) y+=heading;
-                int x=0, above=row.Band.Smt ? rail : 0;
-                foreach(var group in row.Groups)
+                int x = 0;
+                foreach (var group in rows[r].Groups)
                 {
-                    int left=x*(Width+gap)/columns;
-                    foreach(int cpu in group.Cpus)
-                    {
-                        int a=x*(Width+gap)/columns;
-                        int b=(++x)*(Width+gap)/columns-gap;
-                        tiles[cpu]=new Rectangle(a,y+above,b-a,height);
-                    }
-                    group.Bounds=new Rectangle(left,y,x*(Width+gap)/columns-gap-left,height+above);
+                    group.Bounds = new Rectangle(x, rows[r].Top, CoreMatrix.GroupWidth(group.Cpus.Length), CoreMatrix.GroupHeight);
+                    for (int i = 0; i < group.Cpus.Length; i++)
+                        tiles[group.Cpus[i]] = CoreMatrix.CellBounds(group.Bounds, i);
+                    x = group.Bounds.Right + S(CoreMatrix.GroupGap);
                 }
-                y+=height+above+gap;
             }
-            previous=next=Rectangle.Empty;
-            legend=new Rectangle(0,Height-foot,Width,foot);
+            int foot = PageCount > 1 ? S(23) : 1;
+            previous = next = Rectangle.Empty;
+            legend = new Rectangle(0, Height - foot, Width, foot);
             if (PageCount > 1)
             {
-                legend.Width -= S(120);
-                previous = new Rectangle(legend.Right,legend.Top,S(30),foot);
-                next = new Rectangle(Width-S(30),legend.Top,S(30),foot);
+                legend.Width = Math.Max(0, Width - S(120));
+                previous = new Rectangle(legend.Right, legend.Top, S(30), foot);
+                next = new Rectangle(Width - S(30), legend.Top, S(30), foot);
             }
         }
 
+        private static string Details(int cpu) { return "CPU " + cpu; }
 
-        private static void Plate(Graphics g, Rectangle bounds, Color fill, Color edge, bool lit)
+        private void DrawGroup(Graphics g, Group group, string selectedTag)
         {
-            bounds.Width--; bounds.Height--;
-            if (bounds.Width < 2 || bounds.Height < 2) return;
-            using (var path = Theme.TechPath(bounds, S(5)))
+            bool any = false;
+            foreach (int cpu in group.Cpus) if (Has(Mask, cpu)) { any = true; break; }
+            string index = (physical ? "C" : "L") + group.Cpus[0].ToString("00");
+            var tag = CoreMatrix.HeadTagFor(false, any, group.Cache, group.Cpus.Length > 1);
+            CoreMatrix.DrawGroupHeader(g, group.Bounds, index, tag, selectedTag, group.Cache, any ? 1f : 0f);
+            foreach (int cpu in group.Cpus)
             {
-                if (lit)
-                    using (var glow = new Pen(Col.Alpha(edge, Theme.LightMode ? 27 : 45), S(4)))
-                        g.DrawPath(glow, path);
-                using (var brush = new SolidBrush(fill)) g.FillPath(brush, path);
-                using (var pen = new Pen(edge, lit ? Math.Max(1.3f, S(2) * .75f) : 1f)) g.DrawPath(pen, path);
+                bool chosen = Has(Mask, cpu);
+                float amount = chosen ? 1f : hot == cpu && Editable ? .22f : 0f;
+                CoreMatrix.DrawLogicalCpu(g, tiles[cpu], cpu, amount, Theme.Accent);
+                if (Focused && keyboard && order[focus] == cpu)
+                    ControlPaint.DrawFocusRectangle(g, tiles[cpu], Theme.Fg, BackColor);
             }
-        }
-
-        private string Details(int cpu)
-        {
-            string details = "CPU " + cpu + "   " + T("全机负载 ", "CPU load ") +
-                (load != null && load[cpu].HasValue ? load[cpu].Value.ToString("F1")+"%" : "—") +
-                "    ISR " + (isrKnown ? data[cpu].Isr.ToString("N0") : "—") +
-                "    " + (module ? "DPC " : T("DPC 驱动关联 ", "DPC by driver ")) + (dpcKnown ? data[cpu].Dpc.ToString("N0") : "—");
-            if (Has(reserved,cpu)) details += T("     游戏预留", "     Game reserved");
-            if (cpu == suggested) details += T("     建议核心", "     Suggested");
-            return details;
-        }
-
-        private void DrawBand(Graphics g, Row row)
-        {
-            int top = row.Groups[0].Bounds.Top-heading;
-            Color color = row.Band.Kind == "E" ? IrqArt.Blue : Theme.Accent;
-            var tag = new Rectangle(0,top+(heading-S(16))/2,S(18),S(16));
-            Plate(g,tag,Col.Lerp(Theme.Card,color,.18f),Theme.Card,false);
-            TextAt(g,row.Band.Kind ?? (physical ? "C" : "L"),Theme.UI(8f,true),tag,color,Center);
-            var font = Theme.UI(9.6f,true);
-            int width = TextWidth(g,row.Band.Title,font);
-            var area = new Rectangle(S(24),top,width+S(2),heading);
-            TextAt(g,row.Band.Title,font,area,Theme.Fg);
-            var dim = Theme.UI(8.2f,false);
-            int divider = area.Right+S(9), y=top+heading/2;
-            int left = divider+S(10);
-            int end = left+TextWidth(g,row.Band.Summary,dim)+S(14);
-            using(var pen=new Pen(Theme.StrokeHi)) g.DrawLine(pen,divider,y-S(6),divider,y+S(6));
-            TextAt(g,row.Band.Summary,dim,new Rectangle(left,top,Width-left,heading),Theme.Dim);
-            if (end < Width) using (var line=new Pen(Theme.Stroke)) g.DrawLine(line,end,y,Width,y);
-        }
-
-        private void DrawGroup(Graphics g, Group group, string kind)
-        {
-            var r=group.Bounds;
-            if (group.Cpus.Length>1)
-            {
-                int h=tiles[group.Cpus[0]].Top-r.Top, mid=r.Left+r.Width/2, y=r.Top+h/2;
-                int inset=Math.Max(S(14),r.Width/(group.Cpus.Length*2));
-                using (var line=new Pen(Theme.StrokeHi))
-                {
-                    foreach(int side in new[]{-1,1})
-                    {
-                        int x=side<0 ? r.Left+inset : r.Right-inset;
-                        g.DrawLine(line,x,y,x,r.Top+h-1);
-                        g.DrawLine(line,x,y,mid+side*S(14),y);
-                    }
-                }
-                TextAt(g,(kind ?? "C")+group.Ordinal,Theme.Mono(7.1f),new Rectangle(mid-S(14),y-S(8),S(28),S(16)),Theme.Dim,Center);
-            }
-            foreach (int cpu in group.Cpus) DrawCpu(g,cpu);
-        }
-
-        private void DrawCpu(Graphics g, int cpu)
-        {
-            Rectangle r=tiles[cpu];
-            if (r.Width < S(20) || r.Height < S(12)) return;
-            bool chosen=Has(Mask,cpu), hover=cpu==hot;
-            bool peak=metric == 2 ? peakDpc>0 && data[cpu].Dpc==peakDpc : peakIsr>0 && data[cpu].Isr==peakIsr;
-            Color highlight=metric==2 ? IrqArt.Blue : IrqArt.Amber;
-            Color accent=chosen || hover ? Theme.Accent : peak ? highlight : Theme.StrokeHi;
-            Color fill=Col.Lerp(Theme.Card,Theme.Bg,.45f);
-            if (chosen || hover || peak) fill=Col.Lerp(fill,accent,hover ? .19f : .12f);
-            Plate(g,r,fill,accent,false);
-            Color ink=chosen ? Theme.Accent : peak ? highlight : Theme.Fg;
-            bool empty=load==null && data==null;
-            bool known=metric==0 ? load!=null && load[cpu].HasValue : metric==1 ? isrKnown : dpcKnown;
-            string id="CPU "+cpu;
-            if (empty) TextAt(g,id,Theme.UI(9.7f,true),r,chosen || hover ? Theme.Accent : Theme.Dim,Center);
-            else
-            {
-                double ratio=0;
-                string text="—";
-                if (known)
-                {
-                    if (metric==0)
-                    {
-                        double percent = Math.Round(load[cpu].Value,MidpointRounding.AwayFromZero);
-                        ratio=percent/100;
-                        text=percent.ToString("F0")+"%";
-                    }
-                    else
-                    {
-                        long n=metric==1 ? data[cpu].Isr : data[cpu].Dpc;
-                        ratio=n/(double)Math.Max(1,metric==1 ? peakIsr : peakDpc);
-                        text=n.ToString();
-                    }
-                }
-                int pad=S(8), h=Math.Min(S(31),r.Height-S(8));
-                var title=new Rectangle(r.X+pad,r.Y+(r.Height-h)/2-S(4),r.Width-pad*2,h);
-                var nf=Theme.UI(10f,true);
-                var cf=Theme.UI(8.3f,true);
-                if (TextWidth(g,id,cf)+S(4)+TextWidth(g,text,nf)>title.Width)
-                {
-                    cf=Theme.UI(7.8f,true);
-                    nf=Theme.UI(8.7f,true);
-                    if (TextWidth(g,id,cf)+S(3)+TextWidth(g,text,nf)>title.Width) id=cpu.ToString();
-                }
-                int w=TextWidth(g,id,cf)+S(2);
-                TextAt(g,id,cf,new Rectangle(title.X,title.Y,w,h),chosen || peak ? ink : Theme.Dim);
-                title.X+=w; title.Width-=w;
-                TextAt(g,text,nf,title,known ? ink : Theme.Faint,RightSide);
-                if (known && r.Height>=S(28))
-                {
-                    int track=r.Width-2*pad, ticks=Math.Max(1,track/S(5));
-                    int lit=ratio<=0 ? 0 : Math.Max(1,(int)Math.Round(ticks*ratio));
-                    int y=r.Bottom-Math.Min(S(14),r.Height/4);
-                    using (var on=new SolidBrush(chosen ? Theme.Accent : peak || metric==1 ? highlight : IrqArt.Blue))
-                    using (var off=new SolidBrush(Theme.Stroke))
-                    for(int j=0;j<ticks;j++)
-                    {
-                        int x=j*track/ticks;
-                        g.FillRectangle(j<lit ? on : off,r.Left+pad+x,y,(j+1)*track/ticks-x-Math.Max(1,S(1)),S(3));
-                    }
-                }
-            }
-            if (peak)
-                using(var dot=new SolidBrush(highlight))
-                    g.FillEllipse(dot,r.Left+S(4),r.Top+S(3),S(5),S(5));
-            if (suggested==cpu)
-                using(var dot=new SolidBrush(Theme.Accent))
-                    g.FillEllipse(dot,r.Left+S(peak ? 12 : 4),r.Top+S(3),S(5),S(5));
-            if (chosen)
-            {
-                int x=r.Right-1, y=r.Top;
-                using (var brush=new SolidBrush(Theme.Accent))
-                    g.FillPolygon(brush,new[] {new Point(x-S(18),y), new Point(x-S(5),y),new Point(x,y+S(5)),new Point(x,y+S(13)),new Point(x-S(7),y+S(13))});
-                IrqArt.Draw(g,"check",new Rectangle(x-S(13),y+S(1),S(10),S(10)),Theme.OnAccent);
-            }
-            if (Focused && keyboard && order[focus]==cpu)
-                ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(r,-S(3),-S(3)),ink,fill);
         }
 
         private void DrawLegend(Graphics g)
@@ -548,11 +416,12 @@ namespace PaviseApp
             if (rows.Count == 0 || Height <= S(100) || Width <= S(160)) return;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            string selectedTag = Lang.T("schedule.manual.selected");
             for (int r = StartRow; r < EndRow; r++)
             {
                 Row row = rows[r];
-                if (NewBand(r)) DrawBand(g, row);
-                foreach (var group in row.Groups) DrawGroup(g, group, row.Band.Kind);
+                if (NewBand(r)) CoreMatrix.DrawBandHeader(g, row.Top - S(CoreMatrix.BandHead), Width, row.Band.Title, row.Band.Summary);
+                foreach (var group in row.Groups) DrawGroup(g, group, selectedTag);
             }
             DrawLegend(g);
         }

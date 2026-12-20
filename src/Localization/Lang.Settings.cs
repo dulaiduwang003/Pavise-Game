@@ -7,8 +7,7 @@ namespace PaviseApp
         private static void AddSettingsMessages(Dictionary<string, string[]> messages)
         {
             messages.Add("set.apppref", new string[2] { "应用显卡偏好", "Application GPU preferences" });
-            messages.Add("notes.title", new string[3] { "更新说明", "Release Notes", "更新履歴" });
-            messages.Add("notes.sub", new string[3] { "当前安装版本 {0}", "Currently installed version {0}", "インストール済みのバージョン {0}" });
+            messages.Add("notes.title", new string[3] { "更新说明  {0}    {1}", "Release Notes  {0}    {1}", "更新履歴  {0}    {1}" });
             messages.Add("notes.open", new string[3] { "更新说明", "Release notes", "更新履歴" });
             messages.Add("notes.close", new string[2] { "关闭", "Close" });
             messages.Add("set.reset.desc", new string[2] { "清空设置、游戏库、白名单、忽略记录和日志后重新打开。保留程序、自启选择、系统环境开关与恢复记录。", "Clear preferences, library, whitelist, ignored games and logs, then reopen. Keep the app, startup choice, environment switches and recovery records." });
@@ -81,6 +80,12 @@ namespace PaviseApp
             messages.Add("set.autostart.n", new string[3] { "管理员任务后台启动，不弹界面；原 EXE 改名不影响自启。", "Starts silently via an admin task; renaming the original EXE keeps autostart working.", "管理者タスクで画面を表示せず起動。元の EXE を改名しても自動起動できます。" });
             messages.Add("set.autohide", new string[2] { "检测到游戏后自动收起窗口", "Auto-hide window when a game is detected" });
             messages.Add("set.updateoff", new string[2] { "关闭更新检查", "Turn off update checks" });
+            messages.Add("set.showoc", new string[2] { "显示超频页", "Show Overclock page" });
+            messages.Add("set.showoc.n", new string[2] { "在底栏显示「超频」页。默认隐藏；隐藏不会停止已应用的超频守护和异常恢复。", "Shows the Overclock page in the navigation bar. Hidden by default; hiding it does not stop applied overclock protection or recovery." });
+            messages.Add("set.showoc.summary", new string[2] { "默认隐藏 · 立即生效", "Hidden by default · Applies immediately" });
+            messages.Add("set.showirq", new string[2] { "显示设备中断页", "Show Device Interrupts page" });
+            messages.Add("set.showirq.n", new string[2] { "在底栏显示「设备中断」页。默认隐藏；隐藏不会撤销已做的中断分配，恢复照常进行。", "Shows the Device Interrupts page in the navigation bar. Hidden by default; hiding it keeps existing interrupt assignments and recovery running." });
+            messages.Add("set.showirq.summary", new string[2] { "默认隐藏 · 立即生效", "Hidden by default · Applies immediately" });
             messages.Add("set.updateoff.n", new string[2] { "不再自动检查新版本，也不显示任何更新提示；需要时可在关于页手动检查与更新。", "Stops automatic version checks and hides all update prompts. You can still check and update manually on the About page." });
             messages.Add("set.autohide.n", new string[2] { "检测到游戏 10 秒后收回托盘；每局仅一次。", "Hides to tray 10 seconds after game detection, once per match." });
             messages.Add("contact.title", new string[2] { "反馈与交流", "Feedback & Community" });
@@ -100,7 +105,6 @@ namespace PaviseApp
             messages.Add("contact.close", new string[2] { "关闭", "Close" });
             messages.Add("set.timertick", new string[2] { "计时器恒定节拍", "Constant timer tick" });
             messages.Add("set.gtimer", new string[2] { "全局计时器分辨率", "Global timer resolution" });
-            messages.Add("set.shader.n", new string[2] { "驱动更新后花屏或卡顿时清理。之后各游戏首次启动会重新编译并更卡。", "Clear after driver-update corruption or stutter. Each game's next launch recompiles and may stutter more." });
             messages.Add("about.desc", new string[3] { "开源 Windows 游戏运行时资源编排器", "Open-source Windows game runtime orchestrator", "オープンソースの Windows ゲーム実行時リソース管理ツール" });
             messages.Add("about.author", new string[2] { "作者", "Author" });
             messages.Add("about.douyin", new string[2] { "抖音", "Douyin" });

@@ -14,6 +14,7 @@ namespace PaviseApp
             new RetiredDefenderExclusion(),
             new RetiredDefenderSession(),
             new RetiredShortNames(),
+            RetiredNicLowLatency.Instance,
             // 下面这些很早就下架了 旧版每次启动都丢弃记录 不会再有残留 只清记录
             new RetiredRecordOnly("AutoGameMitigationsV1"),
             new RetiredRecordOnly("AutoOpenGlThreadsV1"),

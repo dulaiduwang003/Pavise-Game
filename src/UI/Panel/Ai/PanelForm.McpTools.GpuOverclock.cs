@@ -319,8 +319,8 @@ namespace PaviseApp
         private static Dictionary<string, object> McpReadGpuOverclock()
         {
             GpuOcCaps caps = GpuOverclock.Caps;
-            object capabilities = null;
-            object telemetry = null;
+            Dictionary<string, object> capabilities = null;
+            Dictionary<string, object> telemetry = null;
             if (caps != null)
             {
                 capabilities = McpMap("vendor", caps.Vendor.ToString().ToLowerInvariant(), "name", caps.Name,
@@ -337,6 +337,12 @@ namespace PaviseApp
                 if (GpuOverclock.ReadTelemetry(t))
                     telemetry = McpMap("coreMHz", t.CoreMHz, "voltageMv", t.VoltageMv, "memMHz", t.MemMHz, "tempC", t.TempC, "powerW", Math.Round(t.PowerW, 1),
                         "loadPercent", t.LoadPercent, "fanPercent", t.FanPercent, "fanRpm", t.FanRpm, "vramUsedMb", t.VramUsedMb, "vramTotalMb", t.VramTotalMb);
+                if (caps.PowerLimitReadOnly)
+                {
+                    capabilities["powerLimitReadOnly"] = true;
+                    capabilities["defaultPowerLimitW"] = caps.PowerDefaultRaw / 1000.0;
+                    if (telemetry != null && t.EnforcedPowerLimitW > 0) telemetry["enforcedPowerLimitW"] = t.EnforcedPowerLimitW;
+                }
             }
             var slots = new List<object>();
             for (int i = 1; i <= GpuOverclock.SlotCount; i++)

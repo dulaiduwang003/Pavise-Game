@@ -7,7 +7,7 @@ namespace PaviseApp
     // 策略 全局策略项 后台治理 电源计划 笔记本性能档 Game DVR 实验室 待机内存清理
     internal partial class PanelForm
     {
-        private static readonly string[] McpLaboratoryKeys = { LaboratoryPower.EppKey, LaboratoryPower.IdleKey };
+        private static readonly string[] McpLaboratoryKeys = { LaboratoryPower.IdleKey };
 
         private IEnumerable<McpTool> McpStrategyTools()
         {
@@ -18,7 +18,8 @@ namespace PaviseApp
                 null, true, args => OnUi(() => McpGlobalPolicies()));
 
             yield return new McpTool("set_global_policy",
-                "Change one global policy item (scope=global in list_global_policies), e.g. GmPauseUpdate, NvMaxPerf, NvShaderCache, GmSuppress (background governance), "
+                "Change one global policy item (scope=global in list_global_policies), e.g. GmPauseUpdate, GmSuppress (background governance), "
+                + "AutoTimerTick (constant timer tick, needs administrator, boot configuration applies after restart), "
                 + "AutoGlobalTimer (global timer resolution, needs administrator, boot configuration applies after restart) or GmStandbyCleanerV2 (standby memory cleaner). "
                 + "Bool items take on/off (true/false, 1/0); enum and choice items take one of the listed values. Session items apply from the next game session.",
                 new McpSchema().Str("key", "Policy key from list_global_policies.").Str("value", "New value: on/off for bool items, otherwise one of the item's choices."),
@@ -85,29 +86,11 @@ namespace PaviseApp
                     });
                 });
 
-            yield return new McpTool("set_nic_low_latency",
-                "Apply low-latency settings to the active physical default-gateway adapter, or restore the recorded adapter. "
-                + "Changing TCP and driver settings may briefly disconnect the network when the adapter reloads outside a match. "
-                + "Requires administrator rights and explicit user confirmation for either action.",
-                new McpSchema().Bool("enabled", "True to apply, false to restore originals.")
-                    .Bool("confirmed", "True only after the user explicitly approves the network settings change."), false,
-                args =>
-                {
-                    if (!args.Bool("confirmed")) throw new McpToolException("Explicit user confirmation required");
-                    if (!elevated) throw new McpToolException("Requires Pavise to run as administrator");
-                    bool on = args.Bool("enabled");
-                    return OnUi(() =>
-                    {
-                        if (!ApplyNicLowLatency(on)) throw new McpToolException("Changing the network adapter settings failed");
-                        return McpNicLowLatencyState();
-                    });
-                });
-
             yield return new McpTool("set_laboratory",
-                "Change a laboratory item. LabEppYieldV1 (EPP power yield, AC laptops with a managed plan) takes on/off. "
+                "Change a laboratory item. "
                 + "LabCpuIdleStrategyV1 takes default (follow the plan), threshold (raise deep-idle thresholds on AC) or disabled (disable CPU idle on AC; "
                 + "only for manually overclocked platforms with a fixed all-core frequency, on stock CPUs and especially laptops it lowers boost clocks and FPS). Applied during game sessions and restored on exit.",
-                new McpSchema().Str("key", "Laboratory key.", true, McpLaboratoryKeys).Str("value", "on/off, or default/threshold/disabled for LabCpuIdleStrategyV1."), false,
+                new McpSchema().Str("key", "Laboratory key.", true, McpLaboratoryKeys).Str("value", "default, threshold or disabled."), false,
                 args => McpSetLaboratory(args.Str("key"), args.Str("value")));
 
             yield return new McpTool("set_standby_cleaner",
@@ -151,7 +134,7 @@ namespace PaviseApp
         private static string McpPolicyScope(string key)
         {
             if (IsManualPolicyCard(key) || key == PolicyCatalog.KeyBoostScope || key == PolicyCatalog.KeySuppress
-                || key == PolicyCatalog.KeyGlobalTimer || key == PolicyCatalog.KeyStandbyCleaner) return "global";
+                || key == PolicyCatalog.KeyGlobalTimer || key == PolicyCatalog.KeyTimerTick || key == PolicyCatalog.KeyStandbyCleaner) return "global";
             if (key == PolicyCatalog.KeyPowerPlan) return "power_plan";
             if (key == PolicyCatalog.KeyPreset) return "scene_mode";
             return "per_game";
@@ -159,7 +142,7 @@ namespace PaviseApp
 
         private static string McpPolicyValue(PolicyItem item)
         {
-            if (item.Key == PolicyCatalog.KeyGlobalTimer) return PerformancePolicy.EnvironmentPreference(item.Key) ? "on" : "off";
+            if (item.Key == PolicyCatalog.KeyGlobalTimer || item.Key == PolicyCatalog.KeyTimerTick) return PerformancePolicy.EnvironmentPreference(item.Key) ? "on" : "off";
             if (item.Key == PolicyCatalog.KeyPowerPlan) return PowerPlan.EffectivePlanId;
             string raw = PolicyResolver.RawGlobalValue(item.Key);
             if (item.Kind == PolicyValueKind.Bool) return raw == "1" ? "on" : "off";
@@ -186,7 +169,7 @@ namespace PaviseApp
                 {
                     McpSetBackgroundGovernance(McpSwitchValue(value));
                 }
-                else if (key == PolicyCatalog.KeyGlobalTimer)
+                else if (key == PolicyCatalog.KeyGlobalTimer || key == PolicyCatalog.KeyTimerTick)
                 {
                     if (!elevated) throw new McpToolException("Requires Pavise to run as administrator");
                     if (!ApplyEnvironmentPerformanceOption(key, McpSwitchValue(value))) throw new McpToolException("Saving the setting failed");
@@ -237,17 +220,9 @@ namespace PaviseApp
             {
                 using (PolicyResolver.BeginReadScope())
                 {
-                    LaboratoryEppAvailability epp = LaboratoryEppEligibility.Current;
                     var laboratory = new Dictionary<string, object>(StringComparer.Ordinal);
                     foreach (string key in McpLaboratoryKeys)
-                    {
-                        string value = key == LaboratoryPower.IdleKey
-                            ? LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default"))
-                            : Settings.Load(key, false) ? "on" : "off";
-                        laboratory[key] = McpMap("value", value, "state", gameMode.Laboratory.State(key));
-                    }
-                    laboratory["eppAvailable"] = epp != null && epp.Available;
-                    if (epp != null && !epp.Available) laboratory["eppUnavailableReason"] = epp.Detail;
+                        laboratory[key] = McpMap("value", LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default")), "state", gameMode.Laboratory.State(key));
                     LaptopPerformanceCoordinator laptop = gameMode.LaptopPerformance;
                     return McpMap(
                         "backgroundGovernance", McpMap("enabled", PolicyResolver.RawGlobalValue(PolicyCatalog.KeySuppress) == "1",
@@ -257,7 +232,6 @@ namespace PaviseApp
                             "state", laptop.State, "detail", laptop.Detail),
                         "gameDvrOff", McpMap("enabled", gameMode.KillGameDvr, "state", gameMode.AutomaticExecutionState("GameDvrOff")),
                         "windowedOptimizations", McpWindowedState(),
-                        "nicLowLatency", McpNicLowLatencyState(),
                         "laboratory", laboratory,
                         "standbyCleaner", McpStandbyState(),
                         "globalTimer", McpMap("enabled", PerformancePolicy.EnvironmentPreference(PolicyCatalog.KeyGlobalTimer),
@@ -274,14 +248,6 @@ namespace PaviseApp
             bool on;
             bool readable = windowed.TryReadState(out on);
             return McpMap("supported", windowed.Supported, "readable", readable, "enabled", readable && on, "changedByPavise", windowed.HasResidue);
-        }
-
-        private static Dictionary<string, object> McpNicLowLatencyState()
-        {
-            bool owned = NicLowLatencyTweak.OwnsState;
-            bool pending = NicLowLatencyTweak.RestorePending;
-            bool enabled = !pending && (owned || Settings.Load(NicLowLatencyTweak.PreferenceKey, false));
-            return McpMap("enabled", enabled, "changedByPavise", owned, "restorePending", pending);
         }
 
         private Dictionary<string, object> McpPowerPlanState()
@@ -353,27 +319,14 @@ namespace PaviseApp
         private object McpSetLaboratory(string key, string value)
         {
             if (Array.IndexOf(McpLaboratoryKeys, key) < 0) throw new McpToolException("Unknown laboratory key");
-            string stored;
-            if (key == LaboratoryPower.IdleKey)
-            {
-                stored = (value ?? "").Trim().ToLowerInvariant();
-                if (stored != "default" && stored != "threshold" && stored != "disabled") throw new McpToolException("Invalid value; use default, threshold or disabled");
-            }
-            else stored = McpSwitchValue(value) ? "1" : "0";
+            string stored = (value ?? "").Trim().ToLowerInvariant();
+            if (stored != "default" && stored != "threshold" && stored != "disabled") throw new McpToolException("Invalid value; use default, threshold or disabled");
             return OnUi(() =>
             {
-                if (key == LaboratoryPower.EppKey && stored == "1")
-                {
-                    LaboratoryEppAvailability epp = LaboratoryEppEligibility.Current;
-                    if (epp == null || !epp.Available) throw new McpToolException("Not supported on this PC" + (epp == null ? "" : ": " + epp.Detail));
-                }
-                bool unchanged = key == LaboratoryPower.IdleKey
-                    ? LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default")) == stored
-                    : Settings.Load(key, false) == (stored == "1");
+                bool unchanged = LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default")) == stored;
                 if (!unchanged && !SaveLaboratoryPreference(key, stored)) throw new McpToolException("Saving the setting failed");
                 RefreshAutomationPage();
-                return McpMap("key", key, "value", key == LaboratoryPower.IdleKey ? stored : stored == "1" ? "on" : "off",
-                    "state", gameMode.Laboratory.State(key));
+                return McpMap("key", key, "value", stored, "state", gameMode.Laboratory.State(key));
             });
         }
 

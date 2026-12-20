@@ -366,7 +366,11 @@ namespace PaviseApp
                     {
                         break;
                     }
-                    if (int32 == 0 && cpuSetPoliciesValue >= 20)
+                    if (int32 == 0 && cpuSetPoliciesValue >= 20
+#if PAVISE_SIMCPU
+                        && Marshal.ReadByte(ptr, 14) < SimLogical
+#endif
+                        )
                     {
                         list.Add(new CpuSetRec
                         {
@@ -906,6 +910,9 @@ namespace PaviseApp
                 Hybrid = false;
                 AsymCache = false;
             }
+#if PAVISE_SIMCPU
+            SimTrim();
+#endif
             Hybrid = false;
             PerfMask = EffMask = 0;
             DeriveMasks();
@@ -972,9 +979,27 @@ namespace PaviseApp
             return fromEnum != 0 ? fromEnum : fromCount;
         }
 
+#if PAVISE_SIMCPU
+        internal const int SimLogical = 12;
+        internal const ulong SimMask = (1UL << SimLogical) - 1;
+        private static void SimTrim()
+        {
+            parsedCoreMasks = parsedCoreMasks.ConvertAll(mask => mask & SimMask).FindAll(mask => mask != 0);
+            var caches = new List<KeyValuePair<uint, ulong>>();
+            foreach (KeyValuePair<uint, ulong> domain in cacheDomains)
+                if ((domain.Value & SimMask) != 0) caches.Add(new KeyValuePair<uint, ulong>(domain.Key, domain.Value & SimMask));
+            cacheDomains = caches;
+            processorDieDomains = processorDieDomains.ConvertAll(mask => mask & SimMask).FindAll(mask => mask != 0);
+            BigL3Mask &= SimMask; SmallL3Mask &= SimMask;
+            if (BigL3Mask == 0 || SmallL3Mask == 0) AsymCache = false;
+        }
+#endif
         private static void DeriveMasks()
         {
             int processorCount = Environment.ProcessorCount;
+#if PAVISE_SIMCPU
+            processorCount = SimLogical;
+#endif
             ulong fromCount = (ulong)((processorCount >= 64) ? (-1) : ((1L << processorCount) - 1));
             AllMask = ReconcileAllMask(fromCount, ParsedUnion, out AllMaskReconciled);
             if (Hybrid)

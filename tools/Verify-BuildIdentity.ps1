@@ -42,7 +42,8 @@ foreach ($identityType in @(
     'LaboratorySession',
     'LaboratoryPower',
     'LaboratoryGpu',
-    'LaboratoryEppEligibility',
+    'DeviceChassis',
+    'RetiredNicLowLatency',
     'LaboratoryManualActions',
     'LaboratoryFileFilter',
     'FileFilterNative',
@@ -152,6 +153,8 @@ foreach ($identityType in @(
     'LaboratoryAudioPeriod',
     'ILaboratoryAudioDriver',
     'LowLatencyAudioNative',
+    'LaboratoryEppEligibility',
+    'NicLowLatencyTweak',
     'NativeGuard',
     'NativeGuardImage',
     'NativeGuardProtocol')) {

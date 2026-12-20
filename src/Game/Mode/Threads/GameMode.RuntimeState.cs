@@ -28,13 +28,9 @@ namespace PaviseApp
 
             public bool NvMaxPerf;
 
-            public bool NvShader;
-
             public bool NvRebar;
 
             public bool NvRebarLarge;
-
-            public bool NvLowLatency;
 
             public string NvDlss;
 

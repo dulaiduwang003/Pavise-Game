@@ -49,15 +49,15 @@ namespace PaviseApp
                     McpOnOff, new[] { ThreadBoostSelection.On, ThreadBoostSelection.Off }, p => McpOn(PolicyResolver.For(p).ThreadBoostOn)),
                 new McpGameSetting(BoostScope.Key, "boost scope: "
                     + "threads (only key threads: present HIGHEST, main ABOVE_NORMAL; process class untouched; other programs stay responsive when the CPU is maxed), "
-                    + "process (whole game High, key threads TIME_CRITICAL; for PCs with CPU headroom); default follows the global policy (process)",
+                    + "process (whole game High, presentation thread TIME_CRITICAL, main thread Above Normal; for PCs with CPU headroom); default follows the global policy (process)",
                     BoostScope.Choices, BoostScope.Choices, p => BoostScope.Choice(p)),
                 new McpGameSetting(PolicyCatalog.KeySuppressFamily, "League of Legends family process suppression; only for League of Legends.exe after its renderer was observed, default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.SuppressFamilyBackground)),
                 new McpGameSetting(PolicyCatalog.KeyGameRebar, "NVIDIA ReBAR force-on with aperture size, NVIDIA only, default off",
                     new[] { "off", "1gb", "1.5gb" }, new[] { "0", "1", "2" },
                     p => { PolicySnapshot policy = PolicyResolver.For(p); return !policy.NvRebar ? "off" : policy.NvRebarLarge ? "1.5gb" : "1gb"; }),
-                new McpGameSetting(PolicyCatalog.KeyGameLowLatency, "NVIDIA low latency (max pre-rendered frames 1), NVIDIA only, default off",
-                    McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).NvLowLatency)),
+                new McpGameSetting(PolicyCatalog.KeyGameNvMaxPerf, "NVIDIA Prefer maximum performance for this game, NVIDIA only, default off; written to the game's own driver profile, applies from the next launch and stays until turned off; the GPU still idles normally after the game exits",
+                    McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).NvMaxPerf)),
                 new McpGameSetting(FrameGenerationService.PreferenceKey, "iGPU frame generation (experimental, windowed/borderless only), default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(FrameGenerationService.IsEnabled(p))),
                 new McpGameSetting(FrameGenerationService.MultiplierKey, "iGPU frame generation multiplier, default 2",
@@ -68,9 +68,11 @@ namespace PaviseApp
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.DisableControlFlowGuard)),
                 new McpGameSetting(PolicyCatalog.KeyGameCetShadowStack, "on = disable hardware-enforced stack protection (CET User Shadow Stack) for the exe, default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(p.DisableCetShadowStack)),
+                new McpGameSetting(PolicyCatalog.KeyGameAceSuppression, "ACE suppression (Tencent ACE anti-cheat only, including its session 0 service): during this game's matches ACE runs at Idle priority on one logical CPU with very low disk/memory priority and EcoQoS; restored at match end, when turned off or on exit; other anti-cheats stay protected; default off",
+                    McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).AceSuppression)),
                 new McpGameSetting(PolicyCatalog.KeyAutoCores, "CPU range switch; turning on needs a saved range (set_game_core_range), default off",
                     McpOnOff, new[] { "1", "0" }, p => McpOn(PolicyResolver.For(p).AutoCoresAllowed)),
-                new McpGameSetting(PolicyCatalog.KeyGameScheduling, "render thread affinity switch; uses the saved mode (set_game_render_affinity) or auto dual core, default off",
+                new McpGameSetting(PolicyCatalog.KeyGameScheduling, "render thread affinity switch; needs saved manual CPUs (set_game_render_affinity) first; Auto dual core was removed; default off",
                     McpOnOff, new[] { "1", "0" }, p => { CriticalThreadRule rule = PolicyResolver.GameSchedulingRule(p); return McpOn(rule != null && !rule.IsOff); }),
             };
         }
@@ -197,9 +199,9 @@ namespace PaviseApp
                 args => McpSetCoreRange(args));
 
             yield return new McpTool("set_game_render_affinity",
-                "Save a game's render thread affinity mode: auto (two physical cores for rendering, with a separate pair for the main thread on busy hybrid CPUs when eligible) or manual (pin to 1-4 chosen logical CPUs inside the game's CPU range). "
+                "Save a game's render thread affinity: manual pins the render thread to 1-4 chosen logical CPUs inside the game's CPU range. Auto dual core was removed because hard-pinning two cores added stutter. "
                 + "In manual mode, whole_core_avoidance keeps the game's other threads off the chosen cores. Saving a mode does not turn the switch on unless enabled is true. Applies from the next game session.",
-                new McpSchema().Str("game_id", "Game id from list_games.").Str("mode", "auto or manual.", true, new[] { "auto", "manual" })
+                new McpSchema().Str("game_id", "Game id from list_games.").Str("mode", "manual (Auto dual core was removed).", true, new[] { "manual" })
                     .IntList("cpus", "Manual mode: 1-4 logical CPU indexes.", false)
                     .Bool("whole_core_avoidance", "Manual mode only. Keep other game threads off the chosen cores (default false).", false)
                     .Bool("enabled", "Also turn the render thread affinity switch on or off.", false), false,
@@ -536,7 +538,7 @@ namespace PaviseApp
             }
             if (enabling && key == FrameGenerationService.PreferenceKey && !FrameGenerationService.OsSupported)
                 throw new McpToolException(McpLibraryText("lib.framegen.os"));
-            if (enabling && key == PolicyCatalog.KeyGameLowLatency && !NvDrsTweaks.DriverAvailable())
+            if (enabling && key == PolicyCatalog.KeyGameNvMaxPerf && !NvDrsTweaks.DriverAvailable())
                 throw new McpToolException(McpLibraryText("lib.rebar.driver"));
             return OnUi(() =>
             {
@@ -615,6 +617,7 @@ namespace PaviseApp
         {
             string id = args.Str("game_id");
             bool manual = args.Str("mode") == "manual";
+            if (!manual) throw new McpToolException("Auto dual core was removed; use mode=manual with cpus");
             List<int> cpus = args.Has("cpus") ? args.IntList("cpus") : new List<int>();
             if (manual && cpus.Count == 0) throw new McpToolException("Manual mode needs cpus");
             if (!manual && cpus.Count > 0) throw new McpToolException("cpus is only used in manual mode");

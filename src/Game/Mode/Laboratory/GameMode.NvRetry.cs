@@ -55,7 +55,8 @@ namespace PaviseApp
             long session = Interlocked.Read(ref gameSessionStarts);
             NvDrsTweaks.SyncAutomaticPhase(path, session, plan.AutomaticKey);
             string cycle = session + "\n" + plan.AutomaticKey;
-            foreach (string action in new[] { "NvDriverProfile", "NvMaxPerf", "NvShaderCache", "NvRebar", PolicyCatalog.KeyGameLowLatency })
+            // NvShaderCache 只剩旧恢复记录的动作名 每个真实会话照常开新的恢复周期
+            foreach (string action in new[] { "NvDriverProfile", "NvMaxPerf", "NvShaderCache", "NvRebar" })
                 ActionFailureStore.BeginAutomaticCycle(action, Path.GetFileName(path), cycle);
         }
 

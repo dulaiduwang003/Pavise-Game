@@ -136,13 +136,11 @@ namespace PaviseApp
             messages.Add("nav.graphics", new string[2] { "超频", "Overclock" });
             messages.Add("nav.audit", new string[2] { "系统体检", "System Checkup" });
             messages.Add("nav.irq", new string[2] { "设备中断", "Device Interrupts" });
-            messages.Add("btn.clean", new string[2] { "清理", "Clean" });
             messages.Add("btn.wipe", new string[2] { "重置软件", "Reset app" });
             messages.Add("btn.uninstall", new string[2] { "卸载 Pavise", "Uninstall Pavise" });
-            messages.Add("btn.shader", new string[2] { "清理着色器缓存", "Clear shader caches" });
             messages.Add("btn.add", new string[2] { "添加", "Add" });
             messages.Add("btn.cancel", new string[2] { "取消", "Cancel" });
-            messages.Add("msg.taskfail", new string[2] { "计划任务操作失败。若 Pavise 未以管理员身份运行，请提权后重试。", "Scheduled task operation failed. If Pavise is not running as administrator, elevate and try again." });
+            messages.Add("msg.taskfail", new string[2] { "开机自启未能更新。请检查 Windows 任务计划程序中的 PaviseAuto 任务。", "Startup could not be updated. Check the PaviseAuto task in Windows Task Scheduler." });
             messages.Add("tray.exit", new string[2] { "退出", "Exit" });
             messages.Add("tray.active", new string[2] { "Pavise 守护中 {0}", "Pavise guarding {0}" });
             messages.Add("tray.idle", new string[2] { "Pavise 待命，未检测到游戏", "Pavise standing by, no game detected" });

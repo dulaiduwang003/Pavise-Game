@@ -54,7 +54,6 @@ namespace PaviseApp
             planSwitch = policySnapshot.PowerPlanOn;
             renderLaneOn = policySnapshot.RenderLane;
             nvMaxPerf = policySnapshot.NvMaxPerf;
-            nvShaderCacheMax = policySnapshot.NvShaderCacheMax;
             nvRebarOn = false;
             nvDlssMode = "off";
             amdAfmf = false;
@@ -314,7 +313,7 @@ namespace PaviseApp
         }
         internal static NvGamePlan AutomaticPreStagePlan(PolicySnapshot policy, bool onAc)
         {
-            return NvGamePlan.ForAutomatic(policy.NvMaxPerf, policy.NvShaderCacheMax, onAc, policy.NvRebar, policy.NvLowLatency, policy.NvRebarLarge);
+            return NvGamePlan.ForAutomatic(policy.NvMaxPerf, onAc, policy.NvRebar, policy.NvRebarLarge);
         }
         private bool RunPreStagedMutation(Action mutation)
         {

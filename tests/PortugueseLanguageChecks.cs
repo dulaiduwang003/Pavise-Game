@@ -50,10 +50,13 @@ namespace PaviseApp {
             Check(Lang.T("lib.family.suppress") == "Suprimir processos da família"
                 && Lang.T("lib.family.compact") == Lang.T("lib.family.suppress"), "The LoL-only option must use the same Portuguese label in both layouts");
             string affinity = Lang.T("gm.scheduling.detail");
-            Check(affinity.Contains("Núcleo duplo automático") && affinity.Contains("Manual") && !affinity.Contains("Automático")
-                && Lang.TranslateEnglish("Auto dual core") == "Núcleo duplo automático"
-                && Lang.T("lib.threads.enable.default").Contains("Núcleo duplo automático"),
-                "Render affinity must present exactly the supported Portuguese modes and the new default");
+            // 说明只介绍手动 不提自动双核 开启时提示先选 CPU
+            Check(affinity.Contains("O modo Manual fixa") && !affinity.Contains("Núcleo duplo automático") && !affinity.Contains("Automático")
+                && !Lang.T("lib.threads.enable.choose").Contains("Núcleo duplo automático")
+                && Lang.T("lib.threads.enable.choose").Contains("Ajustar") && Lang.T("lib.threads.enable.choose") != "lib.threads.enable.choose"
+                && Lang.T("lib.threads.enable.default") == "lib.threads.enable.default"
+                && Lang.T("lib.portable.auto") == "lib.portable.auto",
+                "Render affinity must present only the Manual mode in Portuguese, not mention the removed Auto dual core and ask to choose CPUs first");
             Check(Lang.DiagnosticLanguage == Lang.Chinese, "PT-BR diagnostics must select canonical Chinese");
             Check(Lang.TranslateEnglish("游戏库：已忽略 ") == "游戏库：已忽略 ", "Chinese diagnostic text must not be translated");
             Check(Lang.TranslateChinese("未命名游戏") == "Jogo sem nome", "Prompt descriptions must be translated");
@@ -69,7 +72,8 @@ namespace PaviseApp {
             Check(Lang.T("preset.competitive") == "Competitivo", "Competitive mode preset must be named Competitivo");
             Check(Lang.T("v15.library.running") == "Em execução", "Running status must be Em execução");
             Check(Lang.TranslateEnglish("__unknown__") == "__unknown__", "Unknown direct text should fall back to English");
-            Check(Lang.T("notes.sub").Contains("{0}"), "format placeholders must be preserved");
+            Check(Lang.T("notes.title").Contains("{0}") && Lang.T("notes.title").Contains("{1}"),
+                "The release-note title must retain both version and date placeholders");
             Check(Lang.T("auto.log.started", Lang.Portuguese) == Lang.T("auto.log.started", Lang.Chinese), "Chinese log invariant must remain unchanged");
             var translated = (Dictionary<string, string>)typeof(Lang).GetField("PortugueseMessages", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
             foreach (string key in new[] { "log.latest.session", "log.category.diagnostics", "log.category.issues", "log.category.normal", "log.issues.hint", "log.normal.hint", "log.issues.empty", "log.normal.empty", "log.export.file", "log.export.diagnostics.title", "log.export.diagnostics.detail", "log.export.diagnostics.saved", "log.export.filter", "log.export.failed", "v20.log.sub", "v20.log.refresh", "v20.log.paused" })

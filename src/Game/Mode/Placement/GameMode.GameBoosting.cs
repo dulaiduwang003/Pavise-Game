@@ -177,12 +177,10 @@ namespace PaviseApp
             PolicySnapshot policySnapshot = sessionPolicy;
             PrepareResourcePriorities(boostPass, policySnapshot);
             boostPass.NvMaxPerf = ((policySnapshot != null) ? policySnapshot.NvMaxPerf : nvMaxPerf);
-            boostPass.NvShader = ((policySnapshot != null) ? policySnapshot.NvShaderCacheMax : nvShaderCacheMax);
             boostPass.NvRebar = ((policySnapshot != null) ? policySnapshot.NvRebar : nvRebarOn);
             boostPass.NvRebarLarge = policySnapshot != null && policySnapshot.NvRebarLarge;
-            boostPass.NvLowLatency = policySnapshot != null && policySnapshot.NvLowLatency;
             boostPass.NvDlss = ((policySnapshot != null) ? policySnapshot.NvDlssMode : nvDlssMode);
-            NvGamePlan nvGamePlan = RefreshAutomaticNvPlan(boostPass.NvMaxPerf, boostPass.NvShader, boostPass.NvMaxPerf && Native.OnAcPower(), boostPass.NvRebar, boostPass.NvLowLatency, boostPass.NvRebarLarge);
+            NvGamePlan nvGamePlan = RefreshAutomaticNvPlan(boostPass.NvMaxPerf, boostPass.NvMaxPerf && Native.OnAcPower(), boostPass.NvRebar, boostPass.NvRebarLarge);
             boostPass.NvMaxPerf = nvGamePlan.MaxPerf;
             boostPass.RendererPid = -1;
             boostPass.RendererCreation = 0L;

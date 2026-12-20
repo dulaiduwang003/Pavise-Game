@@ -38,7 +38,7 @@ namespace PaviseApp
             this.applyPreview = applyPreview;
             sectionTitle.Text = Lang.T("config.preset.guide.settings");
             foreach (ConfigurationPresetKind kind in ConfigurationPresetCatalog.Presets)
-                SetPresetCards(kind, ConfigurationPresetCatalog.For(kind).Select(entry =>
+                SetPresetCards(kind, ConfigurationPresetCatalog.Shown(kind).Select(entry =>
                     new ConfigurationPresetItem(entry, null, null, null, entry.Value(kind), ConfigurationPresetItemStatus.Change, null, -1)));
             UpdateContent(UpdatePreview, false);
         }

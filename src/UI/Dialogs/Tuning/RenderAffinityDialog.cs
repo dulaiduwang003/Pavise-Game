@@ -6,11 +6,12 @@ using System.Windows.Forms;
 
 namespace PaviseApp
 {
-    // 每个游戏单独保存自动双核或手动选核
+    // 每个游戏单独保存手动选核
     // 优先级在深度调优里逐游戏设置 这里没有资源或提优开关
     internal sealed class RenderAffinityDialog : Form
     {
-        private const int SingleCoreMode = 0, ManualMode = 1, ModeCount = 2;
+        // 只有手动选核一种模式
+        private const int ManualMode = 0, ModeCount = 1;
 
         private readonly Func<CriticalThreadRule, bool?, string> save;
         private readonly Func<CriticalThreadRule, ulong, CorePlacementMarkers> placements;
@@ -77,10 +78,10 @@ namespace PaviseApp
             bool priorityOnly = source != null && source.IsUnified && !source.IsOff && !source.IsComparison
                 && (source.IsGamePriority || source.IsDependencyBoost || source.IsRenderStrategy && !source.PinsRenderThread);
             if (initial != null) initial = CriticalThreadRule.ParseForRuntime(initial.Encode());
-            // 缺省选中自动双核 已存手动规则在拓扑未变时预选原来的 CPU
+            // 已存手动规则在拓扑未变时预选原来的 CPU
             string stamp = ManualCorePlan.Stamp(all, physical);
             if (initial != null && initial.IsManualPin && initial.Topology == stamp) manualSelection = initial.ManualMask & allowed;
-            mode = initial != null && initial.IsManualPin ? ManualMode : SingleCoreMode;
+            mode = ManualMode;
 
             title = LabelOf(Text, Theme.UI(17f, true), Theme.Fg);
             title.Name = "RenderAffinityTitle";
@@ -104,7 +105,7 @@ namespace PaviseApp
             choicesHint = LabelOf(T("选择一项", "Choose one"), Theme.UI(8.5f, false), Theme.Dim);
             choicesHint.Name = "RenderAffinityChoicesHint";
             choicesHint.TextAlign = ContentAlignment.MiddleRight;
-            choiceList = new DBPanel { Name = "RenderAffinityChoices", BackColor = Theme.Bg, AutoScroll = true, TabIndex = 0,
+            choiceList = new DBPanel { Name = "RenderAffinityChoices", BackColor = Theme.Bg, AutoScroll = false, TabIndex = 0,
                 AccessibleRole = AccessibleRole.Grouping, AccessibleName = choicesTitle.Text };
             Native.Dark(choiceList);
             modes = new PillButton[ModeCount];
@@ -221,18 +222,17 @@ namespace PaviseApp
 
         private static string ModeCaption(int index)
         {
-            return index == ManualMode ? T("手动", "Manual") : ThreadLayoutDescriptions.SingleCoreName();
+            return T("手动", "Manual");
         }
 
         private static string ChoiceSummary(bool manual)
         {
-            return manual ? T("渲染线程固定到你选的 CPU 上", "Pin the render thread to the CPUs you choose")
-                : T("渲染线程固定到最合适的两颗核", "Pin the render thread to the two best cores");
+            return T("渲染线程固定到你选的 CPU 上", "Pin the render thread to the CPUs you choose");
         }
 
         private static string CompactStrategyHint(bool manual)
         {
-            return manual ? ThreadLayoutDescriptions.ManualHint() : ThreadLayoutDescriptions.SingleCoreHint();
+            return ThreadLayoutDescriptions.ManualHint();
         }
 
         // 逻辑 CPU 的核型说明 大小核标性能核/能效核 缓存不对称时标大缓存组
@@ -244,7 +244,7 @@ namespace PaviseApp
             return T("可选", "Available");
         }
 
-        // 推荐一颗核 和自动双核同样的偏好 先首选范围（X3D 取大缓存组）和性能核 再避开 CPU 0 所在核
+        // 推荐一颗核 先首选范围（X3D 取大缓存组）和性能核 再避开 CPU 0 所在核
         // 只在可用范围里挑 选中这颗核里可用的全部逻辑 CPU 核心调度去掉了超线程时就只选剩下的那个线程
         private ulong SuggestedCore()
         {
@@ -538,14 +538,10 @@ namespace PaviseApp
 
             private static string[] Facts(int choice)
             {
-                if (choice == ManualMode) return new string[] {
+                return new string[] {
                     T("适用情况", "Use case"), T("你已知道哪颗核最适合渲染", "You know which core suits rendering best"),
                     T("调整内容", "Changes"), T("渲染线程只在所选 CPU 上运行", "The render thread runs only on the chosen CPUs"),
                     T("使用限制", "Limits"), T("换处理器或改游戏核心范围后需重选", "Choose again after changing the CPU or the game's range") };
-                return new string[] {
-                    T("适用情况", "Use case"), T("渲染线程频繁换核", "The render thread migrates frequently"),
-                    T("调整内容", "Changes"), T("固定到最合适的两颗物理核", "Pins it to the two most suitable physical cores"),
-                    T("适用条件", "Requirement"), T("占游戏 CPU 时间达 35% 或单核占用达 90%", "35% of game CPU time or 90% of one core") };
             }
 
             internal void SetChoice(int choice)
@@ -792,7 +788,8 @@ namespace PaviseApp
                 failure = scopeError ?? manual.Validate(all, physical, allowed, reserved, trusted);
                 return manual;
             }
-            return CriticalThreadRule.UnifiedDefault();
+            failure = Lang.T("lib.threads.enable.choose");
+            return null;
         }
         private void SelectMode(int index, bool moveFocus)
         {
@@ -996,21 +993,23 @@ namespace PaviseApp
                 modes[i].Invalidate();
             }
             choiceList.AutoScrollMinSize = new Size(0, listHeight);
-            int listBottom = choiceList.Bottom;
-            details.SetBounds(0, listBottom + Theme.S(16), width, details.MinimumHeight(width));
-            details.ArrangeContent();
-            int bottom = Math.Max(listBottom, details.Bottom);
+            // 只有手动一种模式 不显示模式卡片和方案说明 选核卡片直接置顶
+            choicesTitle.Visible = choicesHint.Visible = choiceList.Visible = details.Visible = false;
+            choiceList.SetBounds(0, 0, width, 0);
+            choiceList.AutoScrollMinSize = Size.Empty;
+            details.SetBounds(0, 0, width, 0);
+            int bottom = 0;
             conflictHint.Visible = conflictHint.Text.Length > 0;
             if (conflictHint.Visible)
             {
-                conflictHint.SetBounds(0, bottom + Theme.S(12), width, Measure(conflictHint, width));
-                bottom = conflictHint.Bottom;
+                conflictHint.SetBounds(0, bottom, width, Measure(conflictHint, width));
+                bottom = conflictHint.Bottom + Theme.S(12);
             }
             observationHint.Visible = observationHint.Text.Length > 0;
             if (observationHint.Visible)
             {
-                observationHint.SetBounds(0, bottom + Theme.S(12), width, Measure(observationHint, width));
-                bottom = observationHint.Bottom;
+                observationHint.SetBounds(0, bottom, width, Measure(observationHint, width));
+                bottom = observationHint.Bottom + Theme.S(12);
             }
             // 手动模式才显示选核卡片 标题和已选计数一行 说明一行 快捷按钮一行 下面是按物理核分组的矩阵
             cpuCard.Visible = Manual;
@@ -1042,7 +1041,7 @@ namespace PaviseApp
                     cpuReason.SetBounds(pad, cardBottom + Theme.S(8), inner, Measure(cpuReason, inner));
                     cardBottom = cpuReason.Bottom;
                 }
-                cpuCard.SetBounds(0, bottom + Theme.S(20), width, cardBottom + pad);
+                cpuCard.SetBounds(0, bottom, width, cardBottom + pad);
                 bottom = cpuCard.Bottom;
                 clearCore.SetBounds(0, bottom + Theme.S(20), width, Theme.S(48));
                 preview.SetBounds(0, clearCore.Bottom + Theme.S(8), width, Measure(preview, width));

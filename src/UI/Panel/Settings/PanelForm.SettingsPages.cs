@@ -40,7 +40,6 @@ namespace PaviseApp
             btnAuditCancel.Enabled = false;
             auditScan.ReportProgress(0f, Lang.T("irqcheck.dialog.stopping"));
         }
-        // MCP 在后台采样。中断相关的设备修改仍需本机确认。
         private Dictionary<string, AuditFix> BuildAuditFixes()
         {
             return CreateAuditFixes(true);
@@ -192,6 +191,7 @@ namespace PaviseApp
         }
         private void BuildEnvironmentTimerOptions(Control parent, ref int y)
         {
+            AddEnvironmentPerformanceOption(parent, ref y, "AutoTimerTick", "set.timertick", "env.timertick.manual");
             AddEnvironmentPerformanceOption(parent, ref y, "AutoGlobalTimer", "set.gtimer", "env.gtimer.manual");
             SyncEnvironmentPerformanceOptions();
         }
@@ -220,19 +220,6 @@ namespace PaviseApp
             cardEnvironmentWindowed.Height += Theme.S(17);
             y += used + 17 + 8;
             SyncEnvironmentWindowed();
-        }
-        private void BuildEnvironmentNicLowLatencyOption(Control parent, ref int y)
-        {
-            swEnvironmentNicLowLatency = MakeSwitch(Settings.Load(NicLowLatencyTweak.PreferenceKey, false) || NicLowLatencyTweak.OwnsState, OnEnvironmentNicLowLatencyToggle);
-            swEnvironmentNicLowLatency.Name = "environment" + NicLowLatencyTweak.PreferenceKey;
-            swEnvironmentNicLowLatency.AccessibleName = Lang.T("env.niclowlat");
-            string desc = Lang.T("env.niclowlat.desc");
-            swEnvironmentNicLowLatency.AccessibleDescription = desc;
-            int used;
-            cardEnvironmentNicLowLatency = MakeAutoCard(parent, 6, y, ScrollContentW, FullTextCardHeight(desc, ScrollContentW, swEnvironmentNicLowLatency, 88), Lang.T("env.niclowlat"), desc, swEnvironmentNicLowLatency, out used);
-            cardEnvironmentNicLowLatency.Height += Theme.S(17);
-            y += used + 17 + 8;
-            SyncEnvironmentNicLowLatency();
         }
         private void BuildPerformanceTuningEnvironment(Control parent, ref int y)
         {
@@ -310,25 +297,8 @@ namespace PaviseApp
             AddSettingsTile(scroll, "SettingsLanguage", Lang.T("set.lang"), Lang.T("set.lang.n"), "language", tierPicker2).Summary = Lang.T("set.lang.summary");
             swUpdateOff = MakeSwitch(UpdateChecker.Disabled, OnUpdateOffToggle);
             AddSettingsTile(scroll, "SettingsUpdateOff", Lang.T("set.updateoff"), Lang.T("set.updateoff.n"), "update", swUpdateOff).Summary = AutoText("不检查新版本 不显示更新提示", "No version checks and no update prompts");
-            // 游戏游玩 单独打开四角州行动完整版 主菜单 全屏 支持手柄 不做中断采集
-            PillButton playGame = new PillButton(AutoText("开始游玩", "Play"), BtnKind.Primary)
-            {
-                Name = "SettingsPlayGame",
-                Bg = Theme.Card,
-                Size = new Size(Theme.S(128), Theme.S(40))
-            };
-            playGame.Click += delegate
-            {
-                try
-                {
-                    if (irqObserving || irqConfirming || !IrqBench.LaunchGame(gameMode))
-                        PaviseDialog.Info(this, IrqBench.GameTitle, AutoText("游戏已经打开，或中断测试正在运行。", "The game is already open, or an interrupt test is running."));
-                }
-                catch (Exception error) { PaviseDialog.Warn(this, IrqBench.GameTitle, error.Message); }
-            };
-            AddSettingsTile(settingsTabPanels[EasterTab], "SettingsGame", AutoText("游戏游玩", "Play the game"),
-                PanelText("休闲小游戏", "Casual minigame", "Minijogo casual"),
-                "gamepad", playGame).Summary = PanelText("彩蛋", "Easter egg", "Easter egg");
+            // 超频和设备中断页面的显示开关单独放在高级功能页
+            BuildPageVisibilitySettings(settingsTabPanels[AdvancedTab]);
             // 维护项并入常规页
             PillButton pillButton = new PillButton(Lang.T("workflow.attention.action.logs"));
             pillButton.Name = "settingsOpenLogs";
@@ -360,18 +330,6 @@ namespace PaviseApp
                 OnUninstall();
             };
             AddSettingsTile(scroll, "SettingsUninstall", Lang.T("btn.uninstall"), Lang.T("set.uninstall.desc"), "uninstall", btnUninstall).Summary = AutoText("恢复修改后移除 Pavise", "Restore changes, then remove Pavise");
-            btnShaderGo = new PillButton(Lang.T("btn.clean"))
-            {
-                Size = new Size(Theme.S(136), Theme.S(36))
-            };
-            btnShaderGo.Click += delegate(object s, EventArgs e)
-            {
-                OnShaderClean((PillButton)s);
-            };
-            cardShader = AddSettingsTile(scroll, "SettingsShader", Lang.T("btn.shader"), Lang.T("set.shader.n"), "shader", btnShaderGo);
-            ((SettingsWorkspaceTile)cardShader).Summary = AutoText("清理后首次启动游戏需重新编译", "Games recompile shaders on their next launch");
-            cardShader.Value = " ";
-            SyncShaderCleanupPresentation();
             scroll = settingsTabPanels[AppearanceTab];
             BuildUiScaleSetting(scroll);
             BuildAppearanceSection(scroll);

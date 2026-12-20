@@ -58,7 +58,6 @@ namespace PaviseApp
             return ReservationSourceCurrent(reservation.Source) ? reservation.PhysicalMask : 0;
         }
 
-        // 全选即生效，子集从当前游戏已接管的亲和性取得。
         private ulong GameBackgroundScope()
         {
             lock (sync)
@@ -66,7 +65,7 @@ namespace PaviseApp
                 GameDetection detection = activeDetection;
                 if (!active || detection == null || !detection.RendererCandidateSelected
                     || detection.RendererPid <= 0 || detection.RendererCreation <= 0) return 0;
-                if (coreRangeUnrestricted) return CpuTopology.AllMask;
+                if (coreRangeUnrestricted) return 0;
 
                 HardPin pin;
                 if (!hardPins.TryGetValue(detection.RendererPid, out pin) || pin.Creation != detection.RendererCreation) return 0;

@@ -29,6 +29,7 @@ namespace PaviseApp
         private static EnvironmentGraphicsObservation ReadEnvironmentGraphics()
         {
             EnvironmentGraphicsObservation environmentGraphicsObservation = new EnvironmentGraphicsObservation();
+            environmentGraphicsObservation.TimerTickOn = PerformancePolicy.EnvironmentPreference("AutoTimerTick");
             environmentGraphicsObservation.GlobalTimerOn = PerformancePolicy.EnvironmentPreference("AutoGlobalTimer");
             environmentGraphicsObservation.GlobalTimerOwned = GlobalTimerResTweak.OwnsState;
             WindowedOptimization windowed = WindowedOptimization.Current;
@@ -56,7 +57,7 @@ namespace PaviseApp
             StringBuilder value = new StringBuilder();
             foreach (PerformanceAction action in PerformanceActionCatalog.All)
                 if (action.Environment) value.Append(action.Key).Append('=').Append(Settings.LoadCached(action.Key, false) ? '1' : '0').Append(';');
-            foreach (string key in new[] { "EnvVbsDisabledV1", "EnvCpuMitigationsExpandedV1", "AutoGlobalTimer" })
+            foreach (string key in new[] { "EnvVbsDisabledV1", "EnvCpuMitigationsExpandedV1", "AutoTimerTick", "AutoGlobalTimer" })
                 value.Append(key).Append('=').Append(Settings.LoadCached(key, false) ? '1' : '0').Append(';');
             environmentConfigurationSignature = value.ToString();
             environmentConfigurationGeneration = version;
@@ -184,8 +185,8 @@ namespace PaviseApp
             {
                 return Settings.LoadCached(key, false);
             }
-            // 系统页的环境开关只有全局计时器一项
-            return snapshot.GlobalTimerOn;
+            // 系统页的环境开关只有恒定节拍和全局计时器两项
+            return key == "AutoTimerTick" ? snapshot.TimerTickOn : snapshot.GlobalTimerOn;
         }
         private void AddEnvironmentPerformanceOption(Control parent, ref int y, string key, string title, string description)
         {

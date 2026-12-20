@@ -983,10 +983,8 @@ namespace PaviseApp
         internal static bool IsNonGameRole(string name, string path)
         {
             string trimmed = (name ?? "").Trim();
-            // The embedded DPC workload runs in a child of this same executable.
-            // Exclude it and the standalone lab workload even for old auto-added cards.
-            if (IsPaviseHostImage(path) || string.Equals(trimmed, "PaviseDevBench", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(trimmed, "PaviseDevBench.exe", StringComparison.OrdinalIgnoreCase))
+            // Pavise 自己的进程和它启动的子进程都不是游戏
+            if (IsPaviseHostImage(path))
                 return true;
             if (AntiCheatCatalog.IsAntiCheatProcess(trimmed, path))
             {

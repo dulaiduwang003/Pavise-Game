@@ -125,21 +125,8 @@ namespace PaviseApp
             yield return CheckpointToggle(PolicyCatalog.KeyStandbyCleaner, () => gameMode.StandbyCleanerEnabled,
                 on => { McpApplyStandbyEnabled(on); return true; });
             foreach (string key in McpLaboratoryKeys)
-            {
-                if (key == LaboratoryPower.IdleKey)
-                {
-                    yield return new CheckpointPreference(key, () => LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default")),
-                        value => { McpSetLaboratory(key, value); return true; });
-                }
-                else
-                {
-                    yield return CheckpointToggle(key, () => Settings.Load(key, false), on =>
-                    {
-                        McpSetLaboratory(key, on ? "on" : "off");
-                        return true;
-                    });
-                }
-            }
+                yield return new CheckpointPreference(key, () => LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default")),
+                    value => { McpSetLaboratory(key, value); return true; });
             foreach (PolicyItem item in PolicyCatalog.All)
             {
                 if (!IsManualPolicyCard(item.Key)) continue;

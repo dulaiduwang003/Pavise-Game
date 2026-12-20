@@ -161,7 +161,8 @@ namespace PaviseApp
         public bool SetSqueeze(int pid, long creation, string name, ulong squeezeMask, SuppressReason reason, out bool changed)
         {
             changed = false;
-            if (squeezeMask != 0 && reason == SuppressReason.Background && (WeGameRuntimeProtection.IsProtectedRuntimeName(name) || PeripheralCatalog.IsInputAudioLike(name)))
+            // 这里只有进程名 按名字先查白名单的外设组 读到映像路径后再按完整规则查一次
+            if (squeezeMask != 0 && reason == SuppressReason.Background && BuiltinProtectionCatalog.IsProtecting("peripheral", name, null))
             {
                 return false;
             }
@@ -237,7 +238,7 @@ namespace PaviseApp
                 if (squeezeAffValue != 0 && reason == SuppressReason.Background)
                 {
                     string path = Native.ImagePath(processHandle);
-                    if (PeripheralCatalog.IsInputChainProcess(name, path)) return false;
+                    if (BuiltinProtectionCatalog.IsProtecting("peripheral", name, path)) return false;
                 }
                 lock (sync)
                 {

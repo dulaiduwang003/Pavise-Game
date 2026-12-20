@@ -11,8 +11,11 @@ namespace PaviseApp
 
         internal Func<string> Boot = BootSessionIdentity.Read;
 
-        // 计时器节拍已下线 只剩按记录恢复 不再读取或开启
+        internal Func<bool> TickOn = TimerTickTweak.CurrentlyOn;
+
         internal Func<bool> TickOwned = () => TimerTickTweak.OwnsState;
+
+        internal Func<bool> TickEnable = TimerTickTweak.Enable;
 
         internal Func<bool> TickRestore = TimerTickTweak.Restore;
 
@@ -84,23 +87,27 @@ namespace PaviseApp
         {
             lock (Gate)
             {
-                Sync(PerformancePolicy.EnvironmentPreference("AutoGlobalTimer"), OsBuild(), DateTime.UtcNow.Ticks);
+                Sync(PerformancePolicy.EnvironmentPreference("AutoTimerTick"), PerformancePolicy.EnvironmentPreference("AutoGlobalTimer"), OsBuild(), DateTime.UtcNow.Ticks);
             }
         }
 
         internal void Sync(bool globalWanted, int build, long now)
         {
+            Sync(false, globalWanted, build, now);
+        }
+
+        internal void Sync(bool tickWanted, bool globalWanted, int build, long now)
+        {
             lock (Gate)
             {
-                SyncLocked(globalWanted, build, now);
+                SyncLocked(tickWanted, globalWanted, build, now);
             }
         }
 
-        private void SyncLocked(bool globalWanted, int build, long now)
+        private void SyncLocked(bool tickWanted, bool globalWanted, int build, long now)
         {
             int buildClass = build >= 20348 ? 2 : (build > 0 && build < 19041 ? 1 : 0);
-            // 节拍始终按不想要处理 归 Pavise 管的启动配置由 Step 按记录恢复
-            bool tickDue = CheckDue(tickSchedule, false, 0, TickState, now);
+            bool tickDue = CheckDue(tickSchedule, tickWanted, 0, TickState, now);
             bool globalDue = CheckDue(globalSchedule, globalWanted, buildClass, GlobalState, now);
             if (!tickDue && !globalDue) return;
             Stopwatch elapsed = Stopwatch.StartNew();
@@ -109,8 +116,9 @@ namespace PaviseApp
             catch { boot = null; }
             if (tickDue)
             {
-                NoteCheck(tickSchedule, false, 0);
-                TickState = Step("AutoTimerTickBoot", false, boot, null, TickOwned, null, TickRestore, tickSchedule.Recovery);
+                NoteCheck(tickSchedule, tickWanted, 0);
+                TickState = Step("AutoTimerTickBoot", tickWanted, boot, TickOn, TickOwned, TickEnable, TickRestore, tickSchedule.Recovery);
+                tickSchedule.ForwardStopped = ActionFailureStore.IsBlocked("AutoTimerTick", "system");
                 ScheduleCheck(tickSchedule, TickState, now + elapsed.Elapsed.Ticks);
             }
             if (globalDue)

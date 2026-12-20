@@ -518,7 +518,7 @@ namespace PaviseApp
         }
         private bool TryProtectHardwareControlBackground(int pid, long creation, string name)
         {
-            if (!HardwareControlCatalog.IsHardwareControlProcess(name)) return false;
+            if (!BuiltinProtectionCatalog.IsProtecting("hardware", name, null)) return false;
             // 未知身份只阻止新的普通限制 恢复只使用本方持有且创建时间一致的记录
             if (creation <= 0 || core.CreationOf(pid) != creation) return true;
             BackgroundReleaseState state = core.ReleaseBackgroundForRenderer(pid, creation, name);

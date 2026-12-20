@@ -18,8 +18,8 @@ namespace PaviseApp
             {
                 level = SuppressionLevel.Eco;
             }
-            // 普通后台不碰反作弊进程
-            if ((reason & SuppressReason.Background) != 0 && AntiCheatCatalog.IsAntiCheatLikeName(name)) return AcquireResult.AlreadyProtected;
+            // 普通后台不碰白名单反作弊组保护的进程 这里只有进程名
+            if ((reason & SuppressReason.Background) != 0 && BuiltinProtectionCatalog.IsAntiCheatProtected(name, null)) return AcquireResult.AlreadyProtected;
             return AcquireCore(pid, name, reason, group, level, expectedCreation);
         }
 
@@ -66,29 +66,25 @@ namespace PaviseApp
                 {
                     return AcquireResult.AlreadyProtected;
                 }
-                if (reason == SuppressReason.Background && (WeGameRuntimeProtection.IsProtectedRuntimeName(processName) || PeripheralCatalog.IsInputAudioLike(processName)))
-                {
-                    return AcquireResult.AlreadyProtected;
-                }
+                // 动手前按句柄读到的映像再查一次白名单的外设组 扫描快照可能已经过时
+                bool peripheral = reason == SuppressReason.Background && BuiltinProtectionCatalog.IsProtecting("peripheral", processName, imagePath);
                 long creation = 0L;
                 long cpu;
                 ulong io;
                 bool processSample = Native.QueryProcessSample(processHandle, out creation, out cpu, out io);
-                if (processSample && creation > 0 && (expectedCreation <= 0 || expectedCreation == creation))
+                bool sameProcess = processSample && creation > 0 && (expectedCreation <= 0 || expectedCreation == creation);
+                if (peripheral)
                 {
-                    if (reason == SuppressReason.Background
-                        && PeripheralCatalog.IsAmdNoiseSuppressionName(processName)
-                        && PeripheralCatalog.IsAmdNoiseSuppressionProcess(processName, imagePath))
+                    if (sameProcess)
                     {
-                        ReleaseBackgroundForRenderer(pid, creation, processName);
-                        return AcquireResult.AlreadyProtected;
+                        // AMD 降噪撤销整条普通后台资格 其他外设只撤销本原因
+                        if (PeripheralCatalog.IsAmdNoiseSuppressionProcess(processName, imagePath)) ReleaseBackgroundForRenderer(pid, creation, processName);
+                        else ReleaseIfCreation(pid, reason, creation);
                     }
-                    if (reason == SuppressReason.Background && !PeripheralCatalog.IsAmdNoiseSuppressionName(processName)
-                        && PeripheralCatalog.IsInputChainProcess(processName, imagePath))
-                    {
-                        ReleaseIfCreation(pid, reason, creation);
-                        return AcquireResult.AlreadyProtected;
-                    }
+                    return AcquireResult.AlreadyProtected;
+                }
+                if (sameProcess)
+                {
                     lock (sync)
                     {
                         Entry trackedEntry;

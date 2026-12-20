@@ -1,36 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Threading;
 
 namespace PaviseApp
 {
-    internal sealed class LaboratoryPowerSample
-    {
-        internal bool IdentityValid, AdapterKnown, Ambiguous;
-        internal bool GpuSamplingFailed;
-        internal string GpuSamplingFailure;
-        internal int AdapterHigh;
-        internal uint AdapterLow, AdapterPhysical;
-        internal double CpuPercent = double.NaN, GpuPercent = double.NaN, CpuWatts = double.NaN;
-    }
-
     internal interface ILaboratoryPowerPlatform
     {
         long Now { get; }
         bool OnAc { get; }
-        bool HasBattery { get; }
         Guid ActiveManagedPlan();
-        bool EppSupported(Guid plan);
-        bool CpuPackagePowerAvailable { get; }
         int OwnerStatus(Guid plan); // 返回值 1 为本方持有 0 为确认不存在 -1 为未知或外部持有
         uint? Read(Guid plan, Guid setting);
         bool Write(Guid plan, Guid setting, uint value);
         bool Flush(Guid plan);
         bool Load(out string receipt);
         bool Save(string receipt);
-        LaboratoryPowerSample Sample(int pid, long creation);
-        void ResetSampling();
     }
 
     // 这是可选能力 旧平台及 V1 日志仍只管理托管计划
@@ -43,7 +27,7 @@ namespace PaviseApp
 
     internal static class LaboratoryPower
     {
-        internal const string EppKey = "LabEppYieldV1", IdleKey = "LabCpuIdleStrategyV1";
+        internal const string IdleKey = "LabCpuIdleStrategyV1";
         internal const string ReceiptKey = "LabPowerSnapshotV1";
         internal static readonly Guid Promote = new Guid("7b224883-b3cc-4d79-819f-8374152cbe7c");
         internal static readonly Guid Scaling = new Guid("6c2993b0-8f48-481f-bcc6-00dd2742aa06");
@@ -51,31 +35,14 @@ namespace PaviseApp
         internal static readonly Guid Epp = new Guid("36687f9e-e3a5-4dbf-b1dc-15eb381c6863");
         internal static readonly Guid Epp1 = new Guid("36687f9e-e3a5-4dbf-b1dc-15eb381c6864");
         private static LaboratoryPowerController controller;
-        private static Func<bool> schemeChangesAvailable;
-        private static int qualificationRevision;
-        internal static volatile bool PowerStatusNotifications;
-        internal static int QualificationRevision { get { return Volatile.Read(ref qualificationRevision); } }
-        internal static bool QualificationNotifications
-        {
-            get
-            {
-                var schemeChanges = Volatile.Read(ref schemeChangesAvailable);
-                return PowerStatusNotifications && schemeChanges != null && schemeChanges();
-            }
-        }
-        internal static void ObserveSchemeChanges(Func<bool> available)
-        { Volatile.Write(ref schemeChangesAvailable, available); }
-        internal static void NoteQualificationChange()
-        { Interlocked.Increment(ref qualificationRevision); }
         private static LaboratoryPowerController Controller
         {
             get { return controller ?? (controller = new LaboratoryPowerController(new PowerPlan.NativeLaboratoryPower(), PowerPlan.LaboratoryGate)); }
         }
-        internal static void Update(bool epp, string idleStrategy) { Update(epp, idleStrategy, 0, 0); }
-        internal static void Update(bool epp, string idleStrategy, int rendererPid, long rendererCreation)
-        { lock (PowerPlan.LaboratoryGate) Controller.Update(epp, idleStrategy, rendererPid, rendererCreation); }
-        internal static void Update(bool epp, string idleStrategy, int rendererPid, long rendererCreation, long session)
-        { lock (PowerPlan.LaboratoryGate) if (Controller.Session == session) Controller.Update(epp, idleStrategy, rendererPid, rendererCreation); }
+        internal static void Update(string idleStrategy)
+        { lock (PowerPlan.LaboratoryGate) Controller.Update(idleStrategy); }
+        internal static void Update(string idleStrategy, long session)
+        { lock (PowerPlan.LaboratoryGate) if (Controller.Session == session) Controller.Update(idleStrategy); }
         internal static void BeginAutomaticCycle(long session)
         { lock (PowerPlan.LaboratoryGate) Controller.BeginAutomaticCycle(session); }
         internal static bool Restore() { lock (PowerPlan.LaboratoryGate) return Controller.Restore(); }
@@ -126,23 +93,12 @@ namespace PaviseApp
             lock (gate)
             {
                 if (!failures.BeginSession(session)) return;
-                Session = session; idleBlocked = eppBlocked = false; ResetEpp();
+                Session = session; idleBlocked = false;
             }
         }
-        private bool initialized, idleBlocked, eppBlocked, recoveryPending;
-        private bool missingPackagePower, skipPackageQualification;
-        private int packageQualificationRevision, packageSettingsGeneration;
-        private long packageQualificationDeadline;
-        private string idle = "default", idleState = "等待对局", eppState = "等待对局";
+        private bool initialized, idleBlocked, recoveryPending;
+        private string idle = "default", idleState = "等待对局";
         private Guid plan;
-        private int pid, attempts, samples, releaseSamples;
-        private long creation, nextSample, windowStart, lastGood;
-        private double gpuTotal, cpuTotal, wattsTotal, baselineGpu, baselineWatts;
-        private bool adapterKnown;
-        private int adapterHigh;
-        private uint adapterLow, adapterPhysical;
-        // 依次观测 核验 持有 核验失败后停止当前会话
-        private int phase;
 
         internal LaboratoryPowerController(ILaboratoryPowerPlatform value, object sync)
         { platform = value; gate = sync; }
@@ -163,7 +119,7 @@ namespace PaviseApp
         {
             lock (gate)
             {
-                string value = key == LaboratoryPower.IdleKey ? idleState : eppState;
+                string value = key == LaboratoryPower.IdleKey ? idleState : "等待对局";
 #if PAVISE_LAB_POWER_ISOLATED
                 return value;
 #else
@@ -179,9 +135,7 @@ namespace PaviseApp
                 case "操作失败，等待恢复": return "Operation failed; recovery is pending";
                 case "恢复未完成": return "Recovery is pending";
                 case "原设置已恢复，本次会话停止试探": return "Original settings restored; trials stopped for this session";
-                case "需要交流供电和 Pavise 托管方案": return "Requires AC power and the Pavise managed plan";
                 case "需要交流供电和可读取的当前电源方案": return "Requires AC power and an accessible current power plan";
-                case "不适用：需要 Pavise 托管方案": return "Not applicable: requires the Pavise managed plan";
                 case "跟随原电源策略": return "Following the original power policy";
                 case "检测到外部修改，本次会话已让出": return "External modification detected; yielded for this session";
                 case "设置不支持或应用失败": return "Setting is unsupported or could not be applied";
@@ -189,36 +143,16 @@ namespace PaviseApp
                 case "已提高深层空闲门槛": return "Deep-idle promotion threshold has been raised";
                 case "电源方案已包含禁止 CPU 空闲": return "The power plan already disables CPU idle";
                 case "电源方案已包含提高深层空闲门槛": return "The power plan already includes raised deep-idle thresholds";
-                case "已关闭": return "Off";
-                case "不适用：需要笔记本及自主性能控制支持": return "Not applicable: requires a laptop and autonomous performance control";
-                case "不适用：需要 CPU 封装功耗通道": return "Not applicable: requires a CPU package power channel";
-                case "等待可验证的游戏渲染进程": return "Waiting for a verified game renderer";
-                case "渲染进程身份失效，已停止试探": return "Renderer identity is no longer valid; trial stopped";
-                case "渲染显卡发生变化，已停止试探": return "Rendering adapter changed; trial stopped";
-                case "有效采样中断，已撤销让路": return "Valid samples stopped; EPP yield was reverted";
-                case "采样暂缺，等待复核": return "Samples are temporarily unavailable; awaiting verification";
-                case "等待 CPU 功耗和游戏 GPU 有效采样": return "Waiting for valid CPU package power and game GPU samples";
-                case "GPU 采样失败，等待退避": return "GPU sampling failed; waiting for the retry cooldown";
-                case "GPU 采样失败次数已用完，本次会话暂停采样": return "GPU sampling failure budget exhausted; sampling paused for this session";
-                case "本次会话试探次数已用完": return "No more trials in this session";
-                case "瓶颈变化，已归还 CPU 性能偏好": return "Bottleneck changed; original CPU performance preference restored";
-                case "正在观察游戏负载": return "Observing game load";
-                case "正在验证 EPP 48": return "Verifying EPP 48";
-                case "观察中：尚未满足 GPU 重载、CPU 余量条件": return "Observing: GPU load or CPU headroom conditions are not met";
-                case "当前 EPP 已达到或超过让路值": return "Current EPP already meets or exceeds the yield value";
-                case "EPP 应用失败": return "EPP could not be applied";
-                case "功耗或 GPU 占用验证未通过，已撤销让路": return "Power or GPU utilization verification failed; EPP yield reverted";
-                case "功耗与 GPU 占用检查通过，持续监测（未验证帧率收益）": return "Power and GPU utilization checks passed; monitoring continues (FPS benefit unverified)";
                 default: return "Waiting for policy state";
             }
         }
 
-        internal void Update(bool wantEpp, string wantedIdle, int rendererPid, long rendererCreation)
+        internal void Update(string wantedIdle)
         {
             lock (gate)
             {
-                try { UpdateCore(wantEpp, NormalizeIdle(wantedIdle), rendererPid, rendererCreation); }
-                catch { idleState = eppState = "操作失败，等待恢复"; RestoreCore(null); idleBlocked = eppBlocked = true; }
+                try { UpdateCore(NormalizeIdle(wantedIdle)); }
+                catch { idleState = "操作失败，等待恢复"; RestoreCore(); idleBlocked = true; }
             }
         }
 
@@ -226,26 +160,18 @@ namespace PaviseApp
         private static string NormalizeIdle(string value)
         { return value == "threshold" || value == "disabled" ? value : "default"; }
 
-        private void UpdateCore(bool wantEpp, string wantedIdle, int rendererPid, long rendererCreation)
+        private void UpdateCore(string wantedIdle)
         {
-            int revision = LaboratoryPower.QualificationRevision;
-            int settingsGeneration = Settings.MutationGeneration;
-            if (skipPackageQualification && !recoveryPending && wantEpp && wantedIdle == "default"
-                && rendererPid == pid && rendererCreation == creation && LaboratoryPower.QualificationNotifications
-                && revision == packageQualificationRevision && settingsGeneration == packageSettingsGeneration
-                && platform.Now < packageQualificationDeadline)
-                return;
-            skipPackageQualification = false;
             if (recoveryPending)
             {
-                if (!RestoreCore(null)) { idleState = eppState = "恢复未完成"; return; }
+                if (!RestoreCore()) { idleState = "恢复未完成"; return; }
                 recoveryPending = false;
-                ResetEpp(false); idleBlocked = eppBlocked = true;
-                idleState = eppState = "原设置已恢复，本次会话停止试探";
+                idleBlocked = true;
+                idleState = "原设置已恢复，本次会话停止试探";
             }
             if (!initialized)
             {
-                if (!RestoreCore(null)) { idleState = eppState = "恢复未完成"; return; }
+                if (!RestoreCore()) { idleState = "恢复未完成"; return; }
                 initialized = true;
             }
             Guid current = ActiveIdlePlan();
@@ -253,7 +179,6 @@ namespace PaviseApp
             {
                 bool restored = Restore();
                 idleState = restored ? "需要交流供电和可读取的当前电源方案" : "恢复未完成";
-                eppState = restored ? "需要交流供电和 Pavise 托管方案" : "恢复未完成";
                 return;
             }
             if (plan != Guid.Empty && plan != current)
@@ -270,9 +195,8 @@ namespace PaviseApp
             else if (!idleBlocked)
             {
                 bool already;
-                if (!OwnedValuesMatch(false, out already))
+                if (!OwnedValuesMatch(out already))
                 {
-                    // 外部修改空闲策略 也会改变 EPP 试用的条件
                     if (!RestoreBeforeIdleChange()) return;
                     idleBlocked = true; idleState = "检测到外部修改，本次会话已让出";
                 }
@@ -293,171 +217,12 @@ namespace PaviseApp
                         : idle == "disabled" ? "已禁止 CPU 空闲" : "已提高深层空闲门槛";
                 }
             }
-            if (!wantEpp)
-            {
-                bool ok = RestoreCore(true);
-                ResetEpp(); eppBlocked = false;
-                eppState = ok ? "已关闭" : "恢复未完成";
-                return;
-            }
-            if (platform.ActiveManagedPlan() != plan)
-            {
-                bool ok = RestoreCore(true); ResetEpp();
-                eppState = ok ? "不适用：需要 Pavise 托管方案" : "恢复未完成";
-                return;
-            }
-            if (!platform.HasBattery || !platform.EppSupported(plan))
-            {
-                bool ok = RestoreCore(true); ResetEpp();
-                eppState = ok ? "不适用：需要笔记本及自主性能控制支持" : "恢复未完成";
-                return;
-            }
-            if (rendererPid <= 0 || rendererCreation <= 0)
-            {
-                bool ok = RestoreCore(true); ResetEpp();
-                eppState = ok ? "等待可验证的游戏渲染进程" : "恢复未完成";
-                return;
-            }
-            if (pid != rendererPid || creation != rendererCreation)
-            {
-                if (!RestoreCore(true)) { eppState = "恢复未完成"; return; }
-                ResetEpp(); eppBlocked = false; pid = rendererPid; creation = rendererCreation;
-            }
-            if (eppBlocked)
-            {
-                RememberCleanMissingPackage(revision, settingsGeneration);
-                return;
-            }
-            bool owned;
-            if (!OwnedValuesMatch(true, out owned))
-            {
-                RestoreCore(true); eppBlocked = true; eppState = "检测到外部修改，本次会话已让出"; return;
-            }
-            long now = platform.Now;
-            if (now < nextSample) return;
-            if (phase == 0 && !owned && !platform.CpuPackagePowerAvailable)
-            {
-                missingPackagePower = StopEpp("不适用：需要 CPU 封装功耗通道");
-                RememberCleanMissingPackage(revision, settingsGeneration);
-                return;
-            }
-            nextSample = now + TimeSpan.TicksPerSecond * 5;
-            // 查询重开 策略往返和成功观察都不补充次数 只有真实新会话清理此账本
-            string gpuSamplingIdentity = "gpu-sample|" + pid.ToString(CultureInfo.InvariantCulture) + "|" + creation.ToString(CultureInfo.InvariantCulture);
-            if (!failures.CanAttempt(gpuSamplingIdentity, now, 3))
-            {
-                MissingEppSample(now, failures.Exhausted(gpuSamplingIdentity, 3)
-                    ? "GPU 采样失败次数已用完，本次会话暂停采样" : "GPU 采样失败，等待退避");
-                return;
-            }
-            LaboratoryPowerSample sample = platform.Sample(pid, creation);
-            if (sample == null || !sample.IdentityValid)
-            { StopEpp("渲染进程身份失效，已停止试探"); return; }
-            if (sample.GpuSamplingFailed)
-            {
-                failures.Failed(gpuSamplingIdentity, platform.Now, 3, Logger.Text("EPP GPU采样", "EPP GPU sampling") + (string.IsNullOrEmpty(sample.GpuSamplingFailure) ? "" : Logger.Text("；", "; ") + sample.GpuSamplingFailure));
-                MissingEppSample(platform.Now, failures.Exhausted(gpuSamplingIdentity, 3)
-                    ? "GPU 采样失败次数已用完，本次会话暂停采样" : "GPU 采样失败，等待退避");
-                return;
-            }
-            if (sample.AdapterKnown && !sample.Ambiguous && adapterKnown
-                && (sample.AdapterHigh != adapterHigh || sample.AdapterLow != adapterLow || sample.AdapterPhysical != adapterPhysical))
-            { StopEpp("渲染显卡发生变化，已停止试探"); return; }
-            if (!sample.AdapterKnown || sample.Ambiguous || !Valid(sample.CpuPercent, 100)
-                || !Valid(sample.GpuPercent, 100) || !Valid(sample.CpuWatts, 1000) || sample.CpuWatts <= 0)
-            {
-                MissingEppSample(now, "等待 CPU 功耗和游戏 GPU 有效采样");
-                return;
-            }
-            if (!adapterKnown)
-            { adapterKnown = true; adapterHigh = sample.AdapterHigh; adapterLow = sample.AdapterLow; adapterPhysical = sample.AdapterPhysical; }
-            lastGood = now;
-            if (phase == 2)
-            {
-                if (sample.CpuPercent >= 75 || sample.GpuPercent < 85) releaseSamples++;
-                else releaseSamples = 0;
-                if (releaseSamples >= 2)
-                {
-                    if (!RestoreCore(true)) { eppBlocked = true; eppState = "恢复未完成"; return; }
-                    phase = 0; ResetWindow();
-                    if (attempts >= 3) { eppBlocked = true; eppState = "本次会话试探次数已用完"; }
-                    else eppState = "瓶颈变化，已归还 CPU 性能偏好";
-                }
-                return;
-            }
-            if (windowStart == 0) windowStart = now;
-            gpuTotal += sample.GpuPercent; cpuTotal += sample.CpuPercent; wattsTotal += sample.CpuWatts; samples++;
-            if (samples < 4 || now - windowStart < TimeSpan.TicksPerSecond * (phase == 0 ? 20 : 15))
-            { eppState = phase == 0 ? "正在观察游戏负载" : "正在验证 EPP 48"; return; }
-            double gpu = gpuTotal / samples, cpu = cpuTotal / samples, watts = wattsTotal / samples;
-            if (phase == 0)
-            {
-                if (gpu < 90 || cpu > 65) { ResetWindow(); eppState = "观察中：尚未满足 GPU 重载、CPU 余量条件"; return; }
-                var wanted = new Dictionary<Guid, uint>();
-                uint? original = platform.Read(plan, LaboratoryPower.Epp);
-                if (!original.HasValue || original.Value >= 48)
-                { eppBlocked = true; eppState = "当前 EPP 已达到或超过让路值"; return; }
-                wanted[LaboratoryPower.Epp] = 48;
-                uint? secondary = platform.Read(plan, LaboratoryPower.Epp1);
-                if (secondary.HasValue && secondary.Value < 48) wanted[LaboratoryPower.Epp1] = 48;
-                attempts++;
-                if (!Apply(wanted)) { StopEpp("EPP 应用失败"); return; }
-                baselineGpu = gpu; baselineWatts = watts; phase = 1; ResetWindow();
-                eppState = "正在验证 EPP 48";
-            }
-            else
-            {
-                if (baselineWatts - watts < 3 || baselineGpu - gpu > 3 || cpu > 75)
-                { StopEpp("功耗或 GPU 占用验证未通过，已撤销让路"); return; }
-                phase = 2; releaseSamples = 0; ResetWindow();
-                eppState = "功耗与 GPU 占用检查通过，持续监测（未验证帧率收益）";
-            }
         }
 
-        private static bool Valid(double value, double max)
-        { return !double.IsNaN(value) && !double.IsInfinity(value) && value >= 0 && value <= max; }
-        private void MissingEppSample(long now, string waiting)
-        {
-            // 退避只阻止新采样 不能把已写入的 EPP 留到 30/60 秒后才恢复
-            if (phase > 0 && now - lastGood >= TimeSpan.TicksPerSecond * 10)
-                StopEpp("有效采样中断，已撤销让路");
-            else
-            {
-                if (phase == 0) ResetWindow();
-                eppState = phase > 0 ? "采样暂缺，等待复核" : waiting;
-            }
-        }
         private bool RestoreBeforeIdleChange()
         {
-            // 先处理 EPP 再处理空闲策略 两次观测都属于同一份固定空闲配置
-            if (!RestoreCore(true) || !RestoreCore(false))
-            { idleState = eppState = "恢复未完成"; return false; }
-            ResetEpp(); eppBlocked = false;
+            if (!RestoreCore()) { idleState = "恢复未完成"; return false; }
             return true;
-        }
-        private bool StopEpp(string reason)
-        {
-            bool ok = RestoreCore(true); ResetEpp(false); eppBlocked = true;
-            eppState = ok ? reason : "恢复未完成";
-            return ok;
-        }
-        private void RememberCleanMissingPackage(int revision, int settingsGeneration)
-        {
-            if (!missingPackagePower || idle != "default" || recoveryPending || !LaboratoryPower.QualificationNotifications) return;
-            Journal journal;
-            if (!Load(out journal) || journal.Values.Count != 0) return;
-            packageQualificationRevision = revision;
-            packageSettingsGeneration = settingsGeneration;
-            packageQualificationDeadline = platform.Now + TimeSpan.TicksPerSecond * 15;
-            skipPackageQualification = true;
-        }
-        private void ResetWindow() { windowStart = 0; samples = 0; gpuTotal = cpuTotal = wattsTotal = 0; }
-        private void ResetEpp(bool forgetSession = true)
-        {
-            phase = releaseSamples = 0; nextSample = lastGood = 0;
-            missingPackagePower = skipPackageQualification = false;
-            if (forgetSession) { attempts = pid = 0; creation = 0; }
-            adapterKnown = false; ResetWindow(); platform.ResetSampling();
         }
 
         internal bool Restore()
@@ -465,10 +230,10 @@ namespace PaviseApp
             lock (gate)
             {
                 bool ok;
-                try { ok = RestoreCore(null); } catch { ok = false; }
-                ResetEpp(); plan = Guid.Empty; idle = "default";
-                initialized = ok; recoveryPending = !ok; idleBlocked = eppBlocked = false;
-                idleState = eppState = ok ? "等待对局" : "恢复未完成";
+                try { ok = RestoreCore(); } catch { ok = false; }
+                plan = Guid.Empty; idle = "default";
+                initialized = ok; recoveryPending = !ok; idleBlocked = false;
+                idleState = ok ? "等待对局" : "恢复未完成";
                 return ok;
             }
         }
@@ -551,36 +316,25 @@ namespace PaviseApp
             return current != null && NormalizeDevice(current.DeviceIdentity, out device)
                 && (journal.Device == null || journal.Device == device) && current.PlanStatus(journal.Owner) == 1;
         }
-        private bool OwnedValuesMatch(bool epp, out bool any)
+        private bool OwnedValuesMatch(out bool any)
         {
             any = false; Journal journal;
             if (!Load(out journal) || journal.Values.Count != 0 && journal.Owner != plan) return false;
-            bool ownerChecked = false;
             foreach (Value value in journal.Values)
-                if (IsEpp(value.Setting) == epp)
-                {
-                    any = true;
-                    if (value.ManagedOnly && (!epp || !ownerChecked))
-                    {
-                        if (platform.OwnerStatus(journal.Owner) != 1) return false;
-                        ownerChecked = true;
-                    }
-                    if (platform.Read(journal.Owner, value.Setting) != value.Wanted) return false;
-                }
+            {
+                if (IsEpp(value.Setting)) continue;
+                any = true;
+                if (value.ManagedOnly && platform.OwnerStatus(journal.Owner) != 1) return false;
+                if (platform.Read(journal.Owner, value.Setting) != value.Wanted) return false;
+            }
             return true;
-        }
-        private bool Apply(Dictionary<Guid, uint> requested)
-        {
-            bool included;
-            return Apply(requested, out included);
         }
         private bool Apply(Dictionary<Guid, uint> requested, out bool included)
         {
             var settings = new List<string>();
-            bool rendererScoped = false;
-            foreach (KeyValuePair<Guid, uint> value in requested) { settings.Add(value.Key.ToString("N") + ":" + value.Value.ToString(CultureInfo.InvariantCulture)); rendererScoped |= IsEpp(value.Key); }
+            foreach (KeyValuePair<Guid, uint> value in requested) settings.Add(value.Key.ToString("N") + ":" + value.Value.ToString(CultureInfo.InvariantCulture));
             settings.Sort(StringComparer.Ordinal);
-            string identity = "apply|" + plan.ToString("N") + (rendererScoped ? "|" + pid + "|" + creation : "") + "|" + string.Join(";", settings.ToArray());
+            string identity = "apply|" + plan.ToString("N") + "|" + string.Join(";", settings.ToArray());
             included = false;
             if (!failures.CanAttempt(identity, platform.Now, 1)) return false;
             bool ok = false;
@@ -606,10 +360,8 @@ namespace PaviseApp
                 if (!original.HasValue || original.Value > Limit(request.Key) || request.Value > Limit(request.Key)) return false;
                 if (original.Value != request.Value) included = false;
                 // 空闲策略即使无需修改也要记入日志 防止后续外部改动被静默重新接管
-                if (original.Value == request.Value && IsEpp(request.Key)) continue;
                 foreach (Value saved in values) if (saved.Setting == request.Key) return false;
-                var value = new Value { Setting = request.Key, Original = original.Value, Wanted = request.Value,
-                    ManagedOnly = journal.Legacy || IsEpp(request.Key) };
+                var value = new Value { Setting = request.Key, Original = original.Value, Wanted = request.Value, ManagedOnly = journal.Legacy };
                 added.Add(value); values.Add(value);
             }
             if (added.Count == 0) return true;
@@ -625,17 +377,16 @@ namespace PaviseApp
                     || platform.Read(plan, value.Setting) != value.Wanted) { ok = false; break; }
             }
             if (ok && platform.Flush(plan)) return true;
-            RestoreCore(IsEpp(added[0].Setting)); return false;
+            RestoreCore(); return false;
         }
-        // null 表示全部恢复 true 仅恢复 EPP false 仅恢复空闲参数
-        private bool RestoreCore(bool? epp)
+        private bool RestoreCore()
         {
             const string identity = "restore";
             if (!failures.CanAttempt(identity, platform.Now, 3)) { recoveryPending = true; failures.ReportRecovery(identity, 3); return false; }
             bool ok = false;
             try
             {
-                ok = RestoreJournal(epp);
+                ok = RestoreJournal();
                 if (ok)
                 {
                     Journal remaining;
@@ -648,7 +399,7 @@ namespace PaviseApp
                 if (!ok) { recoveryPending = true; failures.Failed(identity, platform.Now, 3, "power"); failures.ReportRecovery(identity, 3); }
             }
         }
-        private bool RestoreJournal(bool? epp)
+        private bool RestoreJournal()
         {
             Journal journal;
             if (!Load(out journal)) return false;
@@ -659,11 +410,9 @@ namespace PaviseApp
             if (status == 0) return Save(journal, new List<Value>());
             if (status != 1) return false;
             var pending = new List<Value>();
-            bool changed = false, ok = true, selected = false;
+            bool ok = true;
             foreach (Value value in values)
             {
-                if (epp.HasValue && IsEpp(value.Setting) != epp.Value) { pending.Add(value); continue; }
-                selected = true;
                 if (value.ManagedOnly && platform.OwnerStatus(owner) != 1)
                 { pending.Add(value); ok = false; continue; }
                 if (!JournalAuthorized(journal)) { pending.Add(value); ok = false; continue; }
@@ -671,13 +420,11 @@ namespace PaviseApp
                 if (!current.HasValue) { pending.Add(value); ok = false; continue; }
                 if (current.Value == value.Original) continue;
                 if (current.Value != value.Wanted) continue;
-                changed = true;
                 if (!platform.Write(owner, value.Setting, value.Original)
                     || platform.Read(owner, value.Setting) != value.Original) { pending.Add(value); ok = false; }
             }
-            if (!selected) return true;
             // 激活失败时保留完整记录 即使参数索引已经恢复
-            if ((changed || selected) && !platform.Flush(owner)) return false;
+            if (!platform.Flush(owner)) return false;
             return Save(journal, pending) && ok;
         }
     }

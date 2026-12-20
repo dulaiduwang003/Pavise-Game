@@ -37,14 +37,8 @@ namespace PaviseApp
 
         internal sealed class NativeLaboratoryPower : ILaboratoryPowerPlatform, ILaboratoryCurrentPowerPlatform
         {
-            private CpuSaturation cpu = new CpuSaturation();
-            private GpuEvidence.GpuEngineSampler gpu;
-            private EnergyMeter.Sample previousEnergy;
-            private int samplePid;
-            private int drySamples;
             public long Now { get { return checked((long)Native.GetTickCount64() * TimeSpan.TicksPerMillisecond); } }
             public bool OnAc { get { return Native.ConfirmedAcPower(); } }
-            public bool HasBattery { get { return LaboratoryEppEligibility.VerifiedLaptop && Native.HasSystemBattery(); } }
             public Guid ActivePlan() { return Current() ?? Guid.Empty; }
             public string DeviceIdentity
             {
@@ -77,13 +71,6 @@ namespace PaviseApp
                     || Current() != record.Plan || !ManagedPlans.IsOwned(record.Plan)) return Guid.Empty;
                 return record.Plan;
             }
-            public bool CpuPackagePowerAvailable { get { return EnergyMeter.Available; } }
-            public bool EppSupported(Guid scheme)
-            {
-                bool? ac, dc; ReadAutonomousScaling(scheme, out ac, out dc);
-                uint? epp = Read(scheme, LaboratoryPower.Epp);
-                return ac == true && epp.HasValue && epp.Value <= 100;
-            }
             public int OwnerStatus(Guid scheme)
             {
                 int status = PlanStatus(scheme);
@@ -105,61 +92,6 @@ namespace PaviseApp
             }
             public bool Load(out string receipt) { return Settings.TryLoadStr(LaboratoryPower.ReceiptKey, out receipt); }
             public bool Save(string receipt) { return Settings.SaveStrDurable(LaboratoryPower.ReceiptKey, receipt); }
-            public LaboratoryPowerSample Sample(int rendererPid, long creation)
-            {
-                var result = new LaboratoryPowerSample();
-                IntPtr process = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, rendererPid);
-                if (process == IntPtr.Zero) return result;
-                try
-                {
-                    long actual, ticks; ulong io;
-                    result.IdentityValid = Native.QueryProcessSample(process, out actual, out ticks, out io) && actual == creation;
-                }
-                finally { Native.CloseHandle(process); }
-                if (!result.IdentityValid) return result;
-                if (gpu == null || samplePid != rendererPid)
-                {
-                    ResetSampling(); samplePid = rendererPid;
-                    gpu = new GpuEvidence.GpuEngineSampler();
-                }
-                GpuEvidence.GpuEngineSampleResult observation = gpu.IsOpen ? null : gpu.OpenClassified(rendererPid);
-                if (observation == null || observation.State != GpuEvidence.GpuEngineSampleState.NativeFailure && gpu.IsOpen)
-                    observation = gpu.ResolveClassified(rendererPid, true);
-                RenderAdapter adapter = observation.Adapter;
-                if (observation.State == GpuEvidence.GpuEngineSampleState.NativeFailure)
-                {
-                    result.GpuSamplingFailed = true; result.GpuSamplingFailure = observation.Failure;
-                }
-                else if (adapter == null)
-                {
-                    // 通配表可能遗漏渲染进程后创建的设备 谨慎限制重新打开的频率
-                    if (++drySamples >= 6)
-                    {
-                        drySamples = 0;
-                        GpuEvidence.GpuEngineSampleResult reopened = gpu.OpenClassified(rendererPid);
-                        if (reopened.State == GpuEvidence.GpuEngineSampleState.NativeFailure)
-                        { result.GpuSamplingFailed = true; result.GpuSamplingFailure = reopened.Failure; }
-                    }
-                }
-                else drySamples = 0;
-                if (adapter != null)
-                {
-                    result.AdapterKnown = true; result.Ambiguous = adapter.Ambiguous;
-                    result.AdapterHigh = adapter.LuidHigh; result.AdapterLow = adapter.LuidLow; result.AdapterPhysical = adapter.PhysIndex;
-                    result.GpuPercent = Math.Min(100, adapter.Util);
-                }
-                result.CpuPercent = cpu.Sample() * 100;
-                EnergyMeter.Sample energy = EnergyMeter.Take();
-                double watts = EnergyMeter.Watts(previousEnergy, energy, EnergyRail.Package);
-                if (energy != null) previousEnergy = energy;
-                if (watts >= 0) result.CpuWatts = watts;
-                return result;
-            }
-            public void ResetSampling()
-            {
-                if (gpu != null) gpu.Dispose(); gpu = null;
-                previousEnergy = null; samplePid = drySamples = 0; cpu.Reset();
-            }
         }
     }
 }

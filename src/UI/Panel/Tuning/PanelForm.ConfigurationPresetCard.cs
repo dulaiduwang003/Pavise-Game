@@ -114,21 +114,6 @@ namespace PaviseApp
                 if (buttons != null) LayoutCard();
             }
 
-            private int artwork;
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                base.OnPaint(e);
-                if (artwork <= 0) return;
-                var g = e.Graphics;
-                var state = g.Save();
-                g.TranslateTransform(Theme.S(2), (Height - Theme.S(78)) / 2);
-                var rect = new Rectangle(0, 0, artwork, Theme.S(78));
-                g.SetClip(rect, System.Drawing.Drawing2D.CombineMode.Intersect);
-                IrqArt.Board(g, rect.Size, "tuning");
-                g.Restore(state);
-            }
-
             private void LayoutCard()
             {
                 int pad = Theme.S(16), gap = Theme.S(8), buttonHeight = Theme.S(36);
@@ -139,11 +124,11 @@ namespace PaviseApp
                     button.Width = Math.Max(Theme.S(102), TextRenderer.MeasureText(button.Text, Theme.UI(9f, true)).Width + Theme.S(28));
                     buttonsWidth += button.Width + gap;
                 }
+                // 标题和说明从左边距开始
                 int room = width - buttonsWidth - Theme.S(265);
-                artwork = room >= Theme.S(140) ? Theme.S(134) : 0;
                 bool inline = room >= 0;
                 int x = inline ? pad + width - buttonsWidth : pad;
-                int textX = pad + artwork;
+                int textX = pad;
                 int textWidth = Math.Max(1, inline ? x - gap * 2 - textX : width);
                 int detailHeight = TextRenderer.MeasureText(description.Text, description.Font, new Size(textWidth, int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;

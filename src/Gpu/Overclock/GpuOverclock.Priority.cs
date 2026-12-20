@@ -8,6 +8,7 @@ namespace PaviseApp
         private const int PriorityIntervalMs = 5000;
         private static int priorityDelayMs = PriorityIntervalMs;
         private static string priorityNotice = "";
+        private static bool priorityVerified;
 
         [Flags]
         private enum TuningChange
@@ -16,6 +17,7 @@ namespace PaviseApp
         }
 
         internal static string PriorityNotice { get { lock (sync) return active ? priorityNotice : ""; } }
+        internal static string PriorityAlert { get { lock (sync) return active && !priorityVerified ? priorityNotice : ""; } }
 
         // Fan policy and the laptop's vendor mode remain independent. An instantaneous clock
         // reading cannot verify a lock. Only ADLX supplies both programmed bounds here.
@@ -36,6 +38,7 @@ namespace PaviseApp
         {
             priorityDelayMs = PriorityIntervalMs;
             priorityNotice = "";
+            priorityVerified = false;
         }
 
         private static TuningChange ChangedTuning(GpuOcReceipt r, GpuOcState s)
@@ -95,6 +98,7 @@ namespace PaviseApp
             priorityNotice = string.Format(verified
                 ? PerformancePolicy.Text("{0}被改动，已按 Pavise 配置重新应用并核验。", "Changed settings ({0}) were reapplied and verified.")
                 : PerformancePolicy.Text("{0}与目标不一致，已保留 Pavise 配置，将继续重试。", "Settings differ ({0}). Pavise kept the targets and will retry."), list);
+            priorityVerified = verified;
             if (previous == priorityNotice) return false;
             Logger.RepeatedInfo("gpu-oc-conflict", priorityNotice);
             return true;
@@ -137,7 +141,7 @@ namespace PaviseApp
                 else if (p.VfCurve != null)
                 {
                     int[] offsets = GpuOcProfile.ExpandCurve(p.VfCurve, caps.Curve);
-                    if (!SameInts(offsets, r.CurveApplied) || !driver.SetCurveOffsets(caps, offsets)) return false;
+                    if (!SameInts(offsets, r.CurveApplied) || !caps.CurveFits(offsets, false) || !driver.SetCurveOffsets(caps, offsets)) return false;
                 }
                 else if (r.Core == null || p.Core != r.Core.Applied || !driver.SetCore(caps, p.Core.Value)) return false;
             }

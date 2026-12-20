@@ -226,6 +226,7 @@ namespace PaviseApp
                             try
                             {
                                 RejectReparse(filePath);
+                                if (!IsStageName(fileName) && !IsVerifiedExecutable(filePath, root)) continue;
                                 File.Delete(filePath);
                                 processedCount++;
                             }

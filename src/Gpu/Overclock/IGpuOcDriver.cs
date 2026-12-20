@@ -5,6 +5,13 @@ namespace PaviseApp
         bool ReadFans(GpuOcCaps caps, out GpuOcState state, out int temperature);
     }
 
+    // Each point's reported frequency minus its current offset. This is the stock
+    // curve only while no point is held up by a lower one (always true at zero offsets).
+    internal interface IGpuCurveBase
+    {
+        bool ReadCurveBase(GpuOcCaps caps, out GpuVfPoint[] points, out int[] offsets);
+    }
+
     internal interface IGpuNativeTuning
     {
         bool SetMinimumCore(GpuOcCaps caps, int mhz);

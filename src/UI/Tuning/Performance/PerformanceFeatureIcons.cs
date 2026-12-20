@@ -64,7 +64,6 @@ namespace PaviseApp
             Whitelist,
             AntiCheat,
             Recovery,
-            EppYield,
             GpuSpoof,
             CpuIdlePolicy,
             FileFilterReduction,
@@ -148,7 +147,7 @@ namespace PaviseApp
             Add(dictionary, Kind.Core, "GmAutoCoresV2");
             Add(dictionary, Kind.Thread, "GmThreadBoostStrategyV1");
             Add(dictionary, Kind.Awake, "GmAwake");
-            Add(dictionary, Kind.Background, "GmSuppress");
+            Add(dictionary, Kind.Background, "GmSuppress", PolicyCatalog.KeyGameAceSuppression);
             Add(dictionary, Kind.Family, "GameFamilyBackground");
             Add(dictionary, Kind.Download, "GmPauseDl");
             Add(dictionary, Kind.Update, "GmPauseUpdate");
@@ -156,16 +155,14 @@ namespace PaviseApp
             Add(dictionary, Kind.Service, "GmPauseServices", "EnvPrivacyServiceV1");
             Add(dictionary, Kind.Power, "PowerPlanOn");
             Add(dictionary, Kind.CleanMemory, "GmStandbyCleanerV2");
-            Add(dictionary, Kind.NvPerformance, "NvMaxPerf");
-            Add(dictionary, Kind.Shader, "NvShaderCache");
+            Add(dictionary, Kind.NvPerformance, "NvMaxPerf", PolicyCatalog.KeyGameNvMaxPerf);
             Add(dictionary, Kind.Rebar, "NvRebar", "GameNvRebarV1");
             Add(dictionary, Kind.Fullscreen, "GameDisableFullscreenOptimizationsV1");
             Add(dictionary, Kind.CpuMitigations, PolicyCatalog.KeyGameControlFlowGuard, PolicyCatalog.KeyGameCetShadowStack);
-            Add(dictionary, Kind.Download, NicLowLatencyTweak.PreferenceKey);
             Add(dictionary, Kind.GpuPower, "GmGpuPowerMax");
             Add(dictionary, Kind.Laptop, "GmLaptopPerfV1", "AutoLaptopPerformanceV2");
             Add(dictionary, Kind.Upscale, "NvDlss");
-            Add(dictionary, Kind.AntiLag, "AmdAntiLag", PolicyCatalog.KeyGameLowLatency);
+            Add(dictionary, Kind.AntiLag, "AmdAntiLag");
             Add(dictionary, Kind.Interpolate, "AmdAfmf");
             Add(dictionary, Kind.RenderLane, "GmRenderLane");
             Add(dictionary, Kind.FrameSync, "FrameCoordination");
@@ -193,7 +190,6 @@ namespace PaviseApp
             Add(dictionary, Kind.Whitelist, "WhitelistSettings");
             Add(dictionary, Kind.AntiCheat, "AntiCheatSettings");
             Add(dictionary, Kind.Recovery, "ProtectionSettings");
-            Add(dictionary, Kind.EppYield, "LabEppYieldV1");
             Add(dictionary, Kind.GpuSpoof, "GpuSpoof");
             Add(dictionary, Kind.CpuIdlePolicy, "LabCpuIdleStrategyV1");
             Add(dictionary, Kind.FileFilterReduction, "LabFileFilterV1");
@@ -554,13 +550,6 @@ namespace PaviseApp
                 Poly(g, p, 3f, 5f, 3f, 13f, 10f, 13f);
                 Line(g, p, 11f, 20f, 21f, 10f);
                 Line(g, p, 18f, 9f, 22f, 13f);
-                break;
-            case Kind.EppYield:
-                Chip(g, p, 4f, 5f, 12f, 12f);
-                Bolt(g, d, 8f, 8f, 4f, 6f);
-                Poly(g, p, 5f, 26f, 13f, 26f, 20f, 19f, 28f, 19f);
-                Poly(g, p, 24f, 15f, 28f, 19f, 24f, 23f);
-                Arrow(g, d, 20f, 8f, 28f, 8f);
                 break;
             case Kind.GpuSpoof:
                 Gpu(g, p, 3f, 15f, 24f, 12f);

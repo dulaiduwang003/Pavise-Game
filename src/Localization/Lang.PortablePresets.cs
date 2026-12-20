@@ -30,7 +30,6 @@ namespace PaviseApp
             messages.Add("lib.portable.unknown", new[] { "未知设置", "Unknown setting", null, "Configuração desconhecida", "未知設定" });
             messages.Add("lib.portable.default", new[] { "默认值", "Default", null, "Padrão", "預設值" });
             messages.Add("lib.portable.affinity", new[] { "渲染亲和性模式", "Render affinity mode", null, "Modo de afinidade de renderização", "渲染親和性模式" });
-            messages.Add("lib.portable.auto", new[] { "自动双核", "Auto dual core", null, "Dois núcleos automáticos", "自動雙核" });
             messages.Add("lib.portable.off", new[] { "关", "Off", null, "Desativado", "關" });
             messages.Add("lib.portable.on", new[] { "开", "On", null, "Ativado", "開" });
         }

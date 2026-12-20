@@ -739,8 +739,6 @@ namespace PaviseApp
                 int tabY = Theme.S(4);
                 foreach (SettingsWorkspaceTab settingsWorkspaceTab in settingsWorkspaceTabs)
                 {
-                    // 彩蛋还没找到时不占位置
-                    if (settingsWorkspaceTab.TabIndex == EasterTab && !easterRevealed) continue;
                     int tabWidth = Math.Min(width, Math.Max(Theme.S(124), TextRenderer.MeasureText(settingsWorkspaceTab.Text, Theme.UI(10f, true), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + Theme.S(44)));
                     if (tabX > 0 && tabX + tabWidth > width)
                     {
@@ -774,9 +772,9 @@ namespace PaviseApp
                     LayoutSettingsGeneral(settingsTabPanels[0]);
                     LayoutSettingsAppearance(settingsTabPanels[AppearanceTab]);
                     LayoutAiSettings(settingsTabPanels[AiTab]);
+                    LayoutSettingsAdvanced(settingsTabPanels[AdvancedTab]);
                     LayoutAboutViewport();
                     LayoutContributors(settingsTabPanels[ContributorsTab]);
-                    LayoutEasterEgg(settingsTabPanels[EasterTab]);
                     if (!aboutSelected) height = Math.Min(lowerBound, top2 + dBPanel2.AutoScrollMinSize.Height + Theme.S(8));
                     settingsWorkspaceSurface.Height = height;
                     dBPanel2.Height = Math.Max(1, height - top2 - Theme.S(8));
@@ -804,73 +802,100 @@ namespace PaviseApp
             var language = SettingsTile(panel, "SettingsLanguage");
             var grace = SettingsTile(panel, "SettingsExitGrace");
             var logs = SettingsTile(panel, "SettingsLogs");
-            var shader = SettingsTile(panel, "SettingsShader");
             var reset = SettingsTile(panel, "SettingsReset");
             var uninstall = SettingsTile(panel, "SettingsUninstall");
-            var tiles = new[] { startup, behavior, updates, language, grace, logs, shader, reset, uninstall };
-            foreach (var tile in tiles) if (tile == null) return;
+            foreach (var tile in new[] { startup, behavior, updates, language, grace, logs, reset, uninstall }) if (tile == null) return;
             startup.GroupTitle = PanelText("启动与行为", "Startup & behavior", "Inicialização e comportamento");
             language.GroupTitle = PanelText("语言与退局", "Language & game exit", "Idioma e saída do jogo");
             logs.GroupTitle = PanelText("日志与维护", "Logs & maintenance", "Logs e manutenção");
             reset.GroupTitle = PanelText("重置与卸载", "Reset & uninstall", "Redefinição e desinstalação");
+            // 两行分组 每行左右两组 底边对齐 窄屏时依次竖排
+            LayoutSettingsGroups(panel, new[]
+            {
+                new[] { new[] { startup, behavior, updates }, new[] { language, grace } },
+                new[] { new[] { logs }, new[] { reset, uninstall } }
+            });
+        }
 
+        private void LayoutSettingsAdvanced(DBPanel panel)
+        {
+            var showOverclock = SettingsTile(panel, "SettingsShowOverclock");
+            var showInterrupts = SettingsTile(panel, "SettingsShowInterrupts");
+            if (showOverclock == null || showInterrupts == null) return;
+            showOverclock.GroupTitle = PanelText("页面显示", "Page visibility", "Exibição de páginas");
+            LayoutSettingsGroups(panel, new[] { new[] { new[] { showOverclock, showInterrupts } } });
+        }
+
+        // 每行最多两组 宽屏左右并排并补齐较矮一组的高度 只有一组时占满整宽
+        private void LayoutSettingsGroups(DBPanel panel, SettingsWorkspaceTile[][][] rows)
+        {
             Point saved = new Point(0, -panel.AutoScrollPosition.Y);
             panel.AutoScrollPosition = Point.Empty;
             int width = SettingsContentWidth(panel);
             bool wide = width >= Theme.S(810);
-            int split = wide ? (width - 1) / 2 : width;
-            int rightWidth = wide ? width - split - 1 : width;
-            int[] heights = new int[tiles.Length];
-            for (int i = 0; i < tiles.Length; i++)
+            int split = (width - 1) / 2;
+            int y = 0, tab = 0, divisionBottom = 0;
+            for (int r = 0; r < rows.Length; r++)
             {
-                bool right = i == 3 || i == 4 || i >= 7;
-                heights[i] = tiles[i].MeasureHeight(right ? rightWidth : split);
-            }
-            // 开关和选择器各自紧凑排列，仅对齐两个分组的底边。
-            if (wide)
-            {
-                int delta = heights[0] + heights[1] + heights[2] - heights[3] - heights[4];
-                int start = delta > 0 ? 3 : 0, count = delta > 0 ? 2 : 3;
-                int extra = Math.Abs(delta);
-                for (int i = 0; i < count; i++)
-                    heights[start + i] += extra * (i + 1) / count - extra * i / count;
-                heights[5] = heights[7] = Math.Max(heights[5], heights[7]);
-                heights[6] = heights[8] = Math.Max(heights[6], heights[8]);
-            }
-            int leftY = 0, rightY = 0;
-            for (int i = 0; i < tiles.Length; i++)
-            {
-                var tile = tiles[i];
-                bool right = wide && (i == 3 || i == 4 || i >= 7);
-                tile.TabIndex = i;
-                tile.BottomSeparator = i != 8 && !(wide && i == 6);
-                tile.SetBounds(right ? split + 1 : 0, right ? rightY : leftY,
-                    right ? rightWidth : split, heights[i]);
-                if (right) rightY += heights[i]; else leftY += heights[i];
-                tile.ArrangeContent();
+                SettingsWorkspaceTile[][] groups = rows[r];
+                bool pair = wide && groups.Length > 1;
+                bool lastRow = r == rows.Length - 1;
+                if (pair)
+                {
+                    int[][] heights = new int[2][];
+                    int[] sums = new int[2];
+                    for (int g = 0; g < 2; g++)
+                    {
+                        heights[g] = new int[groups[g].Length];
+                        for (int i = 0; i < groups[g].Length; i++)
+                        {
+                            heights[g][i] = groups[g][i].MeasureHeight(g == 0 ? split : width - split - 1);
+                            sums[g] += heights[g][i];
+                        }
+                    }
+                    int shorter = sums[0] < sums[1] ? 0 : 1, extra = Math.Abs(sums[0] - sums[1]), count = heights[shorter].Length;
+                    for (int i = 0; i < count; i++) heights[shorter][i] += extra * (i + 1) / count - extra * i / count;
+                    for (int g = 0; g < 2; g++)
+                    {
+                        int top = y;
+                        for (int i = 0; i < groups[g].Length; i++)
+                        {
+                            var tile = groups[g][i];
+                            tile.TabIndex = tab++;
+                            tile.BottomSeparator = !(lastRow && i == groups[g].Length - 1);
+                            tile.SetBounds(g == 0 ? 0 : split + 1, top, g == 0 ? split : width - split - 1, heights[g][i]);
+                            top += heights[g][i];
+                            tile.ArrangeContent();
+                        }
+                    }
+                    y += Math.Max(sums[0], sums[1]);
+                    divisionBottom = y;
+                }
+                else
+                {
+                    for (int g = 0; g < groups.Length; g++)
+                        for (int i = 0; i < groups[g].Length; i++)
+                        {
+                            var tile = groups[g][i];
+                            int height = tile.MeasureHeight(width);
+                            tile.TabIndex = tab++;
+                            tile.BottomSeparator = !(lastRow && g == groups.Length - 1 && i == groups[g].Length - 1);
+                            tile.SetBounds(0, y, width, height);
+                            y += height;
+                            tile.ArrangeContent();
+                        }
+                }
             }
             var category = panel as SettingsWorkspaceCategoryPanel;
             if (category != null)
             {
-                category.DivisionX = wide ? split : 0;
-                category.DivisionBottom = wide ? leftY - Theme.S(4) : 0;
+                bool split2 = wide && divisionBottom > 0;
+                category.DivisionX = split2 ? split : 0;
+                category.DivisionBottom = split2 ? divisionBottom - Theme.S(4) : 0;
                 category.Invalidate();
             }
-            panel.AutoScrollMinSize = new Size(0, leftY);
+            panel.AutoScrollMinSize = new Size(0, y);
             panel.AutoScrollPosition = saved;
-        }
-        // 彩蛋页 只有游戏游玩一行
-        private void LayoutEasterEgg(DBPanel panel)
-        {
-            SettingsWorkspaceTile game = SettingsTile(panel, "SettingsGame");
-            if (game == null) return;
-            panel.AutoScrollPosition = Point.Empty;
-            int width = SettingsContentWidth(panel);
-            game.SetBounds(0, 0, width, game.MeasureHeight(width));
-            game.TabIndex = 0;
-            game.BottomSeparator = false;
-            game.ArrangeContent();
-            panel.AutoScrollMinSize = new Size(0, game.Bottom);
         }
         private void LayoutSettingsAppearance(DBPanel panel)
         {

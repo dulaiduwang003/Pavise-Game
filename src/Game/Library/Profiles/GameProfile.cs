@@ -49,14 +49,14 @@ namespace PaviseApp
 
         // GameAceSuppressionV1 GameAceGovernanceV1 和 GameAntiCheatSuppressionV2 是已移除的反作弊压制开关 读取时丢弃 不换算成别的设置
         // GameCpuPriorityClassV1 是已下线的逐游戏 CPU 优先级档位 读取时丢弃 游戏进程固定按高处理
-        private static readonly string[] RetiredOverrideKeys = new string[43]
+        private static readonly string[] RetiredOverrideKeys = new string[44]
         {
             "GameAceSuppressionV1", "GameAceGovernanceV1", "GameAntiCheatSuppressionV2",
             "GmDisplaySolo", "GmMemShield", "GmGpuClockLockV1", "GmCacheWarm", "GmCacheWarmV2", "GmManualCorePlanV1", "GmCoreMask", "GmStrictCores", "GmCoreDomainAlt", "GmHeavySqueezeV2", "GmHeavyCoreMaskV1",
             "AutoRecording", "AutoInput", "AutoGraphics", "GmEnglishInputV1", "GmStandbyCleanerV2", "GmPauseUpdate", "GmPauseServices", "NvMaxPerf", "NvLowLat", "NvSmoothMotion",
             "NvShaderCache", "NvRebar", "NvDlss", "AmdAntiLag", "AmdAfmf", "GmIntelEnduranceV1", "GmGpuPowerMax", "GmWsTrimV1", "GmIdlePolicyV1", "AutoBackgroundCoreLayoutV1",
             "AutoLaptopPerformanceV1", "AutoLaptopPerformanceV2", "GmLaptopPerfV1", "GmAggressive", "GmAdaptiveEscalateV1", "PowerPlanOn", "GmRenderLane", "FrameCoordination",
-            "GameCpuPriorityClassV1"
+            "GameCpuPriorityClassV1", "GameNvLowLatencyV1"
         };
 
         public bool SuppressFamilyBackground

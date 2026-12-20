@@ -3,7 +3,8 @@ using System.Runtime.InteropServices;
 
 namespace PaviseApp
 {
-    // ACE 压制已移除 只保留解除老版本留下的反作弊 Job 限制
+    // 解除老版本留下的反作弊 Job 限制
+    // 只按 Pavise.AntiCheat.V1 名字打开老 Job 新的逐游戏 ACE 压制不用 Job
     internal sealed class AntiCheatJobPlatform : IAntiCheatJobPlatform
     {
         internal const uint AffinityLimit = 0x10;

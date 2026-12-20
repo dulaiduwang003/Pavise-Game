@@ -61,7 +61,6 @@ namespace PaviseApp
                 internal readonly Lazy<PerformanceTuning.SystemEnhancementObservation[]> Enhancements =
                     new Lazy<PerformanceTuning.SystemEnhancementObservation[]>(PerformanceTuning.ReadSystemEnhancements);
                 internal readonly Lazy<string[]> MultimediaTargets = new Lazy<string[]>(ReadMultimediaTargets);
-                internal readonly Lazy<bool> NvidiaGameSupported = new Lazy<bool>(NvDrsTweaks.DriverAvailable);
 
                 internal GuideRead(ConfigurationPresetBackend backend)
                 {
@@ -173,7 +172,7 @@ namespace PaviseApp
                         anyChange = true;
                         yield return ReadGame(entry, profile.Id, profile.Name, target, profile, false, read, value);
                     }
-                    if (!anyChange) yield return Item(entry, null, null, target, target, NvidiaGameBlock(entry, target, read), 0);
+                    if (!anyChange) yield return Item(entry, null, null, target, target, null, 0);
                 }
                 else
                 {
@@ -220,7 +219,7 @@ namespace PaviseApp
                     string reason = ConfigurationPresetText.Text("游戏已不在游戏库中", "Game is no longer in the library", "O jogo saiu da biblioteca");
                     return Item(entry, gameId, gameName, null, target, reason, Observe(id, null, true, persist));
                 }
-                string detail = panel.gameMode.ProfileStoreSaveFailed ? ConfigurationPresetText.WriteFailed : BusyReason() ?? NvidiaGameBlock(entry, target, read);
+                string detail = panel.gameMode.ProfileStoreSaveFailed ? ConfigurationPresetText.WriteFailed : BusyReason();
                 string ownership = RawGameValue(entry.Key, profile);
                 return Item(entry, gameId, profile.Name, value ?? ReadGameValue(entry.Key, PolicyResolver.For(profile)), target, detail,
                     ObserveValue(id, ownership, true, persist, read), ownership);
@@ -266,16 +265,12 @@ namespace PaviseApp
                 {
                     return ConfigurationPresetText.Text("需要 Windows 11 22H2 或更新版本", "Requires Windows 11 22H2 or later", "Requer Windows 11 22H2 ou posterior");
                 }
-                else if ((key == PolicyCatalog.KeyNvMaxPerf || key == PolicyCatalog.KeyNvShaderCache) && !panel.ManualPolicySupported(key))
-                {
-                    return NvidiaUnavailable();
-                }
-                else if (key == PolicyCatalog.KeyGlobalTimer && value != target)
+                else if ((key == PolicyCatalog.KeyGlobalTimer || key == PolicyCatalog.KeyTimerTick) && value != target)
                 {
                     if (!panel.elevated) return Administrator();
+                    // 计时修复留有恢复记录时两者写同一组启动配置 不能再开恒定节拍
+                    if (key == PolicyCatalog.KeyTimerTick && target == "on" && LaboratoryClockRepair.HasReceipt) return Unsupported();
                 }
-                else if (key == LaboratoryPower.EppKey && value != target && target == "on" && !LaboratoryEppEligibility.Current.Available)
-                    return Unsupported();
                 return value == null ? ConfigurationPresetText.ReadFailed : null;
             }
 
@@ -290,18 +285,6 @@ namespace PaviseApp
                 foreach (string target in targets)
                     if (MultimediaProfile.Part(target) == flag) return true;
                 return false;
-            }
-
-            private static string NvidiaGameBlock(ConfigurationPresetEntry entry, string target, GuideRead read)
-            {
-                return entry.Key == PolicyCatalog.KeyGameLowLatency && target == "on"
-                    && !(read == null ? NvDrsTweaks.DriverAvailable() : read.NvidiaGameSupported.Value)
-                    ? NvidiaUnavailable() : null;
-            }
-
-            private static string NvidiaUnavailable()
-            {
-                return ConfigurationPresetText.Text("未检测到支持的 NVIDIA 驱动", "Supported NVIDIA driver unavailable", "Driver NVIDIA compatível indisponível");
             }
 
             public void Write(ConfigurationPresetItem item, Action<string> completed)
@@ -338,7 +321,8 @@ namespace PaviseApp
                 case ConfigurationPresetCatalog.Power: saved = panel.ApplyPowerPlan(item.TargetValue) == PowerPlanChoice.Applied; break;
                 case ConfigurationPresetCatalog.GameDvr: saved = panel.ApplyGameDvrSuppression(!on); break;
                 case ConfigurationPresetCatalog.Windowed: saved = panel.ApplyWindowedOptimization(on); break;
-                case PolicyCatalog.KeyGlobalTimer: saved = panel.ApplyEnvironmentPerformanceOption(key, on); break;
+                case PolicyCatalog.KeyGlobalTimer:
+                case PolicyCatalog.KeyTimerTick: saved = panel.ApplyEnvironmentPerformanceOption(key, on); break;
                 default:
                     string stored = key == LaboratoryPower.IdleKey ? item.TargetValue : (on ? "1" : "0");
                     saved = LaboratorySelection.IsPreference(key) ? panel.SaveLaboratoryPreference(key, stored)
@@ -464,11 +448,11 @@ namespace PaviseApp
                 case ConfigurationPresetCatalog.Power: return PowerPlan.EffectivePlanId;
                 case ConfigurationPresetCatalog.GameDvr: return On(!panel.gameMode.KillGameDvr);
                 case ConfigurationPresetCatalog.Windowed: return WindowedOptimization.Current.TryReadState(out on) ? On(on) : null;
-                case PolicyCatalog.KeyGlobalTimer: return On(PerformancePolicy.EnvironmentPreference(key));
+                case PolicyCatalog.KeyGlobalTimer:
+                case PolicyCatalog.KeyTimerTick: return On(PerformancePolicy.EnvironmentPreference(key));
                 case LaboratoryPower.IdleKey:
                     string idle;
                     return Settings.TryLoadStr(key, out idle) ? LaboratorySelection.CanonicalIdle(idle) : null;
-                case LaboratoryPower.EppKey: return Settings.TryLoadBool(key, false, out on) ? On(on) : null;
                 default:
                     SystemEnhancementPart? part = ConfigurationPresetCatalog.Find(key).Enhancement;
                     return part.HasValue ? On(PerformanceTuning.SystemEnhancementRequested(part.Value))
@@ -492,8 +476,7 @@ namespace PaviseApp
             private static string ReadGameValue(string key, PolicySnapshot options)
             {
                 if (key == PolicyCatalog.KeyBoost) return On(options.BoostGame);
-                if (key == PolicyCatalog.KeyThreadBoost) return On(options.ThreadBoostOn);
-                return On(options.NvLowLatency);
+                return On(options.ThreadBoostOn);
             }
 
             private static string RawGameValue(string key, GameProfile profile)

@@ -64,11 +64,9 @@ namespace PaviseApp
             entries.AddRange(new[]
             {
                 Entry(PolicyCatalog.KeyPauseUpdate, "gm.pausewu", null, "on"),
-                Entry(PolicyCatalog.KeyNvMaxPerf, "set.nvmax", null, "on", PerformanceRestartScope.ProcessRestart),
-                Entry(PolicyCatalog.KeyNvShaderCache, "auto.nvshader", null, "off", PerformanceRestartScope.ProcessRestart),
-                Entry(PolicyCatalog.KeyGameLowLatency, "lib.lowlatency", null, "on", PerformanceRestartScope.ProcessRestart),
-                Entry(LaboratoryPower.EppKey, "config.preset.lab.epp", null, "off"),
-                Entry(LaboratoryPower.IdleKey, "config.preset.lab.cpuIdle", null, "threshold")
+                Entry(LaboratoryPower.IdleKey, "config.preset.lab.cpuIdle", null, "threshold"),
+                // 恒定节拍只进极限预设 写启动配置 需重启
+                Entry(PolicyCatalog.KeyTimerTick, "set.timertick", null, "on", PerformanceRestartScope.SystemRestart)
             });
             return entries.ToArray();
         }
@@ -88,6 +86,18 @@ namespace PaviseApp
                 if (entry.Value(preset) != null) yield return entry;
         }
 
+        // 预设里的 NVIDIA 项只在游戏会用到 NVIDIA 显卡时出现和执行 撤销记录仍按完整目录读取
+        internal static bool VendorVisible(string key)
+        {
+            return PolicyCatalog.VendorOptionVisible(key);
+        }
+
+        internal static IEnumerable<ConfigurationPresetEntry> Shown(ConfigurationPresetKind preset)
+        {
+            foreach (ConfigurationPresetEntry entry in For(preset))
+                if (VendorVisible(entry.Key)) yield return entry;
+        }
+
         internal static string Name(ConfigurationPresetKind preset)
         {
             return Lang.T(preset == ConfigurationPresetKind.Extreme ? "config.preset.extreme" : "config.preset.recommended");
@@ -95,7 +105,7 @@ namespace PaviseApp
 
         internal static bool IsPerGame(string key)
         {
-            return key == PolicyCatalog.KeyBoost || key == PolicyCatalog.KeyThreadBoost || key == PolicyCatalog.KeyGameLowLatency;
+            return key == PolicyCatalog.KeyBoost || key == PolicyCatalog.KeyThreadBoost;
         }
     }
 }

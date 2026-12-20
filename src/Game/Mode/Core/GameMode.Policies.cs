@@ -17,23 +17,15 @@ namespace PaviseApp
                 {
                     RecordNvAutomation("NvMaxPerf", "failed", preStage);
                 }
-                if (plan.ShaderCacheMax)
-                {
-                    RecordNvAutomation("NvShaderCache", "failed", preStage);
-                }
-                if (plan.LowLatency)
-                {
-                    RecordNvAutomation(PolicyCatalog.KeyGameLowLatency, "failed", preStage);
-                }
             }
             return list;
         }
         internal void ResetNvApplyAttempts()
         {
         }
-        internal NvGamePlan RefreshAutomaticNvPlan(bool maxPerf, bool cache, bool onAc, bool rebar = false, bool lowLatency = false, bool rebarLarge = false)
+        internal NvGamePlan RefreshAutomaticNvPlan(bool maxPerf, bool onAc, bool rebar = false, bool rebarLarge = false)
         {
-            NvGamePlan nvGamePlan = NvGamePlan.ForAutomatic(maxPerf, cache, onAc, rebar, lowLatency, rebarLarge);
+            NvGamePlan nvGamePlan = NvGamePlan.ForAutomatic(maxPerf, onAc, rebar, rebarLarge);
             int automaticKey = nvGamePlan.AutomaticKey;
             lock (sync)
             {
@@ -49,6 +41,8 @@ namespace PaviseApp
         internal bool SetEnvironmentPreference(string key, bool value)
         {
             if (PerformancePolicy.IsRetired(key)) return false;
+            // 计时修复留有恢复记录时不能再开恒定节拍 两者写同一组启动配置
+            if (key == "AutoTimerTick" && value && LaboratoryClockRepair.HasReceipt) return false;
             if (!PerformancePolicy.IsEnvironment(key))
             {
                 return false;
@@ -564,21 +558,12 @@ namespace PaviseApp
                 {
                     RecordNvAutomation("NvMaxPerf", failed.Contains("pstate") ? "failed" : "configured", preStage);
                 }
-                if (plan.ShaderCacheMax)
-                {
-                    RecordNvAutomation("NvShaderCache", (failed.Contains("shadercache") || failed.Contains("shaderon")) ? "failed" : "configured", preStage);
-                }
                 if (plan.Rebar)
                 {
                     RecordNvAutomation("NvRebar", NvDrsTweaks.ContainsAny(failed, NvDrsTweaks.RebarKeys) ? "failed" : "configured", preStage);
                 }
-                if (plan.LowLatency)
-                {
-                    RecordNvAutomation(PolicyCatalog.KeyGameLowLatency, failed.Contains("maxframes") ? "failed" : "configured", preStage);
-                }
             }
             NoteNvKey("pstate", plan.MaxPerf, failed.Contains("pstate"));
-            NoteNvKey("shadercache", plan.ShaderCacheMax, failed.Contains("shadercache") || failed.Contains("shaderon"));
             NoteNvKey("rebarfeat", plan.Rebar, NvDrsTweaks.ContainsAny(failed, NvDrsTweaks.RebarKeys));
             bool wanted2 = (plan.DlssMode == "latest" || plan.DlssMode == "j" || plan.DlssMode == "k") && NvDrsTweaks.DlssOverrideSupported();
             NoteNvKey("dlssovr", wanted2, NvDrsTweaks.ContainsAny(failed, NvDrsTweaks.DlssKeys));
@@ -590,6 +575,7 @@ namespace PaviseApp
         {
             if (SessionRecoveryPending) return true;
             if (SelfYield.HasResidue) return true;
+            if (AceSuppression.HasResidue) return true;
             if (Laboratory.SessionUnrestored) return true;
             if (GameNvDeliveryPending)
             {

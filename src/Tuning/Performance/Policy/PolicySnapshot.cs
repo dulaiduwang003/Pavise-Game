@@ -212,15 +212,16 @@ namespace PaviseApp
         {
             get
             {
-                return On("NvMaxPerf");
+                return On(PolicyCatalog.KeyGameNvMaxPerf);
             }
         }
 
-        public bool NvShaderCacheMax
+        // 逐游戏 ACE 压制 没有全局开关 没单独开过的游戏都是关
+        public bool AceSuppression
         {
             get
             {
-                return On("NvShaderCache");
+                return gameScoped && On(PolicyCatalog.KeyGameAceSuppression);
             }
         }
 
@@ -237,14 +238,6 @@ namespace PaviseApp
             get
             {
                 return ValueOf("GameNvRebarV1") == "2";
-            }
-        }
-
-        public bool NvLowLatency
-        {
-            get
-            {
-                return On(PolicyCatalog.KeyGameLowLatency);
             }
         }
 

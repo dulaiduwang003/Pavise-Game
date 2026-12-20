@@ -76,6 +76,12 @@ namespace PaviseApp
 
         internal const int MaxCaptureFailures = 5;
 
+        // 连续两轮丢事件作废就提前用尽识别额度 交给不依赖 ETW 的备用提优
+        internal const int LostEventsFallbackStreak = 2;
+
+        // 线程识别刚放弃时通知游戏模式 备用提优不用等下一轮巡检
+        internal static Action<int, long> IdentificationExhaustedNotify;
+
         internal const int MaxCaptureSessions = 64;
 
         private static readonly object sync = new object();
@@ -1762,6 +1768,19 @@ namespace PaviseApp
         {
             if (sample != null && sample.LayoutObservation) return;
             if (sample != null && sample.PriorityReserved && !applied) return;
+            bool exhaustedNow = false;
+            ObserveCaptureLocked(session, sample, applied, ref exhaustedNow);
+            if (!exhaustedNow) return;
+            Action<int, long> notify = IdentificationExhaustedNotify;
+            if (notify != null)
+            {
+                try { notify(session.Pid, session.Birth); }
+                catch (Exception error) { Logger.Warn(Logger.Format("线程识别放弃通知失败：{0}", "Identification exhausted notice failed: {0}", error.Message)); }
+            }
+        }
+
+        private static void ObserveCaptureLocked(FrameCaptureSession session, FrameCoordinationSample sample, bool applied, ref bool exhaustedNow)
+        {
             lock (captureSessionGate)
             {
                 bool stopped = session.Stopped;
@@ -1770,6 +1789,7 @@ namespace PaviseApp
                 if (sample != null && sample.Valid && (applied || sample.NoChangeNeeded))
                 {
                     session.Failures = 0;
+                    session.LostStreak = 0;
                     session.LastAttemptInterrupted = false;
                     session.LastFailureKey = null;
                     session.Retry.Reset();
@@ -1797,6 +1817,13 @@ namespace PaviseApp
                     {
                         session.Failures++;
                     }
+                    if (!session.LastAttemptInterrupted)
+                        session.LostStreak = frameCaptureIssue == FrameCaptureIssue.EventsLost ? session.LostStreak + 1 : 0;
+                    // 丢事件且一个事件都没送到 说明这台机器的采样已经失效 不再等第二轮 直接交给备用提优
+                    bool nothingDelivered = frameCaptureIssue == FrameCaptureIssue.EventsLost && !session.LastAttemptInterrupted
+                        && sample != null && sample.Events == 0 && sample.SystemEvents == 0;
+                    if ((session.LostStreak >= LostEventsFallbackStreak || nothingDelivered) && session.Failures < MaxCaptureFailures)
+                        session.Failures = MaxCaptureFailures;
                     if (session.Failures >= MaxCaptureFailures)
                     {
                         session.Stopped = true;
@@ -1806,6 +1833,7 @@ namespace PaviseApp
                 {
                     SaveCaptureSessions();
                 }
+                exhaustedNow = !stopped && session.Stopped && !session.NoChangeNeeded;
             }
         }
 

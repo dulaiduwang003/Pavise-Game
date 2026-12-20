@@ -36,7 +36,6 @@ namespace PaviseApp
             if (id == "security") return "PaviseSecFixture.exe";
             if (id == "roster") return "PaviseRosterFixture.exe";
             if (id == "platform") return "steam.exe";
-            if (id == "wegame") return "wegame.exe";
             return "PaviseWegameFixture.exe";
         }
 
@@ -60,7 +59,7 @@ namespace PaviseApp
             List<string> ids = new List<string>();
             foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups) ids.Add(group.Id);
             string actual = string.Join(",", ids.ToArray());
-            const string expected = "anticheat,platform,voice,streaming,overlay,peripheral,hardware,security,accelerator,roster,wegame";
+            const string expected = "anticheat,platform,voice,streaming,overlay,peripheral,hardware,security,accelerator,roster";
             Check(actual == expected, "登记表顺序偏离原焦点优先级：" + actual);
         }
 
@@ -100,7 +99,7 @@ namespace PaviseApp
         {
             foreach (BuiltinProtectionGroup group in BuiltinProtectionCatalog.Groups)
             {
-                if (group.Id == "wegame" || group.Match == null || !BuiltinProtectionCatalog.IsGroupEnabled(group.Id)) continue;
+                if (group.Match == null || !BuiltinProtectionCatalog.IsGroupEnabled(group.Id)) continue;
                 if (group.Match(name, path)) return group.Id;
             }
             return null;
@@ -159,7 +158,6 @@ namespace PaviseApp
         private static bool LegacyRuntimeProtected(string name, string path)
         {
             return AntiCheatCatalog.IsAntiCheatProcess(name, path)
-                || WeGameRuntimeProtection.IsCriticalRuntime(name, path)
                 || NetAcceleratorCatalog.IsAcceleratorLikeName(name)
                 || NetAcceleratorCatalog.IsAcceleratorLikePath(path)
                 || SecurityProductCatalog.IsSecurityProduct(path)
@@ -214,7 +212,7 @@ namespace PaviseApp
                 "覆盖层不应进入运行期聚合");
             Check(!FamilyBoundary.CatalogProtected(0, 0, "steam.exe", FixturePath("steam.exe")),
                 "平台客户端不应进入运行期聚合");
-            string[] all = new string[] { "anticheat", "platform", "voice", "streaming", "overlay", "peripheral", "hardware", "security", "accelerator", "roster", "wegame" };
+            string[] all = new string[] { "anticheat", "platform", "voice", "streaming", "overlay", "peripheral", "hardware", "security", "accelerator", "roster" };
             foreach (string id in all)
             {
                 string name = SampleName(id);
@@ -224,16 +222,8 @@ namespace PaviseApp
             }
             Check(BuiltinProtectionCatalog.IsRuntimeProtected("PaviseUnknownFixture.exe", FixturePath("PaviseUnknownFixture.exe")) == false,
                 "未知程序不应进入运行期聚合");
-            // WeGame 受平台开关控制 默认关闭 样本命中不了 单独钉住登记项本身
-            BuiltinProtectionGroup wegame = FindGroup("wegame");
-            Check(wegame != null, "登记表缺少 wegame 组");
-            if (wegame != null)
-            {
-                Check(wegame.RuntimeProtected, "wegame 组未进入运行期聚合");
-                Check(wegame.Match != null
-                    && wegame.Match("wegame.exe", FixturePath("wegame.exe")) == WeGameRuntimeProtection.IsCriticalRuntime("wegame.exe", FixturePath("wegame.exe")),
-                    "wegame 组判定与 IsCriticalRuntime 不一致");
-            }
+            // WeGame 没有内置保护 登记表里不能再出现 wegame 组
+            Check(FindGroup("wegame") == null, "登记表又出现了 wegame 组");
         }
 
         private static void CheckRoster()

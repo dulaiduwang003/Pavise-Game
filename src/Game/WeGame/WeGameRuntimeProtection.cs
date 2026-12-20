@@ -15,33 +15,6 @@ namespace PaviseApp
             return RuntimeNames.Contains(WhitelistRule.NormalizeName(name));
         }
 
-        internal static bool IsProtectedRuntimeName(string name)
-        {
-            if (IsRuntimeName(name))
-            {
-                return PlatformRuntimePolicy.Enabled("wegame");
-            }
-            return false;
-        }
-
-        internal static bool IsCriticalRuntime(string name, string path)
-        {
-            if (!IsProtectedRuntimeName(name))
-            {
-                return false;
-            }
-            if (string.IsNullOrEmpty(path))
-            {
-                return true;
-            }
-            string imagePath = WhitelistRule.NormalizeImagePath(path);
-            if (imagePath.Length != 0)
-            {
-                return string.Equals(WhitelistRule.NormalizeName(name), WhitelistRule.NormalizeName(Path.GetFileName(imagePath)), StringComparison.OrdinalIgnoreCase);
-            }
-            return false;
-        }
-
         internal static HashSet<int> Collect(ProcessSnapshot snapshot, int selfPid, int ownerSession)
         {
             HashSet<int> hashSet = new HashSet<int>();

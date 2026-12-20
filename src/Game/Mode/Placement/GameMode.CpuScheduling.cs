@@ -74,7 +74,7 @@ namespace PaviseApp
             corePlan = null;
             coreManual = null;
             coreRangeUnrestricted = false;
-            corePlacementStopReason = null;
+            ClearCorePlacementStops();
             corePlacementOnly = false;
             ResetCoreWatch();
             lock (sync)
@@ -141,6 +141,15 @@ namespace PaviseApp
                 PublishAutoCores(pass.RendererName);
                 return;
             }
+            // 停止原因只属于停下时的那个渲染进程 换成新进程后交给下面的身份切换重新判断
+            if (corePlacementStopReason != null && coreWatchPid > 0 && pass.RendererPid > 0 && pass.RendererCreation > 0
+                && (pass.RendererPid != coreWatchPid || pass.RendererCreation != coreWatchCreation))
+            {
+                string previousStop = corePlacementStopReason;
+                corePlacementStopReason = null;
+                Logger.Info(() => Logger.Format("渲染进程已更换 旧进程 {0} 的落核停止（{1}）不沿用到新进程 {2}", "Renderer changed; the placement stop of old process {0} ({1}) is not carried over to new process {2}",
+                    coreWatchPid, Lang.T(previousStop), pass.RendererPid));
+            }
             if (corePlacementStopReason != null)
             {
                 if (CorePending)
@@ -177,6 +186,18 @@ namespace PaviseApp
                 ResetCoreWatch();
                 coreWatchPid = pass.RendererPid;
                 coreWatchCreation = pass.RendererCreation;
+                // 切回本局已经停止过的进程 沿用它自己的停止原因 不反复重试
+                string stoppedReason;
+                if (corePlacementStoppedIdentities.TryGetValue(CorePlacementIdentity(coreWatchPid, coreWatchCreation), out stoppedReason))
+                {
+                    corePlacementStopReason = stoppedReason;
+                    if (autoCoreGovernor != null)
+                    {
+                        ApplyAutoCoreStep(autoCoreGovernor.Block(stoppedReason));
+                    }
+                    PublishAutoCores(pass.RendererName);
+                    return;
+                }
             }
             bool isInPlacementGaveUp;
             lock (sync)
@@ -269,8 +290,8 @@ namespace PaviseApp
                 if (creation <= 0 || string.IsNullOrEmpty(processName) || TryProtectHardwareControlBackground(item, creation, processName)) continue;
                 ProcEntry observed = snapshot == null ? null : snapshot.Find(item);
                 string path = observed != null && observed.Creation == creation ? observed.Path : null;
-                if (item == foreground || item == coreWatchPid || protectedPids.Contains(item) || WeGameRuntimeProtection.IsProtectedRuntimeName(processName)
-                    || PeripheralCatalog.IsInputChainProcess(processName, path))
+                if (item == foreground || item == coreWatchPid || protectedPids.Contains(item)
+                    || BuiltinProtectionCatalog.IsProtecting("peripheral", processName, path))
                     exempt.Add(item);
                 squeeze.Add(Tuple.Create(item, creation, processName));
             }
@@ -298,11 +319,30 @@ namespace PaviseApp
                 ReleaseExclusive();
             }
         }
+        // 本局内按进程身份记下的落核停止 换渲染进程时只沿用这个进程自己的停止
+        private readonly Dictionary<string, string> corePlacementStoppedIdentities = new Dictionary<string, string>(StringComparer.Ordinal);
+        private static string CorePlacementIdentity(int pid, long creation)
+        {
+            return pid + ":" + creation;
+        }
+        private void StopCorePlacement(string reason)
+        {
+            corePlacementStopReason = reason;
+            if (coreWatchPid > 0 && coreWatchCreation > 0)
+            {
+                corePlacementStoppedIdentities[CorePlacementIdentity(coreWatchPid, coreWatchCreation)] = reason;
+            }
+        }
+        private void ClearCorePlacementStops()
+        {
+            corePlacementStopReason = null;
+            corePlacementStoppedIdentities.Clear();
+        }
         private void BlockAutoCores(string reason)
         {
             if (coreManual != null)
             {
-                corePlacementStopReason = reason;
+                StopCorePlacement(reason);
             }
             coreAffinityVerified = false;
             AutoCoreGovernor autoCoreGovernor = coreGovernor;
@@ -430,6 +470,11 @@ namespace PaviseApp
                 return laneFallbackTarget.Birth == birth;
             }
             return false;
+        }
+        // 线程识别放弃后立刻安排一次提优巡检 备用提优不用等 20 多秒的巡检间隔才接手
+        private void OnIdentificationExhausted(int pid, long birth)
+        {
+            lock (sync) gameBoostNextAudit.Remove(pid);
         }
         private void UpdateLaneFallback(int pid, long birth, string name)
         {

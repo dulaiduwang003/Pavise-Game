@@ -7,11 +7,11 @@ namespace PaviseApp
         private static void AddCheckupMessages(Dictionary<string, string[]> messages)
         {
             messages.Add("irqcheck.btn.verify", new string[2] { "开始验收", "Verify now" });
-            messages.Add("irqcheck.hint.pending", new string[2] { "已安排调整，重启电脑后生效；重启后在系统体检中完成验收。", "An adjustment is scheduled and takes effect after a restart; verify it in System Checkup afterwards." });
-            messages.Add("irqcheck.hint.verify", new string[2] { "已重启，点「开始验收」确认调整生效。", "Restarted. Click Verify now to confirm the adjustment took effect." });
+            messages.Add("irqcheck.hint.pending", new string[2] { "已调整并立即生效，点「开始验收」确认。", "The adjustment is active. Click Verify now to confirm it." });
+            messages.Add("irqcheck.hint.verify", new string[2] { "已生效，点「开始验收」确认调整生效。", "Active. Click Verify now to confirm the adjustment took effect." });
             messages.Add("irqcheck.hint.clear", new string[2] { "上次检测时显卡中断没有碰到游戏核心，无需调整。", "At the last check the GPU interrupt stayed off the game cores; nothing to change." });
             messages.Add("irqcheck.gpu.title", new string[2] { "显卡中断", "GPU interrupt" });
-            messages.Add("irqcheck.state.pending", new string[2] { "已安排，重启后生效", "Scheduled, applies after restart" });
+            messages.Add("irqcheck.state.pending", new string[2] { "已调整，等待验收", "Adjusted, awaiting verification" });
             messages.Add("irqcheck.state.verify", new string[2] { "等待验收", "Awaiting verification" });
             messages.Add("irqcheck.state.clear", new string[2] { "未碰到游戏核心", "Clear of the game cores" });
             messages.Add("irqcheck.state.noregion", new string[2] { "未获取游戏核心范围", "Game core range unavailable" });
@@ -19,9 +19,9 @@ namespace PaviseApp
             messages.Add("irqcheck.slow.row", new string[2] { "最长 {0} μs · p99 {1} μs", "max {0} μs · p99 {1} μs" });
             messages.Add("irqcheck.slow.hint", new string[2] { "慢驱动只做提示，不做修改；建议更新或更换驱动版本。", "Reported only, never changed; consider a different driver version." });
             messages.Add("irqcheck.restore.btn", new string[2] { "恢复系统默认", "Restore system defaults" });
-            messages.Add("irqcheck.restore.hint", new string[2] { "撤销系统体检做过的显卡中断调整，重启后生效。", "Undo GPU interrupt changes made by System Checkup after a restart." });
-            messages.Add("irqcheck.restore.confirm", new string[2] { "撤销系统体检做过的显卡中断调整？\r\n\r\n需手动重启生效。其他手动分配请在设备中断页单独恢复。", "Undo GPU interrupt changes made by System Checkup?\r\n\r\nRestart manually afterwards. Restore manual assignments separately in Device Interrupts." });
-            messages.Add("irqcheck.restore.done", new string[2] { "已恢复，重启电脑后生效。", "Restored; takes effect after a restart." });
+            messages.Add("irqcheck.restore.hint", new string[2] { "撤销系统体检做过的显卡中断调整，立即生效。", "Undo GPU interrupt changes made by System Checkup. Takes effect immediately." });
+            messages.Add("irqcheck.restore.confirm", new string[2] { "撤销系统体检做过的显卡中断调整？\r\n\r\n会重启显卡驱动立即生效，屏幕黑几秒。其他手动分配请在设备中断页单独恢复。", "Undo GPU interrupt changes made by System Checkup?\r\n\r\nThe display driver restarts so it applies immediately; the screen goes black for a few seconds. Restore manual assignments separately in Device Interrupts." });
+            messages.Add("irqcheck.restore.done", new string[2] { "已恢复并立即生效。", "Restored and active." });
             messages.Add("irqcheck.restore.failed", new string[2] { "恢复没有完全成功，详见日志；可以稍后再试一次。", "Restoring did not fully succeed; see the log and try again later." });
             messages.Add("irqcheck.restorefailed", new string[2] { "恢复没有完全成功，可以在系统体检的显卡中断配置项中重试还原", "Restoring did not fully succeed; retry restoring the GPU interrupt configuration in System Checkup" });
             messages.Add("irqcheck.needadmin", new string[2] { "需要以管理员身份运行 Pavise 才能检测。", "Pavise must run as administrator to check." });
@@ -34,14 +34,14 @@ namespace PaviseApp
             messages.Add("irqcheck.dialog.stopping", new string[2] { "正在停止…", "Stopping…" });
             messages.Add("irqcheck.out.failed", new string[2] { "检测没有完成：{0}", "The check did not complete: {0}" });
             messages.Add("irqcheck.out.cancelled", new string[2] { "已取消，没有做任何修改。", "Cancelled; nothing was changed." });
-            messages.Add("irqcheck.out.awaiting", new string[2] { "上次安排的调整还没生效，重启电脑后再来这里完成验收。", "The scheduled adjustment has not taken effect yet; restart the computer, then come back here to verify it." });
+            messages.Add("irqcheck.out.awaiting", new string[2] { "上次的调整还没生效，运行系统体检会先重启显卡驱动让它生效再验收。", "The last adjustment is not active yet. Running System Checkup restarts the display driver to apply it, then verifies it." });
             messages.Add("irqcheck.out.noevidence", new string[2] { "这次只测到 {0} 次显卡中断，至少需要 {1} 次才能判断。请保持屏幕点亮、不要锁屏，稍后再试一次。", "Only {0} GPU interrupts were measured; at least {1} are needed. Keep the screen on and unlocked, then try again." });
             messages.Add("irqcheck.out.noregion", new string[2] { "未获取到生效的游戏核心范围，本次仅展示显卡中断数据，暂不判断是否需要避让。", "No active game core range was obtained. This check only shows GPU interrupt data; whether avoidance is needed remains undetermined." });
-            messages.Add("irqcheck.out.restored", new string[2] { "游戏已不再使用专用核心，之前的显卡中断调整已撤销，重启后生效。", "The game no longer uses dedicated cores, so the earlier GPU interrupt adjustment was undone; takes effect after a restart." });
+            messages.Add("irqcheck.out.restored", new string[2] { "游戏已不再使用专用核心，之前的显卡中断调整已撤销。", "The game no longer uses dedicated cores, so the earlier GPU interrupt adjustment was undone." });
             messages.Add("irqcheck.out.clear", new string[2] { "显卡中断落在 CPU {0}，没有碰到游戏核心 CPU {1}，无需调整。", "The GPU interrupt lands on CPU {0}, clear of the game cores CPU {1}; nothing to change." });
-            messages.Add("irqcheck.out.scheduled", new string[2] { "显卡中断 CPU {0} 与游戏核心 CPU {1} 重叠，已安排移到 CPU {2}。重启后请运行系统体检验收，失败会自动恢复。", "GPU interrupt CPU {0} overlaps game cores CPU {1}; scheduled to move to CPU {2}. Restart, then verify in System Checkup. Failed verification reverts the change." });
+            messages.Add("irqcheck.out.scheduled", new string[2] { "显卡中断 CPU {0} 与游戏核心 CPU {1} 重叠，已移到 CPU {2} 并立即生效。点「开始验收」确认，失败会自动恢复。", "GPU interrupt CPU {0} overlapped game cores CPU {1}; moved to CPU {2} and active now. Click Verify now to confirm. Failed verification reverts the change." });
             messages.Add("irqcheck.out.verified", new string[2] { "验收通过：显卡中断已落在 CPU {0}，驱动没有异常。", "Verified: the GPU interrupt now lands on CPU {0} and the driver shows no problems." });
-            messages.Add("irqcheck.out.rolledback", new string[2] { "验收没有通过（{0}），已恢复原设置，重启后生效。这块显卡在当前驱动版本上不再尝试。", "Verification failed ({0}); the original setting was restored and applies after a restart. This GPU will not be tried again on the current driver version." });
+            messages.Add("irqcheck.out.rolledback", new string[2] { "验收没有通过（{0}），已恢复原设置。这块显卡在当前驱动版本上不再尝试。", "Verification failed ({0}); the original setting was restored. This GPU will not be tried again on the current driver version." });
             messages.Add("irqcheck.out.skipped", new string[2] { "不做调整：{0}", "No adjustment: {0}" });
             messages.Add("irqcheck.out.slow", new string[2] { "发现慢驱动（只提示，不修改）：", "Slow drivers found (reported only, never changed):" });
             messages.Add("irqcheck.out.noslow", new string[2] { "没有发现慢驱动。", "No slow drivers found." });
@@ -50,11 +50,12 @@ namespace PaviseApp
             messages.Add("irqcheck.reason.externalpin", new string[2] { "显卡中断已被其他设置固定，Pavise 不接管", "the GPU interrupt is already pinned by another setting; Pavise leaves it alone" });
             messages.Add("irqcheck.reason.fused", new string[2] { "此前在当前驱动版本上验收没有通过", "a previous attempt failed verification on this driver version" });
             messages.Add("irqcheck.reason.notarget", new string[2] { "游戏核心之外没有可用的性能核，不做调整。", "No performance cores are available outside the game cores; nothing is changed." });
-            messages.Add("irqcheck.reason.reset", new string[2] { "重启后出现过显卡驱动重置", "the display driver was reset after the restart" });
+            messages.Add("irqcheck.reason.reset", new string[2] { "调整后出现过显卡驱动重置", "the display driver was reset after the adjustment" });
+            messages.Add("irqcheck.reason.norestart", new string[2] { "显卡驱动当前无法立即重启，已恢复原值，没有做任何更改", "the display driver cannot restart right now, so the original values were restored and nothing changed" });
             messages.Add("irqcheck.reason.ignored", new string[2] { "驱动没有按设置的核心投递中断", "the driver did not deliver interrupts to the configured cores" });
             messages.Add("irqcheck.reason.slower", new string[2] { "显卡 DPC 耗时明显变长", "GPU DPC times got clearly longer" });
             messages.Add("irqcheck.purge", new string[2] { "显卡中断自动调整", "Automatic GPU interrupt adjustment" });
-            messages.Add("log.irqcheck.scheduled", new string[2] { "显卡中断已安排调整 {0}：CPU {1} → CPU {2}，重启后生效", "GPU interrupt adjustment scheduled for {0}: CPU {1} → CPU {2}, takes effect after a restart" });
+            messages.Add("log.irqcheck.scheduled", new string[2] { "显卡中断已调整 {0}：CPU {1} → CPU {2}，已重启显卡驱动立即生效", "GPU interrupt adjusted for {0}: CPU {1} → CPU {2}; the display driver restarted and the change is active" });
             messages.Add("log.irqcheck.verified", new string[2] { "显卡中断验收通过 {0}：落在 CPU {1}", "GPU interrupt verified for {0}: lands on CPU {1}" });
             messages.Add("log.irqcheck.rolledback", new string[2] { "显卡中断验收未通过，已恢复 {0}：{1}", "GPU interrupt failed verification and was reverted for {0}: {1}" });
             messages.Add("irq.exact.unsupported", new string[2] { "精确选核不可用：仅支持单处理器组及有效掩码；未写入替代策略。", "Exact pinning requires one processor group and a valid mask; no substitute policy is written." });
@@ -62,8 +63,8 @@ namespace PaviseApp
             messages.Add("irq.write.detail", new string[2] { "亲和成功 {0}，失败 {1}，已回滚 {2}，回滚失败 {3}", "Affinity: {0} succeeded, {1} failed, {2} rolled back, {3} rollback failures" });
             messages.Add("audit.fix", new string[2] { "一键修复", "One-click fix" });
             messages.Add("audit.fixall", new string[2] { "一键修复 {0} 项", "Fix {0} items" });
-            messages.Add("audit.msi.confirm", new string[2] { "重新启用显卡 MSI？\n\n曾因此黑屏或死机请取消。重启生效，可还原。", "Re-enable GPU MSI?\n\nCancel if it caused black screens or freezes. Reboot required. This is reversible." });
-            messages.Add("audit.msi.restore.confirm", new string[2] { "恢复显卡原来的 MSI 设置？请在操作后手动重启。", "Restore the previous GPU MSI settings? Restart manually afterwards." });
+            messages.Add("audit.msi.confirm", new string[2] { "重新启用显卡 MSI？\n\n曾因此黑屏或死机请取消。会重启显卡驱动立即生效，屏幕黑几秒，可还原。", "Re-enable GPU MSI?\n\nCancel if it caused black screens or freezes. The display driver restarts so it applies immediately; the screen goes black for a few seconds. This is reversible." });
+            messages.Add("audit.msi.restore.confirm", new string[2] { "恢复显卡原来的 MSI 设置？会重启显卡驱动立即生效。", "Restore the previous GPU MSI settings? The display driver restarts so it applies immediately." });
             messages.Add("audit.mpo.confirm", new string[2] { "清除 OverlayTestMode=5 以恢复 MPO 多平面叠加？\r\n\r\n重启后生效，可一键还原。若曾因特定驱动黑屏闪烁禁用过 MPO，可随时还原。", "Remove OverlayTestMode=5 to restore Multi-Plane Overlay (MPO)?\r\n\r\nTakes effect after reboot; reversible. Restore anytime if a specific driver flickered with MPO enabled." });
             messages.Add("audit.mpo.restore.confirm", new string[2] { "恢复之前保存的 OverlayTestMode 设置？恢复后请手动重启以生效。", "Restore the previous OverlayTestMode setting? Reboot manually afterwards for it to take effect." });
             messages.Add("audit.threaddpc.confirm", new string[2] { "删除第三方内核注册表项 ThreadDpcEnable？\r\n\r\n该键值缺少可靠对照收益证据；重启后生效，已备份原值可一键还原。", "Delete the third-party ThreadDpcEnable kernel registry entry?\r\n\r\nThis value lacks reliable controlled evidence. Reboot required; the original value is backed up for one-click restore." });
@@ -102,13 +103,13 @@ namespace PaviseApp
             messages.Add("audit.mem.enabled", new string[2] { "内存压缩已开启并通过回读校验，页合并设置未改动。", "Memory compression is enabled and verified. Page combining was left unchanged." });
             messages.Add("audit.mem.failed", new string[2] { "处理未完成，请查看日志；已有还原记录会保留。", "The operation did not complete. Check the log; existing restore records are retained." });
             messages.Add("audit.irq.overlap", new string[2] { "与游戏核心重叠", "Overlaps game cores" });
-            messages.Add("audit.irq.proposal", new string[2] { "可调整到 CPU {0}；处理前重新采样确认，写入后需重启并验收。", "Can move to CPU {0}; resampled before applying, then requires a restart and verification." });
+            messages.Add("audit.irq.proposal", new string[2] { "可调整到 CPU {0}；处理前重新采样确认，写入后重启显卡驱动立即生效并验收。", "Can move to CPU {0}; resampled before applying, then the display driver restarts so it applies immediately and can be verified." });
             messages.Add("audit.irq.skipped", new string[2] { "本次未调整", "Not adjusted" });
             messages.Add("audit.irq.insufficient", new string[2] { "样本不足", "Insufficient samples" });
             messages.Add("audit.irq.check.hint", new string[2] { "本轮已持续采样 {0} 秒，显卡中断样本仍不足，暂不作判断。请保持屏幕点亮、不要锁屏，稍后重新体检。", "This {0}-second capture still collected too few GPU interrupt samples to judge. Keep the screen on and unlocked, then re-run the checkup." });
             messages.Add("audit.irq.unavailable", new string[2] { "未完成检测", "Check unavailable" });
             messages.Add("audit.irq.sample", new string[2] { "{0} · CPU {1} · {2} 次 DPC · P99 {3} μs", "{0} · CPU {1} · {2} DPCs · P99 {3} μs" });
-            messages.Add("irqcheck.change.confirm", new string[2] { "体检可能写入或回滚显卡中断分配。更改需手动重启后生效，是否继续？", "This check may apply or roll back GPU interrupt routing. Restart manually for changes to take effect. Continue?" });
+            messages.Add("irqcheck.change.confirm", new string[2] { "体检可能写入或回滚显卡中断分配，并重启显卡驱动立即生效（屏幕黑几秒），是否继续？", "This check may apply or roll back GPU interrupt routing and restart the display driver so changes apply immediately (the screen goes black for a few seconds). Continue?" });
             messages.Add("audit.irq.apply", new string[2] { "调整中断", "Adjust routing" });
             messages.Add("audit.irq.saved", new string[2] { "显卡中断配置", "GPU interrupt configuration" });
             messages.Add("audit.irq.owned", new string[2] { "已保留还原记录", "Restore record available" });
@@ -179,7 +180,7 @@ namespace PaviseApp
             messages.Add("t.systemaudithardware.25", new string[2] { "当前系统已包含 AMD 分支预测优化，无需处理。", "This Windows version already includes the AMD branch prediction optimizations; no action required." });
             messages.Add("t.systemaudithardware.28", new string[2] { "显卡 MSI 中断", "GPU MSI interrupts" });
             messages.Add("t.systemaudithardware.29", new string[2] { " 个设备被关闭", " device(s) disabled" });
-            messages.Add("t.systemaudithardware.31", new string[2] { "显卡 MSI 已关闭。若从未因此黑屏/死机，可修复并重启。", "GPU MSI is disabled. If it never caused black screens or freezes, repair and reboot." });
+            messages.Add("t.systemaudithardware.31", new string[2] { "显卡 MSI 已关闭。若从未因此黑屏/死机，可一键修复，立即生效。", "GPU MSI is disabled. If it never caused black screens or freezes, repair it; it applies immediately." });
             messages.Add("t.systemaudithardware.32", new string[2] { "消息信号中断未被干预，现代驱动默认即为 MSI，无需处理。", "Message-signaled interrupts have not been tampered with; modern drivers use MSI by default. No action required." });
             messages.Add("t.systemaudithardware.33", new string[2] { "3D V-Cache 优化驱动", "3D V-Cache optimizer driver" });
             messages.Add("t.systemaudithardware.34", new string[2] { "已安装，游戏模式开启", "Installed, Game Mode on" });
@@ -227,7 +228,7 @@ namespace PaviseApp
             messages.Add("t.systemaudit.5", new string[2] { "NVIDIA 驱动接口", "NVIDIA driver interface" });
             messages.Add("t.systemaudit.6", new string[2] { "可用", "Available" });
             messages.Add("t.systemaudit.7", new string[2] { "不可用", "Unavailable" });
-            messages.Add("t.systemaudit.8", new string[2] { "驱动级电源和着色器缓存等设置可用；写入失败会停用对应开关。", "Driver power and shader-cache settings are available; failed writes disable the related switch." });
+            messages.Add("t.systemaudit.8", new string[2] { "驱动级电源和 ReBAR 等设置可用；写入失败会停用对应开关。", "Driver power and ReBAR settings are available; failed writes disable the related switch." });
             messages.Add("t.systemaudit.9", new string[2] { "NVIDIA 驱动接口初始化失败，可能是驱动过旧或精简版；NVIDIA 调优已停用。", "NVIDIA driver initialization failed, likely from an old or stripped driver; NVIDIA tuning is disabled." });
             messages.Add("t.systemaudit.10", new string[2] { "本机没有 NVIDIA 显卡，显卡页 NVIDIA 区整体停用。", "No NVIDIA GPU is present; the NVIDIA section of the Graphics page is disabled." });
             messages.Add("t.systemaudit.16", new string[2] { "CPU Sets 分区", "CPU Sets partitioning" });
@@ -353,9 +354,9 @@ namespace PaviseApp
             messages.Add("log.irqaffinityengine.10", new string[2] { " 已对 ", " wrote to " });
             messages.Add("log.irqaffinityengine.11", new string[2] { " 个设备写入", " device(s) with " });
             messages.Add("log.irqaffinityengine.12", new string[2] { "指定处理器策略 掩码 0x", "specified-processor policy, mask 0x" });
-            messages.Add("log.irqaffinityengine.14", new string[2] { " 需要重启该设备或重启电脑后生效", " takes effect after restarting the device or rebooting the PC" });
+            messages.Add("log.irqaffinityengine.14", new string[2] { " 重启该设备后生效", " takes effect when the device restarts" });
             messages.Add("log.irqaffinityengine.22", new string[2] { " 已还原 ", " restored " });
-            messages.Add("log.irqaffinityengine.23", new string[2] { " 个设备 需要重启该设备或重启电脑后生效", " device(s), takes effect after restarting the device or rebooting the PC" });
+            messages.Add("log.irqaffinityengine.23", new string[2] { " 个设备 重启设备后生效", " device(s), takes effect when the devices restart" });
             messages.Add("log.irqaffinityengine.24", new string[2] { " 仍有 ", " still has " });
             messages.Add("log.irqaffinityengine.25", new string[2] { " 个设备未能还原 已保留记录待下次重试", " device(s) not yet restored, records kept for next retry" });
             messages.Add("t.bypassio.1", new string[2] { "DirectStorage 直通", "DirectStorage BypassIO" });

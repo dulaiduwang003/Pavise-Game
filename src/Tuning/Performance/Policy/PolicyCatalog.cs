@@ -22,7 +22,8 @@ namespace PaviseApp
 
         public const string KeyGameCetShadowStack = "GameDisableCetV1";
 
-        public const string KeyNicLowLatency = "NicLowLatencyV1";
+        // 逐游戏 ACE 压制 默认关 只在这款游戏的对局中压 ACE 进程 退局恢复
+        public const string KeyGameAceSuppression = "GmAceSuppressV1";
 
         public const string KeyBoost = "GmBoost";
 
@@ -56,17 +57,31 @@ namespace PaviseApp
 
         public const string KeyAwake = "GmAwake";
 
+        // 旧版的全局「显卡最高性能」开关 现在只作为驱动动作与恢复记录的名字 和一次性迁移的来源
         public const string KeyNvMaxPerf = "NvMaxPerf";
 
         public const string KeyNvSmoothMotion = "NvSmoothMotion";
 
+        // 旧的着色器缓存无上限 只作为恢复记录的动作名
         public const string KeyNvShaderCache = "NvShaderCache";
 
         public const string KeyNvRebar = "NvRebar";
 
         public const string KeyGameRebar = "GameNvRebarV1";
 
-        public const string KeyGameLowLatency = "GameNvLowLatencyV1";
+        // 逐游戏「显卡最高性能」 写进这款游戏的驱动配置 一直保留到关闭
+        public const string KeyGameNvMaxPerf = "GameNvMaxPerfV1";
+
+        // NVIDIA 专属项 只在游戏会用到 NVIDIA 显卡时显示和应用
+        internal static bool IsNvidiaOption(string key)
+        {
+            return key == KeyGameRebar || key == KeyGameNvMaxPerf;
+        }
+
+        internal static bool VendorOptionVisible(string key)
+        {
+            return !IsNvidiaOption(key) || GpuInventory.ShowsVendorOptions(GpuVendor.Nvidia);
+        }
 
         public const string KeyGameFrameGeneration = "GameIGpuFrameGenerationV1";
         public const string KeyGameFrameMultiplier = "GameIGpuFrameMultiplierV1";
@@ -112,10 +127,11 @@ namespace PaviseApp
             new PolicyItem("GameDisableFullscreenOptimizationsV1", PolicyValueKind.Bool, "0", "auto.fso", "cfg.group.gpu", null),
             new PolicyItem(KeyGameControlFlowGuard, PolicyValueKind.Bool, "0", "lib.cfg", "cfg.group.gpu", null),
             new PolicyItem(KeyGameCetShadowStack, PolicyValueKind.Bool, "0", "lib.cet", "cfg.group.gpu", null),
+            new PolicyItem(KeyGameAceSuppression, PolicyValueKind.Bool, "0", "lib.acesuppress", "cfg.group.bg", null),
             new PolicyItem("GmAutoCoresV2", PolicyValueKind.Bool, "0", "schedule.auto.allow", "cfg.group.bg", null),
             // 0 关 1 上限 1 GB 2 上限 1.5 GB 旧版把任何非 0 值读成开
             new PolicyItem("GameNvRebarV1", PolicyValueKind.Enum, "0", "set.nvrebar", "cfg.group.gpu", new string[3] { "0", "1", "2" }),
-            new PolicyItem(KeyGameLowLatency, PolicyValueKind.Bool, "0", "lib.lowlatency", "cfg.group.gpu", null),
+            new PolicyItem(KeyGameNvMaxPerf, PolicyValueKind.Bool, "0", "lib.nvmaxperf", "cfg.group.gpu", null),
             new PolicyItem(KeyGameFrameGeneration, PolicyValueKind.Bool, "0", "lib.framegen", "cfg.group.gpu", null),
             new PolicyItem(KeyGameFrameMultiplier, PolicyValueKind.Enum, "2", "lib.framegen.multiplier", "cfg.group.gpu", new[] { "2", "3" }),
             new PolicyItem("GmBoost", PolicyValueKind.Bool, "1", "gm.boost", "cfg.group.bg", null),
@@ -124,9 +140,7 @@ namespace PaviseApp
             new PolicyItem("AutoTimerTick", PolicyValueKind.Bool, "0", "set.timertick", "cfg.group.env", null),
             new PolicyItem("AutoGlobalTimer", PolicyValueKind.Bool, "0", "set.gtimer", "cfg.group.env", null),
             new PolicyItem("GmPauseUpdate", PolicyValueKind.Bool, "0", "gm.pausewu", "cfg.group.env", null),
-            new PolicyItem("AmdAntiLag", PolicyValueKind.Bool, "0", "set.amdalag", "cfg.group.gpu", null),
-            new PolicyItem("NvMaxPerf", PolicyValueKind.Bool, "0", "set.nvmax", "cfg.group.gpu", null),
-            new PolicyItem("NvShaderCache", PolicyValueKind.Bool, "0", "auto.nvshader", "cfg.group.gpu", null)
+            new PolicyItem("AmdAntiLag", PolicyValueKind.Bool, "0", "set.amdalag", "cfg.group.gpu", null)
         };
 
         private static readonly Dictionary<string, PolicyItem> ByKey = BuildIndex();

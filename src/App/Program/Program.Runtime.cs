@@ -25,6 +25,19 @@ namespace PaviseApp
             return false;
         }
 
+        internal static Func<bool> BindGpuShutdown(Form panel)
+        {
+            // 窗口和系统会话的结束通知可能先后到达。只在确认关机后恢复，两个入口等待同一次恢复完成。
+            var stopped = new Lazy<bool>(GpuOverclock.Stop);
+            Func<bool> stop = () => stopped.Value;
+            panel.FormClosed += delegate(object sender, FormClosedEventArgs e)
+            {
+                if (e.CloseReason == CloseReason.WindowsShutDown)
+                    TryRuntimeRecovery("session-ended", "gpu-overclock", stop);
+            };
+            return stop;
+        }
+
         private static void RunPrimaryInstance(string[] args, Mutex mutex, bool isAutostart)
         {
             bool createdNew;
@@ -119,6 +132,7 @@ namespace PaviseApp
             Logger.LogPath = Path.Combine(dir, "Pavise.log");
             Logger.WritesEnabled = Settings.Load("LogWritesEnabled", true);
             Logger.RuntimeIdentity();
+            if (isAutostart) Logger.Info(Lang.Text("已通过登录自启参数启动 Pavise。", "Pavise started with the logon argument."));
             ProtectedStorage.FlushReport();
             AutostartJobHandoff.LogOutcome();
             try { SecurityProductCatalog.StartupScanOnce(); }
@@ -187,6 +201,8 @@ namespace PaviseApp
                 });
                 TryRuntimeRecovery("startup", "retired-anti-cheat-affinity", delegate { RetiredAntiCheatAffinity.Recover(); return true; });
             }
+            // 逐游戏 ACE 压制上次异常退出留下的写入 按本方存档归还 与老版本反作弊回执互不相干
+            TryRuntimeRecovery("startup", "ace-suppression", AceSuppression.HealFromCrash);
             if (threadAffinityRecovered && jobAffinityRecovered)
                 TryRuntimeRecovery("startup", "process-affinity", delegate
                 {
@@ -322,6 +338,7 @@ namespace PaviseApp
             bool runtimeIconEnabled = gameMode.Enabled;
             Icon icon3 = IconArt.MakeMultiIcon(runtimeIconMode, runtimeIconEnabled);
             PanelForm panel = new PanelForm(gameMode, icon3, elevated);
+            Func<bool> stopGpuOverclock = BindGpuShutdown(panel);
             GC.KeepAlive(panel.Handle);
             if (shouldShowStartupPanel)
             {
@@ -347,23 +364,6 @@ namespace PaviseApp
             int selfUpdateStopping = 0;
             Func<bool> panelRequestsStopping = () => Volatile.Read(ref normalExitStarted) != 0
                 || Volatile.Read(ref resetStarted) != 0 || Volatile.Read(ref exiting);
-            bool priorityAlertShown = false;
-            DateTime nextPriorityAlertUtc = DateTime.MinValue;
-            Action showPriorityAlert = delegate
-            {
-                string message = GpuOverclock.PriorityNotice;
-                uiDispatcher.Post(delegate
-                {
-                    if (message.Length == 0) { priorityAlertShown = false; return; }
-                    if (priorityAlertShown || panelRequestsStopping() || !icon.Visible) return;
-                    priorityAlertShown = true;
-                    if (DateTime.UtcNow < nextPriorityAlertUtc) return;
-                    nextPriorityAlertUtc = DateTime.UtcNow.AddMinutes(1);
-                    try { icon.ShowBalloonTip(6000, Lang.Text("超频设置冲突 · Pavise 优先", "Tuning conflict · Pavise priority"), message, ToolTipIcon.Warning); }
-                    catch (InvalidOperationException) { }
-                });
-            };
-            GpuOverclock.Changed += showPriorityAlert;
             bool restartAfterReset = false;
             Action<string> reportResetProgress = delegate(string message)
             {
@@ -500,7 +500,7 @@ namespace PaviseApp
 
                 try
                 {
-                    if (!GpuOverclock.Stop())
+                    if (!stopGpuOverclock())
                     {
                         succeeded = false;
                     }
@@ -843,6 +843,8 @@ namespace PaviseApp
             {
                 notificationAreaPresentSucceeded = false;
             }
+            if (isAutostart && notificationAreaPresentSucceeded)
+                Logger.Info(Lang.Text("登录自启已进入后台，通知区域已就绪。", "Autostart is running and the notification area is ready."));
             if (!notificationAreaPresentSucceeded)
             {
                 if (ShouldShowPanelForMissingTray(isAutostart, shouldShowStartupPanel))
@@ -861,16 +863,10 @@ namespace PaviseApp
                     Logger.Info(Lang.T("log.program.autostart.traywaiting"));
                 }
             }
-            try
-            {
-                SystemEvents.PowerModeChanged += delegate { LaboratoryPower.NoteQualificationChange(); };
-                LaboratoryPower.PowerStatusNotifications = true;
-            }
-            catch (InvalidOperationException) { }
-            catch (System.Runtime.InteropServices.ExternalException) { }
             SystemEvents.SessionEnded += delegate
             {
                 lock (startGate) exiting = true;
+                TryRuntimeRecovery("session-ended", "gpu-overclock", stopGpuOverclock);
                 FrameCaptureReservation.RequestStopRuntime();
                 TryRuntimeRecovery("session-ended", "game-mode", delegate { gameMode.Enabled = false; return true; });
                 bool labClosed = TryRuntimeRecovery("session-ended", "laboratory", () => gameMode.Laboratory.Close(8000));
@@ -879,7 +875,6 @@ namespace PaviseApp
                 TryRuntimeRecovery("session-ended", "maintenance", MaintenancePause.Restore);
                 TryRuntimeRecovery("session-ended", "optional-services", OptionalServicePause.Restore);
                 TryRuntimeRecovery("session-ended", "laptop", LaptopPerfMode.Restore);
-                TryRuntimeRecovery("session-ended", "gpu-overclock", GpuOverclock.Stop);
                 if (labClosed)
                 {
                     TryRuntimeRecovery("session-ended", "power-plan", PowerPlan.Restore);
@@ -1119,7 +1114,6 @@ namespace PaviseApp
             finally
             {
                 lock (startGate) exiting = true;
-                GpuOverclock.Changed -= showPriorityAlert;
                 if (displayEventsRegistered) SystemEvents.DisplaySettingsChanged -= displayTopologyChanged;
                 if (panelShowWait != null) panelShowWait.Unregister(null);
                 if (Volatile.Read(ref runtimeStopped) == 0) FrameCaptureReservation.FinishAfterUiExit();

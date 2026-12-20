@@ -505,7 +505,8 @@ namespace PaviseApp
             foreach (AcGroup acGroup in groups)
             {
                 list3.Add(acGroup.Name);
-                list2.Add(acGroup.Name + " · " + Lang.T("ac.protectiononly") + "\r\n" + string.Join(" · ", acGroup.Procs));
+                // ACE 在普通后台治理里同样只保护 另有逐游戏「ACE 压制」开关
+                list2.Add(acGroup.Name + " · " + Lang.T(acGroup.Key == "ace" ? "ac.ace.scope" : "ac.protectiononly") + "\r\n" + string.Join(" · ", acGroup.Procs));
             }
             AcProtectionGroup[] protectionOnlyGroups = AntiCheatCatalog.ProtectionOnlyGroups;
             foreach (AcProtectionGroup acProtectionGroup in protectionOnlyGroups)

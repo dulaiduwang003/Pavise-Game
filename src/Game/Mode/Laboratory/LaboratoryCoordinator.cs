@@ -109,7 +109,7 @@ namespace PaviseApp
             if (!string.IsNullOrEmpty(fault)) return fault;
             if (session == null || session.IsRestored)
             {
-                string receiptKey = key == LaboratoryPower.EppKey || key == LaboratoryPower.IdleKey ? LaboratoryPower.ReceiptKey : null;
+                string receiptKey = key == LaboratoryPower.IdleKey ? LaboratoryPower.ReceiptKey : null;
                 string receipt;
                 if (receiptKey != null && (!Settings.TryLoadStr(receiptKey, out receipt) || !string.IsNullOrEmpty(receipt)))
                     return PerformancePolicy.Text("恢复记录尚未结清", "Recovery record is still pending");

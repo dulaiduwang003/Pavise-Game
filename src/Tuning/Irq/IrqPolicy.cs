@@ -20,8 +20,8 @@ namespace PaviseApp
             var target = Restore ? Backup.Original : IrqPolicyValues.Pin(Backup.Target);
             return Endpoint.Description + "\r\n" + Backup.Id + "\r\n" + Endpoint.Device.Service + "  " + Endpoint.Device.DriverVersion
                 + "\r\n" + Describe(Current) + "  →  " + Describe(target)
-                + "\r\n\r\n" + Lang.Text("将修改这台设备的中断策略，可能影响输入延迟或设备性能。需手动重启并重新观测。继续吗？",
-                    "Changes this device's interrupt policy. Input latency or device performance may be affected. Restart manually and measure again. Continue?");
+                + "\r\n\r\n" + Lang.Text("将修改这台设备的中断策略，可能影响输入延迟或设备性能。应用后会重启这台设备让分配立即生效：设备会短暂断开，显卡黑屏几秒，网卡短暂断网，USB 控制器可能短暂失去键鼠。无法立即生效时会自动恢复原值。",
+                    "Changes this device's interrupt policy. Input latency or device performance may be affected. When applied, Pavise restarts this device so the change takes effect at once. The device disconnects briefly: a GPU blacks out the screen for a few seconds, a network adapter drops the connection, and a USB controller can drop the keyboard and mouse for a moment. If the change cannot apply right away, the original settings are restored automatically.");
         }
 
         private static string Describe(IrqPolicyValues values)
@@ -55,7 +55,7 @@ namespace PaviseApp
         }
 
         // Manual selection uses the present PCI instance and its exclusive PnP resource.
-        // Resolving a .sys module is only needed for measured guidance and automation.
+        // Resolving a .sys module is only needed for GPU interrupt automation.
         internal static bool CanManuallyAssign(IrqEndpoint endpoint)
         {
             if (endpoint == null || endpoint.Device == null || !endpoint.Exclusive || endpoint.Lines != 1 || endpoint.Assigned == 0 || string.IsNullOrEmpty(endpoint.Pdo)

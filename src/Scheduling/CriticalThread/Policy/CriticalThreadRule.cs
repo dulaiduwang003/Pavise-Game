@@ -146,12 +146,6 @@ namespace PaviseApp
             return new CriticalThreadRule(false, CriticalThreadLayout.Unified);
         }
 
-        // 显式开启且没有可用规则时使用的模式
-        internal static CriticalThreadRule UnifiedDefault()
-        {
-            return UnifiedStrategy(SchedulingStrategy.RenderCore, false);
-        }
-
         private CriticalThreadRule(SchedulingStrategy strategy, bool clearCore)
             : this(false, CriticalThreadLayout.Unified)
         {
@@ -282,7 +276,8 @@ namespace PaviseApp
             if (rule.IsComparison || rule.IsRetiredStrategy || rule.IsOrchestration) return UnifiedOff();
             // 只调优先级的旧方案（游戏优先 渲染优先 依赖协同）没有放置内容 运行副本关闭
             if (rule.IsGamePriority || rule.IsDependencyBoost || rule.IsRenderStrategy && !rule.PinsRenderThread) return UnifiedOff();
-            if (rule.IsTimeCriticalRender || !rule.IsManualPin && rule.WorkerAvoidance) return UnifiedDefault();
+            // 旧的自动双核规则交给系统调度 只有手动选核才固定
+            if (!rule.IsManualPin) return UnifiedOff();
             // 手动规则原样运行 运行时再按当前拓扑和游戏范围核验
             return rule;
         }

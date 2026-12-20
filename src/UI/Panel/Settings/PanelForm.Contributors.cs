@@ -7,11 +7,7 @@ namespace PaviseApp
 {
     internal partial class PanelForm
     {
-        private const int AppearanceTab = 1, AiTab = 2, ContributorsTab = 3, AboutTab = 4, EasterTab = 5;
-        // 彩蛋页默认藏着 关于页里快速连点三次作者邮箱才出现 本次运行内一直留着
-        private bool easterRevealed;
-        private int easterClicks;
-        private long easterLastClick;
+        private const int AppearanceTab = 1, AiTab = 2, AdvancedTab = 3, ContributorsTab = 4, AboutTab = 5;
         private Label contributorsTitle, contributorsHint, contributorsJoin;
         private ContributorWall contributorWall;
 
@@ -92,16 +88,6 @@ namespace PaviseApp
             y += joinHeight + Theme.S(16);
             panel.AutoScrollMinSize = new Size(0, y);
             panel.AutoScrollPosition = scroll;
-        }
-
-        // 找到彩蛋 亮出彩蛋页并跳过去
-        private void RevealEasterEgg()
-        {
-            if (settingsWorkspaceTabs == null || settingsWorkspaceTabs.Count <= EasterTab || settingsTabs == null) return;
-            easterRevealed = true;
-            settingsWorkspaceTabs[EasterTab].Visible = true;
-            settingsTabs.Index = EasterTab;
-            LayoutSettingsWorkspace();
         }
     }
 }

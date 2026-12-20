@@ -13,7 +13,7 @@ namespace PaviseApp
         private static readonly HashSet<string> PortableKeys = new HashSet<string>(StringComparer.Ordinal)
         {
             PolicyCatalog.KeyBoost, ThreadBoostSelection.Key, PolicyCatalog.KeySuppressFamily,
-            PolicyCatalog.KeyGameFullscreenOptimizations, PolicyCatalog.KeyGameRebar, PolicyCatalog.KeyGameLowLatency,
+            PolicyCatalog.KeyGameFullscreenOptimizations, PolicyCatalog.KeyGameRebar, PolicyCatalog.KeyGameNvMaxPerf,
             PolicyCatalog.KeyGameFrameGeneration, PolicyCatalog.KeyGameFrameMultiplier, PolicyCatalog.KeyAutoCores,
             PolicyCatalog.KeyGameScheduling, CriticalThreadRule.Key
         };
@@ -90,9 +90,8 @@ namespace PaviseApp
             {
                 CriticalThreadRule rule = CriticalThreadRule.Parse(raw);
                 if (rule == null) return null;
-                if (rule.IsOff) return rule.Encode();
-                return rule.IsUnified && rule.PinsRenderThread && !rule.ManualTarget && rule.Strategy == SchedulingStrategy.RenderCore
-                    ? CriticalThreadRule.UnifiedDefault().Encode() : null;
+                // 手动选核和本机拓扑绑定 便携预设只携带关闭
+                return rule.IsOff ? rule.Encode() : null;
             }
             PolicyItem item = PolicyCatalog.ItemOf(key);
             string value = raw.Trim();
@@ -143,9 +142,13 @@ namespace PaviseApp
                 }
                 else
                 {
+                    // 没有可用的手动选核时开关不导入
                     CriticalThreadRule stored = PolicyResolver.StoredSchedulingRule(profile);
                     if (stored == null || !stored.PinsRenderThread)
-                        wanted.Add(CriticalThreadRule.Key, CriticalThreadRule.UnifiedDefault().Encode());
+                    {
+                        wanted.Remove(PolicyCatalog.KeyGameScheduling);
+                        rows.Add(new PortablePresetChange(PolicyCatalog.KeyGameScheduling, null, null, "lib.portable.inconsistent"));
+                    }
                 }
             }
 

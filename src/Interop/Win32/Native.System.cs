@@ -129,6 +129,9 @@ namespace PaviseApp
 
         public static bool HasSystemBattery()
         {
+#if PAVISE_SIMCPU
+            return true;
+#endif
             if (hasBattery < 0)
             {
                 try

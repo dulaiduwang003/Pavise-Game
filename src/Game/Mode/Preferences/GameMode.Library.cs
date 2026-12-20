@@ -587,7 +587,8 @@ namespace PaviseApp
                 NotifyOverridePolicyChanged(PolicyCatalog.KeyGameControlFlowGuard, false);
                 NotifyOverridePolicyChanged(PolicyCatalog.KeyGameCetShadowStack, false);
                 NotifyOverridePolicyChanged("GameNvRebarV1", false);
-                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameLowLatency, false);
+                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameNvMaxPerf, false);
+                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameAceSuppression, false);
                 if (hadServiceOverride)
                 {
                     PauseServicesPolicyChanged(pauseServicesOn);
@@ -756,6 +757,7 @@ namespace PaviseApp
             if (profileStore.Save(next, () => !stopping && (canCommit == null || canCommit())))
             {
                 detectionProfiles = null;
+                QueueKeptNvSyncLocked(next);
                 var observe = ConfigurationPresetProfilesSaved;
                 if (observe != null) observe(next);
                 return true;

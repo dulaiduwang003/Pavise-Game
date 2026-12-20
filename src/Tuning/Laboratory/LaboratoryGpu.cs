@@ -71,6 +71,65 @@ namespace PaviseApp
         }
         internal static bool Restore(long expectedSession)
         { lock (sync) return expectedSession == session && Restore(); }
+        // 用户在超频页主动应用时调用 每次都真正重试 不受自动恢复的退避和次数限制 也不消耗它的预算
+        internal static bool RestoreManually()
+        {
+            lock (sync)
+            {
+                bool a = RestoreManually(power), b = RestoreManually(clock);
+                return a & b;
+            }
+        }
+        private static bool RestoreManually(Control c)
+        {
+            bool ok = false;
+            try { ok = RestoreOneCore(c); return ok; }
+            finally
+            {
+                c.RecoveryPending = !ok;
+                if (ok) c.Failures.Neutral("restore");
+                else Logger.Warn(Logger.Format("旧版显卡设置手动恢复未完成 {0}：{1}", "Manual restore of previous GPU setting incomplete {0}: {1}", c.Key, c.Zh + " / " + c.En));
+            }
+        }
+        // 未结清的旧版设置及其原因 供界面说明为什么不能应用
+        internal static string PendingDetail
+        {
+            get
+            {
+                lock (sync)
+                {
+                    var parts = new System.Collections.Generic.List<string>();
+                    foreach (Control c in new[] { power, clock })
+                    {
+                        string raw;
+                        if (Load(c.Receipt, out raw) && raw.Length == 0) continue;
+                        string name = c == power ? PerformancePolicy.Text("功耗上限", "power limit") : PerformancePolicy.Text("锁频", "clock lock");
+                        parts.Add(name + PerformancePolicy.Text("：", ": ") + PerformancePolicy.Text(c.Zh, c.En));
+                    }
+                    return string.Join(PerformancePolicy.Text("；", "; "), parts.ToArray());
+                }
+            }
+        }
+        // 用户确认后放弃永远恢复不了的旧记录 不写显卡 原始记录写进日志备查
+        internal static bool Abandon()
+        {
+            lock (sync)
+            {
+                bool ok = true;
+                foreach (Control c in new[] { power, clock })
+                {
+                    string raw;
+                    bool readable = Load(c.Receipt, out raw);
+                    if (readable && raw.Length == 0) continue;
+                    Logger.Warn(Logger.Format("用户放弃旧版显卡恢复记录 {0}={1}", "User abandoned previous GPU recovery record {0}={1}", c.Receipt, readable ? raw : "(unreadable)"));
+                    if (!Save(c.Receipt, "")) { ok = false; continue; }
+                    c.RecoveryPending = false;
+                    c.Failures.Neutral("restore");
+                    Status(c, "关闭", "Off");
+                }
+                return ok;
+            }
+        }
         internal static bool RecoveryExhausted
         { get { lock (sync) return (!power.RecoveryPending || power.Failures.Exhausted("restore", 3))
             && (!clock.RecoveryPending || clock.Failures.Exhausted("restore", 3)); } }

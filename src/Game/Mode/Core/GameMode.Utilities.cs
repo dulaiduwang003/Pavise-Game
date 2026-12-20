@@ -539,7 +539,7 @@ namespace PaviseApp
                 RaiseLibraryChanged();
                 return;
             }
-            if (key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameLowLatency)
+            if (key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameNvMaxPerf || key == PolicyCatalog.KeyGameAceSuppression)
             {
                 lock (sync)
                 {
@@ -548,6 +548,12 @@ namespace PaviseApp
                         sessionPolicy = PolicyResolver.For(FindProfileLocked(sessionPolicy.ProfileId));
                     }
                 }
+            }
+            // ACE 压制中途开关 只唤醒对局循环 下一轮按新的会话策略写入或归还 不牵动其他调度
+            if (key == PolicyCatalog.KeyGameAceSuppression)
+            {
+                try { kick.Set(); } catch { }
+                return;
             }
             switch (key)
             {
@@ -559,7 +565,7 @@ namespace PaviseApp
                 break;
             case "PowerPlanOn":
             case "GameNvRebarV1":
-            case PolicyCatalog.KeyGameLowLatency:
+            case PolicyCatalog.KeyGameNvMaxPerf:
             case "GmAutoCoresV2":
             case "GmManualCorePlanV2":
             case "PerformancePreset":
@@ -642,14 +648,6 @@ namespace PaviseApp
             }
             platformMembers = PlatformRuntimePolicy.Collect(snapshot, selfPid, selfSession, hashSet, platformMembers);
             return platformMembers;
-        }
-        private static bool PlatformRuleEnabled(PlatformProcessOwner owner)
-        {
-            if (owner.Platform == "wegame")
-            {
-                return PlatformRuntimePolicy.Enabled(owner.Platform);
-            }
-            return false;
         }
         private void AppendPlatformRuleViews(List<WhitelistRuleView> views, Dictionary<int, PlatformProcessOwner> members)
         {

@@ -145,13 +145,13 @@ namespace PaviseApp
 
         private readonly string[] glyphs;
 
-        private readonly int[] order;
+        private int[] order;
 
         private readonly int[] groupSlots;
 
         private readonly string[] groupTexts;
 
-        private readonly int anchorCount;
+        private int anchorCount;
 
         private int sel;
 
@@ -161,7 +161,7 @@ namespace PaviseApp
 
         private Motion indicatorCross;
 
-        private readonly Motion[] dockLift;
+        private Motion[] dockLift;
 
         // Visual separators do not change the measured width or the tab hit regions.
         internal int[] DockDividers;
@@ -935,6 +935,32 @@ namespace PaviseApp
                 else dockLift[slot].Set(target);
             }
         }
+
+        // 隐藏或恢复部分页面入口 只换排列 页面编号不变 不在新排列里的页面没有入口
+        internal void SetDisplayOrder(int[] displayOrder, int[] dividers)
+        {
+            if (displayOrder == null || displayOrder.Length == 0) return;
+            order = (int[])displayOrder.Clone();
+            DockDividers = dividers;
+            anchorCount = Math.Min(anchorCount, order.Length);
+            dockLift = new Motion[order.Length];
+            for (int slot = 0; slot < dockLift.Length; slot++)
+            {
+                dockLift[slot].Speed = 0.34f;
+                dockLift[slot].Set(order[slot] == sel ? 1f : 0f);
+            }
+            measuredDockScale = -1f;
+            preferredDockWidth = 0;
+            scrollOffset = 0;
+            hoverIdx = -1;
+            int slotOfItemResult = SlotOfItem(sel);
+            indicator.Set(SlotY(slotOfItemResult));
+            indicatorCross.Set((FloatingDock && slotOfItemResult >= 0) ? ItemBounds(slotOfItemResult).Y : 0);
+            AccessibilityNotifyClients(AccessibleEvents.Reorder, -1);
+            Invalidate();
+        }
+
+        internal int[] DisplayOrder { get { return (int[])order.Clone(); } }
 
         public void SnapToSelection()
         {

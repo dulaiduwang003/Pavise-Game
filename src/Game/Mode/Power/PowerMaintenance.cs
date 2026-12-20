@@ -69,7 +69,6 @@ namespace PaviseApp
         {
             if (schemeGuard != null) return;
             schemeGuard = PowerSchemeGuard.Start(NotifySchemeChanged);
-            LaboratoryPower.ObserveSchemeChanges(() => schemeGuard.Watching);
         }
 
         internal void Step()
@@ -87,7 +86,6 @@ namespace PaviseApp
 
         internal void NotifySchemeChanged()
         {
-            LaboratoryPower.NoteQualificationChange();
             if (!host.PowerPlanActive) return;
             bool sessionCurrent;
             lock (host.Sync)

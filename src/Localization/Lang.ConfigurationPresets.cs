@@ -48,7 +48,6 @@ namespace PaviseApp
             PresetMessage(messages, "guide.resume", "可在环境页撤销本次一键配置。", "You can undo this setup on the Environment page.", "Você pode desfazer esta configuração na página Ambiente.", "可在環境頁復原本次一鍵設定。");
             PresetMessage(messages, "guide.busy", "暂时无法应用，请稍后重试。", "Setup is unavailable right now. Try again shortly.", "A configuração está indisponível no momento. Tente novamente em instantes.", "暫時無法套用，請稍後重試。");
             PresetMessage(messages, "restart.none", "无需重启", "No restart needed", "Sem reiniciar", "無需重新啟動");
-            PresetMessage(messages, "lab.epp", "EPP 功耗让路", "EPP power yielding", "Redistribuição de energia por EPP", "EPP 功耗讓路");
             PresetMessage(messages, "lab.cpuIdle", "CPU 空闲策略", "CPU idle policy", "Política de ociosidade da CPU", "CPU 閒置策略");
             PresetMessage(messages, "idle.default", "跟随电源计划", "Follow power plan", "Seguir plano de energia", "跟隨電源計畫");
             PresetMessage(messages, "idle.threshold", "提高空闲门槛", "Raise idle threshold", "Elevar limiar de ociosidade", "提高閒置門檻");
@@ -149,26 +148,14 @@ namespace PaviseApp
                 new[] { "对局时暂停 Windows 更新，结束后恢复。", "Pauses Windows Update during gameplay and resumes it afterward.", "Pausa o Windows Update durante o jogo e o retoma ao sair.", "對局時暫停 Windows 更新，結束後恢復。" },
                 new[] { "减少下载和安装造成的网速波动、磁盘占用。", "Reduces network and disk contention from downloads and installs.", "Reduz a disputa por rede e disco causada por downloads e instalações.", "減少下載和安裝造成的網速波動、磁碟占用。" },
                 new[] { "更新会推迟到退局后继续。", "Updates are deferred until gameplay ends.", "As atualizações ficam adiadas até o fim do jogo.", "更新會延後到退局後繼續。" });
-            PresetDetail(messages, "NvMaxPerf",
-                new[] { "把 NVIDIA 驱动电源模式设为最高性能优先。", "Sets the NVIDIA driver power mode to Prefer maximum performance.", "Define o modo de energia do driver NVIDIA como Preferir desempenho máximo.", "將 NVIDIA 驅動程式的電源模式設為最高效能優先。" },
-                new[] { "减少显卡降频后重新升频的等待。", "Reduces the wait for the GPU to ramp its clock back up.", "Reduz a espera para a GPU voltar a elevar o clock.", "減少顯示卡降頻後重新升頻的等待。" },
-                new[] { "功耗、温度和风扇噪声可能上升。", "Power draw, heat and fan noise may increase.", "O consumo, o calor e o ruído das ventoinhas podem subir.", "耗電、溫度和風扇噪音可能上升。" });
-            PresetDetail(messages, "NvShaderCache",
-                new[] { "关闭 Pavise 的 NVIDIA 着色器缓存无上限设置，沿用驱动配置。", "Turns off Pavise's unlimited NVIDIA shader cache setting and leaves the driver policy in effect.", "Desativa o ajuste de cache de shaders ilimitado do Pavise e mantém a política do driver.", "關閉 Pavise 的 NVIDIA 著色器快取無上限設定，沿用驅動程式設定。" },
-                new[] { "驱动可按自身设置控制缓存的磁盘占用。", "Lets the driver manage disk use according to its own cache settings.", "Permite que o driver controle o uso de disco conforme suas configurações de cache.", "驅動程式可依自身設定控制快取的磁碟占用。" },
-                new[] { "缓存受限时，重新编译着色器可能造成卡顿。", "With a limited cache, shader recompilation can cause stuttering.", "Com cache limitado, recompilar shaders pode causar travamentos.", "快取受限時，重新編譯著色器可能造成卡頓。" });
-            PresetDetail(messages, "GameNvLowLatencyV1",
-                new[] { "为支持的游戏开启 NVIDIA 驱动低延迟。", "Enables NVIDIA driver low latency for supported games.", "Ativa a baixa latência do driver NVIDIA para jogos compatíveis.", "為支援的遊戲開啟 NVIDIA 驅動程式低延遲。" },
-                new[] { "减少排队的渲染帧，缩短输入到画面的等待。", "Queues fewer render frames to shorten the wait from input to display.", "Enfileira menos quadros para reduzir o tempo entre a entrada e a exibição.", "減少排隊的渲染影格，縮短從輸入到畫面的等待。" },
-                new[] { "表现取决于游戏接口，少数游戏可能掉帧或更卡。", "Results depend on the graphics API. Some games may run slower or stutter.", "O resultado depende da API gráfica. Alguns jogos podem perder quadros ou engasgar.", "表現取決於遊戲介面，少數遊戲可能掉影格或更卡。" });
+            PresetDetail(messages, "AutoTimerTick",
+                new[] { "把系统时钟固定为恒定节拍，写入三项启动配置。", "Fixes the system clock to a constant tick by writing three boot settings.", "Fixa o relógio do sistema em um tick constante gravando três parâmetros de inicialização.", "把系統時鐘固定為恆定節拍，寫入三項啟動設定。" },
+                new[] { "计时更规律，部分游戏的帧时间更平稳。", "Timing becomes more regular, so frame times may be steadier in some games.", "A temporização fica mais regular e o tempo de quadro pode ficar mais estável em alguns jogos.", "計時更規律，部分遊戲的影格時間更平穩。" },
+                new[] { "需重启生效，待机耗电可能增加。", "Needs a restart and may raise idle power use.", "Exige reinicialização e pode elevar o consumo em repouso.", "需重新開機生效，待機耗電可能增加。" });
             PresetDetail(messages, "AutoGlobalTimer",
                 new[] { "在支持的系统上启用更细的全局计时器分辨率。", "Enables finer global timer resolution on supported systems.", "Ativa uma resolução mais fina do temporizador global em sistemas compatíveis.", "在支援的系統上啟用更細的全域計時器解析度。" },
                 new[] { "有短等待的游戏可能更快被唤醒。", "Games that use short waits may wake sooner.", "Jogos que usam esperas curtas podem ser retomados mais cedo.", "使用短暫等待的遊戲可能更快喚醒。" },
                 new[] { "系统唤醒更频繁，可能增加耗电。", "More frequent system wake-ups may increase power use.", "Ativações mais frequentes do sistema podem elevar o consumo de energia.", "系統喚醒更頻繁，可能增加耗電。" });
-            PresetDetail(messages, "LabEppYieldV1",
-                new[] { "关闭插电玩游戏时由 EPP 将共享功耗从 CPU 让给 GPU 的策略。", "Turns off the AC gaming policy that shifts shared power from the CPU to the GPU via EPP.", "Desativa a política que transfere potência compartilhada da CPU para a GPU via EPP ao jogar na tomada.", "關閉插電遊戲時由 EPP 將共享功耗從 CPU 讓給 GPU 的策略。" },
-                new[] { "CPU 可继续按当前电源计划响应负载。", "The CPU keeps responding to load according to the active power plan.", "A CPU continua respondendo à carga conforme o plano de energia ativo.", "CPU 可繼續依目前電源計畫回應負載。" },
-                new[] { "共享功耗受限的笔记本上，GPU 可能没有额外余量。", "The GPU may have less headroom on laptops with a shared power limit.", "A GPU pode ter menos margem em notebooks com limite de potência compartilhado.", "共享功耗受限的筆電上，GPU 可能沒有額外餘裕。" });
             PresetDetail(messages, "LabCpuIdleStrategyV1",
                 new[] { "在交流供电的对局中提高 CPU 进入深度空闲的门槛。", "Raises the threshold for entering deep CPU idle while gaming on AC power.", "Eleva o limiar para entrar em ociosidade profunda da CPU durante jogos na tomada.", "在交流供電的對局中提高 CPU 進入深度閒置的門檻。" },
                 new[] { "可缩短轻负载时 CPU 从深度空闲唤醒的时间。", "Can shorten wake-up time from deep idle at light loads.", "Pode reduzir o tempo de retorno após ociosidade profunda em cargas leves.", "可縮短輕負載時 CPU 從深度閒置喚醒的時間。" },

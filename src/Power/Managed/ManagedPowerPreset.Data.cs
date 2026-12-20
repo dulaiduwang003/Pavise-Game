@@ -264,6 +264,7 @@ namespace PaviseApp
                         new ManagedPowerPresetValue("e73a048d-bf27-4f12-9731-8b2076e8891f", "f3c5027d-cd16-4930-aa6b-90db844a8f00", 5u, null, null, null, 4, 0),
                     };
                 case "intel-k-series":
+                    // 闲置降级/升级阈值和闲置检查用系统高性能的 40/60/50ms 让核心能进深度休眠 保住单核睿频
                     return new[]
                     {
                         new ManagedPowerPresetValue("0012ee47-9041-4b5d-9b77-535fba8b1442", "6738e2c4-e8a5-4a42-b16a-e040e769756e", 0u, null, null, null, 4, 0),
@@ -294,7 +295,7 @@ namespace PaviseApp
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "36687f9e-e3a5-4dbf-b1dc-15eb381c6863", 0u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "3b04d4fd-1cc7-4f23-ab1c-d1337819c4bb", 0u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "465e1f50-b610-473a-ab58-00d1077dc418", 3u, null, null, null, 4, 0),
-                        new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "4b92d758-5a24-4851-a470-815d78aee119", 100u, null, null, null, 4, 0),
+                        new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "4b92d758-5a24-4851-a470-815d78aee119", 40u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "4bdaf4e9-d103-46d7-a5f0-6280121616ef", 100u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "4d2b0152-7d5c-498b-88e2-34345392a2c5", 5000u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "616cdaa5-695e-4545-97ad-97dc2d1bdd88", 100u, null, null, null, 4, 0),
@@ -302,7 +303,7 @@ namespace PaviseApp
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "619b7505-003b-4e82-b7a6-4dd29c300971", 100u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "619b7505-003b-4e82-b7a6-4dd29c300972", 100u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "71021b41-c749-4d21-be74-a00f335d582b", 1u, null, null, null, 4, 0),
-                        new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "7b224883-b3cc-4d79-819f-8374152cbe7c", 100u, null, null, null, 4, 0),
+                        new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "7b224883-b3cc-4d79-819f-8374152cbe7c", 60u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "7d24baa7-0b84-480f-840c-1b0743c00f5f", 1u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "7d24baa7-0b84-480f-840c-1b0743c00f60", 4u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "7f2492b6-60b1-45e5-ae55-773f8cd5caec", 100u, null, null, null, 4, 0),
@@ -312,7 +313,7 @@ namespace PaviseApp
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "bae08b81-2d5e-4688-ad6a-13243356654b", 2u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "bc5038f7-23e0-4960-96da-33abaf5935ec", 100u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "be337238-0d82-4146-a960-4f3749d470c7", 2u, 2u, null, null, 4, 4),
-                        new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "c4581c31-89ab-4597-8e2b-9c9cab440e6b", 200000u, null, null, null, 4, 0),
+                        new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "c4581c31-89ab-4597-8e2b-9c9cab440e6b", 50000u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "c7be0679-2817-4d69-9d02-519a537ed0c6", 2u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "cfeda3d0-7697-4566-a922-a9086cd49dfa", 0u, null, null, null, 4, 0),
                         new ManagedPowerPresetValue("54533251-82be-4824-96c1-47b60b740d00", "d8edeb9b-95cf-4f95-a73c-b061973693c8", 100u, null, null, null, 4, 0),

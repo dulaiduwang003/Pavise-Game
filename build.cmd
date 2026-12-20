@@ -64,9 +64,7 @@ rem 同一份源码编出的纯 IL 版本 原生代码从 DLL 镜像加载 只�
 set "FRAMEGEN_DIR=build\frame-generation-il"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\IGpuFrameGen\build.ps1" -OutputDirectory "%FRAMEGEN_DIR%"
 if errorlevel 1 goto err
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\DevBench\Build-DevBench.ps1" -OutputDirectory "build\dpc-bench-il"
-if errorlevel 1 goto err
-"%CSC%" -nologo -target:winexe -optimize+ -codepage:65001 -define:PAVISE_STABILITY_COMPARISON -win32icon:src\Assets\Pavise.ico -win32manifest:"%MANIFEST%" -out:"%OUT%" %REFS% @"%POWER_RESOURCE_RSP%" -resource:"%FRAMEGEN_DIR%\PaviseFrameGen.exe",Pavise.FrameGeneration.Helper.exe -resource:"build\dpc-bench-il\PaviseDevBench.exe",Pavise.Dpc.Workload -recurse:src\*.cs
+"%CSC%" -nologo -target:winexe -optimize+ -codepage:65001 -define:PAVISE_STABILITY_COMPARISON -win32icon:src\Assets\Pavise.ico -win32manifest:"%MANIFEST%" -out:"%OUT%" %REFS% @"%POWER_RESOURCE_RSP%" -resource:"%FRAMEGEN_DIR%\PaviseFrameGen.exe",Pavise.FrameGeneration.Helper.exe -recurse:src\*.cs
 if errorlevel 1 goto err
 :identity
 echo [2/2] checking implementation and version identity...

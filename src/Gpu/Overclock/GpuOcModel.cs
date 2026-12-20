@@ -62,6 +62,7 @@ namespace PaviseApp
         internal bool CoreDefaultUnknown, MemDefaultUnknown, VoltageDefaultUnknown;
         internal int PowerPercentMin, PowerPercentMax;
         internal long PowerDefaultRaw, PowerRawMin, PowerRawMax;
+        internal bool PowerLimitReadOnly;
         internal int TempMin, TempMax, TempDefault;
         internal int LockMin, LockMax;
         internal int FanCount, FanMin, FanMax;
@@ -73,6 +74,24 @@ namespace PaviseApp
         internal GpuVfPoint[] Curve = new GpuVfPoint[0];
         internal int CurveOffsetMin, CurveOffsetMax;
         internal int[] CurveDriverIndexes = new int[0];
+        // The probe saw non-zero offsets. Points another tool pulled below a lower point
+        // are reported flat, so Curve is only an upper bound until CalibrateCurve runs.
+        internal bool CurveBaseUncertain;
+
+        // Other tools can leave per-point offsets beyond the editor range, for example
+        // under a flattened undervolt. Such values may be kept and written back as
+        // originals. Pavise's own targets stay within CurveOffsetMin..CurveOffsetMax.
+        internal const int CurveOriginalLimitMHz = 5000;
+
+        internal bool CurveFits(int[] offsets, bool original)
+        {
+            if (Curve == null || offsets == null || offsets.Length != Curve.Length || offsets.Length == 0 || offsets.Length > 255) return false;
+            int min = original ? Math.Min(CurveOffsetMin, -CurveOriginalLimitMHz) : CurveOffsetMin;
+            int max = original ? Math.Max(CurveOffsetMax, CurveOriginalLimitMHz) : CurveOffsetMax;
+            foreach (int offset in offsets)
+                if (offset < min || offset > max) return false;
+            return true;
+        }
 
         internal bool ValidPowerRaw(long raw)
         {
@@ -125,7 +144,7 @@ namespace PaviseApp
         internal int CoreMHz = -1, MemMHz = -1, TempC = -1, LoadPercent = -1, FanPercent = -1, FanRpm = -1, VoltageMv = -1;
         internal bool IncludeDashboardSensors;
         internal int MemoryC = -1;
-        internal double PowerW = -1;
+        internal double PowerW = -1, EnforcedPowerLimitW = -1;
         internal long VramUsedMb = -1, VramTotalMb = -1;
     }
 

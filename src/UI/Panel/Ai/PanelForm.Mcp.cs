@@ -42,9 +42,30 @@ namespace PaviseApp
             tools.AddRange(McpSystemTools());
             tools.AddRange(McpCheckupTools());
             tools.AddRange(McpCheckpointTools());
-            tools.AddRange(McpGpuOverclockTools());
-            tools.AddRange(McpInterruptTools());
+            tools.AddRange(McpPageGate(McpGpuOverclockTools(), PageId.Graphics, "Overclock", "Show Overclock page", "get_gpu_overclock", "reset_gpu_overclock"));
+            tools.AddRange(McpPageGate(McpInterruptTools(), PageId.Interrupt, "Device Interrupts", "Show Device Interrupts page",
+                "list_interrupt_devices", "restore_interrupt_assignment"));
             return tools;
+        }
+
+        internal const string McpPageDisabledPrefix = "The page is disabled in Settings: ";
+
+        // 页面在设置里隐藏时 读取 撤销和恢复照常可用 其余改动类工具报告页面已关闭
+        private static IEnumerable<McpTool> McpPageGate(IEnumerable<McpTool> tools, PageId page, string pageName, string switchName, params string[] allowed)
+        {
+            foreach (McpTool tool in tools)
+            {
+                McpTool inner = tool;
+                if (Array.IndexOf(allowed, inner.Name) >= 0) { yield return inner; continue; }
+                yield return new McpTool(inner, args =>
+                {
+                    // 只预览还原原值的请求属于恢复路径
+                    bool restorePreview = inner.Name == "preview_interrupt_assignment" && args.Has("restore") && args.Bool("restore");
+                    if (!restorePreview && !PageVisibility.Shown((int)page))
+                        throw new McpToolException(McpPageDisabledPrefix + pageName + ". Ask the user to turn on Settings > " + switchName + "; reads, reset and restore still work.");
+                    return inner.Run(args);
+                });
+            }
         }
 
         internal McpProtocol CreateMcpProtocol()
@@ -91,11 +112,11 @@ namespace PaviseApp
             + "- Before a batch of authorized preference edits, record prior values and use create_tuning_checkpoint for supported global and game settings. For requested rollback use rollback_tuning_checkpoint with the matching ID. Check what was restored. Checkpoints do not cover all actions.\n"
             + "- Read back the affected settings via get_strategy_settings, list_global_policies, list_games, list_whitelist or the matching getter. Use get_status for runtime. Report active, saved for next game, restart needed or blocked, as applicable. Use Pavise UI names and explain any remaining blocker briefly.\n"
             + "Specific approvals\n"
-            + "- Never set confirmed without the required consent. For set_nic_low_latency this applies to both apply and restore.\n"
+            + "- Never set confirmed without the required consent.\n"
             + "- Show preview_configuration_preset results before apply_configuration_preset. Both presets can reduce Windows security. Apply only the exact approved preview. If it changes, preview and confirm again. Use undo_configuration_preset for the latest preset.\n"
             + "- On Overclock, read get_gpu_overclock for device ranges, active settings and pending changes. To apply the exact pending changes after consent or discard them, use gpu_overclock_draft. Use set_gpu_overclock for explicit adjustments, gpu_overclock_profile to manage profiles and set_gpu_overclock_options for startup settings. Read back the result.\n"
-            + "- Device Interrupts: manual CPU selection needs no capture. Show preview_interrupt_assignment for each assignment or restore, including the device and restart warning. Obtain explicit approval and local confirmation. Verify actual routing with a fresh capture after a manual restart. Distinguish ISR from driver DPC and report uncertain attribution.\n"
-            + "- For interrupt suggestions use the benchmark outside a game. Obtain consent for fullscreen foreground CPU/GPU load before start_interrupt_benchmark. The automatic comparison takes about two minutes. Poll get_interrupt_analysis by job or use cancel_interrupt_observation. Esc cancels.";
+            + "- The Overclock and Device Interrupts pages are hidden by default. While a page is hidden, its change tools report that the page is disabled in Settings; reads, reset, restore and recovery still work. Ask the user to turn on Settings > Show Overclock page or Show Device Interrupts page.\n"
+            + "- Device Interrupts: CPUs are chosen manually; Pavise does not measure interrupt activity. Use list_interrupt_devices to find eligible devices. Show preview_interrupt_assignment for each assignment or restore, including the device and device restart warning, and obtain explicit approval in chat before applying. Apply and restore take effect directly with no local dialog; Pavise restarts that device so it applies at once. If list_interrupt_devices reports the device restart as not-applied, the original settings were restored and nothing changed; do not ask the user to restart the PC. Report the assignment state from the registry readback.";
 
         internal bool StartMcp()
         {

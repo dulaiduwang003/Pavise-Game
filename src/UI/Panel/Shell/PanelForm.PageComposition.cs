@@ -61,19 +61,6 @@ namespace PaviseApp
             {
                 int aboutPageValue6 = 47 + i * 44;
                 Label label3 = AddAboutRow(roundPanel, i, Lang.T(textEntries[i]).ToUpperInvariant(), textEntries2[i], aboutPageValue6, aboutPageValue3, i == 2 || i == 3);
-                if (i == 0)
-                {
-                    // 彩蛋 快速连点三次作者邮箱 每两下间隔不超过 0.6 秒
-                    label3.MouseDown += delegate
-                    {
-                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                        easterClicks = now - easterLastClick < System.Diagnostics.Stopwatch.Frequency * 6 / 10 ? easterClicks + 1 : 1;
-                        easterLastClick = now;
-                        if (easterClicks < 3) return;
-                        easterClicks = 0;
-                        RevealEasterEgg();
-                    };
-                }
                 if (i == 2 || i == 3)
                 {
                     string targetUrl = ((i == 2) ? App.RepoUrl : App.RepoUrl + "/blob/dev/LICENSE");
@@ -184,7 +171,7 @@ namespace PaviseApp
             BuildStandbyCleanerTuningCard(performanceGrid, ref y);
             foreach (PolicyItem item in PolicyCatalog.All)
             {
-                if (!IsManualPolicyCard(item.Key))
+                if (!IsManualPolicyCard(item.Key) || !VendorOptionVisible(item.Key))
                 {
                     continue;
                 }
@@ -192,7 +179,6 @@ namespace PaviseApp
             }
             BuildEnvironmentRecordingOption(performanceGrid, ref y);
             BuildEnvironmentWindowedOption(performanceGrid, ref y);
-            BuildEnvironmentNicLowLatencyOption(performanceGrid, ref y);
             BuildPerformanceTuningEnvironment(performanceGrid, ref y);
             BuildEnvironmentTimerOptions(performanceGrid, ref y);
             BuildLaboratoryOptions(performanceGrid, ref y);
@@ -718,6 +704,7 @@ namespace PaviseApp
         private void BuildNavigation()
         {
             navigationScale = Dpi.Scale;
+            PageVisibility.MigrateOnce(PageVisibility.HasOverclockState, PageVisibility.HasInterruptState);
             string[] textEntries = new string[(int)PageId.Count]
             {
                 Lang.T("nav.overview"),
@@ -743,16 +730,17 @@ namespace PaviseApp
             cloneResult[1] = PerformancePolicy.Text("游戏库", "Library");
             cloneResult[(int)PageId.Policy] = Lang.T("v20.advanced.nav.system");
             cloneResult[(int)PageId.Interrupt] = Lang.T("nav.irq");
-            nav = new NavRail(cloneResult, icons, new int[8] { 0, 1, 10, 2, 4, 11, 6, 8 }, null, null, 0);
+            int[] mainOrder = VisibleNavOrder(MainNavOrder);
+            nav = new NavRail(cloneResult, icons, mainOrder, null, null, 0);
             nav.Name = "MainNavigation";
-            nav.DockDividers = new[] { 3, 6 };
+            nav.DockDividers = NavDividers(mainOrder);
             nav.ShowBranding = false;
             nav.SelectionChanged = ShowPage;
             nav.ItemInvoked = delegate(int page)
             {
                 nav.Select(page);
             };
-            tuningNav = new NavRail(textEntries, icons, new int[4] { 2, 4, 5, 11 }, null, null, 0);
+            tuningNav = new NavRail(textEntries, icons, VisibleNavOrder(TuningNavOrder), null, null, 0);
             tuningNav.Name = "TuningNavigation";
             tuningNav.ShowBranding = false;
             tuningNav.SectionTitle = Lang.T("v20.advanced.title");

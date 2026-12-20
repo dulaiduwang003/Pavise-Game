@@ -21,7 +21,7 @@ namespace PaviseApp
                 releaseNotesShowing = true;
                 try
                 {
-                    PaviseDialog.Show(this, Lang.T("notes.title") + "  " + current.Tag, current.FormatBody(), null, 640);
+                    PaviseDialog.Show(this, current.FormatTitle(), current.FormatBody(), null, 640);
                     // 确认失败留到下次启动处理 不能每次托盘激活都重试
                     releaseNotesAutoHandled = true;
                     if (!ReleaseNotes.MarkSeen()) Logger.Info(Logger.Text("更新说明已展示，但版本确认状态未能保存", "Release notes shown; version acknowledgement could not be saved"));
@@ -398,29 +398,6 @@ namespace PaviseApp
             SyncEnvironmentWindowed();
             return changed;
         }
-        private void OnEnvironmentNicLowLatencyToggle(object sender, EventArgs e)
-        {
-            bool previous = Settings.Load(NicLowLatencyTweak.PreferenceKey, false) || NicLowLatencyTweak.OwnsState;
-            if (!RequireElevationFor(swEnvironmentNicLowLatency, previous)) return;
-            bool requested = swEnvironmentNicLowLatency.Checked;
-            if (!PaviseDialog.Confirm(this, Lang.T("env.niclowlat"), Lang.T("env.niclowlat.confirm"), DlgKind.Warn))
-            {
-                SyncEnvironmentNicLowLatency();
-                return;
-            }
-            if (!ApplyNicLowLatency(requested))
-            {
-                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("env.niclowlat.failed"));
-            }
-        }
-        internal bool ApplyNicLowLatency(bool on)
-        {
-            bool allowRestart = gameMode == null || !gameMode.IsAnyGamePreparingOrRunning();
-            bool ok = on ? NicLowLatencyTweak.Apply(allowRestart) : NicLowLatencyTweak.Restore(allowRestart);
-            if (ok) ok = Settings.SaveDurable(NicLowLatencyTweak.PreferenceKey, on);
-            SyncEnvironmentNicLowLatency();
-            return ok;
-        }
         // 环境页开关和 MCP 共用
         internal bool ApplyGameDvrSuppression(bool on)
         {
@@ -767,22 +744,6 @@ namespace PaviseApp
                 PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("v211.link.failed"));
             }
         }
-        private void ShowShaderCleanupMessage(bool failed, string message)
-        {
-#if PAVISE_SELFTEST || PAVISE_PERFLAB
-            if (ShaderCleanupMessageForTest == null) throw new InvalidOperationException("Shader result dialog was not mocked");
-            ShaderCleanupMessageForTest(failed, message);
-            return;
-#endif
-            if (failed)
-            {
-                PaviseDialog.Warn(this, "PAVISE AUTO", message);
-            }
-            else
-            {
-                PaviseDialog.Info(this, "PAVISE AUTO", message);
-            }
-        }
         private void OnBackdropPick()
         {
             if (Backdrop.Choose(this))
@@ -909,112 +870,6 @@ namespace PaviseApp
                 auto.Enabled = true;
             }
             if (failure != null && completed == null) WarnStartupTaskFailure(failure);
-        }
-        private void OnShaderClean(PillButton btn)
-        {
-            if (runtimeShutdownBusy || base.IsDisposed || btn == null || btn.IsDisposed)
-            {
-                return;
-            }
-            if (ShaderCleanupBusy)
-            {
-                if (cardShader != null)
-                {
-                    cardShader.Value = Lang.T("shader.busy");
-                }
-            }
-            else if (gameMode != null && gameMode.IsActive)
-            {
-                PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("shader.ingame"));
-            }
-            else
-            {
-                if (!ConfirmSettingsAction("shader.confirm", DlgKind.Warn))
-                {
-                    return;
-                }
-                if (gameMode != null && gameMode.IsActive)
-                {
-                    PaviseDialog.Warn(this, "PAVISE AUTO", Lang.T("shader.ingame"));
-                }
-                else
-                {
-                    if (runtimeShutdownBusy || base.IsDisposed || btn.IsDisposed || Interlocked.CompareExchange(ref shaderCleaning, 1, 0) != 0)
-                    {
-                        return;
-                    }
-                    int version = Interlocked.Increment(ref shaderCleanupVersion);
-                    btn.Enabled = false;
-                    SyncShaderCleanupPresentation();
-                    Action<string, CacheSweep.Result, long> complete = delegate(string failure, CacheSweep.Result cr, long left)
-                    {
-                        try
-                        {
-                            PostUiStateResult(delegate
-                            {
-                                if (!base.IsDisposed && !runtimeShutdownBusy && version == Volatile.Read(ref shaderCleanupVersion))
-                                {
-                                    if (!btn.IsDisposed)
-                                    {
-                                        btn.Enabled = true;
-                                    }
-                                    SyncShaderCleanupPresentation();
-                                    if (cardShader != null && !cardShader.IsDisposed && left >= 0)
-                                    {
-                                        cardShader.Value = CacheSweep.FmtBytes(left);
-                                    }
-                                    else if (cardShader != null && !cardShader.IsDisposed)
-                                    {
-                                        cardShader.Value = ((failure == null) ? "" : PerformancePolicy.Text("清理未完成", "Cleanup incomplete"));
-                                    }
-                                    string message = ((failure != null) ? (PerformancePolicy.Text("着色器缓存清理未完成", "Shader cache cleanup incomplete") + "\r\n\r\n" + failure) : (Lang.F("shader.freed", CacheSweep.FmtBytes(cr.FreedBytes)) + ((cr.FailedFiles > 0) ? ("\r\n" + Lang.F("shader.skip", cr.FailedFiles)) : "") + "\r\n\r\n" + Lang.T("shader.note")));
-                                    ShowShaderCleanupMessage(failure != null, message);
-                                }
-                            });
-                        }
-                        catch
-                        {
-                        }
-                    };
-                    try
-                    {
-                        QueueUiStateWork(delegate
-                        {
-                            CacheSweep.Result result = null;
-                            long arg = -1L;
-                            string arg2 = null;
-                            try
-                            {
-                                result = CleanSettingsShaderCache();
-                                if (result == null)
-                                {
-                                    throw new InvalidOperationException("Shader cleanup returned no result");
-                                }
-                                arg = MeasureSettingsShaderCache();
-                                Func<string> cleanupSummary = () => Lang.T("log.panelformsettingspage.1") + CacheSweep.FmtBytes(result.FreedBytes) + ((result.FailedFiles > 0) ? (" " + result.FailedFiles + Lang.T("log.panelformsettingspage.2")) : "");
-                                if (result.FreedBytes > 0 && result.FailedFiles == 0) Logger.Success(cleanupSummary);
-                                else Logger.Info(cleanupSummary);
-                            }
-                            catch (Exception ex2)
-                            {
-                                arg2 = ex2.Message;
-                            }
-                            finally
-                            {
-                                Interlocked.Exchange(ref shaderCleaning, 0);
-                            }
-                            complete(arg2, result, arg);
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        Interlocked.Exchange(ref shaderCleaning, 0);
-                        btn.Enabled = true;
-                        SyncShaderCleanupPresentation();
-                        ShowShaderCleanupMessage(true, PerformancePolicy.Text("着色器缓存清理未完成", "Shader cache cleanup incomplete") + "\r\n\r\n" + ex.Message);
-                    }
-                }
-            }
         }
         private void ShowSettingsOperationWarning(string message)
         {
@@ -1165,6 +1020,12 @@ namespace PaviseApp
                 index = (int)PageId.Settings;
                 nav.SelectSilently(index);
                 settingsTabs.Index = AboutTab;
+            }
+            // 超频和设备中断入口在设置里关闭时 不打开这两页 转到设置页让用户看到开关
+            if (index >= 0 && index < (int)PageId.Count && !PageVisibility.Shown(index))
+            {
+                index = (int)PageId.Settings;
+                nav.SelectSilently(index);
             }
             bool environmentRequested = index == 5;
             if (environmentRequested)
@@ -1437,7 +1298,6 @@ namespace PaviseApp
             else
             {
                 base.OnFormClosing(e);
-                if (!e.Cancel) StopIrqOnShutdown();
             }
         }
         private DialogResult ShowDim(Form dlg)

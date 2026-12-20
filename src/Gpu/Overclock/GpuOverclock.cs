@@ -119,7 +119,7 @@ namespace PaviseApp
         {
             get
             {
-                lock (sync) return active && priorityNotice.Length > 0
+                lock (sync) return active && !priorityVerified && priorityNotice.Length > 0
                     ? PerformancePolicy.Text("超频设置冲突 · Pavise 优先", "Tuning conflict · Pavise priority")
                     : PerformancePolicy.Text(statusZh, statusEn);
             }
@@ -496,13 +496,39 @@ namespace PaviseApp
             return true;
         }
 
+        // Another tool's curve may sit beyond the editor range. It can still be kept
+        // as an original, provided the driver accepts it back (see WriteBackCurve).
         private static bool CanRestoreCurve(int[] offsets)
         {
-            if (caps.Curve == null || offsets == null || offsets.Length != caps.Curve.Length
-                || offsets.Length == 0 || offsets.Length > 255) return false;
-            foreach (int offset in offsets)
-                if (offset < caps.CurveOffsetMin || offset > caps.CurveOffsetMax) return false;
-            return true;
+            return caps.CurveFits(offsets, true);
+        }
+
+        private static string CurveName()
+        {
+            return PerformancePolicy.Text("电压频率曲线", "Voltage-frequency curve");
+        }
+
+        // Diagnostics only: the extreme offsets and where they sit on the curve.
+        private static string DescribeCurve(int[] offsets)
+        {
+            if (offsets == null) return "unreadable";
+            if (caps.Curve == null || offsets.Length != caps.Curve.Length || offsets.Length == 0)
+                return "points " + offsets.Length + "/" + (caps.Curve == null ? 0 : caps.Curve.Length);
+            int low = 0, high = 0;
+            for (int i = 1; i < offsets.Length; i++)
+            {
+                if (offsets[i] < offsets[low]) low = i;
+                if (offsets[i] > offsets[high]) high = i;
+            }
+            return string.Format(CultureInfo.InvariantCulture, "offsets {0} MHz @ {1} mV .. {2} MHz @ {3} mV, range {4}..{5}",
+                offsets[low], caps.Curve[low].VoltageMv, offsets[high], caps.Curve[high].VoltageMv, caps.CurveOffsetMin, caps.CurveOffsetMax);
+        }
+
+        // Writing the read offsets back is a no-op that proves Reset can restore them.
+        private static bool WriteBackCurve(int[] original)
+        {
+            GpuOcState check;
+            return driver.SetCurveOffsets(caps, original) && ReadUntil(null, s => SameInts(s.CurveOffsets, original), out check);
         }
 
         // Retry reads only. Each attempt must stand on its own, including all originals
@@ -555,7 +581,7 @@ namespace PaviseApp
                 return PerformancePolicy.Text("核心电压", "Core voltage");
             if ((p != null && (p.VfCurve != null || p.Core.HasValue && caps.CurveSupported) || r != null && r.CurveOriginal != null)
                 && !CanRestoreCurve(s.CurveOffsets))
-                return PerformancePolicy.Text("电压频率曲线", "Voltage-frequency curve");
+                return CurveName();
             bool fan = p != null && p.FanMode != GpuFanMode.Auto;
             if ((fan || r != null && r.FansTouched) && !ValidFans(s)) return PerformancePolicy.Text("风扇", "Fan");
             if (fan && caps.NativeFanCurvePoints > 0 && (!(driver is IGpuNativeTuning) || AdlxOcDriver.PlanFans(p, s, caps.NativeFanCurvePoints) == null)
@@ -571,8 +597,13 @@ namespace PaviseApp
             long? priorPower = before != null && before.HasPower && p.PowerPercent.HasValue ? (long?)before.PowerRaw : null;
             if (ReadUntil(receipt == null ? null : receipt.Power, s => MissingOriginal(p, receipt, s) == null, out state, priorPower)) return true;
             string field = MissingOriginal(p, receipt, state);
-            reason = string.Format(PerformancePolicy.Text("{0}暂时无法读取，请重试", "{0} unavailable. Please retry."), field);
-            Logger.RepeatedInfo("gpu-oc-original", reason);
+            bool curve = state != null && field == CurveName();
+            // A complete read with implausible offsets will not improve on retry.
+            if (curve && state.CurveOffsets != null && state.CurveOffsets.Length == caps.Curve.Length)
+                reason = PerformancePolicy.Text("电压频率曲线中有超出可恢复范围的偏移，未修改。请在设置它的软件中重置曲线或重启电脑后再应用",
+                    "The voltage-frequency curve has offsets beyond the recoverable range. Nothing changed. Reset the curve in the app that set it, or restart Windows, then apply again.");
+            else reason = string.Format(PerformancePolicy.Text("{0}暂时无法读取，请重试", "{0} unavailable. Please retry."), field);
+            Logger.RepeatedInfo("gpu-oc-original", curve ? reason + " (" + DescribeCurve(state.CurveOffsets) + ")" : reason);
             return false;
         }
 
@@ -597,6 +628,7 @@ namespace PaviseApp
 
         private static bool ApplyLocked(GpuOcProfile requested, bool user, ref WriteProgress progress, out string reason)
         {
+            LegacyRestoreBlocked = false;
             if (SuspendReason.Length != 0 || fanReleasePending || !active && HasResidue)
             {
                 reason = PerformancePolicy.Text("请先完成恢复并解除暂停", "Finish recovery and clear the pause before applying");
@@ -615,7 +647,9 @@ namespace PaviseApp
             }
             if (!caps.AcceptsPower(requested.PowerPercent))
             {
-                reason = PerformancePolicy.Text("当前显卡不支持此功耗上限，请重新选择", "Choose a power limit supported by the current GPU.");
+                reason = caps.PowerLimitReadOnly
+                    ? PerformancePolicy.Text("当前驱动只支持查看功耗上限，未修改显卡设置", "The power limit is read-only with this driver. GPU settings were not changed.")
+                    : PerformancePolicy.Text("当前显卡不支持此功耗上限，请重新选择", "Choose a power limit supported by the current GPU.");
                 return false;
             }
             GpuOcProfile p = requested.ClampTo(caps);
@@ -662,12 +696,16 @@ namespace PaviseApp
                 fanTemp = sample.TempC;
             }
             bool recovered;
-            if (!RestoreLegacyGpu(out recovered))
+            if (!RestoreLegacyGpu(user, out recovered))
             {
-                reason = PerformancePolicy.Text("旧版显卡设置未恢复，未修改", "Previous GPU settings could not be restored");
+                LegacyRestoreBlocked = true;
+                string detail = LaboratoryGpu.PendingDetail;
+                reason = PerformancePolicy.Text("旧版显卡设置未恢复，未修改", "Previous GPU settings could not be restored")
+                    + (string.IsNullOrEmpty(detail) ? "" : PerformancePolicy.Text("（", " (") + detail + PerformancePolicy.Text("）", ")"));
                 SetStatus(reason, reason);
                 return false;
             }
+            LegacyRestoreBlocked = false;
             // Recheck an initial power/clock baseline and any values changed by actual migration.
             bool newLimit = p.PowerPercent.HasValue && (receipt == null || receipt.Power == null);
             bool newLock = p.LockedCore.HasValue && (receipt == null || !receipt.LockApplied);
@@ -692,6 +730,21 @@ namespace PaviseApp
             {
                 if (receipt.IsEmpty) { Deactivate(); SetStatus(reason, reason); }
                 else MarkRestorePending();
+                return false;
+            }
+            // A curve another tool left beyond the editor range, such as points under a
+            // flattened undervolt, becomes the original only once the driver takes it back.
+            if ((p.VfCurve != null || p.Core.HasValue && caps.CurveSupported) && receipt.CurveOriginal == null
+                && !caps.CurveFits(state.CurveOffsets, false) && !WriteBackCurve(state.CurveOffsets))
+            {
+                reason = PerformancePolicy.Text("驱动不接受写回当前的电压频率曲线，无法保证恢复，已停止应用。请在设置它的软件中重置曲线或重启电脑后再试",
+                    "The driver did not accept the current voltage-frequency curve back, so recovery could not be guaranteed and the apply stopped. Reset the curve in the app that set it, or restart Windows, and try again.");
+                Logger.RepeatedInfo("gpu-oc-original", reason + " (" + DescribeCurve(state.CurveOffsets) + ")");
+                if (drop.Count > 0)
+                {
+                    if (receipt.IsEmpty) { Deactivate(); SetStatus(reason, reason); }
+                    else MarkRestorePending();
+                }
                 return false;
             }
             string previousRecord = active && drop.Count == 0 && !recovered
@@ -858,7 +911,7 @@ namespace PaviseApp
             }
             if (p.VfCurve != null && (r.CurveApplied == null || curveChanged))
             {
-                if (r.CurveApplied == null || !driver.SetCurveOffsets(caps, r.CurveApplied))
+                if (r.CurveApplied == null || !caps.CurveFits(r.CurveApplied, false) || !driver.SetCurveOffsets(caps, r.CurveApplied))
                     return PerformancePolicy.Text("电压频率曲线", "voltage-frequency curve");
                 progress = WriteProgress.Changed;
             }
@@ -896,16 +949,34 @@ namespace PaviseApp
             return false;
         }
 
-        private static bool RestoreLegacyGpu(out bool recovered)
+        // 用户主动应用时每次都实际重试 开机自动应用仍走自动恢复的退避和次数限制
+        private static bool RestoreLegacyGpu(bool user, out bool recovered)
         {
             recovered = false;
             try
             {
                 if (!LaboratoryGpu.HasResidue) return true;
-                recovered = LaboratoryGpu.Restore();
+                recovered = user ? LaboratoryGpu.RestoreManually() : LaboratoryGpu.Restore();
                 return recovered;
             }
             catch { return false; }
+        }
+
+        // 最近一次应用因旧版显卡设置未恢复而失败 界面据此提供放弃旧记录的出口
+        internal static volatile bool LegacyRestoreBlocked;
+
+        // 用户确认后放弃旧版恢复记录 只清记录不写显卡
+        internal static bool AbandonLegacyGpu(out string reason)
+        {
+            bool ok;
+            lock (sync)
+            {
+                ok = LaboratoryGpu.Abandon();
+                if (ok) LegacyRestoreBlocked = false;
+            }
+            reason = ok ? "" : PerformancePolicy.Text("旧记录清除失败，请稍后重试", "Could not clear the previous record. Try again later.");
+            Notify();
+            return ok;
         }
 
         internal static bool Reset(out string reason)
@@ -914,6 +985,101 @@ namespace PaviseApp
             lock (sync) ok = ResetLocked(out reason);
             Notify();
             return ok;
+        }
+
+        // The probe takes stock as reported frequency minus offset. Under another tool's
+        // flattened curve that is only an upper bound, so read the stock curve once at
+        // zero offsets, then write the previous curve back.
+        internal static bool CalibrateCurve(out string reason)
+        {
+            bool ok;
+            lock (sync) ok = CalibrateCurveLocked(out reason);
+            Notify();
+            return ok;
+        }
+
+        private static bool CalibrateCurveLocked(out string reason)
+        {
+            if (!EnsureCaps(out reason)) return false;
+            reason = PerformancePolicy.Text("没能读取出厂曲线。图中部分点的出厂频率是上限，实际频率不会更高；在设置曲线的软件中重置曲线或重启电脑后可读到准确值",
+                "The stock curve could not be read. Some stock frequencies shown are upper bounds; actual clocks will not be higher. Reset the curve in the app that set it, or restart Windows, to read exact values.");
+            var reader = driver as IGpuCurveBase;
+            if (!caps.CurveSupported || reader == null) return CalibrationFailed("unsupported");
+            if (!caps.CurveBaseUncertain) { reason = ""; return true; }
+            GpuOcReceipt receipt;
+            if (stopping || fanReleasePending || SuspendReason.Length != 0 || !LoadReceipt(out receipt)
+                || active && receipt == null || receipt != null && !receipt.Matches(caps)) return CalibrationFailed("busy");
+            // A global offset shares the table and a lock may cap it. Leave both alone.
+            if (receipt != null && (receipt.Core != null || receipt.MinimumCore != null || receipt.LockApplied))
+                return CalibrationFailed("core offset or lock active");
+            bool owned = receipt != null && receipt.CurveOriginal != null;
+            GpuOcState state;
+            if (!ReadUntil(null, s => CanRestoreCurve(s.CurveOffsets), out state)) return CalibrationFailed("curve unreadable");
+            int[] current = state.CurveOffsets, zeros = new int[state.CurveOffsets.Length];
+            GpuVfPoint[] stock = null;
+            if (SameInts(current, zeros))
+                return ReadStock(reader, out stock) ? AdoptStock(stock, out reason) : CalibrationFailed("stock read at zero offsets");
+            if (owned && !SameInts(current, receipt.CurveApplied)) return CalibrationFailed("curve changed by another writer");
+            if (!owned && !caps.CurveFits(current, false) && !WriteBackCurve(current)) return CalibrationFailed("write-back refused");
+            // Keep a recovery record so a crash at zero offsets still restores the curve.
+            GpuOcReceipt r = receipt ?? new GpuOcReceipt { Vendor = caps.Vendor, DeviceId = caps.DeviceId };
+            int[] previous = r.CurvePrevious;
+            if (owned) r.CurvePrevious = zeros;
+            else { r.CurveOriginal = (int[])current.Clone(); r.CurveApplied = zeros; r.CurvePrevious = null; }
+            if (!SaveReceipt(r)) return CalibrationFailed("recovery record not saved");
+            bool read = driver.SetCurveOffsets(caps, zeros) && ReadStock(reader, out stock);
+            GpuOcState check;
+            if (!driver.SetCurveOffsets(caps, current) || !ReadUntil(null, s => SameInts(s.CurveOffsets, current), out check))
+            {
+                CalibrationFailed("previous curve not written back");
+                MarkRestorePending();
+                reason = Status;
+                return false;
+            }
+            if (owned) r.CurvePrevious = previous;
+            else r.CurveOriginal = r.CurveApplied = r.CurvePrevious = null;
+            // A stale record only names the curve that is in place again, so Reset leaves it.
+            if (!SaveReceipt(r)) Logger.RepeatedInfo("gpu-oc-calibrate", "Recovery record kept after the stock curve read");
+            return read ? AdoptStock(stock, out reason) : CalibrationFailed("stock read");
+        }
+
+        private static bool CalibrationFailed(string cause)
+        {
+            Logger.RepeatedInfo("gpu-oc-calibrate", "Stock V/F curve not read: " + cause);
+            return false;
+        }
+
+        // Requires every offset at zero, so no point can be held up by a lower one.
+        private static bool ReadStock(IGpuCurveBase reader, out GpuVfPoint[] stock)
+        {
+            stock = null;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(attempt == 1 ? 20 : 60);
+                GpuVfPoint[] points;
+                int[] offsets;
+                try { if (!reader.ReadCurveBase(caps, out points, out offsets)) continue; }
+                catch (Exception error)
+                {
+                    Logger.RepeatedInfo("gpu-oc-calibrate", "Stock V/F curve read failed " + error.GetType().Name);
+                    continue;
+                }
+                if (points == null || offsets == null || points.Length != caps.Curve.Length || !SameInts(offsets, new int[offsets.Length])) continue;
+                bool valid = true;
+                for (int i = 0; i < points.Length && valid; i++)
+                    valid = points[i].VoltageMv == caps.Curve[i].VoltageMv && points[i].FreqMHz > 0;
+                if (valid) { stock = points; return true; }
+            }
+            return false;
+        }
+
+        private static bool AdoptStock(GpuVfPoint[] stock, out string reason)
+        {
+            caps.Curve = stock;
+            caps.CurveBaseUncertain = false;
+            reason = "";
+            Logger.Info("已读取出厂电压频率曲线", "Stock voltage-frequency curve read");
+            return true;
         }
 
         private static void Deactivate()

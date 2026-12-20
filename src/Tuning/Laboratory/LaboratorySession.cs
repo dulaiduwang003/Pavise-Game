@@ -26,25 +26,22 @@ namespace PaviseApp
             }
         }
 
-        internal bool Epp;
         internal string Idle = "default";
         internal int RendererPid;
         internal long RendererCreation;
-        internal bool Any { get { return Epp || Idle != "default"; } }
+        internal bool Any { get { return Idle != "default"; } }
         internal bool Same(LaboratorySelection other)
-        { return other != null && Epp == other.Epp
-            && Idle == other.Idle && RendererPid == other.RendererPid && RendererCreation == other.RendererCreation; }
-        internal string Identity { get { return Epp + "|" + Idle + "|" + RendererPid + "|" + RendererCreation; } }
+        { return other != null && Idle == other.Idle && RendererPid == other.RendererPid && RendererCreation == other.RendererCreation; }
+        internal string Identity { get { return Idle + "|" + RendererPid + "|" + RendererCreation; } }
         // 三档 跟随原策略 提高门槛 禁止空闲 认不出的值按跟随原策略
         internal static string CanonicalIdle(string value)
         { return value == "threshold" || value == "disabled" ? value : "default"; }
         internal static bool IsPreference(string key)
-        { return key == LaboratoryPower.EppKey || key == LaboratoryPower.IdleKey; }
+        { return key == LaboratoryPower.IdleKey; }
         internal static LaboratorySelection Read(bool match, int rendererPid, long rendererCreation)
         {
             if (!match) return new LaboratorySelection();
-            return new LaboratorySelection { Epp = Settings.Load(LaboratoryPower.EppKey, false),
-                Idle = CanonicalIdle(Settings.LoadStr(LaboratoryPower.IdleKey, "default")),
+            return new LaboratorySelection { Idle = CanonicalIdle(Settings.LoadStr(LaboratoryPower.IdleKey, "default")),
                 RendererPid = rendererPid, RendererCreation = rendererCreation };
         }
     }
@@ -110,7 +107,6 @@ namespace PaviseApp
         {
 #if !PAVISE_SELFTEST || PAVISE_LAB_COMPOSITION
             var next = new Dictionary<string, string>();
-            next[LaboratoryPower.EppKey] = LaboratoryPower.State(LaboratoryPower.EppKey);
             next[LaboratoryPower.IdleKey] = LaboratoryPower.State(LaboratoryPower.IdleKey);
             lock (gate) foreach (var entry in next) states[entry.Key] = entry.Value;
 #endif
@@ -144,7 +140,7 @@ namespace PaviseApp
             lock (gate) { if (session != expectedSession || closing) return; powerDirty = true; recoveryNext = 0; }
             lock (powerGate)
             {
-                if (value.Epp || value.Idle != "default") LaboratoryPower.Update(value.Epp, value.Idle, value.RendererPid, value.RendererCreation, expectedSession);
+                if (value.Idle != "default") LaboratoryPower.Update(value.Idle, expectedSession);
                 else LaboratoryPower.Restore(expectedSession);
             }
 #endif

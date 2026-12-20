@@ -8,8 +8,8 @@ namespace PaviseApp
         private static readonly string[] checkpointOverrideKeys =
         {
             PolicyCatalog.KeyBoost, ThreadBoostSelection.Key, PolicyCatalog.KeySuppressFamily,
-            PolicyCatalog.KeyGameRebar, PolicyCatalog.KeyGameLowLatency, PolicyCatalog.KeyGameFrameGeneration,
-            PolicyCatalog.KeyGameFrameMultiplier, PolicyCatalog.KeyGameFullscreenOptimizations
+            PolicyCatalog.KeyGameRebar, PolicyCatalog.KeyGameNvMaxPerf, PolicyCatalog.KeyGameFrameGeneration,
+            PolicyCatalog.KeyGameFrameMultiplier, PolicyCatalog.KeyGameFullscreenOptimizations, PolicyCatalog.KeyGameAceSuppression
         };
 
         internal bool TryReadCheckpointGames(out List<TuningCheckpointGame> games)
@@ -136,7 +136,7 @@ namespace PaviseApp
         {
             if (target.ForceTrigger && string.IsNullOrEmpty(next.ExecutablePath)) return "force_trigger_requires_executable";
             foreach (string key in target.Overrides.Keys)
-                if (Array.IndexOf(checkpointOverrideKeys, key) < 0) return "unsupported_profile_setting";
+                if (Array.IndexOf(checkpointOverrideKeys, key) < 0 && !GameProfile.IsRetiredOverrideKey(key)) return "unsupported_profile_setting";
             foreach (string key in checkpointOverrideKeys)
             {
                 string before, after;

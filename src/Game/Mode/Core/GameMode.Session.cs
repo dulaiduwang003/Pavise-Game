@@ -691,6 +691,7 @@ namespace PaviseApp
                 SelfYield.TrackHelperRenderer(rendererPid, birth);
                 SelfYield.Engage();
                 ApplyGameProcessActions(processSnapshot);
+                SyncAceSuppression(processSnapshot);
                 StepCriticalThreadRuntime();
                 ReconcileBackgroundCoreReservation(smartSceneSwitchedOut);
             }
@@ -1027,7 +1028,7 @@ namespace PaviseApp
         {
             powerSessionEnding = true;
             InvalidatePowerPlanSession();
-            corePlacementStopReason = null;
+            ClearCorePlacementStops();
             corePlacementOnly = false;
             lock (sync)
             {

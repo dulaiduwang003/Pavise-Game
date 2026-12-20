@@ -286,11 +286,12 @@ namespace PaviseApp
             }, list);
             if (SuppressionCore.AntiCheatJobs == null) SuppressionCore.AntiCheatJobs = new AntiCheatJobPlatform();
             Step("AC hard affinity", RetiredAntiCheatAffinity.Recover, list);
+            StepIf("ACE suppression", () => AceSuppression.HasResidue, AceSuppression.HealFromCrash, list);
             StepIf(Lang.T("lib.display.title"), () => GameDisplayLease.Current.HasResidue, GameDisplayLease.Current.Restore, list);
             StepIf("FSO", FsoTweak.HasResidue, FsoTweak.RestoreAll, list);
             StepIf("CFG", CfgTweak.HasResidue, CfgTweak.RestoreAll, list);
             StepIf("Windowed optimizations", () => WindowedOptimization.Current.HasResidue, WindowedOptimization.Current.Restore, list);
-            StepIf("NIC low-latency", () => NicLowLatencyTweak.HasResidue, () => NicLowLatencyTweak.Restore(true), list);
+            StepIf("NIC low-latency", () => RetiredNicLowLatency.Instance.HasOwnRecord, () => RetiredActionRestore.RestoreOwnForUninstall(RetiredNicLowLatency.Instance), list);
             StepIf("Kernel autologgers", () => AutologgerSlimTweak.HasResidue, AutologgerSlimTweak.Restore, list);
             StepIf("GPU name", GpuSpoof.HasResidue, GpuSpoof.RestoreAll, list);
             StepIf(Lang.T("gm.pausemaint"), () => MaintenancePause.HasResidue, MaintenancePause.Restore, list);

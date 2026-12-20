@@ -37,7 +37,7 @@ namespace PaviseApp
                     : PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref sub, ref setting, value);
             }
 
-            public LaboratoryEppDeviceKind DeviceKind { get { return LaboratoryEppEligibility.DeviceKind; } }
+            public DeviceChassisKind DeviceKind { get { return DeviceChassis.Kind; } }
             public Guid? Current()
             {
                 return PowerPlan.Current();

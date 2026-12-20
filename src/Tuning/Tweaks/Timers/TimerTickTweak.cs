@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace PaviseApp
 {
-    // 计时器节拍已下线 这里只剩按旧版留下的快照把启动配置还原
+    // 计时器恒定节拍 开启时写三项启动配置并留快照 关闭时按快照还原 重启后生效
     internal static class TimerTickTweak
     {
         private const string OnKey = "TimerTickByPavise";
@@ -15,6 +15,8 @@ namespace PaviseApp
         internal static readonly string[] Targets = new string[3] { "no", "no", "yes" };
 
         private static readonly object lk = new object();
+
+        private static volatile bool lastOn;
 
         private static readonly HashSet<string> YesTokens = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -123,6 +125,22 @@ namespace PaviseApp
             return toLowerInvariantResult;
         }
 
+        internal static bool AllOn(string[] vals)
+        {
+            if (vals == null || vals.Length < Names.Length)
+            {
+                return false;
+            }
+            for (int i = 0; i < Names.Length; i++)
+            {
+                if (vals[i] != Targets[i])
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         private static string[] ReadValues(out bool ok)
         {
             int code;
@@ -133,6 +151,73 @@ namespace PaviseApp
                 return null;
             }
             return ParseValues(bcdResult);
+        }
+
+        public static bool CurrentlyOn()
+        {
+            bool ok;
+            string[] vals = ReadValues(out ok);
+            lastOn = ok && AllOn(vals);
+            return lastOn;
+        }
+
+        public static bool Enable()
+        {
+            if (LaboratoryClockRepair.HasReceipt) return false;
+            lock (lk)
+            {
+                bool ok;
+                string[] values = ReadValues(out ok);
+                if (!ok)
+                {
+                    Logger.Warn(() => Lang.T("log.timerticktweak.1"));
+                    return false;
+                }
+                if (AllOn(values))
+                {
+                    lastOn = true;
+                    return true;
+                }
+                if (Settings.LoadStr("PrevTimerTick", "").Length == 0)
+                {
+                    string joinResult = string.Join("|", values);
+                    if (!Settings.SaveStrDurable("PrevTimerTick", joinResult))
+                    {
+                        return false;
+                    }
+                    if (Settings.LoadStr("PrevTimerTick", "") != joinResult)
+                    {
+                        Logger.Warn(() => Lang.T("log.timerticktweak.2"));
+                        return false;
+                    }
+                }
+                for (int i = 0; i < Names.Length; i++)
+                {
+                    int code;
+                    Bcd("/set {current} " + Names[i] + " " + Targets[i], out code);
+                    if (code != 0)
+                    {
+                        string failed = Names[i] + " " + code;
+                        Logger.Warn(() => Lang.T("log.timerticktweak.3") + failed);
+                        if (WriteBack())
+                        {
+                            Settings.SaveStr("PrevTimerTick", "");
+                        }
+                        return false;
+                    }
+                }
+                if (!CurrentlyOn())
+                {
+                    return false;
+                }
+                if (!Settings.Save("TimerTickByPavise", true))
+                {
+                    return false;
+                }
+                lastOn = true;
+                Logger.Warn(() => Lang.T("log.timerticktweak.4"));
+                return true;
+            }
         }
 
         public static bool Restore()
@@ -152,6 +237,7 @@ namespace PaviseApp
                 {
                     return false;
                 }
+                lastOn = false;
                 Logger.Warn(() => Lang.T("log.timerticktweak.5"));
                 return true;
             }

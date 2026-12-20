@@ -184,7 +184,7 @@ namespace PaviseApp
         internal const string Key = "LabClockRepairV1";
         internal const string ReceiptKey = "LabClockRepairReceiptV1";
         private static readonly ClockRepairController controller = new ClockRepairController(new ClockRepairNative(),
-            new LaboratoryManualSettingsStore(ReceiptKey), delegate { return TimerTickTweak.OwnsState; });
+            new LaboratoryManualSettingsStore(ReceiptKey), delegate { return Settings.Load("AutoTimerTick", false) || TimerTickTweak.OwnsState; });
         internal static bool HasReceipt { get { return controller.HasReceipt; } }
         internal static bool HasUnfinishedRecovery { get { return controller.HasUnfinishedRecovery; } }
         internal static LaboratoryManualState Inspect() { return controller.Inspect(); }

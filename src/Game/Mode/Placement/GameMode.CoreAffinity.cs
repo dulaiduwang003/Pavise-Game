@@ -72,7 +72,11 @@ namespace PaviseApp
                     string jobReason;
                     if (value.JobBound && !coreAffinityJobs.Verify(pid, value.Creation, pass.DesiredMask, out jobReason))
                     {
-                        corePlacementEvidence = "pid=" + pid + " stage=job-audit reason=" + jobReason;
+                        // Job 锁被占用或查询偶发失败属于暂时读不到 和进程亲和性读取共用三次宽限 所有权和身份问题仍立即停止
+                        int jobError;
+                        if (TransientJobAuditFailure(jobReason, out jobError))
+                            exclusiveAuditDeferred = DeferExclusiveAuditFailure(pass, "job-audit:" + jobReason, jobError);
+                        else corePlacementEvidence = "pid=" + pid + " stage=job-audit reason=" + jobReason;
                         exclusiveDriftedValue = 0;
                         break;
                     }
@@ -94,6 +98,14 @@ namespace PaviseApp
                 unreadable = !affinityReadable;
                 return !affinityReadable || !coreAffinityVerified;
             }
+        }
+        internal static bool TransientJobAuditFailure(string reason, out int nativeError)
+        {
+            nativeError = 0;
+            if (reason == "job-operation-pending") return true;
+            const string readJob = "read-job:";
+            return reason != null && reason.StartsWith(readJob, StringComparison.Ordinal)
+                && int.TryParse(reason.Substring(readJob.Length), out nativeError);
         }
         private bool ReadCoreAffinity(IntPtr handle, out ulong observed)
         {
@@ -282,7 +294,7 @@ namespace PaviseApp
             coreAffinityVerified = false;
             if (coreManual != null)
             {
-                corePlacementStopReason = "schedule.auto.external";
+                StopCorePlacement("schedule.auto.external");
             }
             coreEngaged = false;
             AutoCoreGovernor autoCoreGovernor = coreGovernor;

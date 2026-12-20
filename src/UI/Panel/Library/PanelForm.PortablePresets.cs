@@ -131,6 +131,7 @@ namespace PaviseApp
             var preview = new StringBuilder();
             foreach (PortablePresetChange row in plan.Rows)
             {
+                if (!VendorOptionVisible(row.Key)) continue;
                 PolicyItem policy = PolicyCatalog.ItemOf(row.Key);
                 string label = row.Key == CriticalThreadRule.Key ? Lang.T("lib.portable.affinity")
                     : policy == null ? Lang.T("lib.portable.unknown") : Lang.T(policy.LangKey);
@@ -148,8 +149,7 @@ namespace PaviseApp
             if (key == CriticalThreadRule.Key)
             {
                 CriticalThreadRule rule = CriticalThreadRule.Parse(value);
-                if (rule == null || rule.IsOff) return Lang.T("lib.portable.off");
-                return Lang.T("lib.portable.auto");
+                return Lang.T("lib.portable.off");
             }
             if (key == PolicyCatalog.KeyGameRebar)
             {

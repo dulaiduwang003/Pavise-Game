@@ -472,7 +472,6 @@ namespace PaviseApp
             SyncPerformanceTuningEnvironment();
             SyncEnvironmentGameDvr();
             SyncEnvironmentWindowed();
-            SyncEnvironmentNicLowLatency();
             QueueEnvironmentObservation(false);
         }
         private void SyncEnvironmentPerformanceOptions()
@@ -574,19 +573,6 @@ namespace PaviseApp
                 : snapshot.WindowedOwned ? Lang.T(snapshot.WindowedOn ? "env.windowed.owned.on" : "env.windowed.owned.off")
                 : Lang.T(snapshot.WindowedOn ? "lock.external" : "env.graphics.off");
             cardEnvironmentWindowed.SetStatus(status, snapshot.WindowedOwned && snapshot.WindowedReadable ? Theme.Accent : Theme.Dim);
-        }
-        private void SyncEnvironmentNicLowLatency()
-        {
-            if (swEnvironmentNicLowLatency == null || cardEnvironmentNicLowLatency == null)
-            {
-                return;
-            }
-            bool pending = NicLowLatencyTweak.RestorePending;
-            bool active = !pending && (NicLowLatencyTweak.OwnsState || Settings.Load(NicLowLatencyTweak.PreferenceKey, false));
-            swEnvironmentNicLowLatency.SetSilently(active || pending);
-            swEnvironmentNicLowLatency.Enabled = true;
-            cardEnvironmentNicLowLatency.SetStatus(Lang.T(pending ? "env.niclowlat.pending" : active ? "env.niclowlat.state.on" : "env.graphics.off"),
-                active ? Theme.Accent : Theme.Dim);
         }
         private void SyncPerformanceTuningEnvironment()
         {
@@ -932,18 +918,6 @@ namespace PaviseApp
                 }
             }
         }
-        private void SyncShaderCleanupPresentation()
-        {
-            bool shaderCleanupBusy = ShaderCleanupBusy;
-            if (btnShaderGo != null && !btnShaderGo.IsDisposed)
-            {
-                btnShaderGo.Enabled = !shaderCleanupBusy;
-            }
-            if (shaderCleanupBusy && cardShader != null && !cardShader.IsDisposed)
-            {
-                cardShader.Value = Lang.T("shader.busy");
-            }
-        }
         private void RefreshSlowStateAsync()
         {
             if (base.IsDisposed || !UiActive)
@@ -959,14 +933,12 @@ namespace PaviseApp
             Interlocked.Exchange(ref slowPending, 0);
             int version = Volatile.Read(ref slowVersion);
             Toggle auto = swAuto;
-            SettingCard shader = cardShader;
             try
             {
                 QueueUiStateWork(delegate
                 {
                     bool task = false;
                     bool taskKnown = false;
-                    long shaderBytes = -1L;
                     try
                     {
                         task = QueryStartupTaskState();
@@ -977,30 +949,16 @@ namespace PaviseApp
                     }
                     try
                     {
-                        if (!ShaderCleanupBusy)
-                        {
-                            shaderBytes = MeasureSettingsShaderCache();
-                        }
-                    }
-                    catch
-                    {
-                    }
-                    try
-                    {
                         PostUiStateResult(delegate
                         {
                             try
                             {
-                                if (!base.IsDisposed && UiActive && object.ReferenceEquals(auto, swAuto) && object.ReferenceEquals(shader, cardShader))
+                                if (!base.IsDisposed && UiActive && object.ReferenceEquals(auto, swAuto))
                                 {
                                     if (version == Volatile.Read(ref slowVersion) && Volatile.Read(ref startupTaskChanging) == 0 && auto != null && !auto.IsDisposed)
                                     {
                                         if (taskKnown) auto.SetSilently(LatestStartupTaskState(task));
                                         auto.Enabled = true;
-                                    }
-                                    if (shader != null && !shader.IsDisposed && !ShaderCleanupBusy && shaderBytes >= 0)
-                                    {
-                                        shader.Value = CacheSweep.FmtBytes(shaderBytes);
                                     }
                                 }
                             }

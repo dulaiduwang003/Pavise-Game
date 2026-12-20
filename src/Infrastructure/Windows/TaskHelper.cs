@@ -36,6 +36,7 @@ namespace PaviseApp
 #if PAVISE_SELFTEST
         internal delegate int StartupRunForTest(string arguments, bool capture, out string stdout);
         internal static StartupRunForTest RunForTest;
+        internal static Func<string, bool?> PresenceForTest;
 #endif
 
         [ThreadStatic]
@@ -61,7 +62,9 @@ namespace PaviseApp
             {
                 string stdout;
                 bool taskRead = RunCore("/Query /TN PaviseAuto /XML", true, out stdout) == 0;
-                bool taskEnabled = taskRead && StartupTaskEnabled(stdout);
+                var task = taskRead ? StartupTaskDefinition.Read(stdout) : null;
+                bool taskEnabled = task != null && task.CanLaunch && !string.IsNullOrEmpty(Paths.Data) &&
+                    string.Equals(task.Arguments, BuildStartupArguments(Paths.Data), StringComparison.OrdinalIgnoreCase);
                 cachedEnabled = (taskEnabled ? 1 : 0);
                 return taskEnabled;
             }
@@ -93,13 +96,15 @@ namespace PaviseApp
                     try
                     {
                         bool desired = enabled ?? !query();
-                        if (change(desired) == 0) return desired;
-                        failure = LastSchtasksError ?? "";
+                        int result = change(desired);
+                        if (result == 0) return desired;
+                        failure = string.IsNullOrWhiteSpace(LastSchtasksError) ? "schtasks rc=" + result : LastSchtasksError;
                     }
                     catch (Exception error)
                     {
                         failure = error.Message;
                     }
+                    Logger.Warn(Lang.T("msg.taskfail") + " " + failure);
                     try { return query(); }
                     catch { return null; }
                 }
@@ -156,21 +161,50 @@ namespace PaviseApp
             {
                 startupTaskFromXml = Run("/Create /F /SC ONLOGON /RL HIGHEST /TN PaviseAuto /TR " + QuoteCommandArgument(BuildStartupCommandLine(executable, arguments)));
             }
-            if (startupTaskFromXml == 0)
-            {
-                cachedEnabled = 1;
-                Settings.SaveStr("AutostartExe", executable);
-                Settings.SaveStr(RepairFailKey, "0");
-                RemoveStalePayloads(executable);
-            }
-            return startupTaskFromXml;
+            if (startupTaskFromXml != 0) return startupTaskFromXml;
+            return ConfirmStartupTask(executable, arguments);
         }
 
-        private static void RemoveStalePayloads(string executable)
+        // schtasks 返回成功不代表登录时就能启动。读回失败时必须保留旧路径和副本。
+        private static int ConfirmStartupTask(string executable, string arguments)
+        {
+            string xml;
+            int result = RunCore("/Query /TN PaviseAuto /XML", true, out xml);
+            if (result != 0) return result;
+            var task = StartupTaskDefinition.Read(xml);
+            if (task == null || !task.Matches(executable, arguments) ||
+                !StartupPayload.IsVerifiedExecutable(executable, StartupPayload.ManagedRoot))
+            {
+                lastSchtasksError = Lang.Text("已写入任务，但登录账户、触发器或启动文件未通过核对。旧版自启文件已保留。",
+                    "The task was written, but the account, logon trigger or startup file could not be verified. Previous files were kept.");
+                return -1;
+            }
+            RememberStartupTask(executable);
+            return 0;
+        }
+
+        private static void RememberStartupTask(string executable)
+        {
+            cachedEnabled = 1;
+            Settings.SaveStr("AutostartExe", executable);
+            Settings.Remove(RepairFailKey);
+            RemoveStalePayloads(executable);
+        }
+
+        private static void ForgetStartupTask(bool explicitRemoval)
+        {
+            cachedEnabled = 0;
+            if (Settings.LoadStr("AutostartExe", null) != null) Settings.Remove("AutostartExe");
+            if (Settings.LoadStr(RepairFailKey, null) != null) Settings.Remove(RepairFailKey);
+            RemoveStalePayloads(null, explicitRemoval);
+        }
+
+        private static void RemoveStalePayloads(string executable, bool retireEnabled = true)
         {
             try
             {
                 if (!SelfUpdateInstaller.AllowStartupMaintenance(Application.ExecutablePath)) return;
+                LegacyStartup.Cleanup(retireEnabled);
                 int cleanupResult = StartupPayload.Cleanup(StartupPayload.ManagedRoot, executable, Application.ExecutablePath);
                 string legacyRoot = StartupPayload.LegacyRoot;
                 if (!string.IsNullOrEmpty(legacyRoot)) cleanupResult += StartupPayload.Cleanup(legacyRoot, executable, Application.ExecutablePath);
@@ -340,9 +374,12 @@ namespace PaviseApp
                 int runResult = Run("/Delete /F /TN PaviseAuto");
                 if (runResult == 0)
                 {
-                    cachedEnabled = 0;
-                    Settings.SaveStr("AutostartExe", "");
-                    RemoveStalePayloads(null);
+                    if (ReadStartupTaskPresence() != false)
+                    {
+                        lastSchtasksError = Lang.Text("无法确认自启任务已删除，已保留原启动文件。", "Task removal could not be confirmed. Startup files were kept.");
+                        return -1;
+                    }
+                    ForgetStartupTask(true);
                 }
                 return runResult;
             }
@@ -397,6 +434,19 @@ namespace PaviseApp
 
         private static bool? ReadStartupTaskPresence()
         {
+            return ReadTaskPresence(TaskName);
+        }
+
+        internal static bool TryReadTaskXml(string name, out string xml)
+        {
+            return RunCore("/Query /TN " + name + " /XML", true, out xml) == 0;
+        }
+
+        internal static bool? ReadTaskPresence(string name)
+        {
+#if PAVISE_SELFTEST
+            return PresenceForTest == null ? (bool?)null : PresenceForTest(name);
+#else
             object instance = null;
             object invokeMemberResult = null;
             object invokeMemberResult2 = null;
@@ -414,7 +464,7 @@ namespace PaviseApp
                 invokeMemberResult = typeFromProgID.InvokeMember("GetFolder", BindingFlags.InvokeMethod, null, instance, new object[1] { "\\" });
                 try
                 {
-                    invokeMemberResult2 = invokeMemberResult.GetType().InvokeMember("GetTask", BindingFlags.InvokeMethod, null, invokeMemberResult, new object[1] { "PaviseAuto" });
+                    invokeMemberResult2 = invokeMemberResult.GetType().InvokeMember("GetTask", BindingFlags.InvokeMethod, null, invokeMemberResult, new object[1] { name });
                     return (invokeMemberResult2 == null) ? null : new bool?(true);
                 }
                 catch (Exception innerException)
@@ -453,6 +503,7 @@ namespace PaviseApp
                     }
                 }
             }
+#endif
         }
 
         public static void RefreshStartupTask()
@@ -461,60 +512,54 @@ namespace PaviseApp
             {
                 try
                 {
-                    string executablePath = Application.ExecutablePath;
-                    if (!SelfUpdateInstaller.AllowStartupMaintenance(executablePath)) return;
+                    string source = Application.ExecutablePath;
+                    if (!SelfUpdateInstaller.AllowStartupMaintenance(source)) return;
                     if (!TaskExists())
                     {
+                        // 查询失败也可能是服务未就绪。只有确认任务不存在才能移除旧记录。
+                        if (ReadStartupTaskPresence() == false) ForgetStartupTask(false);
                         return;
                     }
-                    string stdout;
-                    if (RunCore("/Query /TN PaviseAuto /XML", true, out stdout) != 0)
+                    string xml;
+                    var task = TryReadTaskXml(TaskName, out xml) ? StartupTaskDefinition.Read(xml) : null;
+                    if (task == null)
                     {
                         Logger.Info(() => Lang.T("log.taskhelper.1"));
                         return;
                     }
-                    bool startupTaskEnabledSucceeded = StartupTaskEnabled(stdout);
-                    cachedEnabled = (startupTaskEnabledSucceeded ? 1 : 0);
-                    if (!startupTaskEnabledSucceeded)
+                    string arguments = BuildStartupArguments(Paths.Data);
+                    bool canLaunch = task.CanLaunch;
+                    bool argumentsMatch = string.Equals(task.Arguments, arguments, StringComparison.OrdinalIgnoreCase);
+                    cachedEnabled = canLaunch && argumentsMatch ? 1 : 0;
+                    if (!task.Enabled || task.TriggerDisabled) return;
+                    if (!argumentsMatch && task.Arguments != AutostartArgument &&
+                        !StartupPayload.IsManagedExecutable(task.Command) &&
+                        !string.Equals(task.Command, Settings.LoadStr("AutostartExe", ""), StringComparison.OrdinalIgnoreCase))
                     {
+                        Logger.Warn(Lang.Text("无法确认 PaviseAuto 任务属于本程序，已保留原任务。", "Could not identify the PaviseAuto task. It was left unchanged."));
                         return;
                     }
-                    string taskCommandXml = ParseTaskCommandXml(stdout);
-                    if (string.IsNullOrWhiteSpace(taskCommandXml))
+                    if (ShouldPreserveLegacyTarget(source, task.Command, StartupPayload.ManagedRoot))
                     {
-                        Logger.Info(() => Lang.T("log.taskhelper.1"));
+                        Logger.Warn(() => Lang.T("log.taskhelper.2") + source + Lang.T("log.taskhelper.3"));
                         return;
                     }
-                    string a = ParseTaskArgumentsXml(stdout);
-                    if (ShouldPreserveLegacyTarget(executablePath, taskCommandXml, StartupPayload.ManagedRoot))
+                    string executable = StartupPayload.Ensure(source);
+                    bool moved = NeedsStartupTaskRefresh(executable, task.Command);
+                    if (canLaunch && !moved && argumentsMatch)
                     {
-                        Logger.Warn(() => Lang.T("log.taskhelper.2") + executablePath + Lang.T("log.taskhelper.3"));
+                        if (StartupTaskSettingsStale(xml)) RepairStartupTaskSettings(executable, arguments);
+                        else RememberStartupTask(executable);
                         return;
                     }
-                    string startupArguments = BuildStartupArguments(Paths.Data);
-                    string ensureResult = StartupPayload.Ensure(executablePath);
-                    bool argumentsChanged = !string.Equals(a, startupArguments, StringComparison.OrdinalIgnoreCase);
-                    bool startupTaskSettingsStaleSucceeded = StartupTaskSettingsStale(stdout);
-                    bool needsStartupTaskRefresh = NeedsStartupTaskRefresh(ensureResult, taskCommandXml);
-                    if (!needsStartupTaskRefresh && !argumentsChanged && !startupTaskSettingsStaleSucceeded)
-                    {
-                        Settings.SaveStr("AutostartExe", ensureResult);
-                        Settings.SaveStr(RepairFailKey, "0");
-                        RemoveStalePayloads(ensureResult);
-                    }
-                    else if (needsStartupTaskRefresh || argumentsChanged)
-                    {
-                        Logger.Info(() => needsStartupTaskRefresh ? (Lang.T("t.taskhelper.4") + (taskCommandXml ?? Lang.T("t.taskhelper.5")) + " " + ensureResult) : (Lang.T("t.taskhelper.6") + startupArguments + Lang.T("t.taskhelper.7")));
-                        int registerStartupTaskResult = RegisterStartupTask(ensureResult, startupArguments, true);
-                        if (registerStartupTaskResult != 0)
-                        {
-                            Logger.Warn((needsStartupTaskRefresh ? Lang.T("log.taskhelper.8") : Lang.T("log.taskhelper.9")) + registerStartupTaskResult + DescribeSchtasksError());
-                        }
-                    }
+                    if (!canLaunch)
+                        Logger.Warn(Lang.Text("自启任务的登录触发器、权限或启动路径无效，正在重新注册。", "Invalid logon trigger, privileges or startup path. Registering the task again."));
                     else
-                    {
-                        RepairStartupTaskSettings(ensureResult, startupArguments);
-                    }
+                        Logger.Info(() => moved ? Lang.T("t.taskhelper.4") + task.Command + " " + executable
+                            : Lang.T("t.taskhelper.6") + arguments + Lang.T("t.taskhelper.7"));
+                    int result = RegisterStartupTask(executable, arguments, true);
+                    if (result != 0)
+                        Logger.Warn((moved ? Lang.T("log.taskhelper.8") : Lang.T("log.taskhelper.9")) + result + DescribeSchtasksError());
                 }
                 catch (Exception ex)
                 {
@@ -544,13 +589,10 @@ namespace PaviseApp
             if (processedCount < RepairGiveUp)
             {
                 int startupTaskFromXml = CreateStartupTaskFromXml(executable, arguments);
+                if (startupTaskFromXml == 0) startupTaskFromXml = ConfirmStartupTask(executable, arguments);
                 if (startupTaskFromXml == 0)
                 {
-                    cachedEnabled = 1;
-                    Settings.SaveStr("AutostartExe", executable);
-                    Settings.SaveStr(RepairFailKey, "0");
                     Logger.Log(() => Lang.T("log.taskhelper.10"));
-                    RemoveStalePayloads(executable);
                 }
                 else
                 {
@@ -791,17 +833,11 @@ namespace PaviseApp
             {
                 return false;
             }
-            if (!StartupTaskEnabled(stdout))
-            {
-                return false;
-            }
-            command = ParseTaskCommandXml(stdout);
-            arguments = ParseTaskArgumentsXml(stdout);
-            if (!string.IsNullOrWhiteSpace(command))
-            {
-                return arguments != null;
-            }
-            return false;
+            var task = StartupTaskDefinition.Read(stdout);
+            if (task == null || !task.CanLaunch) return false;
+            command = task.Command;
+            arguments = task.Arguments;
+            return true;
         }
 
         internal static bool IsCurrentTaskTarget(string currentExecutable, string dataPath, string taskExecutable, string taskArguments)

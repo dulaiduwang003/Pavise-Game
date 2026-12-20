@@ -12,7 +12,7 @@ namespace PaviseApp
         private void ApplyGameTweaks(IntPtr h, int pid, BoostPass pass, bool needTweak)
         {
             if (!needTweak) return;
-            NvGamePlan plan = NvGamePlan.ForAutomatic(pass.NvMaxPerf, pass.NvShader, pass.NvMaxPerf && Native.OnAcPower(), pass.NvRebar, pass.NvLowLatency, pass.NvRebarLarge);
+            NvGamePlan plan = NvGamePlan.ForAutomatic(pass.NvMaxPerf, pass.NvMaxPerf && Native.OnAcPower(), pass.NvRebar, pass.NvRebarLarge);
             string targetPath;
             lock (sync) targetPath = activeDetection == null ? pass.ActionTarget : activeDetection.RendererPath;
             NvSessionAttempt attempt = NvDriverRetry.BeginSessionAttempt(targetPath ?? pass.RendererName, pid, pass.RendererCreation, plan.AutomaticKey);
@@ -123,6 +123,7 @@ namespace PaviseApp
             }
             EndBoostScopeSession();
             RunSessionRecoveryRoute("render-pin-priority", RenderPinPriority.Release);
+            bool aceRestored = RunSessionRecoveryRoute("ace-suppression", AceSuppression.Release);
             bool runSessionRecoveryRouteSucceeded2 = RunSessionRecoveryRoute("guard", delegate
             {
                 if (enabled && !stopping && !ProfileStoreSaveFailed) { SyncGameDvr(); return !GuardSchedulingRecoveryPending; }
@@ -190,7 +191,7 @@ namespace PaviseApp
             NotifyExtensionSession(false);
             bool runRecoveryWaitSucceeded = RunRecoveryWait("standby-worker", () => standbyCleaner == null || standbyCleaner.Drain(0));
             bool verified = RunSessionRecoveryRoute("verify", () => EnvRestoreCompleted(true) && !SelfYield.HasResidue, "*");
-            bool recoveryComplete = runSessionRecoveryRouteSucceeded3 && restoreEnvSucceeded && runSessionRecoveryRouteSucceeded4 && runRecoveryWaitSucceeded && runSessionRecoveryRouteSucceeded2 && runSessionRecoveryRouteSucceeded && reportClean && verified && !SelfYield.HasResidue;
+            bool recoveryComplete = runSessionRecoveryRouteSucceeded3 && restoreEnvSucceeded && runSessionRecoveryRouteSucceeded4 && runRecoveryWaitSucceeded && runSessionRecoveryRouteSucceeded2 && runSessionRecoveryRouteSucceeded && reportClean && verified && aceRestored && !SelfYield.HasResidue;
             // 有界重试耗尽后才报告失败 仍在排队的重试保持恢复中状态
             RecoveryRouteSet captured = recoveryCaptureRoutes;
             bool retrying = !recoveryComplete && CapturingSessionRecovery && captured != null && captured.RetryScheduled;

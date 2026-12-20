@@ -322,9 +322,35 @@ namespace PaviseApp
             return slotPrefix + StableSlot(deviceId ?? "") + "_BootStamp";
         }
 
+        private string RestartKeyFor(string deviceId)
+        {
+            return slotPrefix + StableSlot(deviceId ?? "") + "_RestartStamp";
+        }
+
+        // 同一次开机里已重启过这台设备 新策略已经生效 按已重启处理
         public IrqRebootState GetRebootState(string deviceId)
         {
-            return RebootStateFromStamps(Settings.LoadStr(BootKeyFor(deviceId), ""), BootStamp());
+            string now = BootStamp();
+            IrqRebootState state = RebootStateFromStamps(Settings.LoadStr(BootKeyFor(deviceId), ""), now);
+            if (state == IrqRebootState.AwaitingReboot && RestartedUtc(deviceId).HasValue) return IrqRebootState.Rebooted;
+            return state;
+        }
+
+        public void MarkRestarted(string deviceId)
+        {
+            Settings.SaveStr(RestartKeyFor(deviceId), BootStamp() + "|" + DateTime.UtcNow.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // 本次开机里重启设备的时间 没有重启过或不是这次开机返回空
+        public DateTime? RestartedUtc(string deviceId)
+        {
+            string saved = Settings.LoadStr(RestartKeyFor(deviceId), "");
+            int split = saved.LastIndexOf('|');
+            long ticks;
+            if (split <= 0 || saved.Substring(0, split) != BootStamp() || !BootSessionIdentity.Valid(saved.Substring(0, split))
+                || !long.TryParse(saved.Substring(split + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ticks)
+                || ticks <= 0 || ticks > DateTime.MaxValue.Ticks) return null;
+            return new DateTime(ticks, DateTimeKind.Utc);
         }
 
         internal static IrqRebootState RebootStateFromStamps(string saved, string now)
@@ -408,6 +434,7 @@ namespace PaviseApp
         public void ForgetBootStamp(string deviceId)
         {
             Settings.Remove(BootKeyFor(deviceId));
+            Settings.Remove(RestartKeyFor(deviceId));
         }
 
         internal static string BootStamp()

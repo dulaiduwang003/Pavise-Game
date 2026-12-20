@@ -113,8 +113,9 @@ namespace PaviseApp
             string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "checkpoint-fixture-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             var profile = new GameProfile { Id = "checkpoint-game", Name = "Baseline", Root = @"C:\Fixture\Checkpoint", ExecutablePath = @"C:\Fixture\Checkpoint\Game.exe", ForceTrigger = true };
-            string autoDual = CriticalThreadRule.UnifiedDefault().Encode();
-            profile.Overrides[CriticalThreadRule.Key] = autoDual;
+            // 本机的手动选核不进检查点 回滚也不改动
+            string manualPin = CriticalThreadRule.UnifiedManual(ManualCorePlan.Stamp(0xFUL, new ulong[] { 3, 0xC }), 4UL).Encode();
+            profile.Overrides[CriticalThreadRule.Key] = manualPin;
             profile.Overrides[PolicyCatalog.KeyGameScheduling] = "1";
             profile.Overrides[PolicyCatalog.KeyBoost] = "0";
             var profiles = new List<GameProfile> { profile };
@@ -162,7 +163,7 @@ namespace PaviseApp
             Check(result.ProfileChanged && result.ProfileError == null && result.BoostScopeChanged && result.BoostScopeError == null
                 && commits == 1 && BoostScope.GameChoice(profile.Id) == null, "Profile and inherited boost scope did not restore in one game commit");
             Check(restored.Name == profile.Name && restored.ForceTrigger && restored.Overrides[PolicyCatalog.KeyBoost] == "0"
-                && restored.Overrides[CriticalThreadRule.Key] == autoDual && disk.Any(p => p.Id == other.Id), "Rollback lost new profile data or changed automatic dual-core affinity");
+                && restored.Overrides[CriticalThreadRule.Key] == manualPin && disk.Any(p => p.Id == other.Id), "Rollback lost new profile data or changed the manual render affinity");
 
             TuningCheckpointGame target = loaded.Games[0];
             target.Overrides[PolicyCatalog.KeyBoost] = "1";
@@ -243,24 +244,8 @@ namespace PaviseApp
                     Check(System.Text.RegularExpressions.Regex.IsMatch(tool.Name, "^[a-z][a-z0-9_]{2,63}$"), "tool name is not snake_case: " + tool.Name);
                     Check(tool.Description.Length >= 20, "tool description is too short: " + tool.Name);
                     Check(McpJson.Parse(McpJson.Write(tool.Describe())) is Dictionary<string, object>, "tool description is not valid JSON: " + tool.Name);
-                    foreach (string banned in new[] { "uninstall", "shader", "reset_settings", "install_update", "addon", "factory", "bench" })
-                        Check(tool.Name.IndexOf(banned, StringComparison.Ordinal) < 0 || (banned == "bench" &&
-                            tool.Name == "start_interrupt_benchmark"), "excluded operation exposed: " + tool.Name);
-                    if (tool.Name == "start_interrupt_benchmark")
-                    {
-                        var args = new Dictionary<string,object>();
-                        Check(tool.Validate(args) != null, "benchmark must require consent");
-                        args["confirmed"] = true;
-                        Check(tool.Validate(args) == null, "default benchmark mode");
-                        args["mode"] = "hidden";
-                        Check(tool.Validate(args) != null, "hidden benchmark");
-                        args["mode"] = "interactive";
-                        Check(tool.Validate(args) != null, "manual play is no longer a benchmark mode");
-                        args["mode"] = "comparison";
-                        Check(tool.Validate(args) == null, "comparison mode");
-                        args["path"] = "external";
-                        Check(tool.Validate(args) != null, "external benchmark");
-                    }
+                    foreach (string banned in new[] { "uninstall", "reset_settings", "install_update", "addon", "factory", "bench" })
+                        Check(tool.Name.IndexOf(banned, StringComparison.Ordinal) < 0, "excluded operation exposed: " + tool.Name);
                 }
                 string listed = protocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");
                 Check(listed.Contains("\"set_game_setting\"") && listed.Contains("\"list_running_processes\""), "tools/list misses core tools");

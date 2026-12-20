@@ -43,6 +43,12 @@ namespace PaviseApp
                         Restore(record, action, false, restored);
                     }
                     ApplyDefaults(recordedTargets, restored);
+                    foreach (RetiredAction action in RetiredActionCatalog.Current)
+                    {
+                        if (!action.HasOwnRecord) continue;
+                        if (action.Slow) { slowPending = true; continue; }
+                        RestoreOwn(action, false, restored);
+                    }
                 }
             }
             catch (Exception error)
@@ -77,6 +83,8 @@ namespace PaviseApp
                         RetiredAction action = record.Receipt == null ? null : RetiredActionCatalog.Find(record.Receipt.Id);
                         if (action != null && action.Slow) Restore(record, action, false, restored);
                     }
+                    foreach (RetiredAction action in RetiredActionCatalog.Current)
+                        if (action.Slow && action.HasOwnRecord) RestoreOwn(action, false, restored);
                 }
             }
             catch (Exception error)
@@ -103,6 +111,62 @@ namespace PaviseApp
             {
                 Outcome outcome = Restore(PerformanceActionStore.RecordOf(receipt), RetiredActionCatalog.Find(receipt.Id), true);
                 return outcome != Outcome.Pending;
+            }
+        }
+
+        internal static bool RestoreOwnForUninstall(RetiredAction action)
+        {
+            lock (gate)
+            {
+                return !action.HasOwnRecord || RestoreOwn(action, true, null) != Outcome.Pending;
+            }
+        }
+
+        private static Outcome RestoreOwn(RetiredAction action, bool lastChance, HashSet<RetiredAction> restored)
+        {
+            string slot = "own:" + action.Id;
+            string reason;
+            Outcome outcome;
+            try { outcome = action.RestoreOwnRecord(out reason); }
+            catch (Exception error) { outcome = Outcome.Pending; reason = error.Message; }
+            if (outcome == Outcome.Pending)
+            {
+                int attempts = Attempts(slot) + 1;
+                bool discarded = false;
+                if (lastChance || attempts >= MaxAttempts)
+                {
+                    try { discarded = action.DiscardOwnRecord(); } catch { }
+                }
+                if (!discarded)
+                {
+                    SaveAttempts(slot, attempts);
+                    LogOwn(Outcome.Pending, action, reason);
+                    return Outcome.Pending;
+                }
+                outcome = Outcome.GaveUp;
+            }
+            SaveAttempts(slot, 0);
+            if (outcome == Outcome.Restored && restored != null) restored.Add(action);
+            LogOwn(outcome, action, reason);
+            return outcome;
+        }
+
+        private static void LogOwn(Outcome outcome, RetiredAction action, string reason)
+        {
+            switch (outcome)
+            {
+            case Outcome.Restored:
+                Logger.InfoFormat("已下架功能恢复 | {0} | 已按回执恢复原值", "Retired feature restore | {0} | original values restored from the receipt", action.Name);
+                break;
+            case Outcome.Pending:
+                Logger.InfoFormat("已下架功能恢复 | {0} | 暂时无法恢复 下次启动重试 | {1}", "Retired feature restore | {0} | could not restore now; retrying next start | {1}", action.Name, reason);
+                break;
+            case Outcome.GaveUp:
+                Logger.InfoFormat("已下架功能恢复 | {0} | 无法恢复 已放弃并清回执 | {1}", "Retired feature restore | {0} | gave up; receipt cleared | {1}", action.Name, reason);
+                break;
+            default:
+                Logger.InfoFormat("已下架功能恢复 | {0} | 已是原值或已被改过 只清回执", "Retired feature restore | {0} | already original or changed by someone else; receipt cleared", action.Name);
+                break;
             }
         }
 

@@ -185,7 +185,7 @@ namespace PaviseApp
 
         internal static Func<Dictionary<string, string>> VisibleNamesForTest;
 
-        internal static LaboratoryEppEligibility.ChassisCache ChassisForTest;
+        internal static DeviceChassis.ChassisCache ChassisForTest;
 
         internal static Func<bool> HandheldForTest;
 
@@ -220,7 +220,7 @@ namespace PaviseApp
 
         private static bool UsesMobileNames()
         {
-            return IsHandheld() || ChassisKind() == LaboratoryEppDeviceKind.Laptop;
+            return IsHandheld() || ChassisKind() == DeviceChassisKind.Laptop;
         }
 
         private static bool IsHandheld()
@@ -232,12 +232,12 @@ namespace PaviseApp
 #endif
         }
 
-        private static LaboratoryEppDeviceKind ChassisKind()
+        private static DeviceChassisKind ChassisKind()
         {
 #if PAVISE_SELFTEST
-            return ChassisForTest == null ? LaboratoryEppDeviceKind.Unknown : ChassisForTest.Read();
+            return ChassisForTest == null ? DeviceChassisKind.Unknown : ChassisForTest.Read();
 #else
-            return LaboratoryEppEligibility.ReadChassisKind();
+            return DeviceChassis.ReadChassisKind();
 #endif
         }
 

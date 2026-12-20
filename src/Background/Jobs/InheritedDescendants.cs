@@ -64,7 +64,7 @@ namespace PaviseApp
         {
             return childSession == session && !string.IsNullOrEmpty(path)
                 && !path.StartsWith(windows, StringComparison.OrdinalIgnoreCase)
-                && !AntiCheatCatalog.IsAntiCheatLikeName(name) && !AntiCheatCatalog.IsAntiCheatPath(path);
+                && !BuiltinProtectionCatalog.IsAntiCheatProtected(name, path);
         }
 
         // 建好以后只读 多个线程共用同一份

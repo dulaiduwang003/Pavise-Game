@@ -464,8 +464,21 @@ namespace PaviseApp
                 GpuIrqState gpuIrqState = LoadState();
                 if (AwaitingReboot(gpuIrqState))
                 {
-                    gpuIrqResult.Outcome = GpuIrqOutcome.AwaitingReboot;
-                    return gpuIrqResult;
+                    // 旧版留下的待重启调整 重启显卡驱动让它生效 无法立即重启就恢复原值 不等重启电脑
+                    string restartDetail;
+                    if (RestartGpu(gpuIrqState.DeviceId, out restartDetail) == IrqRestartResult.Restarted)
+                        engine.MarkRestarted(gpuIrqState.DeviceId);
+                    else
+                    {
+                        bool reverted = Restore(gpuIrqState.DeviceId);
+                        AddFuse(gpuIrqState.DeviceId, gpuIrqState.DriverVersion);
+                        gpuIrqState.Phase = GpuIrqPhase.Skipped;
+                        gpuIrqState.Reason = "irqcheck.reason.norestart";
+                        Save(gpuIrqState);
+                        gpuIrqResult.Outcome = GpuIrqOutcome.Skipped;
+                        gpuIrqResult.Detail = Lang.T("irqcheck.reason.norestart") + (reverted ? "" : " · " + Lang.T("irqcheck.restorefailed"));
+                        return gpuIrqResult;
+                    }
                 }
                 string error;
                 InterruptAttributionResult interruptAttributionResult = Capture(cancelled, progress, out error);
@@ -512,12 +525,12 @@ namespace PaviseApp
                     if (!placement.HasValue || (cancelled != null && cancelled()))
                     {
                         gpuIrqResult.Outcome = cancelled != null && cancelled() ? GpuIrqOutcome.Cancelled : GpuIrqOutcome.Failed;
-                        gpuIrqResult.Detail = Lang.Text("重启后 ISR 证据不足，保留原备份。", "Insufficient ISR evidence after restart. Backup retained.");
+                        gpuIrqResult.Detail = Lang.Text("生效后 ISR 证据不足，保留原备份。", "Insufficient ISR evidence after the change took effect. Backup retained.");
                         return gpuIrqResult;
                     }
                     if (!placement.Value) reason = "irqcheck.reason.ignored";
                     else reason = "";
-                    if (placement.Value && Verify(gpuIrqSample, gpuIrqState, DisplayResetSinceBoot(), out reason))
+                    if (placement.Value && Verify(gpuIrqSample, gpuIrqState, DisplayResetSince(engine.RestartedUtc(gpuIrqState.DeviceId)), out reason))
                     {
                         gpuIrqState.Phase = GpuIrqPhase.Applied;
                         gpuIrqState.Reason = "";
@@ -526,7 +539,7 @@ namespace PaviseApp
                     }
                     else
                     {
-                        bool restoreSucceeded = Restore(gpuIrqState.DeviceId);
+                        bool restoreSucceeded = RestoreAndRestart(gpuIrqState.DeviceId);
                         AddFuse(gpuIrqState.DeviceId, gpuIrqState.DriverVersion);
                         gpuIrqState.Phase = GpuIrqPhase.RolledBack;
                         gpuIrqState.Reason = reason;
@@ -568,6 +581,21 @@ namespace PaviseApp
                         gpuIrqResult.Detail = failure;
                         break;
                     }
+                    // 重启显卡驱动让新分配立即生效 无法立即重启就恢复原值 这版驱动不再尝试
+                    string restartDetail;
+                    if (RestartGpu(gpuIrqSample.DeviceId, out restartDetail) != IrqRestartResult.Restarted)
+                    {
+                        bool reverted = Restore(gpuIrqSample.DeviceId);
+                        AddFuse(gpuIrqSample.DeviceId, gpuIrqSample.DriverVersion);
+                        gpuIrqOutcome = GpuIrqOutcome.Skipped;
+                        gpuIrqState.Phase = GpuIrqPhase.Skipped;
+                        gpuIrqState.Reason = "irqcheck.reason.norestart";
+                        gpuIrqResult.Detail = Lang.T("irqcheck.reason.norestart") + (reverted ? "" : " · " + Lang.T("irqcheck.restorefailed"));
+                        Logger.Warn(Logger.Format("显卡中断 {0} | 显卡驱动无法立即重启，已恢复原值 {1}", "GPU IRQ {0} | The display driver could not restart now; original values restored {1}",
+                            gpuIrqSample.Name, restartDetail));
+                        break;
+                    }
+                    engine.MarkRestarted(gpuIrqSample.DeviceId);
                     gpuIrqState.Phase = GpuIrqPhase.Pending;
                     gpuIrqState.DeviceId = gpuIrqSample.DeviceId;
                     gpuIrqState.DriverVersion = gpuIrqSample.DriverVersion;
@@ -580,7 +608,7 @@ namespace PaviseApp
                 case GpuIrqOutcome.NoRegion:
                     if (recoveryRequired)
                     {
-                        bool restoreSucceeded2 = Restore(gpuIrqState.DeviceId);
+                        bool restoreSucceeded2 = RestoreAndRestart(gpuIrqState.DeviceId);
                         gpuIrqOutcome = GpuIrqOutcome.Restored;
                         if (!restoreSucceeded2)
                         {
@@ -616,10 +644,15 @@ namespace PaviseApp
         {
             lock (lk)
             {
+                GpuIrqState state = LoadState();
+                bool pinned = state.Phase == GpuIrqPhase.Pending || state.Phase == GpuIrqPhase.Applied;
                 bool hooksRestoreAllSucceeded = HooksRestoreAll();
                 if (hooksRestoreAllSucceeded)
                 {
                     Settings.SaveStr("GpuIrqCheckV1", "");
+                    // 原分配立即生效 显卡驱动无法立即重启时在它下次启动时生效
+                    string detail;
+                    if (pinned && !string.IsNullOrEmpty(state.DeviceId)) RestartGpu(state.DeviceId, out detail);
                 }
                 return hooksRestoreAllSucceeded;
             }
@@ -690,9 +723,17 @@ namespace PaviseApp
 
         internal static bool DisplayResetSinceBoot()
         {
+            return DisplayResetSince(null);
+        }
+
+        // 调整生效以来出现过显卡驱动超时重置 Pavise 自己重启驱动之后再留 15 秒余量
+        internal static bool DisplayResetSince(DateTime? restartedUtc)
+        {
             try
             {
-                string query = "*[System[Provider[@Name='Display'] and (EventID=4101) and TimeCreated[@SystemTime>='" + (DateTime.UtcNow - TimeSpan.FromMilliseconds(Native.GetTickCount64())).ToString("yyyy-MM-ddTHH:mm:ss.000Z", CultureInfo.InvariantCulture) + "']]]";
+                DateTime since = DateTime.UtcNow - TimeSpan.FromMilliseconds(Native.GetTickCount64());
+                if (restartedUtc.HasValue && restartedUtc.Value + TimeSpan.FromSeconds(15) > since) since = restartedUtc.Value + TimeSpan.FromSeconds(15);
+                string query = "*[System[Provider[@Name='Display'] and (EventID=4101) and TimeCreated[@SystemTime>='" + since.ToString("yyyy-MM-ddTHH:mm:ss.000Z", CultureInfo.InvariantCulture) + "']]]";
                 using (EventLogReader eventLogReader = new EventLogReader(new EventLogQuery("System", PathType.LogName, query)))
                 {
                     using (EventRecord eventRecord = eventLogReader.ReadEvent())
@@ -753,14 +794,57 @@ namespace PaviseApp
             try
             {
                 if (RebootState(state.DeviceId) != IrqRebootState.Rebooted) return null;
-                var report = IrqObservation.Capture(3, () => cancelled != null && cancelled());
-                var endpoint = report.Inventory.Find(state.DeviceId);
+                Func<bool> stop = () => cancelled != null && cancelled();
+                string boot = BootSessionIdentity.Read();
+                var before = IrqInventory.Read();
+                var grid = new IrqTraceGrid(IrqProcessorTimes.Count());
+                InterruptAttributionResult trace;
+                // 只读的 3 秒内核采样 只用来核对这块显卡的 ISR 落点
+                using (var probe = new InterruptAttribution(grid))
+                {
+                    if (!probe.Start(stop)) return null;
+                    long from = Stopwatch.GetTimestamp(), deadline = from + 3 * Stopwatch.Frequency;
+                    grid.Begin(from);
+                    while (Stopwatch.GetTimestamp() < deadline && !grid.Overflow)
+                    {
+                        if (stop()) return null;
+                        Thread.Sleep(100);
+                    }
+                    grid.End(Stopwatch.GetTimestamp());
+                    trace = probe.Stop();
+                }
+                if (stop() || trace == null || !trace.Ok || !string.IsNullOrEmpty(trace.Error) || boot != BootSessionIdentity.Read()) return null;
+                var after = IrqInventory.Read();
+                var endpoint = after.Find(state.DeviceId);
                 if (endpoint == null || endpoint.Device.DriverVersion != state.DriverVersion ||
                     !IrqPolicyValues.Pin(state.Target).Same(IrqPolicy.Store.Read(state.DeviceId))) return null;
-                return report.Placement(endpoint, state.Target);
+                return IsrPlacement(grid, before, after, state.DeviceId, state.Target);
             }
             catch (Exception) { return null; }
 #endif
+        }
+
+        internal const int MinimumIsr = 100;
+
+        // 只认采样前后都归这台设备独占的中断向量 设备或资源表有变化就不下结论
+        // null 表示证据不足 和实测落在目标之外区分开
+        internal static bool? IsrPlacement(IrqTraceGrid grid, IrqInventory before, IrqInventory after, string deviceId, ulong target)
+        {
+            if (grid == null || before == null || after == null || target == 0) return null;
+            IrqEndpoint endpoint = after.Find(deviceId), previous = before.Find(deviceId);
+            if (endpoint == null || !endpoint.Same(previous) || !before.Map.Known || !after.Map.Known
+                || !endpoint.Exclusive || endpoint.Lines != 1 || endpoint.Assigned == 0) return null;
+            ulong seen = 0;
+            long isr = 0;
+            foreach (var pair in grid.Vectors)
+            {
+                if (string.IsNullOrEmpty(pair.Value.Handler) || before.Map.Owner(pair.Key) != endpoint.Pdo
+                    || after.Map.Owner(pair.Key) != endpoint.Pdo) continue;
+                seen |= 1UL << (pair.Key >> 16);
+                isr += pair.Value.Counts.Isr;
+            }
+            if (seen == 0 || isr < MinimumIsr) return null;
+            return ((seen | endpoint.Assigned) & ~target) == 0;
         }
 
         private static IrqRebootState RebootState(string deviceId)
@@ -801,6 +885,21 @@ namespace PaviseApp
 #else
             return engine.RestoreOnly(new List<string> { deviceId });
 #endif
+        }
+
+        private static IrqRestartResult RestartGpu(string deviceId, out string detail)
+        {
+            try { return IrqDeviceRestart.Restart(deviceId, out detail); }
+            catch (Exception e) { detail = e.Message; return IrqRestartResult.Failed; }
+        }
+
+        // 恢复原值后重启显卡驱动 原分配立即生效 无法立即重启时在它下次启动时生效
+        private static bool RestoreAndRestart(string deviceId)
+        {
+            if (!Restore(deviceId)) return false;
+            string detail;
+            RestartGpu(deviceId, out detail);
+            return true;
         }
 
         private static bool HooksRestoreAll()

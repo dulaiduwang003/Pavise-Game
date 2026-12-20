@@ -23,6 +23,17 @@ namespace PaviseApp
             Run = run;
         }
 
+        // 同名同参数 换一个执行函数 页面在设置里隐藏时用来拦下改动类调用
+        internal McpTool(McpTool inner, Func<McpArgs, object> run)
+        {
+            if (inner == null || run == null) throw new ArgumentException("MCP tool wrapper needs a tool and a handler");
+            Name = inner.Name;
+            Description = inner.Description;
+            InputSchema = inner.InputSchema;
+            ReadOnly = inner.ReadOnly;
+            Run = run;
+        }
+
         // 按声明的参数结构检查 必填 类型 枚举 上下限和多余参数 不合规时返回原因 合规返回 null
         internal string Validate(Dictionary<string, object> args)
         {

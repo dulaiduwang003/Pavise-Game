@@ -310,12 +310,10 @@ namespace PaviseApp
 
         // 手动打开渲染线程调度前说明效果需自行对照 可能变差 取消时不写入任何配置
         // 只有用户在深度调优里显式打开这款游戏的开关时才确认
-        private bool ConfirmSchedulingRisk(bool usesDefault)
+        private bool ConfirmSchedulingRisk()
         {
             if (SchedulingRiskConfirmForTest != null) return SchedulingRiskConfirmForTest();
-            string warning = Lang.T("lib.threads.enable.warn");
-            if (usesDefault) warning += "\n\n" + Lang.T("lib.threads.enable.default");
-            return PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.threads.title"), warning, DlgKind.Warn);
+            return PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.threads.title"), Lang.T("lib.threads.enable.warn"), DlgKind.Warn);
         }
 
         private void SaveCriticalThreadSwitch(bool enabled)
@@ -331,8 +329,14 @@ namespace PaviseApp
                 string expectedRule = criticalThreadExpected;
                 CriticalThreadRule saved = CriticalThreadRule.Parse(expectedRule);
                 CriticalThreadRule effective = CriticalThreadRule.ParseForRuntime(expectedRule);
-                bool usesDefault = (saved == null || !saved.IsComparison) && (effective == null || effective.IsOff);
-                if (!ConfirmSchedulingRisk(usesDefault) || IsDisposed || Disposing
+                // 没有手动选核时提示先去调整窗口选 CPU 不弹确认也不写入
+                if ((saved == null || !saved.IsComparison) && (effective == null || effective.IsOff))
+                {
+                    criticalThreadError = Lang.T("lib.threads.enable.choose");
+                    SyncCriticalThreadEditor(FindLibraryProfile(profileId));
+                    return;
+                }
+                if (!ConfirmSchedulingRisk() || IsDisposed || Disposing
                     || criticalThreadProfile != profileId || criticalThreadExpected != expectedRule || criticalThreadSyncing)
                     return;
             }

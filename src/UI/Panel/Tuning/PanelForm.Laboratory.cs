@@ -8,9 +8,6 @@ namespace PaviseApp
     {
         private void BuildLaboratoryOptions(Control parent, ref int y)
         {
-            AddLaboratoryToggle(parent, ref y, LaboratoryPower.EppKey, AutoText("EPP 功耗让路", "EPP power yield"),
-                AutoText("插电笔记本使用托管电源方案时，在显卡繁忙、CPU 有余量时调整 EPP。核验失败、负载变化或退局时恢复，帧率效果待实测。",
-                "Adjusts EPP on AC-powered laptops with a managed plan when the GPU is busy and CPU capacity is available. Restores on failed checks, workload changes or game exit. FPS benefits are untested."));
             string detail = AutoText("插电时调整当前电源计划的 CPU 空闲策略。切档、换计划或退局时恢复，保留外部修改。「禁止 CPU 空闲」仅适合手动超频、全核锁定固定频率的平台；原厂频率的 CPU，尤其是笔记本，会因此降低睿频和帧数。",
                 "Adjusts CPU idle policy in the current power plan on AC power. Restores when changing strategy or plan, or leaving the game; preserves external edits. Disable CPU idle is only for manually overclocked platforms with a fixed all-core frequency; on stock CPUs, and especially laptops, it lowers boost clocks and FPS.");
             // 禁止 CPU 空闲只给手动超频 全核锁定固定频率的平台 原厂频率的 CPU 尤其笔记本会压低睿频 帧数反而下降 说明里写明
@@ -55,38 +52,6 @@ namespace PaviseApp
             ObserveConfigurationPresetPreference(key);
             gameMode.Poke();
             return true;
-        }
-        private void AddLaboratoryToggle(Control parent, ref int y, string key, string title, string detail)
-        {
-            Toggle toggle = MakeSwitch(Settings.Load(key, false), null);
-            toggle.Name = "laboratory_" + key; toggle.AccessibleName = title; toggle.AccessibleDescription = detail;
-            int height;
-            SettingCard card = MakeAutoCard(parent, 6, y, ScrollContentW, FullTextCardHeight(detail, ScrollContentW, toggle, 108), title, detail, toggle, out height);
-            y += height + 8;
-            Action sync = delegate {
-                toggle.SetSilently(Settings.Load(key, false)); toggle.Enabled = !runtimeShutdownBusy && wipeBusy == 0;
-                bool available = ApplyLaboratoryToggleAvailability(key, toggle, card,
-                    key == LaboratoryPower.EppKey ? LaboratoryEppEligibility.Current : null);
-                card.SetStatus(available ? gameMode.Laboratory.State(key) : "", Theme.Dim);
-            };
-            toggle.CheckedChanged += delegate {
-                if (automationUpdating) return;
-                if (key == LaboratoryPower.EppKey && toggle.Checked && !LaboratoryEppEligibility.Current.Available) { sync(); return; }
-                bool ok = SaveLaboratoryPreference(key, toggle.Checked ? "1" : "0");
-                sync(); if (!ok) ShowManualPerformanceSaveFailure();
-            };
-            sync();
-            automationSync.Add(sync);
-        }
-        internal static bool ApplyLaboratoryToggleAvailability(string key, Toggle toggle, SettingCard card, LaboratoryEppAvailability availability)
-        {
-            if (key != LaboratoryPower.EppKey) return true;
-            bool available = availability != null && availability.Available;
-            // 既有开启意图始终可以关闭 能力发现不能删除已保存偏好
-            toggle.Enabled = toggle.Enabled && (available || toggle.Checked);
-            card.SetLock(available ? "" : availability == null
-                ? PerformancePolicy.Text("无法核验笔记本设备类型，本策略不可用", "Laptop device type could not be verified; policy unavailable") : availability.Detail, false);
-            return available;
         }
     }
 }

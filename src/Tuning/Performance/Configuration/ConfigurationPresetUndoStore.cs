@@ -62,6 +62,14 @@ namespace PaviseApp
                                 !identities.Add(Identity(key, gameId))) throw new InvalidDataException();
                             continue;
                         }
+                        if (key == "GameNvLowLatencyV1" || key == "LabEppYieldV1")
+                        {
+                            bool perGame = key == "GameNvLowLatencyV1";
+                            if (preset != ConfigurationPresetKind.Extreme || (gameId.Length != 0) != perGame ||
+                                before != (perGame ? "off" : "on") || applied != (perGame ? "on" : "off") || ownership.Length == 0 ||
+                                !identities.Add(Identity(key, gameId))) throw new InvalidDataException();
+                            continue;
+                        }
                         ConfigurationPresetEntry entry = entries[key];
                         Guid oldPlan;
                         bool validBefore = before == "on" || before == "off";

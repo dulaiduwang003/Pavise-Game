@@ -146,8 +146,8 @@ namespace PaviseApp
         {
             if (!resourceJobsEnabled || ResourceJobPlatform == null || e == null) return ResourceJobKind.None;
             if ((e.Reasons & SuppressReason.Background) == 0 || e.BackgroundLevel < SuppressionLevel.Isolated) return ResourceJobKind.None;
-            // 反作弊不进资源 Job 扫描型反作弊会挂起游戏线程 它自己抢不到时间片 挂起就从几百毫秒拉长到秒级
-            if (AntiCheatCatalog.IsAntiCheatLikeName(e.Name)) return ResourceJobKind.AntiCheat;
+            // 白名单反作弊组保护的进程不进资源 Job
+            if (BuiltinProtectionCatalog.IsAntiCheatProtected(e.Name, null)) return ResourceJobKind.AntiCheat;
             // 切到前台的程序和它的整个家族不进 Job
             return resourceJobExempt.Contains(pid) ? ResourceJobKind.Exempt : ResourceJobKind.Governed;
         }

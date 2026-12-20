@@ -284,7 +284,6 @@ namespace PaviseApp
 
         private volatile bool nvMaxPerf;
 
-        private volatile bool nvShaderCacheMax;
 
         private volatile bool nvRebarOn;
 
@@ -642,15 +641,9 @@ namespace PaviseApp
         private bool WantsFrameCaptureReservationLocked()
         {
             if (!enabled || stopping) return false;
-            if (standaloneGame != null && WantsFrameCapture(standaloneGame.Profile)) return true;
             foreach (GameProfile profile in profiles)
-                if (WantsFrameCapture(profile)) return true;
+                if (PolicyResolver.For(profile).ThreadBoostOn || PolicyResolver.GameSchedulingRule(profile).PinsRenderThread) return true;
             return false;
-        }
-
-        private static bool WantsFrameCapture(GameProfile profile)
-        {
-            return PolicyResolver.For(profile).ThreadBoostOn || PolicyResolver.GameSchedulingRule(profile).PinsRenderThread;
         }
 
         internal void StartFrameCaptureReservation()
@@ -674,48 +667,45 @@ namespace PaviseApp
                 bool enabledChanged;
                 lock (sync)
                 {
-                    standaloneGameEnabledGuard = false;
-                    enabledChanged = SetGuardEnabledLocked(value);
+                    enabledChanged = enabled != value;
+                    enabled = value;
+                    if (enabledChanged)
+                    {
+                        AutoAdd.Invalidate();
+                        InvalidatePowerPlanSession();
+                        RevokeCriticalThreadIntent("Enabled");
+                        if (!value)
+                        {
+                            FrameGenerationService.Request(null, 0, 0);
+                            ModeLockGame.RememberLocked(activeDetection);
+                        }
+                        Interlocked.Increment(ref optionalServiceGeneration);
+                        InvalidateStandbyCleanerWork();
+                        ClearFamilyDiscovery();
+                        InvalidateRendererHandoff();
+                    }
                 }
-                CompleteGuardEnabledChange(value, enabledChanged);
-            }
-        }
-
-        private bool SetGuardEnabledLocked(bool value)
-        {
-            if (enabled == value) return false;
-            enabled = value;
-            AutoAdd.Invalidate();
-            InvalidatePowerPlanSession();
-            RevokeCriticalThreadIntent("Enabled");
-            if (!value)
-            {
-                FrameGenerationService.Request(null, 0, 0);
-                ModeLockGame.RememberLocked(activeDetection);
-            }
-            Interlocked.Increment(ref optionalServiceGeneration);
-            InvalidateStandbyCleanerWork();
-            ClearFamilyDiscovery();
-            InvalidateRendererHandoff();
-            return true;
-        }
-
-        private void CompleteGuardEnabledChange(bool value, bool changed)
-        {
-            if (changed)
-            {
-                SyncFrameCaptureReservation();
-                if (value) ClearEnvFuse("gamedvr");
-                SyncGameDvr();
-            }
-            if (changed && value)
-            {
-                RequestFullGameDetection();
-                RequestPolicyApply("Enabled");
-            }
-            else
-            {
-                kick.Set();
+                if (enabledChanged)
+                {
+                    SyncFrameCaptureReservation();
+                    if (value)
+                    {
+                        ClearEnvFuse("gamedvr");
+                    }
+                    SyncGameDvr();
+                }
+                if (enabledChanged && value)
+                {
+                    RequestFullGameDetection();
+                }
+                if (enabledChanged && value)
+                {
+                    RequestPolicyApply("Enabled");
+                }
+                else
+                {
+                    kick.Set();
+                }
             }
         }
 

@@ -17,7 +17,7 @@ namespace PaviseApp
 
     internal interface IManagedPowerDeviceKind
     {
-        LaboratoryEppDeviceKind DeviceKind { get; }
+        DeviceChassisKind DeviceKind { get; }
     }
 
     internal static partial class PowerPlan
@@ -37,7 +37,7 @@ namespace PaviseApp
         internal static bool UsesLegacyManagedPolicy()
         {
             var device = ManagedPlans as IManagedPowerDeviceKind;
-            return device == null || device.DeviceKind != LaboratoryEppDeviceKind.Desktop;
+            return device == null || device.DeviceKind != DeviceChassisKind.Desktop;
         }
 
         // 保留第一次应用失败 清理错误不能替换其诊断
@@ -105,7 +105,7 @@ namespace PaviseApp
                 facts.Hybrid = CpuTopology.Hybrid;
                 facts.AsymmetricCache = CpuTopology.AsymCache;
                 facts.ProcessorGroupCount = CpuTopology.MultiGroup ? 2 : 1;
-                facts.Mobile = LaboratoryEppEligibility.VerifiedLaptop;
+                facts.Mobile = DeviceChassis.VerifiedLaptop;
                 ReadManagedTopology(facts);
                 using (var query = new ManagementObjectSearcher("SELECT Manufacturer,Model,NumberOfProcessors FROM Win32_ComputerSystem"))
                 using (ManagementObjectCollection results = query.Get())

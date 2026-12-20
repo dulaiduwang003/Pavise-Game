@@ -58,7 +58,9 @@ namespace PaviseApp
             hashSet.Add("AutoDisableFullscreenOptimizations");
             hashSet.Add("AutoDisableControlFlowGuard");
             hashSet.Add("AutoDisableCetShadowStack");
-            hashSet.Add(NicLowLatencyTweak.PreferenceKey);
+            hashSet.Add(RetiredNicLowLatency.PreferenceKey);
+            hashSet.Add("LabEppYieldV1");
+            hashSet.Add("GameNvLowLatencyV1");
             hashSet.Add("GmAggressive");
             hashSet.Add("GmAdaptiveEscalateV1");
             hashSet.Add("BackgroundGovernanceInsaneVisible");
@@ -331,7 +333,8 @@ namespace PaviseApp
             }
             if (LegacyPurge.HasHardThreadRecoveryDebt(validateDataDirectoryResult) || !GameNvCanonicalStore.SafeToClear(validateDataDirectoryResult)
                 || LaboratoryFileFilter.HasReceipt || LaboratoryAudioEffects.HasReceipt || LaboratoryClockRepair.HasUnfinishedRecovery || LaboratoryManualActions.Busy
-                || IrqPolicyStore.Pending || GpuOverclock.HasResidue || !FrameCaptureReservation.Recover() || (GpuSpoof.HasResidue() && !GpuSpoof.RestoreAll()))
+                || IrqPolicyStore.Pending || GpuOverclock.HasResidue || !FrameCaptureReservation.Recover() || (GpuSpoof.HasResidue() && !GpuSpoof.RestoreAll())
+                || !NvDrsTweaks.RestoreKept())
             {
                 resetDataReport.Warnings = 1;
                 resetDataReport.Failure = "Original runtime recovery is pending; original records and preferences retained";

@@ -153,60 +153,6 @@ namespace PaviseApp
             }
         }
 
-        public bool NvMaxPerf
-        {
-            get
-            {
-                return nvMaxPerf;
-            }
-            set
-            {
-                nvMaxPerf = value;
-                Settings.Save("NvMaxPerf", value);
-                if (!value)
-                {
-                    NvDrsTweaks.RestoreKind("pstate");
-                    NvDrsTweaks.RestoreKind("forcep2");
-                }
-                else
-                {
-                    SaveCounter("NvFailStreak_pstate", 0);
-                }
-                lock (sync)
-                {
-                    ForgetNvTweaksLocked();
-                }
-                RequestPolicyApply("NvMaxPerf");
-            }
-        }
-
-        public bool NvShaderCacheMax
-        {
-            get
-            {
-                return nvShaderCacheMax;
-            }
-            set
-            {
-                nvShaderCacheMax = value;
-                Settings.Save("NvShaderCache", value);
-                if (!value)
-                {
-                    NvDrsTweaks.RestoreKind("shadercache");
-                    NvDrsTweaks.RestoreKind("shaderon");
-                }
-                else
-                {
-                    SaveCounter("NvFailStreak_shadercache", 0);
-                }
-                lock (sync)
-                {
-                    ForgetNvTweaksLocked();
-                }
-                RequestPolicyApply("NvShaderCacheMax");
-            }
-        }
-
         public bool NvRebar
         {
             get

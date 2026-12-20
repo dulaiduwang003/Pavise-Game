@@ -56,13 +56,13 @@ namespace PaviseApp
 
         private const int GroupHead = 15;
 
-        private const int GroupGap = 7;
+        internal const int GroupGap = 7;
 
-        private const int RowGap = 7;
+        internal const int RowGap = 7;
 
-        private const int BandHead = 26;
+        internal const int BandHead = 26;
 
-        private const int BandGap = 16;
+        internal const int BandGap = 16;
 
         private readonly List<Band> bands = new List<Band>();
 
@@ -97,20 +97,17 @@ namespace PaviseApp
         private bool placementRunning;
         private string renderMismatchKey;
 
-        private int CellWpx
+        internal static int GroupHeight { get { return Theme.S(GroupHead) + Theme.S(CellH) + Theme.S(GroupPad) * 2; } }
+
+        internal static int GroupWidth(int threads)
         {
-            get
-            {
-                return Theme.S(CellW);
-            }
+            return threads * Theme.S(CellW) + Theme.S(GroupPad) * 2;
         }
 
-        private int CellHpx
+        internal static Rectangle CellBounds(Rectangle group, int column)
         {
-            get
-            {
-                return Theme.S(CellH);
-            }
+            return new Rectangle(group.Left + Theme.S(GroupPad) + column * Theme.S(CellW),
+                group.Top + Theme.S(GroupHead) + Theme.S(GroupPad), Theme.S(CellW), Theme.S(CellH));
         }
 
         public ulong DisabledMask { get; set; }
@@ -614,12 +611,12 @@ namespace PaviseApp
             Band band2 = band;
             y += Theme.S(BandHead);
             int addBandValue2 = 0;
-            int addBandValue3 = Theme.S(GroupHead) + CellHpx + Theme.S(GroupPad) * 2;
+            int addBandValue3 = GroupHeight;
             int addBandValue4 = addBandValue3;
             foreach (ulong group4 in groups)
             {
                 int countSetBitsResult = CpuTopology.CountSetBits(group4);
-                int addBandValue5 = countSetBitsResult * CellWpx + Theme.S(GroupPad) * 2;
+                int addBandValue5 = GroupWidth(countSetBitsResult);
                 if (addBandValue2 > 0 && addBandValue2 + addBandValue5 > width)
                 {
                     addBandValue2 = 0;
@@ -630,7 +627,6 @@ namespace PaviseApp
                 group.Mask = group4;
                 group.Rect = new Rectangle(addBandValue2, y, addBandValue5, addBandValue3);
                 Group group2 = group;
-                int addBandValue2Offset = addBandValue2 + Theme.S(GroupPad);
                 bool firstSibling = true;
                 for (int i = 0; i < 64; i++)
                 {
@@ -639,10 +635,9 @@ namespace PaviseApp
                         group2.Cells.Add(new Cell
                         {
                             Cpu = i,
-                            Rect = new Rectangle(addBandValue2Offset, y + Theme.S(GroupHead) + Theme.S(GroupPad), CellWpx, CellHpx),
+                            Rect = CellBounds(group2.Rect, group2.Cells.Count),
                             Sibling = !firstSibling
                         });
-                        addBandValue2Offset += CellWpx;
                         firstSibling = false;
                     }
                 }
@@ -722,20 +717,27 @@ namespace PaviseApp
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             foreach (Band band in bands)
             {
-                Rectangle bounds = new Rectangle(0, band.TitleY, base.Width, Theme.S(BandHead));
-                TextRenderer.DrawText(graphics, band.Title, Theme.UI(8.4f, true), bounds, Theme.Fg, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                TextRenderer.DrawText(graphics, band.Meta, Theme.MonoFor(band.Meta, 7.4f), bounds, Theme.Faint, TextFormatFlags.Right | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                int top = band.TitleY + Theme.S(BandHead) - Theme.S(4);
-                using (Pen pen = new Pen(Theme.Stroke))
-                {
-                    graphics.DrawLine(pen, 0, top, base.Width - 1, top);
-                }
+                DrawBandHeader(graphics, band.TitleY, Width, band.Title, band.Meta);
                 foreach (Group group in band.Groups)
                 {
                     DrawGroup(graphics, group);
                 }
             }
             DrawInputFocus(graphics);
+        }
+
+        internal static void DrawBandHeader(Graphics g, int y, int width, string title, string meta)
+        {
+            var bounds = new Rectangle(0, y, width, Theme.S(BandHead));
+            const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+            Font font = Theme.UI(8.4f, true);
+            TextRenderer.DrawText(g, title, font, bounds, Theme.Fg, flags | TextFormatFlags.EndEllipsis);
+            int left = TextRenderer.MeasureText(g, title, font, bounds.Size, flags).Width + Theme.S(10);
+            if (left < width)
+                TextRenderer.DrawText(g, meta, Theme.MonoFor(meta, 7.4f), new Rectangle(left, y, width - left, bounds.Height),
+                    Theme.Faint, flags | TextFormatFlags.Right | TextFormatFlags.EndEllipsis);
+            int top = bounds.Bottom - Theme.S(4);
+            using (var pen = new Pen(Theme.Stroke)) g.DrawLine(pen, 0, top, width - 1, top);
         }
 
         private void DrawGroup(Graphics g, Group grp)
@@ -758,7 +760,17 @@ namespace PaviseApp
                     measuredValue = cellOn[cell2.Cpu].Value;
                 }
             }
-            Rectangle rect = grp.Rect;
+            bool cache = cacheHeavy != 0 && (grp.Mask & cacheHeavy) != 0;
+            DrawGroupHeader(g, grp.Rect, (TopologyCountsConfirmed ? "C" : "L") + grp.Index.ToString("00"),
+                HeadTagFor(exclusiveSibling, hasSelectedThreads, cache, grp.Cells.Count > 1), PrimaryTag, cache, measuredValue);
+            foreach (Cell cell in grp.Cells) DrawCell(g, cell);
+        }
+
+        internal static void DrawGroupHeader(Graphics g, Rectangle rect, string index, HeadTag tag,
+            string primaryTag, bool cacheHeavyGroup, float measuredValue)
+        {
+            bool exclusiveSibling = tag == HeadTag.Exclusive;
+            bool hasSelectedThreads = exclusiveSibling || tag == HeadTag.Primary;
             rect.Width--;
             rect.Height--;
             using (GraphicsPath path = Theme.TechPath(rect, Theme.S(5)))
@@ -776,17 +788,15 @@ namespace PaviseApp
                 }
             }
             Rectangle bounds = new Rectangle(rect.Left + Theme.S(GroupPad), rect.Top + Theme.S(1), rect.Width - Theme.S(GroupPad) * 2, Theme.S(GroupHead));
-            bool cacheHeavyGroup = cacheHeavy != 0 && (grp.Mask & cacheHeavy) != 0;
-            TextRenderer.DrawText(g, (TopologyCountsConfirmed ? "C" : "L") + grp.Index.ToString("00"), Theme.Mono(6.9f), bounds, (!cacheHeavyGroup) ? (hasSelectedThreads ? Theme.Dim : Theme.Faint) : (hasSelectedThreads ? Theme.Accent2 : Col.Alpha(Theme.Accent2, 170)), TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            bool multiThread = grp.Cells.Count > 1;
+            TextRenderer.DrawText(g, index, Theme.Mono(6.9f), bounds, (!cacheHeavyGroup) ? (hasSelectedThreads ? Theme.Dim : Theme.Faint) : (hasSelectedThreads ? Theme.Accent2 : Col.Alpha(Theme.Accent2, 170)), TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             string coreTagExclusiveText;
-            switch (HeadTagFor(exclusiveSibling, hasSelectedThreads, cacheHeavyGroup, multiThread))
+            switch (tag)
             {
             case HeadTag.Exclusive:
                 coreTagExclusiveText = Lang.T("core.tag.exclusive");
                 break;
             case HeadTag.Primary:
-                coreTagExclusiveText = PrimaryTag;
+                coreTagExclusiveText = primaryTag;
                 break;
             case HeadTag.Cache:
                 coreTagExclusiveText = Lang.T("core.tag.cache");
@@ -801,7 +811,7 @@ namespace PaviseApp
             if (coreTagExclusiveText != null)
             {
                 Font font = Theme.MonoFor(coreTagExclusiveText, 6.4f);
-                int indexWidth = TextRenderer.MeasureText(g, (TopologyCountsConfirmed ? "C" : "L") + grp.Index.ToString("00"), Theme.Mono(6.9f), bounds.Size, TextFormatFlags.NoPadding).Width;
+                int indexWidth = TextRenderer.MeasureText(g, index, Theme.Mono(6.9f), bounds.Size, TextFormatFlags.NoPadding).Width;
                 int tagWidth = TextRenderer.MeasureText(g, coreTagExclusiveText, font, bounds.Size, TextFormatFlags.NoPadding).Width;
                 if (!HeadTagFits(bounds.Width, indexWidth, tagWidth, Theme.S(3)))
                 {
@@ -812,29 +822,34 @@ namespace PaviseApp
             {
                 TextRenderer.DrawText(g, coreTagExclusiveText, Theme.MonoFor(coreTagExclusiveText, 6.4f), bounds, exclusiveSibling ? Theme.Accent : (hasSelectedThreads ? Col.Alpha(Theme.Accent, 220) : (cacheHeavyGroup ? Col.Alpha(Theme.Accent2, 170) : Col.Alpha(Theme.Faint, 150))), TextFormatFlags.Right | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             }
-            foreach (Cell cell3 in grp.Cells)
-            {
-                DrawCell(g, cell3);
-            }
         }
 
         private void DrawCell(Graphics g, Cell c)
         {
-            float value = cellOn[c.Cpu].Value;
-            Rectangle rect = c.Rect;
-            rect.Inflate(-Theme.S(2), -Theme.S(2));
             ulong cpuBit = 1UL << c.Cpu;
             bool marked = (renderPlacementMask & cpuBit) != 0;
+            Color color = SchedulingOverlay && !SelectionColor.IsEmpty ? SelectionColor : Theme.Accent;
+            Rectangle number = DrawLogicalCpu(g, c.Rect, c.Cpu, cellOn[c.Cpu].Value, color,
+                (DisabledMask & cpuBit) != 0 || !Enabled, ShowDisabledPattern, marked);
+            if (SchedulingOverlay)
+            {
+                if ((SchedulingGameMask & cpuBit) != 0) DrawSchedulingTick(g, number, GameColor, marked, false);
+                if ((SchedulingIsolationMask & cpuBit) != 0) DrawSchedulingTick(g, number, IsolationColor, marked, true);
+            }
+        }
+
+        internal static Rectangle DrawLogicalCpu(Graphics g, Rectangle rect, int cpu, float value, Color color,
+            bool disabled = false, bool showDisabledPattern = false, bool marked = false)
+        {
+            rect.Inflate(-Theme.S(2), -Theme.S(2));
             int stripeHeight = Theme.S(11);
             Rectangle stripe = new Rectangle(rect.Left, rect.Bottom - stripeHeight, rect.Width, stripeHeight);
             Rectangle number = marked
                 ? Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, stripe.Top - Theme.S(1))
                 : rect;
-            string numberText = c.Cpu.ToString();
+            string numberText = cpu.ToString();
             Font numberFont = Theme.Mono(7.6f);
-            Color color = ((SchedulingOverlay && !SelectionColor.IsEmpty) ? SelectionColor : Theme.Accent);
             Color color2 = Col.Lerp(Theme.Bg, color, value);
-            bool disabled = (DisabledMask & cpuBit) != 0 || !base.Enabled;
             if (disabled)
             {
                 color2 = Theme.Card;
@@ -845,7 +860,7 @@ namespace PaviseApp
                 {
                     g.FillPath(brush, path);
                 }
-                if (disabled && ShowDisabledPattern)
+                if (disabled && showDisabledPattern)
                 {
                     // 编号区域保持纯色 避免禁用纹理遮挡文字
                     Size textSize = TextRenderer.MeasureText(g, numberText, numberFont, number.Size, TextFormatFlags.NoPadding);
@@ -873,11 +888,7 @@ namespace PaviseApp
                 }
             }
             TextRenderer.DrawText(g, numberText, numberFont, number, disabled ? Theme.Faint : Col.Lerp(Theme.Dim, Theme.OnAccent, value), CellTextFlags);
-            if (SchedulingOverlay)
-            {
-                if ((SchedulingGameMask & cpuBit) != 0) DrawSchedulingTick(g, number, GameColor, marked, false);
-                if ((SchedulingIsolationMask & cpuBit) != 0) DrawSchedulingTick(g, number, IsolationColor, marked, true);
-            }
+            return number;
         }
 
         private static void DrawSchedulingTick(Graphics g, Rectangle cell, Color color, bool besideNumber, bool right)

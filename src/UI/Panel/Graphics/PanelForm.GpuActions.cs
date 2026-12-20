@@ -91,8 +91,8 @@ namespace PaviseApp
             gpuOcSlotHint = CardLabel(gpuOcProfileCard,"",0,0,350,36,8.5f,false,Theme.Dim);
             gpuOcSlotHint.Name = "GpuOcSlotHint";
             gpuOcStartupTitle = CardLabel(gpuOcProfileCard, AutoText("启动时应用超频", "Apply overclock at startup"), 18, 0, 400, 20, 9f, true, Theme.Fg);
-            gpuOcStartupDesc = CardLabel(gpuOcProfileCard, AutoText("Pavise 启动后自动应用上次应用的设置。上次没有正常退出时不会应用。",
-                "Pavise applies the last applied settings when it starts. Skipped if Pavise did not exit normally last time."), 18, 0, 400, 34, 8.5f, false, Theme.Dim);
+            gpuOcStartupDesc = CardLabel(gpuOcProfileCard, AutoText("Pavise 启动时沿用上次生效的设置，异常退出后暂停。要随 Windows 启动，请在设置中打开「开机自启」。",
+                "Pavise reapplies the last active settings on launch unless it exited abnormally. To start with Windows, turn on Launch at startup in Settings."), 18, 0, 400, 34, 8.5f, false, Theme.Dim);
             gpuOcStartupDesc.AutoEllipsis = false;
             gpuOcStartup = MakeSwitch(false, null);
             gpuOcStartup.Name = "GpuOcApplyAtStartup";
@@ -102,8 +102,14 @@ namespace PaviseApp
             gpuOcStartup.CheckedChanged += delegate
             {
                 if (gpuOcSyncing) return;
-                GpuOverclock.ApplyAtStartup = gpuOcStartup.Checked;
-                gpuOcSnapshot.Startup = gpuOcStartup.Checked;
+                bool requested = gpuOcStartup.Checked;
+                GpuOverclock.ApplyAtStartup = requested;
+                gpuOcSnapshot.Startup = GpuOverclock.ApplyAtStartup;
+                if (gpuOcSnapshot.Startup != requested)
+                {
+                    gpuOcStartup.SetSilently(gpuOcSnapshot.Startup);
+                    PaviseDialog.Warn(this, gpuOcStartupTitle.Text, Lang.T("env.performance.savefail"));
+                }
             };
             gpuOcProfileCard.Controls.Add(gpuOcStartup);
             gpuOcSafety = CardLabel(gpuOcProfileCard, AutoText("超频可能导致游戏或显卡驱动崩溃。Pavise 退出、关机、异常退出后再启动或检测到显卡驱动重置时，会把显卡恢复为默认设置。",
@@ -278,7 +284,7 @@ namespace PaviseApp
             else if (stored.Bound && !stored.Matches(gpuOcCaps))
                 gpuOcSlotNote = AutoText("该配置档属于其他显卡，未读取", "This profile belongs to a different GPU and was not loaded.");
             else if (!gpuOcCaps.AcceptsPower(stored.PowerPercent))
-                gpuOcSlotNote = AutoText("功耗上限超出当前范围，未载入配置", "Power limit outside current range. Profile not loaded.");
+                gpuOcSlotNote = GpuOcPowerProfileError();
             else
             {
                 GpuOcProfile next = stored.ClampTo(gpuOcCaps);
@@ -349,12 +355,17 @@ namespace PaviseApp
             RefreshGpuOcState();
         }
 
+        private static string FormatPowerWatts(double watts)
+        {
+            return watts.ToString("0.#", CultureInfo.InvariantCulture) + " W";
+        }
+
         private string PowerWatts(int percent)
         {
             if (gpuOcCaps == null || !gpuOcCaps.PowerSupported || gpuOcCaps.Vendor != GpuOcVendor.Nvidia
                 || gpuOcCaps.PowerDefaultRaw <= 0 || !gpuOcCaps.AcceptsPower(percent)) return "";
             long raw = gpuOcCaps.PowerRawFromPercent(percent);
-            return (raw/1000.0).ToString("0.#",CultureInfo.InvariantCulture)+" W";
+            return FormatPowerWatts(raw / 1000.0);
         }
 
         private void RefreshGpuOcChanges(GpuOcSnapshot s)
@@ -388,8 +399,9 @@ namespace PaviseApp
                     if (slider.ScaleDetail!=scale) { slider.ScaleDetail=scale; slider.Invalidate(); }
                 }
                 bool curve=i==GpuOcRowCore && after.VfCurve!=null;
+                bool applied=s.Active && (i!=GpuOcRowPower || a.HasValue);
                 row.Hint.Text=row.Reason.Length>0 ? row.Reason : curve ? AutoText("使用电压曲线","Using V/F curve")
-                    : (s.Active ? AutoText("已应用 ","Applied ") : AutoText("默认 ", "Default "))+(i==GpuOcRowCore && before.VfCurve!=null ? AutoText("曲线","Curve") : first);
+                    : (applied ? AutoText("已应用 ","Applied ") : AutoText("默认 ", "Default "))+(i==GpuOcRowCore && before.VfCurve!=null ? AutoText("曲线","Curve") : first);
                 row.Hint.ForeColor=row.Reason.Length>0 ? Theme.Faint : Theme.Dim;
                 if (changed && !curve) gpuOcChanges.Add(row.Title.Text+"    "+first+"   →   "+last);
             }
