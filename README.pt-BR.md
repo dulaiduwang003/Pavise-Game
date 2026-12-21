@@ -8,6 +8,10 @@ O Pavise é um aplicativo gratuito e de código aberto para Windows que gerencia
 
 **Grupo 6 no QQ** · `1103525768` · [Todos os grupos QQ](https://pavise.club/en/about/)
 
+<p align="center">
+  <img src="docs/screenshots/overview-pt-BR.png" width="900" alt="Visão geral do Pavise">
+</p>
+
 ## Antes de começar
 
 - Requisitos: Windows 10 ou superior, .NET Framework 4.7.2 ou superior e privilégios de administrador. Recursos que o sistema não suporta são ignorados.

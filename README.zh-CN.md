@@ -28,6 +28,10 @@
 
 > 本仓库提供 **Pavise 源码、构建方法与可运行的回归测试**。正式下载和每个版本的更新说明见[发布页](https://github.com/dulaiduwang003/Pavise-Game/releases/latest)。
 
+<p align="center">
+  <img src="docs/screenshots/overview-zh-CN.png" width="900" alt="Pavise 概览界面">
+</p>
+
 ## Pavise 是什么
 
 Pavise 是一款开源、免费的 **Windows 游戏运行时资源编排器**。它以对局期间的智能后台压制为核心，协同游戏核心调度、关键线程、性能优先级与对局电源，为当前游戏编排资源。它的定位是运行时资源编排，而非传统的“一键优化”。

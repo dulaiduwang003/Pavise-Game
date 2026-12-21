@@ -28,6 +28,10 @@ Intelligent background suppression during play helps your existing hardware devo
 
 > This repository provides **Pavise source code, build instructions, and runnable regression tests**. Downloads and the release notes for each version are on the [releases page](https://github.com/dulaiduwang003/Pavise-Game/releases/latest).
 
+<p align="center">
+  <img src="docs/screenshots/overview-en.png" width="900" alt="Pavise overview">
+</p>
+
 ## What is Pavise?
 
 Pavise is a free, open-source **runtime resource orchestrator for Windows games**. Built around intelligent background suppression during play, it coordinates CPU placement, critical threads, performance priorities, and power policies for the current game.

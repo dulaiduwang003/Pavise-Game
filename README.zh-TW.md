@@ -26,6 +26,10 @@
 
 > 在「設定 → 一般 → 介面語言」選擇「繁體中文」。本儲存庫提供原始碼、建置方式與可執行的回歸測試。正式版下載與更新說明見[發布頁](https://github.com/dulaiduwang003/Pavise-Game/releases/latest)。
 
+<p align="center">
+  <img src="docs/screenshots/overview-zh-TW.png" width="900" alt="Pavise 概覽介面">
+</p>
+
 ## Pavise 是什麼
 
 Pavise 在遊戲進行時協調背景負載、遊戲核心、關鍵執行緒、效能優先順序與電源設定。玩家可以依硬體與遊戲調整各項功能，也能查閱原始碼和診斷日誌，確認調整與還原結果。
