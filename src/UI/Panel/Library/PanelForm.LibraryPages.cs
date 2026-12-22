@@ -1281,27 +1281,18 @@ namespace PaviseApp
             {
                 PickRunningForWhitelist();
             };
-            whiteAddMenuButton = new PillButton(Lang.T("white.add.menu") + " \u25be")
-            {
-                Name = "WhitelistAddMenu",
-                AccessibleName = Lang.T("white.add.more"),
-                AccessibleRole = AccessibleRole.ButtonDropDown
-            };
-            whiteMoreButton = new PillButton("\u2026")
-            {
-                Name = "WhitelistMoreActions",
-                AccessibleName = Lang.T("white.actions.more"),
-                AccessibleRole = AccessibleRole.ButtonDropDown
-            };
-            whiteAddMenu = CreateWhitelistMenu(whiteAddMenuButton);
-            AddWhitelistMenuItem(whiteAddMenu, "whitelistKeyword", Lang.T("white.action.keyword"), AddWhitelistKeyword);
-            AddWhitelistMenuItem(whiteAddMenu, "whitelistBrowse", Lang.T("white.action.exe"), BrowseForWhitelist);
-            whiteActionsMenu = CreateWhitelistMenu(whiteMoreButton);
-            btnRestorePlatformProtection = AddWhitelistMenuItem(whiteActionsMenu, "restorePlatformProtection", Lang.T("white.platform.restore"),
+            btnRestorePlatformProtection = MakeWhiteAction("restorePlatformProtection", Lang.T("white.platform.restore"),
                 delegate { RunWhitelistOp(ApplyPlatformProtectionRestore); });
             btnRestorePlatformProtection.AccessibleDescription = Lang.T("white.platform.hint");
-            AddWhitelistMenuItem(whiteActionsMenu, "whitelistRestorePreset", Lang.T("white.action.reset"), RestoreWhitelistPreset);
-            AddWhitelistMenuItem(whiteActionsMenu, "whitelistResetExemptions", Lang.T("white.exempt.reset"), ResetBuiltinExemptions);
+            whiteActions = new PillButton[]
+            {
+                whitePick,
+                MakeWhiteAction("whitelistKeyword", Lang.T("white.action.keyword"), AddWhitelistKeyword),
+                MakeWhiteAction("whitelistBrowse", Lang.T("white.action.exe"), BrowseForWhitelist),
+                btnRestorePlatformProtection,
+                MakeWhiteAction("whitelistRestorePreset", Lang.T("white.action.reset"), RestoreWhitelistPreset),
+                MakeWhiteAction("whitelistResetExemptions", Lang.T("white.exempt.reset"), ResetBuiltinExemptions)
+            };
             whitePanel = new EmptyStatePanel
             {
                 Name = "WhitelistSurface",
@@ -1382,9 +1373,11 @@ namespace PaviseApp
                 AutoEllipsis = true,
                 TextAlign = ContentAlignment.MiddleLeft
             };
-            whiteContent.Controls.AddRange(new Control[] { whiteSearchPanel, whiteFilters, whiteMoreButton,
+            whiteContent.Controls.AddRange(new Control[] { whiteSearchPanel, whiteFilters,
                 whitePanel, whiteCount, lblWhiteHint, btnRemoveWhitelist });
-            pageWhitelist.Controls.AddRange(new Control[] { processRulesTabs, whitePick, whiteAddMenuButton, whiteContent });
+            pageWhitelist.Controls.Add(processRulesTabs);
+            pageWhitelist.Controls.AddRange(whiteActions);
+            pageWhitelist.Controls.Add(whiteContent);
             pageWhitelist.SizeChanged += delegate
             {
                 LayoutWhitelistViewport();

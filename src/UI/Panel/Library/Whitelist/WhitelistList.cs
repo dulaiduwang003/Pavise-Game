@@ -190,19 +190,27 @@ namespace PaviseApp
 
         protected override void OnLayout(LayoutEventArgs e)
         {
-            base.OnLayout(e);
             int height = Theme.S(56);
             int totalHeight = rows.Count * height;
             if (AutoScrollMinSize.Height != totalHeight)
             {
                 AutoScrollMinSize = new Size(0, totalHeight);
             }
-            int width = ClientSize.Width - 1;
+            PlaceRows(height);
+            base.OnLayout(e);
+            PlaceRows(height);
+            ClampScroll();
+        }
+
+        private void PlaceRows(int height)
+        {
+            int width = Width - 1;
+            if (rows.Count * height > Height) width -= SystemInformation.VerticalScrollBarWidth;
+            int top = AutoScrollPosition.Y;
             for (int i = 0; i < rows.Count; i++)
             {
-                rows[i].SetBounds(0, i * height, Math.Max(1, width), height);
+                rows[i].SetBounds(0, top + i * height, Math.Max(1, width), height);
             }
-            ClampScroll();
         }
 
         private void ClampScroll()

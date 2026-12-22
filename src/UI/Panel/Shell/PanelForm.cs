@@ -1327,9 +1327,7 @@ namespace PaviseApp
 
         private PillButton whitePick;
 
-        private PillButton whiteAddMenuButton;
-
-        private PillButton whiteMoreButton;
+        private PillButton[] whiteActions;
 
         private List<WhitelistRuleView> whiteViews = new List<WhitelistRuleView>();
 
@@ -1343,11 +1341,7 @@ namespace PaviseApp
 
         private ContextMenuStrip whiteMenu;
 
-        private ContextMenuStrip whiteAddMenu;
-
-        private ContextMenuStrip whiteActionsMenu;
-
-        private ToolStripMenuItem btnRestorePlatformProtection;
+        private PillButton btnRestorePlatformProtection;
 
         private PillButton btnRemoveWhitelist;
 

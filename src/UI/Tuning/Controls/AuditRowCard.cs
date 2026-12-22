@@ -35,6 +35,7 @@ namespace PaviseApp
 
         private readonly bool warn;
         internal bool Unverified;
+        internal string FixKey;
 
         private readonly bool hasButton;
 
@@ -51,6 +52,12 @@ namespace PaviseApp
         private Motion btnPress;
 
         private bool btnDown;
+
+        private bool working;
+
+        private bool blocked;
+
+        private bool ButtonReady { get { return hasButton && !working && !blocked; } }
 
         public int LogicalHeight { get; private set; }
 
@@ -100,6 +107,21 @@ namespace PaviseApp
             return Math.Max(minimumCardHeight, contentHeight);
         }
 
+        internal void SetButtonState(bool isWorking, bool isBlocked)
+        {
+            if (working == isWorking && blocked == isBlocked) return;
+            working = isWorking;
+            blocked = isBlocked;
+            if (!ButtonReady)
+            {
+                btnDown = false;
+                btnPress.Set(0f);
+                btnHover.Set(0f);
+                Cursor = Cursors.Default;
+            }
+            Invalidate();
+        }
+
         internal void SetLogicalWidth(int width)
         {
             if (base.Width != Theme.S(width) || base.Height != Theme.S(LogicalHeight))
@@ -112,7 +134,7 @@ namespace PaviseApp
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            bool buttonHovered = hasButton && btnRect.Contains(e.Location);
+            bool buttonHovered = ButtonReady && btnRect.Contains(e.Location);
             Cursor = (buttonHovered ? Cursors.Hand : Cursors.Default);
             if (buttonHovered != btnHover.Target > 0.5f)
             {
@@ -133,7 +155,7 @@ namespace PaviseApp
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (hasButton && e.Button == MouseButtons.Left && btnRect.Contains(e.Location))
+            if (ButtonReady && e.Button == MouseButtons.Left && btnRect.Contains(e.Location))
             {
                 btnDown = true;
                 btnPress.Set(1f);
@@ -149,7 +171,7 @@ namespace PaviseApp
             btnDown = false;
             btnPress.To(0f);
             UiClock.Wake();
-            if (btnDownSnapshot && e.Button == MouseButtons.Left && btnRect.Contains(e.Location) && onClick != null)
+            if (btnDownSnapshot && ButtonReady && e.Button == MouseButtons.Left && btnRect.Contains(e.Location) && onClick != null)
             {
                 onClick();
             }
@@ -270,10 +292,11 @@ namespace PaviseApp
             }
             btnRect = new Rectangle(base.Width - Theme.S(16) - scaledDimension, sOffset, scaledDimension, scaledDimension2);
             float value2 = btnHover.Value;
+            bool primary = btnPrimary && ButtonReady;
             int sLimit = Math.Max(Theme.S(6), scaledDimension2 / 4);
             using (GraphicsPath path = Theme.TechPath(btnRect, sLimit))
             {
-                if (btnPrimary)
+                if (primary)
                 {
                     using (LinearGradientBrush brush = new LinearGradientBrush(btnRect, Col.Lerp(Theme.Accent, Color.White, value2 * 0.14f), Col.Lerp(Theme.Accent2, Color.White, value2 * 0.14f), LinearGradientMode.Horizontal))
                     {
@@ -305,8 +328,8 @@ namespace PaviseApp
                     }
                 }
             }
-            Color foreColor = (btnPrimary ? Theme.OnAccent : Col.Lerp(Theme.Fg, Theme.Accent, value2 * 0.5f));
-            TextRenderer.DrawText(g, btnText, Theme.UI(8.75f, btnPrimary), btnRect, foreColor, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Color foreColor = !ButtonReady ? Theme.Faint : (primary ? Theme.OnAccent : Col.Lerp(Theme.Fg, Theme.Accent, value2 * 0.5f));
+            TextRenderer.DrawText(g, working ? Lang.Text("正在处理…", "Working…") : btnText, Theme.UI(8.75f, primary), btnRect, foreColor, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 }

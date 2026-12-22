@@ -54,6 +54,7 @@ namespace PaviseApp
                 }
                 int version = Interlocked.Increment(ref auditRunVersion);
                 SetAuditButtons(false);
+                SyncAuditRowButtons();
                 lblAuditStatus.Text = PerformancePolicy.Text("正在刷新检查结果…", "Refreshing the results…");
                 try
                 {

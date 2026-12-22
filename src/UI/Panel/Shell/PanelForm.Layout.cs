@@ -910,7 +910,8 @@ namespace PaviseApp
         {
             if (whiteFilters.VerticalChoices == wide) return;
             Control toolbar = wide ? whiteContent : pageWhitelist;
-            toolbar.Controls.AddRange(new Control[] { processRulesTabs, whitePick, whiteAddMenuButton });
+            toolbar.Controls.Add(processRulesTabs);
+            toolbar.Controls.AddRange(whiteActions);
             whiteFilters.VerticalChoices = wide;
             whiteFilters.DrawChoice = wide ? (Action<Graphics, Rectangle, int, float>)PaintWhiteSource : null;
             processRulesTabs.DrawChoice = wide ? (Action<Graphics, Rectangle, int, float>)PaintWhiteTab : null;
@@ -918,31 +919,67 @@ namespace PaviseApp
             processRulesTabs.TabStop = !wide;
             Color bg = wide ? Theme.Card : Theme.Bg;
             whiteFilters.BackColor = processRulesTabs.BackColor = whiteSearchPanel.BackColor = whiteCount.BackColor = lblWhiteHint.BackColor = bg;
-            whitePick.Bg = whiteAddMenuButton.Bg = whiteMoreButton.Bg = btnRemoveWhitelist.Bg = bg;
+            btnRemoveWhitelist.Bg = bg;
+            foreach (PillButton action in whiteActions) action.Bg = bg;
             lblWhiteHint.ForeColor = wide ? Theme.Dim : Theme.Faint;
             whiteRailWidth = 0;
             SyncWhitelistRemoveAction();
             whiteContent.Invalidate();
         }
 
+        private int[] WhiteActionWidths()
+        {
+            Font font = DsType.Font(DsText.Body, true);
+            return Array.ConvertAll(whiteActions, action => Math.Max(80, Dpi.U(TextRenderer.MeasureText(action.Text, font).Width) + 22));
+        }
+
+        private static int WhiteActionSpan(int[] widths, int start, int count)
+        {
+            int span = Math.Max(0, count - 1) * 8;
+            for (int i = 0; i < count; i++) span += widths[start + i];
+            return span;
+        }
+
+        private int LayoutWhiteHead(int left, int room)
+        {
+            const int group = 3, minSearch = 200, row = 44;
+            int[] widths = WhiteActionWidths();
+            int inline = 0;
+            foreach (int count in new[] { widths.Length, group })
+            {
+                if (room - WhiteActionSpan(widths, 0, count) - 16 < minSearch) continue;
+                inline = count;
+                break;
+            }
+            int search = Math.Min(388, inline == 0 ? room : room - WhiteActionSpan(widths, 0, inline) - 16);
+            SetOverviewBounds(whiteSearchPanel, left, 13, search, 36);
+            int y = 13;
+            for (int start = 0; start < widths.Length;)
+            {
+                int count = start < inline ? inline : group;
+                if (start >= inline) y += row;
+                int x = left + room - WhiteActionSpan(widths, start, count);
+                for (int i = start; i < start + count; i++)
+                {
+                    SetOverviewBounds(whiteActions[i], x, y, widths[i], 36);
+                    x += widths[i] + 8;
+                }
+                start += count;
+            }
+            return y + 49;
+        }
+
         private void LayoutWhiteDashboard(int width, int height)
         {
-            const int margin = 18, top = 10, rail = 252, gap = 12, toolbar = 62, footer = 52;
+            const int margin = 18, top = 10, rail = 252, gap = 12, footer = 52;
             int h = height - top - 8, right = width - margin * 2, x = rail + gap;
             whiteRailWidth = Theme.S(rail);
             WhiteBounds(whiteContent, margin, top, right, h);
             int titleTop = Math.Min(198, h - 290);
             SetOverviewBounds(processRulesTabs, 16, titleTop, rail - 32, 36);
             SetOverviewBounds(whiteFilters, 12, titleTop + 40, rail - 24, Math.Min(212, h-titleTop-112));
-            int pick = Math.Max(124, Dpi.U(TextRenderer.MeasureText(whitePick.Text, DsType.Font(DsText.Body, true)).Width)+22);
-            int add = Math.Max(80, Dpi.U(TextRenderer.MeasureText(whiteAddMenuButton.Text, DsType.Font(DsText.Body, true)).Width)+22);
-            int actionX = right - 14 - 36 - 8 - add - 8 - pick;
-            int search = Math.Min(388, actionX - x - 28);
-            SetOverviewBounds(whiteSearchPanel, x+14, 13, search, 36);
+            int toolbar = LayoutWhiteHead(x+14, right-x-28);
             whiteSearch.SetBounds(Theme.S(40),Theme.S(9),whiteSearchPanel.Width-Theme.S(50),Theme.S(24));
-            SetOverviewBounds(whitePick, actionX, 13, pick, 36);
-            SetOverviewBounds(whiteAddMenuButton, actionX+pick+8, 13, add, 36);
-            SetOverviewBounds(whiteMoreButton, right-50,13,36,36);
             SetOverviewBounds(whitePanel, x, toolbar+10, right-x, h-toolbar-footer-20);
             int remove = Math.Max(116, Dpi.U(TextRenderer.MeasureText(btnRemoveWhitelist.Text, btnRemoveWhitelist.Font).Width)+24);
             SetOverviewBounds(whiteCount, x+38, h-footer, 120, footer);
@@ -978,7 +1015,7 @@ namespace PaviseApp
                     int width = Dpi.U(clientWidth);
                     int margin = width < 600 ? 16 : 24;
                     int contentWidth = Math.Max(1, width - margin * 2);
-                    const int tabsTop = 16, actionHeight = 38, actionGap = 6, menuWidth = 36;
+                    const int tabsTop = 16, actionHeight = 38, actionGap = 8;
                     int tabWidth = Math.Min(contentWidth, 360);
                     int tabHeight = (int)Math.Ceiling(processRulesTabs.WrappedHeightFor(Theme.S(tabWidth)) / Dpi.Scale);
                     WhiteBounds(processRulesTabs, margin, tabsTop, tabWidth, tabHeight);
@@ -986,15 +1023,23 @@ namespace PaviseApp
                     int contentTop = tabsTop + Math.Max(tabHeight, actionHeight) + 12;
                     int minContentHeight;
                     {
-                        int pickWidth = Math.Max(126, Dpi.U(TextRenderer.MeasureText(whitePick.Text, DsType.Font(DsText.Body, true)).Width) + 20);
-                        // 下拉按钮带文字 宽度按文字算
-                        int addMenuWidth = Math.Max(menuWidth, Dpi.U(TextRenderer.MeasureText(whiteAddMenuButton.Text, DsType.Font(DsText.Body, true)).Width) + 20);
-                        int actionsLeft = contentWidth - pickWidth - actionGap - addMenuWidth;
-                        bool inlineActions = actionsLeft >= tabWidth + 16;
-                        int actionsTop = inlineActions ? tabsTop + Math.Max(0, tabHeight - actionHeight) / 2 : contentTop;
-                        WhiteBounds(whitePick, margin + actionsLeft, actionsTop, pickWidth, actionHeight);
-                        WhiteBounds(whiteAddMenuButton, margin + contentWidth - addMenuWidth, actionsTop, addMenuWidth, actionHeight);
-                        if (!inlineActions) contentTop += actionHeight + 8;
+                        int[] widths = WhiteActionWidths();
+                        int span = WhiteActionSpan(widths, 0, widths.Length);
+                        bool inlineActions = contentWidth - span >= tabWidth + 16;
+                        int actionX = inlineActions ? contentWidth - span : 0;
+                        int actionY = inlineActions ? tabsTop + Math.Max(0, tabHeight - actionHeight) / 2 : contentTop;
+                        for (int i = 0; i < widths.Length; i++)
+                        {
+                            int actionWidth = Math.Min(contentWidth, widths[i]);
+                            if (actionX > 0 && actionX + actionWidth > contentWidth)
+                            {
+                                actionX = 0;
+                                actionY += actionHeight + actionGap;
+                            }
+                            WhiteBounds(whiteActions[i], margin + actionX, actionY, actionWidth, actionHeight);
+                            actionX += actionWidth + actionGap;
+                        }
+                        if (!inlineActions) contentTop = actionY + actionHeight + 12;
 
                         bool compact = contentWidth < 560;
                         minContentHeight = compact ? 244 : 202;
@@ -1020,11 +1065,10 @@ namespace PaviseApp
         }
         private void LayoutWhitelistContent(int width, int height, bool compact)
         {
-            const int gap = 10, menuWidth = 36, footerHeight = 34;
-            int searchWidth = compact ? width - menuWidth - gap : 200;
+            const int gap = 10, footerHeight = 34;
+            int searchWidth = compact ? width : 200;
             SetOverviewBounds(whiteSearchPanel, 0, 0, searchWidth, 38);
             whiteSearch.SetBounds(Theme.S(40), Theme.S(10), Math.Max(1, whiteSearchPanel.Width - Theme.S(52)), Theme.S(24));
-            SetOverviewBounds(whiteMoreButton, width - menuWidth, 0, menuWidth, 38);
             SetOverviewBounds(whiteFilters, compact ? 0 : searchWidth + 12, compact ? 48 : 0, compact ? width : 280, 38);
 
             int listTop = compact ? 96 : 50;

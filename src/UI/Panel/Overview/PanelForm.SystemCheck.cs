@@ -36,6 +36,27 @@ namespace PaviseApp
                 ShowAuditIdle();
             }
         }
+        private HashSet<string> auditWorkingKeys;
+
+        private bool HasAuditWorkingKeys { get { return auditWorkingKeys != null && auditWorkingKeys.Count > 0; } }
+
+        private bool AuditRefreshRunning()
+        {
+            return Volatile.Read(ref auditBusy) == 1 && auditSamplingVersion != Volatile.Read(ref auditRunVersion);
+        }
+
+        private void SyncAuditRowButtons()
+        {
+            if (auditScroll == null || auditScroll.IsDisposed) return;
+            int busy = Volatile.Read(ref auditBusy);
+            bool blocked = busy == AuditFixInProgress || (busy != 0 && !HasAuditWorkingKeys);
+            foreach (Control control in auditScroll.Controls)
+            {
+                AuditRowCard card = control as AuditRowCard;
+                if (card != null) card.SetButtonState(HasAuditWorkingKeys && auditWorkingKeys.Contains(card.FixKey ?? ""), blocked);
+            }
+        }
+
         private void CompleteAuditRefresh(int version, AuditReport report)
         {
             if (version != Volatile.Read(ref auditRunVersion))
@@ -43,11 +64,13 @@ namespace PaviseApp
                 return;
             }
             Interlocked.Exchange(ref auditBusy, 0);
+            auditWorkingKeys = null;
             if (!base.IsDisposed && !runtimeShutdownBusy && auditScroll != null && !auditScroll.IsDisposed && lblAuditStatus != null && !lblAuditStatus.IsDisposed)
             {
                 SetAuditButtons(true);
                 if (report == null)
                 {
+                    if (auditReport != null) RenderAudit(auditReport, true);
                     auditStale = true;
                     SyncAuditDashboard();
                     lblAuditStatus.Text = PerformancePolicy.Text("检查结果刷新失败，可点“重新体检”", "The results could not be refreshed; run the checkup again");
@@ -157,6 +180,7 @@ namespace PaviseApp
             LayoutAuditViewport();
             auditScroll.AutoScrollPosition = (keepScroll ? new Point(0, -autoScrollPosition.Y) : Point.Empty);
             auditRendered = true;
+            SyncAuditRowButtons();
         }
         private int RenderAuditGroup(string title, List<AuditRow> rows, int sy)
         {
@@ -184,15 +208,18 @@ namespace PaviseApp
                 }
                 bool hasAction = canFix || canRevert;
                 AuditFix boundFix = value;
+                string boundKey = row.FixKey;
+                bool boundRestore = canRevert;
                 Action onClick = (hasAction ? ((Action)delegate
                 {
-                    OnAuditFixClick(boundFix);
+                    OnAuditFixClick(boundKey, boundFix, boundRestore);
                 }) : null);
                 string btnText = Lang.T(canFix ? (value.FixLabel ?? "audit.fix") : "audit.fix.revert");
                 bool deducted = auditRating.Score.HasValue && auditRating.Deductions.Contains(row);
                 string evidence = (deducted ? "−" + AuditReport.PointsPerWarning + "   ·   " : "")
                     + Lang.F("audit.evidence.format", SystemAudit.EvidenceText(row.Evidence));
                 AuditRowCard auditRowCard = new AuditRowCard(row.Name, row.Value, row.Note ?? "", evidence, row.Warn, hasAction, btnText, canFix, onClick, AuditContentWidth);
+                auditRowCard.FixKey = row.FixKey;
                 auditRowCard.Unverified = row.Evidence == SystemAudit.EvUnverified;
                 auditRowCard.AccessibleName = row.Name + "  " + row.Value + "  " + evidence;
                 auditRowCard.SetBounds(Theme.S(6), Theme.S(sy), Theme.S(AuditContentWidth), Theme.S(auditRowCard.LogicalHeight));

@@ -114,10 +114,33 @@ namespace PaviseApp
             lblAuditStatus.Text = "";
             LayoutAuditViewport();
         }
-        private void OnAuditFixClick(AuditFix fix)
+        private void OnAuditFixClick(string key, AuditFix fix, bool restoring)
         {
+            if (HasAuditWorkingKeys && auditWorkingKeys.Contains(key)) return;
+            if (HasAuditWorkingKeys && AuditRefreshRunning() && wipeBusy == 0 && !AuditFixUiClosing())
+            {
+                Interlocked.Increment(ref auditRunVersion);
+                Interlocked.Exchange(ref auditBusy, 0);
+            }
             if (!BeginAuditFix()) return;
-            RunAuditFix(fix, true, AuditFixCompletion(null));
+            if (auditWorkingKeys == null) auditWorkingKeys = new HashSet<string>(StringComparer.Ordinal);
+            auditWorkingKeys.Add(key);
+            SyncAuditRowButtons();
+            Action<AuditFixOutcome, bool> completed = AuditFixCompletion(delegate(AuditFixOutcome outcome, bool restored)
+            {
+                if (outcome == AuditFixOutcome.Cancelled) auditWorkingKeys.Remove(key);
+            });
+            bool applicable = false;
+            try
+            {
+                bool canFix = fix.CanFix();
+                applicable = restoring ? !canFix && fix.CanRevert() : canFix;
+            }
+            catch
+            {
+            }
+            if (applicable) RunAuditFixDirected(fix, restoring, completed, true);
+            else completed(AuditFixOutcome.Skipped, restoring);
         }
         // 单项修复结束 记日志并刷新结果 observe 供 MCP 记录结果
         private Action<AuditFixOutcome, bool> AuditFixCompletion(Action<AuditFixOutcome, bool> observe)
@@ -132,7 +155,7 @@ namespace PaviseApp
                 else if (outcome == AuditFixOutcome.Succeeded)
                     Logger.Info(() => restoring ? Lang.T("log.panelformauditpage.1") : Lang.T("log.panelformauditpage.2"));
                 if (observe != null) observe(outcome, restoring);
-                EndAuditFix(outcome != AuditFixOutcome.Cancelled);
+                EndAuditFix(outcome != AuditFixOutcome.Cancelled || HasAuditWorkingKeys);
             };
         }
         private void OnAuditFixAllClick()
@@ -176,6 +199,7 @@ namespace PaviseApp
             SetAuditButtons(false);
             lblAuditStatus.Text = PerformancePolicy.Text("正在应用修复…", "Applying the fix…");
             lblAuditStatus.Visible = true;
+            SyncAuditRowButtons();
         }
         private void EndAuditFix(bool refresh)
         {
@@ -190,6 +214,7 @@ namespace PaviseApp
                 SetAuditButtons(true);
                 UpdateFixAllState();
                 lblAuditStatus.Text = "";
+                SyncAuditRowButtons();
             }
         }
         internal bool StopAuditFixWrites(int timeoutMs)
@@ -218,7 +243,7 @@ namespace PaviseApp
             if (fixes.Count != 0)
             {
                 KeyValuePair<string, AuditFix> next = fixes.Dequeue();
-                RunAuditFix(next.Value, false, delegate(AuditFixOutcome outcome, bool restoring)
+                RunAuditFix(next.Value, delegate(AuditFixOutcome outcome, bool restoring)
                 {
                     if (outcome == AuditFixOutcome.Succeeded) processedCount++;
                     else if (outcome == AuditFixOutcome.Failed) failedCount++;
@@ -232,27 +257,25 @@ namespace PaviseApp
             if (finished != null) finished();
             EndAuditFix(true);
         }
-        private void RunAuditFix(AuditFix fix, bool allowRestore, Action<AuditFixOutcome, bool> completed)
+        private void RunAuditFix(AuditFix fix, Action<AuditFixOutcome, bool> completed)
         {
             bool canFix = false;
-            bool restoring = false;
             try
             {
                 canFix = fix.CanFix();
-                restoring = allowRestore && !canFix && fix.CanRevert();
             }
             catch
             {
             }
-            if (!canFix && !restoring)
+            if (!canFix)
             {
                 completed(AuditFixOutcome.Skipped, false);
                 return;
             }
-            RunAuditFixDirected(fix, restoring, completed);
+            RunAuditFixDirected(fix, false, completed);
         }
         // 方向已定的修复或还原 MCP 指定方向时直接调用
-        private void RunAuditFixDirected(AuditFix fix, bool restoring, Action<AuditFixOutcome, bool> completed)
+        private void RunAuditFixDirected(AuditFix fix, bool restoring, Action<AuditFixOutcome, bool> completed, bool refreshFirst = false)
         {
             string confirmKey = restoring ? fix.ConfirmRevertKey : fix.ConfirmKey;
             if ((confirmKey != null && !ConfirmSettingsAction(confirmKey, DlgKind.Warn)) || AuditFixUiClosing())
@@ -267,9 +290,10 @@ namespace PaviseApp
                     EndAuditFix(false);
                     return;
                 }
+                if (refreshFirst) completed(outcome, restoring);
                 if (fix.ShowOutcome != null && (outcome == AuditFixOutcome.Succeeded || outcome == AuditFixOutcome.Failed))
                     fix.ShowOutcome(restoring, outcome == AuditFixOutcome.Succeeded);
-                completed(outcome, restoring);
+                if (!refreshFirst) completed(outcome, restoring);
             };
             if (!fix.UseWorker)
             {

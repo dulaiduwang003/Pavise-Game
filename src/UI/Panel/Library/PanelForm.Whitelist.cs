@@ -175,30 +175,11 @@ namespace PaviseApp
                 }
             }
         }
-        private static ContextMenuStrip CreateWhitelistMenu(PillButton anchor)
+        private static PillButton MakeWhiteAction(string name, string text, Action action)
         {
-            var menu = new ContextMenuStrip
-            {
-                Font = Theme.UI(9f, false),
-                BackColor = Theme.Card,
-                ForeColor = Theme.Fg,
-                ShowImageMargin = false,
-                DropShadowEnabled = false,
-                Renderer = new TechMenuRenderer()
-            };
-            anchor.Click += delegate
-            {
-                menu.Show(anchor, new Point(anchor.Width, anchor.Height + Theme.S(4)), ToolStripDropDownDirection.BelowLeft);
-            };
-            anchor.Disposed += delegate { menu.Dispose(); };
-            return menu;
-        }
-        private static ToolStripMenuItem AddWhitelistMenuItem(ContextMenuStrip menu, string name, string text, Action action)
-        {
-            var item = new ToolStripMenuItem(text) { Name = name };
-            item.Click += delegate { action(); };
-            menu.Items.Add(item);
-            return item;
+            var button = new PillButton(text) { Name = name };
+            button.Click += delegate { action(); };
+            return button;
         }
         private void RestoreWhitelistPreset()
         {
@@ -235,8 +216,7 @@ namespace PaviseApp
                     processRulesTabs.Index = index;
                     bool whitelist = index == 0;
                     whiteContent.Visible = whitelist;
-                    whitePick.Visible = whitelist;
-                    whiteAddMenuButton.Visible = whitelist;
+                    foreach (PillButton action in whiteActions) action.Visible = whitelist;
                     page.AllowDrop = whitelist;
                 }
                 finally { page.ResumeLayout(false); }
