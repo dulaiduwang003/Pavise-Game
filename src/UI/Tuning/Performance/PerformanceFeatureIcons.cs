@@ -56,6 +56,7 @@ namespace PaviseApp
             Appraiser,
             ErrorReport,
             SecurityReport,
+            Keyboard,
             InputPrivacy,
             Personalization,
             Compatibility,
@@ -182,6 +183,7 @@ namespace PaviseApp
             Add(dictionary, Kind.Appraiser, "EnvPrivacyAppraiserV1");
             Add(dictionary, Kind.ErrorReport, "EnvPrivacyErrorReportsV1");
             Add(dictionary, Kind.SecurityReport, "EnvPrivacySecurityReportsV1");
+            Add(dictionary, Kind.Keyboard, GameMode.EnglishInputPreferenceKey);
             Add(dictionary, Kind.InputPrivacy, "EnvPrivacyInputV1");
             Add(dictionary, Kind.Personalization, "EnvPrivacyPersonalizedV1");
             Add(dictionary, Kind.Compatibility, "EnvPrivacyCompatibilityV1");
@@ -498,6 +500,7 @@ namespace PaviseApp
                 Shield(g, p, 4f, 3f, 24f, 27f);
                 Poly(g, p, 10f, 16f, 14f, 20f, 22f, 11f);
                 break;
+            case Kind.Keyboard:
             case Kind.InputPrivacy:
             {
                 Cut(g, p, 3f, 7f, 26f, 18f, 3f);
@@ -506,7 +509,7 @@ namespace PaviseApp
                     g.DrawRectangle(d, 7 + j * 4, 12, 1, 1);
                 }
                 Line(g, p, 10f, 20f, 22f, 20f);
-                Line(g, p, 5f, 29f, 27f, 3f);
+                if (kind == Kind.InputPrivacy) Line(g, p, 5f, 29f, 27f, 3f);
                 break;
             }
             case Kind.Personalization:

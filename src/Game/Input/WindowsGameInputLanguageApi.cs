@@ -102,6 +102,10 @@ namespace PaviseApp
 
         private const uint SendFlags = 35u;
 
+        private const uint SpiGetThreadLocalInputSettings = 0x104Eu;
+
+        private const string UsEnglishInputProfile = "0x0409:0x00000409";
+
         public int CurrentProcessId
         {
             get
@@ -140,6 +144,13 @@ namespace PaviseApp
             }
             window = new GameInputWindow(foregroundWindow, info.Focus, windowThreadProcessId, (int)pid);
             return true;
+        }
+
+        public bool IsWindowThread(GameInputWindow window)
+        {
+            uint pid;
+            return GetWindowThreadProcessId(window.Focus, out pid) == window.ThreadId && pid == (uint)window.Pid
+                && GetAncestor(window.Focus, 2u) == window.Foreground;
         }
 
         public IGameInputProcessLease OpenProcess(int pid, out bool knownGone)
@@ -184,15 +195,7 @@ namespace PaviseApp
         {
             RefuseNativeInTests();
             int keyboardLayoutList = GetKeyboardLayoutList(0, null);
-            if (keyboardLayoutList <= 0)
-            {
-                if (keyboardLayoutList != 0)
-                {
-                    return null;
-                }
-                return new IntPtr[0];
-            }
-            if (keyboardLayoutList > 512)
+            if (keyboardLayoutList <= 0 || keyboardLayoutList > 512)
             {
                 return null;
             }
@@ -209,16 +212,40 @@ namespace PaviseApp
             return nativeHandleItems;
         }
 
+        internal bool? HasUsEnglishLayout()
+        {
+            IntPtr[] layouts = GetKeyboardLayouts();
+            return layouts == null ? (bool?)null : Array.IndexOf(layouts, GameInputLanguage.UsEnglishLayout) >= 0;
+        }
+
+        internal bool TryAddUsEnglishLayout()
+        {
+#if PAVISE_SELFTEST
+            throw new InvalidOperationException("Self-tests cannot add input profiles to Windows.");
+#else
+            bool? loaded = HasUsEnglishLayout();
+            if (loaded != false) return loaded == true;
+
+            // 仅启用该输入配置。零标志允许应用到当前会话，默认项由 Windows 保留。
+            return InstallLayoutOrTip(UsEnglishInputProfile, 0);
+#endif
+        }
+
         public IntPtr GetKeyboardLayout(uint threadId)
         {
             RefuseNativeInTests();
             return GetKeyboardLayoutNative(threadId);
         }
 
-        public bool IsIme(IntPtr layout)
+        public bool? IsLayoutShared()
         {
-            RefuseNativeInTests();
-            return ImmIsIME(layout);
+            int local;
+            return SystemParametersInfo(SpiGetThreadLocalInputSettings, 0, out local, 0) ? local == 0 : (bool?)null;
+        }
+
+        public Func<EnglishInputRestoreResult> CaptureSharedRestore(IntPtr layout)
+        {
+            return WindowsInputProfile.CaptureRestore(layout);
         }
 
         public GameInputSendResult SendRequest(GameInputWindow window, IntPtr layout, uint timeoutMs, Func<bool> mayContinue, out int error)
@@ -275,9 +302,14 @@ namespace PaviseApp
         [DllImport("user32.dll", EntryPoint = "GetKeyboardLayout")]
         private static extern IntPtr GetKeyboardLayoutNative(uint thread);
 
-        [DllImport("imm32.dll")]
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", ExactSpelling = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool ImmIsIME(IntPtr layout);
+        private static extern bool SystemParametersInfo(uint action, uint param, out int value, uint flags);
+
+        [DllImport("input.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool InstallLayoutOrTip(string profile, uint flags);
 
         [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
         private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);

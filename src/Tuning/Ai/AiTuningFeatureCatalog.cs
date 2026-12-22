@@ -97,6 +97,7 @@ namespace PaviseApp
                 case BoostScope.Key: return T("游戏卡片深度调优逐游戏选择");
                 case "GmBoost": case ThreadBoostSelection.Key: return T("游戏卡片深度调优逐游戏开关，默认开");
                 case PolicyCatalog.KeyStandbyCleaner: return T("环境页全局开关，「设置参数」调整阈值与轮询间隔");
+                case GameMode.EnglishInputPreferenceKey: return Lang.T("v20.advanced.nav.system") + " · " + Lang.T("englishinput.title");
                 case "GmPauseDl": case "GmPauseMaintenanceV1": return T("随「后台治理」，无独立开关");
                 case "ModeSmart": case "ModeCompetitive": return T("模式行为说明，选运行模式");
                 case "ManagedPower2223": case "ManagedPowerDynamic": return T("电源行为说明，选由软件调度");
@@ -214,6 +215,7 @@ namespace PaviseApp
                 F("ManagedPowerDynamic", T("托管电源动态参数"), T("交流AC与电池DC分别设置；旧策略采用原竞技基线，台式机新版按CPU匹配，智能/竞技共用；按CPU拓扑与供电特征调整处理器、停泊、EPP与睿频，沿用旧策略设备DC放宽规则；场景/升档/切出不改参数"), T("由软件调度时自动计算，无额外开关；不切换/指定已有计划优先，退局恢复；实验室覆盖按自身原值恢复")),
                 F("AutoLaptopPerformanceV2", T("笔记本厂商性能模式"), T("在顶部策略设置→对局电源下方开启；仅在已核验支持的笔记本显示，检测中及台式机等不支持设备隐藏；联想 SmartFan 核验原档，ASUS 通过运行中的 G-Helper 前五个配置档切 Turbo，蓝天 (Clevo) 开启后才加载原厂 InsydeDCHU 驱动切性能档，退局恢复原档（档位读自厂商设置记录，无法直接从 EC 读回）"), T("默认关；交流供电、游戏会话且电源非不切换；ASUS DSTS 仅用于接口识别，保留已有自定义 Turbo/全速；外部改档让出，增热/噪声，不等于Windows电源计划")),
                 F("GameDvrOff", T("关闭Game DVR与Xbox后台录制"), T("守护开启期间关闭Windows后台游戏录制，即时回放与录制热键不可用"), T("录制占编码/GPU/磁盘；关开关、停守护或退出还原；需要录屏时关闭")),
+                F(GameMode.EnglishInputPreferenceKey, Lang.T("englishinput.title"), Lang.T("englishinput.detail"), Lang.T("englishinput.scene")),
                 F("WindowedOptimizations", T("窗口化游戏优化"), T("开启/关闭窗口与无边框DX10/11游戏的翻转呈现优化；直接写Windows显卡设置，同一设置里的其他项不动"), T("Win11≥22H2；更改后重启游戏；退出保留，卸载或清除数据按记录还原")),
                 F("ConfigurationPresets", T("一键配置"), T("预览并依次应用推荐或极限预设，逐项报告结果和跳过原因；撤销保留之后手动修改的设置"), T("两个预设都可能降低部分系统防护，部分改动需要重启")),
                 F("LabCpuIdleStrategyV1", T("实验室·CPU空闲策略"), T("跟随当前计划基准/提高空闲门槛，在计划生效后覆盖当前计划，无需托管") + T("；禁止CPU空闲只适合手动超频、全核锁定固定频率的平台，原厂频率的CPU尤其笔记本会降低睿频和帧数"), T("交流对局唤醒瓶颈；关闭/切策略/换计划恢复该计划原值，退局恢复")),
@@ -310,6 +312,7 @@ namespace PaviseApp
                     case "AutoLaptopPerformanceV2": return BoolConfiguration(key, false) + T("；接口=")
                         + (mode == null || !mode.LaptopPerformance.SupportKnown ? T("未核验") : mode.LaptopPerformance.Supported ? T("已确认支持") : T("未确认兼容接口"));
                     case "GameDvrOff": return BoolConfiguration(key, true);
+                    case GameMode.EnglishInputPreferenceKey: return BoolConfiguration(key, false);
                     case "WindowedOptimizations": return WindowedConfiguration();
                     case "LolColumnEnabled": case "LolColumnCleanupEnabled": case "LolColumnHeadlessEnabled": return BoolConfiguration(key, false);
                     case "GpuSpoof": return GpuSpoofConfiguration();

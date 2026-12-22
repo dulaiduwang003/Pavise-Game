@@ -11,8 +11,12 @@ $manifest=@(Get-ChildItem -LiteralPath (Join-Path $workspace 'src') -Recurse -Fi
  Copy-Item -LiteralPath $_.FullName -Destination $copy
  [pscustomobject]@{Original=$_.FullName;Frozen=$copy;SHA256=(Get-FileHash -LiteralPath $copy).Hash}
 })
-$test=Join-Path $output 'ConsumerRecoveryChecks.cs';Copy-Item -LiteralPath (Join-Path $workspace 'tests/ConsumerRecoveryChecks.cs') -Destination $test
-$sources=@($manifest|ForEach-Object{'"'+$_.Frozen+'"'})+@('"'+$test+'"')
+$tests=@(foreach($name in @('ConsumerRecoveryChecks.cs','GameInputRestoreChecks.cs')) {
+ $test=Join-Path $output $name
+ Copy-Item -LiteralPath (Join-Path $workspace ('tests/' + $name)) -Destination $test
+ '"'+$test+'"'
+})
+$sources=@($manifest|ForEach-Object{'"'+$_.Frozen+'"'})+$tests
 $rsp=Join-Path $output 'sources.rsp';[IO.File]::WriteAllLines($rsp,[string[]]$sources)
 $exe=Join-Path $output 'ConsumerRecoveryChecks.exe'
 & (Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe') -nologo -target:exe -unsafe+ -optimize+ -warn:0 -codepage:65001 -define:PAVISE_SELFTEST -main:PaviseApp.ConsumerRecoveryChecks ('-out:'+$exe) -reference:System.dll -reference:System.Core.dll -reference:System.Drawing.dll -reference:System.Windows.Forms.dll -reference:System.Management.dll -reference:System.Xml.dll -reference:System.Security.dll ('@'+$rsp) *> (Join-Path $output 'compile.txt')

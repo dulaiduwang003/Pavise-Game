@@ -554,6 +554,7 @@ namespace PaviseApp
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
                 SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
                 UserRestoreBudget(); StandbyThresholdUsesStandbyPages(); GpuIrqUsesProcessorEvidence(); SystemEnhancementLiveEvidence();
+                GameInputRestoreChecks.Run();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }

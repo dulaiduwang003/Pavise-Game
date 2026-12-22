@@ -6,16 +6,31 @@ namespace PaviseApp
     {
         private static void AddGuardMessages(Dictionary<string, string[]> messages)
         {
-            messages.Add("englishinput.changed", new string[2] { "已确认切为英文，本局不再干预", "English layout confirmed; no further intervention this session" });
-            messages.Add("englishinput.already", new string[2] { "已经是英文，本局不再干预", "Already using English; no further intervention this session" });
+            messages.Add("englishinput.title", new[] { "入局切换美式键盘", "Switch to the US keyboard at game entry" });
+            messages.Add("englishinput.detail", new[] { "从下一局起，游戏进入前台时切换到美式键盘，退局后恢复入局前的输入法。", "From the next match, use the US keyboard when the game is in the foreground and restore the previous input method on exit." });
+            messages.Add("englishinput.scene", new[] { "默认关闭。适用于想避免对局中触发中文输入法组字的玩家。", "Off by default. Helps avoid triggering Chinese IME composition during matches." });
+            messages.Add("englishinput.layout.add", new[] { "添加美式键盘", "Add US keyboard", null, null, "新增美式鍵盤" });
+            messages.Add("englishinput.layout.adding", new[] { "正在添加美式键盘…", "Adding the US keyboard…" });
+            messages.Add("englishinput.layout.missing", new[] { "Windows 尚未加载美式键盘。", "Windows has not loaded the US keyboard." });
+            messages.Add("englishinput.layout.ready", new[] { "美式键盘已可用。", "The US keyboard is ready." });
+            messages.Add("englishinput.layout.pending", new[] { "Windows 已接受添加请求，布局尚未可用。", "Windows accepted the request. The layout is still unavailable." });
+            messages.Add("englishinput.layout.failed", new[] { "添加失败，可在 Windows 语言设置中添加。", "Could not add the layout. Add it in Windows language settings." });
+            messages.Add("englishinput.layout.unavailable", new[] { "暂时无法读取键盘布局。", "Could not read the keyboard layouts." });
+            messages.Add("englishinput.layout.settings", new[] { "打开语言设置", "Open language settings" });
+            messages.Add("englishinput.layout.settingsfailed", new[] { "无法打开语言设置。请在 Windows 设置中进入「时间和语言 → 语言和区域」。", "Could not open language settings. Go to Time & language → Language & region in Windows Settings." });
+            messages.Add("englishinput.changed", new[] { "已切换到英语（美国）／美式键盘", "Switched to the English (United States) US keyboard" });
+            messages.Add("englishinput.already", new[] { "已在使用英语（美国）／美式键盘", "The English (United States) US keyboard is already active" });
             messages.Add("englishinput.unconfirmed", new string[2] { "请求已尝试但未确认切换，本局不重试", "Request attempted but the switch was not confirmed; no retry this session" });
             messages.Add("englishinput.denied", new string[2] { "游戏拒绝或权限不足，本局不重试", "Request denied or blocked by permissions; no retry this session" });
             messages.Add("englishinput.unavailable", new string[2] { "输入语言接口不可用，保留当前输入法", "Input-language interface unavailable; current input method preserved" });
-            messages.Add("englishinput.nolayout", new string[2] { "未找到可用的独立英文键盘布局；保留当前输入法，可在 Windows 语言设置添加", "No separate English keyboard layout is available. Current input method preserved; add one in Windows language settings" });
+            messages.Add("englishinput.nolayout", new[] { "未找到英语（美国）／美式键盘。可在 Windows 语言设置中添加。", "English (United States) with the US keyboard is unavailable. Add it in Windows language settings." });
             messages.Add("englishinput.targetchanged", new string[2] { "前台游戏已变化，取消本次切换", "Foreground game changed; switch canceled" });
             messages.Add("englishinput.expired", new string[2] { "入场等待已超时，保留当前输入法", "Entry window expired; current input method preserved" });
             messages.Add("englishinput.canceled", new string[2] { "设置或会话变化，取消本次切换", "Settings or session changed; switch canceled" });
             messages.Add("englishinput.historyfull", new string[2] { "无法可靠去重本局，跳过切换", "Cannot safely deduplicate this session; switch skipped" });
+            messages.Add("englishinput.restore.done", new[] { "退局输入法已恢复", "Previous input method restored on game exit" });
+            messages.Add("englishinput.restore.skipped", new[] { "退局输入法恢复已跳过，采用当前布局", "Kept the current input method on game exit" });
+            messages.Add("englishinput.restore.failed", new[] { "退局后未能恢复原输入法", "Could not restore the previous input method on game exit" });
             messages.Add("background.governance.title", new[] { "后台治理", "Background governance", "バックグラウンド制御" });
             messages.Add("background.governance.off", new[] { "关闭", "Off", "無効" });
             messages.Add("background.governance.on", new[] { "开启", "On", "有効" });

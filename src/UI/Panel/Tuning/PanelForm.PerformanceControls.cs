@@ -41,6 +41,7 @@ namespace PaviseApp
             case "GmPauseUpdate":
             case "GmPauseDl":
             case PolicyCatalog.KeyStandbyCleaner:
+            case GameMode.EnglishInputPreferenceKey:
             case "GmAwake":
             case "LabCpuIdleStrategyV1":
                 return PerformanceLifetime.Session;

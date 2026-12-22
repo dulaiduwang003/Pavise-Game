@@ -50,6 +50,7 @@ namespace PaviseApp
             hashSet.Add("AppGpuAutoV1");
             hashSet.Add("AppGpuAutoHandledV1");
             hashSet.Add("GmEnglishInputV1");
+            hashSet.Add(GameMode.EnglishInputPreferenceKey);
             hashSet.Add("GmLaptopPerfV1");
             hashSet.Add("GameCpuPriorityClassV1");
             hashSet.Add("AutoLaptopPerformanceV1");

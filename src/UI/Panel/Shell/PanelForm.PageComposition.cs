@@ -169,6 +169,9 @@ namespace PaviseApp
             BuildConfigurationPresetCard(performanceGrid);
             int y = 2;
             BuildStandbyCleanerTuningCard(performanceGrid, ref y);
+            var englishInputCard = new EnglishInputCard(gameMode, ShowManualPerformanceSaveFailure);
+            performanceGrid.Controls.Add(englishInputCard);
+            automationSync.Add(englishInputCard.RefreshOptions);
             foreach (PolicyItem item in PolicyCatalog.All)
             {
                 if (!IsManualPolicyCard(item.Key) || !VendorOptionVisible(item.Key))

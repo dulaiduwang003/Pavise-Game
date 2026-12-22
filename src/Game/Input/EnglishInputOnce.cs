@@ -25,6 +25,7 @@ namespace PaviseApp
         }
 
         internal const int ForegroundWaitMs = 15000;
+        private const int RestoreWaitMs = 3000;
 
         private const int MaximumHistory = 128;
 
@@ -39,6 +40,8 @@ namespace PaviseApp
         private readonly List<Session> history = new List<Session>();
 
         private Session current;
+        private Func<EnglishInputRestoreResult> restoreLayout;
+        private long? restoreDeadline;
 
         private int cancellationVersion;
 
@@ -95,7 +98,7 @@ namespace PaviseApp
 
         internal void Begin(string profileId, GameInputProcess process, bool enabledAtEntry, Func<bool> admission)
         {
-            long deadline = clock() + 15000;
+            long deadline = clock() + ForegroundWaitMs;
             lock (operationGate)
             {
                 int cancellationVersionSnapshot;
@@ -114,6 +117,7 @@ namespace PaviseApp
                         current.Revoked = true;
                     }
                     current = null;
+                    restoreDeadline = null;
                     historyItems = history.ToArray();
                 }
                 Session session = null;
@@ -306,6 +310,7 @@ namespace PaviseApp
                 lock (stateGate)
                 {
                     session.Consumed = true;
+                    if (englishInputOutcome.Restore != null) restoreLayout = englishInputOutcome.Restore;
                 }
                 return englishInputOutcome;
             }
@@ -339,6 +344,33 @@ namespace PaviseApp
                     current.Consumed = true;
                 }
                 current = null;
+                if (!restoreDeadline.HasValue) restoreDeadline = clock() + RestoreWaitMs;
+            }
+        }
+
+        internal EnglishInputRestoreResult RestoreEnded(bool allowRetry)
+        {
+            if (Monitor.IsEntered(operationGate) || !Monitor.TryEnter(operationGate)) return EnglishInputRestoreResult.Pending;
+            try
+            {
+                long? deadline;
+                lock (stateGate) deadline = restoreDeadline;
+                if (!deadline.HasValue || restoreLayout == null) return EnglishInputRestoreResult.None;
+
+                EnglishInputRestoreResult result = EnglishInputRestoreResult.Failed;
+                if (clock() <= deadline.Value)
+                {
+                    try { result = restoreLayout(); }
+                    catch { result = EnglishInputRestoreResult.Pending; }
+                    if (result == EnglishInputRestoreResult.Pending && (!allowRetry || clock() > deadline.Value))
+                        result = EnglishInputRestoreResult.Failed;
+                }
+                if (result != EnglishInputRestoreResult.Pending) restoreLayout = null;
+                return result;
+            }
+            finally
+            {
+                Monitor.Exit(operationGate);
             }
         }
 

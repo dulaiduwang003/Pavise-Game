@@ -5,11 +5,25 @@ namespace PaviseApp
 {
     internal partial class GameMode
     {
+        internal const string EnglishInputPreferenceKey = "GmEnglishInputV2";
+
         private int englishInputGeneration;
 
         private long englishInputCreationFloor;
 
         private EnglishInputOnce englishInputOnce;
+
+        internal bool EnglishInputEnabled
+        {
+            get { return Settings.LoadCached(EnglishInputPreferenceKey, false); }
+        }
+
+        internal bool TrySetEnglishInputEnabled(bool on)
+        {
+            if (!Settings.Save(EnglishInputPreferenceKey, on)) return false;
+            if (!on) InvalidateEnglishInputWork();
+            return true;
+        }
 
         private void InitializeEnglishInput()
         {
@@ -34,12 +48,12 @@ namespace PaviseApp
                 bool rendererConfirmed = detection != null && detection.RendererCandidateSelected && !detection.RendererSafetyOnly && !detection.RequiresGpuConfirm;
                 process = renderer = rendererConfirmed ? new GameInputProcess(detection.RendererPid, detection.RendererCreation) : default(GameInputProcess);
                 PolicySnapshot policy = sessionPolicy;
-                wanted = preference = !string.IsNullOrEmpty(id) && creationFloor > 0 && (!renderer.IsValid || renderer.Creation >= creationFloor)
+                wanted = preference = EnglishInputEnabled && !string.IsNullOrEmpty(id) && creationFloor > 0 && (!renderer.IsValid || renderer.Creation >= creationFloor)
                     && (policy == null || string.IsNullOrEmpty(policy.ProfileId) || string.Equals(policy.ProfileId, id, StringComparison.OrdinalIgnoreCase));
             }
             return delegate
             {
-                if (!preference || creationFloor != Volatile.Read(ref englishInputCreationFloor) || generation != Volatile.Read(ref englishInputGeneration)
+                if (!preference || !EnglishInputEnabled || creationFloor != Volatile.Read(ref englishInputCreationFloor) || generation != Volatile.Read(ref englishInputGeneration)
                     || !Volatile.Read(ref active) || !enabled || stopping || panicReq || Volatile.Read(ref standbyCleanerRestorePending) != 0
                     || ProfileStoreSaveFailed || Volatile.Read(ref stickyGraceOnly) || Volatile.Read(ref gameGoneSinceTicks) != 0)
                 {
@@ -111,6 +125,23 @@ namespace PaviseApp
             InvalidateEnglishInputWork();
             EnglishInputOnce once = englishInputOnce;
             if (once != null) once.End();
+        }
+
+        private bool RestoreEndedEnglishInput()
+        {
+            EnglishInputOnce once = englishInputOnce;
+            if (once == null) return true;
+            string key;
+            switch (once.RestoreEnded(!stopping))
+            {
+                case EnglishInputRestoreResult.None: return true;
+                case EnglishInputRestoreResult.Pending: return false;
+                case EnglishInputRestoreResult.Restored: key = "englishinput.restore.done"; break;
+                case EnglishInputRestoreResult.Skipped: key = "englishinput.restore.skipped"; break;
+                default: key = "englishinput.restore.failed"; break;
+            }
+            Logger.Info(() => Lang.T(key));
+            return true;
         }
 
         private bool DrainEnglishInput(int timeoutMs)

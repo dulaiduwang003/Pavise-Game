@@ -6,6 +6,9 @@ namespace PaviseApp
     {
         internal const uint RequestTimeoutMs = 500u;
 
+        // 英语（美国）/ 美式键盘的 HKL。启用 TSF 时，ImmIsIME 也可能对这个布局返回 true。
+        internal static readonly IntPtr UsEnglishLayout = new IntPtr(0x04090409);
+
         private readonly IGameInputLanguageApi api;
 
         internal GameInputLanguage()
@@ -27,15 +30,6 @@ namespace PaviseApp
             if (check != null)
             {
                 return check();
-            }
-            return false;
-        }
-
-        private bool IsIndependentEnglish(IntPtr layout)
-        {
-            if (layout != IntPtr.Zero && (layout.ToInt64() & 0x3FF) == 9)
-            {
-                return !api.IsIme(layout);
             }
             return false;
         }
@@ -89,7 +83,7 @@ namespace PaviseApp
                     {
                         return new EnglishInputOutcome(EnglishInputResult.Unavailable);
                     }
-                    if (IsIndependentEnglish(initial))
+                    if (initial == UsEnglishLayout)
                     {
                         return new EnglishInputOutcome(EnglishInputResult.AlreadyEnglish);
                     }
@@ -98,17 +92,7 @@ namespace PaviseApp
                     {
                         return new EnglishInputOutcome(EnglishInputResult.Unavailable);
                     }
-                    IntPtr intPtr = IntPtr.Zero;
-                    IntPtr[] keyboardLayoutsSnapshot = keyboardLayouts;
-                    foreach (IntPtr intPtr2 in keyboardLayoutsSnapshot)
-                    {
-                        if (IsIndependentEnglish(intPtr2))
-                        {
-                            intPtr = intPtr2;
-                            break;
-                        }
-                    }
-                    if (intPtr == IntPtr.Zero)
+                    if (Array.IndexOf(keyboardLayouts, UsEnglishLayout) < 0)
                     {
                         return new EnglishInputOutcome(EnglishInputResult.NoEnglishLayout);
                     }
@@ -119,23 +103,26 @@ namespace PaviseApp
                     IntPtr keyboardLayout = api.GetKeyboardLayout(window.ThreadId);
                     if (keyboardLayout != initial)
                     {
-                        return new EnglishInputOutcome(IsIndependentEnglish(keyboardLayout) ? EnglishInputResult.AlreadyEnglish : EnglishInputResult.TargetChanged);
+                        return new EnglishInputOutcome(keyboardLayout == UsEnglishLayout ? EnglishInputResult.AlreadyEnglish : EnglishInputResult.TargetChanged);
                     }
+                    bool shared = api.IsLayoutShared() == true;
+                    Func<EnglishInputRestoreResult> sharedRestore = shared ? api.CaptureSharedRestore(initial) : null;
                     Func<bool> mayContinue2 = () => SameTarget(process, lease, window, mayContinue) && api.GetKeyboardLayout(window.ThreadId) == initial;
                     attempted = true;
                     int error;
-                    switch (api.SendRequest(window, intPtr, 500u, mayContinue2, out error))
+                    switch (api.SendRequest(window, UsEnglishLayout, RequestTimeoutMs, mayContinue2, out error))
                     {
                     case GameInputSendResult.NotIssued:
                         return new EnglishInputOutcome(EnglishInputResult.Canceled);
                     case GameInputSendResult.Failed:
                         return new EnglishInputOutcome((error == 5) ? EnglishInputResult.Denied : EnglishInputResult.Unavailable, true, error);
                     default:
-                        if (!SameTarget(process, lease, window, mayContinue))
+                        if (!SwitchConfirmed(lease, window, shared))
                         {
                             return new EnglishInputOutcome(EnglishInputResult.Unconfirmed, true, 0);
                         }
-                        return new EnglishInputOutcome((api.GetKeyboardLayout(window.ThreadId) == intPtr) ? EnglishInputResult.Changed : EnglishInputResult.Unconfirmed, true, 0);
+                        return new EnglishInputOutcome(EnglishInputResult.Changed, true, 0,
+                            () => RestoreLayout(process, window, initial, shared, sharedRestore));
                     }
                 }
                 finally
@@ -149,6 +136,64 @@ namespace PaviseApp
             catch
             {
                 return new EnglishInputOutcome(EnglishInputResult.Unavailable, attempted, 0);
+            }
+        }
+
+        private static GameInputWindow TopLevel(GameInputWindow window)
+        {
+            return new GameInputWindow(window.Foreground, window.Foreground, window.ThreadId, window.Pid);
+        }
+
+        private bool SwitchConfirmed(IGameInputProcessLease lease, GameInputWindow window, bool shared)
+        {
+            if (lease.IsAlive && api.IsWindowThread(TopLevel(window)) && api.GetKeyboardLayout(window.ThreadId) == UsEnglishLayout)
+                return true;
+
+            GameInputWindow foreground;
+            return shared && api.IsLayoutShared() == true && api.TryGetForeground(out foreground) && foreground != null
+                && api.GetKeyboardLayout(foreground.ThreadId) == UsEnglishLayout;
+        }
+
+        private EnglishInputRestoreResult RestoreLayout(GameInputProcess game, GameInputWindow gameWindow, IntPtr original,
+            bool wasShared, Func<EnglishInputRestoreResult> sharedRestore)
+        {
+            bool? currentScope = api.IsLayoutShared();
+            if (!currentScope.HasValue) return EnglishInputRestoreResult.Pending;
+            bool shared = currentScope.Value;
+            if (shared && !wasShared) return EnglishInputRestoreResult.Skipped;
+            if (shared && sharedRestore != null) return sharedRestore();
+
+            GameInputWindow target = gameWindow;
+            if (shared && (!api.TryGetForeground(out target) || target == null)) return EnglishInputRestoreResult.Pending;
+            if (!shared && !api.IsWindowThread(target)) target = TopLevel(gameWindow);
+            if (!api.IsWindowThread(target)) return shared ? EnglishInputRestoreResult.Pending : EnglishInputRestoreResult.Skipped;
+
+            bool knownGone;
+            using (IGameInputProcessLease lease = api.OpenProcess(target.Pid, out knownGone))
+            {
+                if (lease == null) return !knownGone || shared ? EnglishInputRestoreResult.Pending : EnglishInputRestoreResult.Skipped;
+                if (!shared && (lease.Creation != game.Creation || !lease.IsAlive)) return EnglishInputRestoreResult.Skipped;
+
+                IntPtr currentLayout = api.GetKeyboardLayout(target.ThreadId);
+                if (currentLayout == IntPtr.Zero) return EnglishInputRestoreResult.Pending;
+                if (currentLayout != UsEnglishLayout) return EnglishInputRestoreResult.Skipped;
+
+                IntPtr[] layouts = api.GetKeyboardLayouts();
+                if (layouts == null) return EnglishInputRestoreResult.Pending;
+                if (Array.IndexOf(layouts, original) < 0) return EnglishInputRestoreResult.Failed;
+
+                Func<bool> stillApplied = delegate
+                {
+                    if (api.IsLayoutShared() != shared || !lease.IsAlive || !api.IsWindowThread(target)) return false;
+                    GameInputWindow foreground;
+                    return (!shared || (api.TryGetForeground(out foreground) && target.SameAs(foreground)))
+                        && api.GetKeyboardLayout(target.ThreadId) == UsEnglishLayout;
+                };
+                int error;
+                if (api.SendRequest(target, original, RequestTimeoutMs, stillApplied, out error) == GameInputSendResult.Processed
+                    && lease.IsAlive && api.IsWindowThread(target) && api.GetKeyboardLayout(target.ThreadId) == original)
+                    return EnglishInputRestoreResult.Restored;
+                return EnglishInputRestoreResult.Pending;
             }
         }
 
