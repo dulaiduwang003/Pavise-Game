@@ -585,11 +585,8 @@ namespace PaviseApp
             {
                 SyncFrameGeneration();
                 NotifyOverridePolicyChanged("GameDisableFullscreenOptimizationsV1", false);
-                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameControlFlowGuard, false);
-                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameCetShadowStack, false);
                 NotifyOverridePolicyChanged("GameNvRebarV1", false);
                 NotifyOverridePolicyChanged(PolicyCatalog.KeyGameNvMaxPerf, false);
-                NotifyOverridePolicyChanged(PolicyCatalog.KeyGameAceSuppression, false);
                 if (hadServiceOverride)
                 {
                     PauseServicesPolicyChanged(pauseServicesOn);

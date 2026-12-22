@@ -44,6 +44,8 @@ foreach ($identityType in @(
     'LaboratoryGpu',
     'DeviceChassis',
     'RetiredNicLowLatency',
+    'RetiredGameMitigations',
+    'RetiredAceSuppression',
     'LaboratoryManualActions',
     'LaboratoryFileFilter',
     'FileFilterNative',

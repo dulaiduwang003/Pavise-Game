@@ -532,14 +532,14 @@ namespace PaviseApp
                 RaiseLibraryChanged();
                 return;
             }
-            if (key == "GameDisableFullscreenOptimizationsV1" || key == PolicyCatalog.KeyGameControlFlowGuard || key == PolicyCatalog.KeyGameCetShadowStack)
+            if (key == "GameDisableFullscreenOptimizationsV1")
             {
                 ExeLaunchSettings.Invalidate();
                 ExeLaunchSettings.Sync(true, -1L);
                 RaiseLibraryChanged();
                 return;
             }
-            if (key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameNvMaxPerf || key == PolicyCatalog.KeyGameAceSuppression)
+            if (key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameNvMaxPerf)
             {
                 lock (sync)
                 {
@@ -548,12 +548,6 @@ namespace PaviseApp
                         sessionPolicy = PolicyResolver.For(FindProfileLocked(sessionPolicy.ProfileId));
                     }
                 }
-            }
-            // ACE 压制中途开关 只唤醒对局循环 下一轮按新的会话策略写入或归还 不牵动其他调度
-            if (key == PolicyCatalog.KeyGameAceSuppression)
-            {
-                try { kick.Set(); } catch { }
-                return;
             }
             switch (key)
             {

@@ -9,7 +9,7 @@ namespace PaviseApp
         {
             PolicyCatalog.KeyBoost, ThreadBoostSelection.Key, PolicyCatalog.KeySuppressFamily,
             PolicyCatalog.KeyGameRebar, PolicyCatalog.KeyGameNvMaxPerf, PolicyCatalog.KeyGameFrameGeneration,
-            PolicyCatalog.KeyGameFrameMultiplier, PolicyCatalog.KeyGameFullscreenOptimizations, PolicyCatalog.KeyGameAceSuppression
+            PolicyCatalog.KeyGameFrameMultiplier, PolicyCatalog.KeyGameFullscreenOptimizations
         };
 
         internal bool TryReadCheckpointGames(out List<TuningCheckpointGame> games)

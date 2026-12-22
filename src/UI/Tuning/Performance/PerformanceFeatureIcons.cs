@@ -148,7 +148,7 @@ namespace PaviseApp
             Add(dictionary, Kind.Core, "GmAutoCoresV2");
             Add(dictionary, Kind.Thread, "GmThreadBoostStrategyV1");
             Add(dictionary, Kind.Awake, "GmAwake");
-            Add(dictionary, Kind.Background, "GmSuppress", PolicyCatalog.KeyGameAceSuppression);
+            Add(dictionary, Kind.Background, "GmSuppress");
             Add(dictionary, Kind.Family, "GameFamilyBackground");
             Add(dictionary, Kind.Download, "GmPauseDl");
             Add(dictionary, Kind.Update, "GmPauseUpdate");
@@ -159,7 +159,6 @@ namespace PaviseApp
             Add(dictionary, Kind.NvPerformance, "NvMaxPerf", PolicyCatalog.KeyGameNvMaxPerf);
             Add(dictionary, Kind.Rebar, "NvRebar", "GameNvRebarV1");
             Add(dictionary, Kind.Fullscreen, "GameDisableFullscreenOptimizationsV1");
-            Add(dictionary, Kind.CpuMitigations, PolicyCatalog.KeyGameControlFlowGuard, PolicyCatalog.KeyGameCetShadowStack);
             Add(dictionary, Kind.GpuPower, "GmGpuPowerMax");
             Add(dictionary, Kind.Laptop, "GmLaptopPerfV1", "AutoLaptopPerformanceV2");
             Add(dictionary, Kind.Upscale, "NvDlss");

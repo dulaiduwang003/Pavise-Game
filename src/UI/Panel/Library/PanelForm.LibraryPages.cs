@@ -154,7 +154,7 @@ namespace PaviseApp
             {
                 int multiplier = FrameGenerationService.MultiplierFor(profile);
                 string example = Lang.T(multiplier == 3 ? "lib.framegen.confirm.3x" : "lib.framegen.confirm.2x");
-                string body = example + "\n\n" + Lang.T("lib.framegen.confirm");
+                string body = Lang.T("lib.framegen.confirm.scope") + "\n\n" + example + "\n\n" + Lang.T("lib.framegen.confirm");
                 if (!PaviseDialog.Confirm(LibraryDialogOwner, Lang.F("lib.framegen.confirm.title", multiplier), body,
                     DlgKind.Warn, Lang.F("lib.framegen.confirm.ok", multiplier), Lang.T("lib.framegen.confirm.off")))
                 {
@@ -234,109 +234,6 @@ namespace PaviseApp
         }
 
         internal static string FrameGenerationTitle() { return Lang.T("lib.framegen") + " · " + Lang.T("lib.framegen.experimental"); }
-
-        // 关闭 CFG 前确认风险 恢复直接保存 写入和撤销都由逐 exe 设置组件按记录完成
-        private void ToggleGameControlFlowGuard(GameLibraryItem item)
-        {
-            if (cfgChangeBusy || item == null || item.Profile == null)
-            {
-                return;
-            }
-            string id = item.Profile.Id;
-            GameProfile current = FindLibraryProfile(id);
-            if (current == null)
-            {
-                RefreshGames();
-                return;
-            }
-            bool disable = !current.DisableControlFlowGuard;
-            if (disable && !PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.cfg"), Lang.T("lib.cfg.confirm"), DlgKind.Warn))
-            {
-                return;
-            }
-            cfgChangeBusy = true;
-            try
-            {
-                if (ApplyGameSetting(id, PolicyCatalog.KeyGameControlFlowGuard, disable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
-                {
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.cfg"), Lang.T("lib.cfg.failed"));
-                }
-            }
-            finally
-            {
-                cfgChangeBusy = false;
-                if (!base.IsDisposed && !base.Disposing)
-                {
-                    RefreshGames();
-                    SelectProfile(id);
-                }
-            }
-        }
-
-        private void ToggleGameCetShadowStack(GameLibraryItem item)
-        {
-            if (cetChangeBusy || item == null || item.Profile == null)
-            {
-                return;
-            }
-            string id = item.Profile.Id;
-            GameProfile current = FindLibraryProfile(id);
-            if (current == null)
-            {
-                RefreshGames();
-                return;
-            }
-            bool disable = !current.DisableCetShadowStack;
-            if (disable && !PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.cet"), Lang.T("lib.cet.confirm"), DlgKind.Warn))
-            {
-                return;
-            }
-            cetChangeBusy = true;
-            try
-            {
-                if (ApplyGameSetting(id, PolicyCatalog.KeyGameCetShadowStack, disable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
-                {
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.cet"), Lang.T("lib.cet.failed"));
-                }
-            }
-            finally
-            {
-                cetChangeBusy = false;
-                if (!base.IsDisposed && !base.Disposing)
-                {
-                    RefreshGames();
-                    SelectProfile(id);
-                }
-            }
-        }
-        // 逐游戏 ACE 压制 不弹确认 保存后对局循环下一轮写入或归还
-        private void ToggleGameAceSuppression(GameLibraryItem item)
-        {
-            if (aceChangeBusy || item == null || item.Profile == null) return;
-            string id = item.Profile.Id;
-            GameProfile current = FindLibraryProfile(id);
-            if (current == null)
-            {
-                RefreshGames();
-                return;
-            }
-            bool enable = !PolicyResolver.For(current).AceSuppression;
-            aceChangeBusy = true;
-            try
-            {
-                if (ApplyGameSetting(id, PolicyCatalog.KeyGameAceSuppression, enable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.acesuppress"), Lang.T("lib.family.save.failed"));
-            }
-            finally
-            {
-                aceChangeBusy = false;
-                if (!base.IsDisposed && !base.Disposing)
-                {
-                    RefreshGames();
-                    SelectProfile(id);
-                }
-            }
-        }
 
         // 性能优先级和游戏线程提优只有逐游戏开关 默认开 这里保存这款游戏的开或关 下局生效
         private void ToggleGamePerformancePriority(GameLibraryItem item)

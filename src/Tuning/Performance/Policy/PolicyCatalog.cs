@@ -18,13 +18,6 @@ namespace PaviseApp
 
         public const string KeyGameFullscreenOptimizations = "GameDisableFullscreenOptimizationsV1";
 
-        public const string KeyGameControlFlowGuard = "GameDisableCfgV1";
-
-        public const string KeyGameCetShadowStack = "GameDisableCetV1";
-
-        // 逐游戏 ACE 压制 默认关 只在这款游戏的对局中压 ACE 进程 退局恢复
-        public const string KeyGameAceSuppression = "GmAceSuppressV1";
-
         public const string KeyBoost = "GmBoost";
 
         public const string KeyBoostCpu = "GmBoostCpuV1";
@@ -125,9 +118,6 @@ namespace PaviseApp
             new PolicyItem(KeyGameScheduling, PolicyValueKind.Bool, "1", "gm.scheduling.title", "cfg.group.bg", null),
             new PolicyItem("GameFamilyBackground", PolicyValueKind.Bool, "0", "lib.family.suppress", "cfg.group.bg", null),
             new PolicyItem("GameDisableFullscreenOptimizationsV1", PolicyValueKind.Bool, "0", "auto.fso", "cfg.group.gpu", null),
-            new PolicyItem(KeyGameControlFlowGuard, PolicyValueKind.Bool, "0", "lib.cfg", "cfg.group.gpu", null),
-            new PolicyItem(KeyGameCetShadowStack, PolicyValueKind.Bool, "0", "lib.cet", "cfg.group.gpu", null),
-            new PolicyItem(KeyGameAceSuppression, PolicyValueKind.Bool, "0", "lib.acesuppress", "cfg.group.bg", null),
             new PolicyItem("GmAutoCoresV2", PolicyValueKind.Bool, "0", "schedule.auto.allow", "cfg.group.bg", null),
             // 0 关 1 上限 1 GB 2 上限 1.5 GB 旧版把任何非 0 值读成开
             new PolicyItem("GameNvRebarV1", PolicyValueKind.Enum, "0", "set.nvrebar", "cfg.group.gpu", new string[3] { "0", "1", "2" }),

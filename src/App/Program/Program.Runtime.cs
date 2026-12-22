@@ -201,8 +201,6 @@ namespace PaviseApp
                 });
                 TryRuntimeRecovery("startup", "retired-anti-cheat-affinity", delegate { RetiredAntiCheatAffinity.Recover(); return true; });
             }
-            // 逐游戏 ACE 压制上次异常退出留下的写入 按本方存档归还 与老版本反作弊回执互不相干
-            TryRuntimeRecovery("startup", "ace-suppression", AceSuppression.HealFromCrash);
             if (threadAffinityRecovered && jobAffinityRecovered)
                 TryRuntimeRecovery("startup", "process-affinity", delegate
                 {

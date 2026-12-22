@@ -7,7 +7,6 @@ using System.Threading;
 namespace PaviseApp
 {
     // 恢复老版本日志里的 ac-resources 段和反作弊 Job
-    // 新的逐游戏 ACE 压制不进后台日志也不建 Job 由 AceSuppression 按自己的存档管理 这里碰不到它
     internal interface IAntiCheatJobPlatform
     {
         bool Clear(IntPtr job, out string reason);

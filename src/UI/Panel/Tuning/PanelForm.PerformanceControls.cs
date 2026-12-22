@@ -21,8 +21,6 @@ namespace PaviseApp
             case "GameNvRebarV1":
             case PolicyCatalog.KeyGameNvMaxPerf:
             case "GameDisableFullscreenOptimizationsV1":
-            case PolicyCatalog.KeyGameControlFlowGuard:
-            case PolicyCatalog.KeyGameCetShadowStack:
             case "WindowedOptimizations":
                 return PerformanceRestartScope.ProcessRestart;
             default:

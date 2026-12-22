@@ -38,7 +38,7 @@ Quando há processadores disponíveis para isso, o Pavise pode concentrar tarefa
 
 ## Proteção de anti-cheats
 
-ACE, EasyAntiCheat, BattlEye, Vanguard e os demais anti-cheats recebem apenas proteção por padrão e ficam fora do controle comum em segundo plano. A Supressão do ACE, por jogo, vem desativada. Ativada, só durante as partidas desse jogo, o anti-cheat ACE da Tencent roda com prioridade Ociosa em um único processador lógico (o último núcleo de eficiência em CPUs híbridas), com a menor prioridade de disco e de memória e no modo de eficiência. Se o ACE reiniciar, a supressão é reaplicada. As configurações originais são restauradas ao fim da partida, ao desligar a opção ou ao sair do Pavise. Os demais anti-cheats continuam apenas protegidos.
+ACE, EasyAntiCheat, BattlEye, Vanguard e os demais anti-cheats recebem apenas proteção: o Pavise não os suprime, não fixa seus núcleos e os mantém fora do controle em segundo plano.
 
 ## Recursos
 

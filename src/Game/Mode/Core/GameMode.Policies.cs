@@ -575,7 +575,6 @@ namespace PaviseApp
         {
             if (SessionRecoveryPending) return true;
             if (SelfYield.HasResidue) return true;
-            if (AceSuppression.HasResidue) return true;
             if (Laboratory.SessionUnrestored) return true;
             if (GameNvDeliveryPending)
             {

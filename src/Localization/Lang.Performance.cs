@@ -54,6 +54,8 @@ namespace PaviseApp
             messages.Add("retired.restore.AutoDefenderResourcesV1", new[] { "Defender 游戏资源扫描排除", "Defender scan exclusions for game files", null, "Exclusões de verificação do Defender para arquivos de jogos", "Defender 遊戲檔案掃描排除項目" });
             messages.Add("retired.restore.AutoDefenderSessionV1", new[] { "Defender 对局中暂停扫描", "Defender scan pauses during matches", null, "Pausa na verificação do Defender durante partidas", "Defender 對戰期間暫停掃描" });
             messages.Add("retired.restore.AutoNtfsShortNamesV1", new[] { "NTFS 8.3 短文件名", "NTFS 8.3 short file names", null, "Nomes de arquivos curtos (8.3) do NTFS", "NTFS 8.3 短檔名" });
+            messages.Add("retired.restore.GameMitigationsOffV1", new[] { "逐游戏关闭 CFG 和硬件影子栈 (CET)", "Per-game CFG and CET Shadow Stack disabling", null, "Desativação do CFG e da pilha de sombra (CET) por jogo", "逐遊戲關閉 CFG 與硬體陰影堆疊 (CET)" });
+            messages.Add("retired.restore.GmAceSuppressV1", new[] { "ACE 压制", "ACE suppression", null, "Supressão do ACE", "ACE 壓制" });
 
             messages.Add("tuning.intro.title", new string[2] { "环境设置使用提示", "About Environment settings" });
             messages.Add("tuning.intro.body", new string[2] {
@@ -325,10 +327,6 @@ namespace PaviseApp
             messages.Add("log.fso.1", new string[2] { "已禁用全屏优化", "Fullscreen optimizations disabled for" });
             messages.Add("log.fso.2", new string[2] { "已恢复全屏优化", "Fullscreen optimizations restored for" });
             messages.Add("log.fso.3", new string[2] { "全屏优化设置回读核验失败", "Fullscreen optimizations write verification failed for" });
-            messages.Add("log.cfg.disabled", new string[2] { "已为下次启动关闭 CFG", "CFG disabled for the next launch of" });
-            messages.Add("log.cfg.restored", new string[2] { "已恢复 CFG", "CFG restored for" });
-            messages.Add("log.cfg.failed", new string[2] { "CFG 设置写入或核验失败", "CFG setting failed for" });
-            messages.Add("log.cfg.foreign", new string[2] { "该程序在 Windows 安全中心已有逐程序设置，CFG 保持原样", "This program already has its own exploit protection settings; CFG left unchanged for" });
             messages.Add("t.gpuinventory.1", new string[2] { "核显", "iGPU" });
             messages.Add("t.gpuinventory.2", new string[2] { "独显", "dGPU" });
             messages.Add("log.gpuinventory.6", new string[2] { "显卡枚举 DXCore 未报告核显独显属性 退回总线号与显存启发式判断 首个受影响适配器 ", "GPU enumeration: DXCore did not report integrated/discrete, falling back to bus-number and VRAM heuristics; first affected adapter " });

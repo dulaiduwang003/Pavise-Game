@@ -169,10 +169,6 @@ namespace PaviseApp
             {
                 return Lang.T("auto.fso");
             }
-            if (key == AutomaticCfgKey)
-            {
-                return Lang.T("lib.cfg");
-            }
             PolicyItem policyItem = PolicyCatalog.ItemOf(key);
             if (policyItem == null)
             {
@@ -189,8 +185,6 @@ namespace PaviseApp
             case "applied": return Lang.T("auto.log.applied");
             case "configured": return Lang.T("auto.log.configured");
             case "fso-configured": return Lang.T("auto.fso.configured");
-            case "cfg-configured": return Lang.T("auto.cfg.configured");
-            case "cfg-external": return Lang.T("auto.cfg.external");
             case "restored": return Lang.T("auto.log.restored");
             case "failed": return Lang.T("auto.log.failed");
             case "restore-failed": return Lang.T("auto.log.restore-failed");
@@ -220,8 +214,6 @@ namespace PaviseApp
                 case "PowerPlanOn":
                     return PowerPlanExecutionState;
                 case "AutoDisableFullscreenOptimizations":
-                case "AutoDisableControlFlowGuard":
-                case "AutoDisableCetShadowStack":
                     return ExeLaunchSettings.State(key);
                 case "AutoTimerTick":
                     return timerMode.TickState;

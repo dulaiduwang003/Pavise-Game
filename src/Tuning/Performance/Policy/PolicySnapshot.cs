@@ -216,15 +216,6 @@ namespace PaviseApp
             }
         }
 
-        // 逐游戏 ACE 压制 没有全局开关 没单独开过的游戏都是关
-        public bool AceSuppression
-        {
-            get
-            {
-                return gameScoped && On(PolicyCatalog.KeyGameAceSuppression);
-            }
-        }
-
         public bool NvRebar
         {
             get

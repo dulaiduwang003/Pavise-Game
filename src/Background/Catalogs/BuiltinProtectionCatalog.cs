@@ -46,7 +46,6 @@ namespace PaviseApp
             {
                 Id = "anticheat",
                 // 锁定组 普通后台治理（Job 锁核 磁盘限速等）一律不碰反作弊 包括 ACE
-                // 逐游戏「ACE 压制」不经过这里 由 AceSuppression 单独按进程写入和归还 ACE 的状态只有它一个所有者
                 Match = delegate(string name, string path) { return AntiCheatCatalog.IsAntiCheatProcess(name, path); },
                 RuntimeProtected = true,
                 Sources = new Type[] { typeof(AntiCheatCatalog) }

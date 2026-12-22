@@ -100,7 +100,7 @@ namespace PaviseApp
             switch (key)
             {
             default:
-                return key == "GameDisableFullscreenOptimizationsV1" || key == PolicyCatalog.KeyGameControlFlowGuard || key == PolicyCatalog.KeyGameCetShadowStack;
+                return key == "GameDisableFullscreenOptimizationsV1";
             case "PerformancePreset":
             case "GmAutoCoresV2":
             case "GameFamilyBackground":
@@ -108,7 +108,6 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameNvMaxPerf:
             case PolicyCatalog.KeyGameFrameGeneration:
             case PolicyCatalog.KeyGameFrameMultiplier:
-            case PolicyCatalog.KeyGameAceSuppression:
                 return true;
             }
         }

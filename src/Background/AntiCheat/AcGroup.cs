@@ -1,6 +1,6 @@
 namespace PaviseApp
 {
-    // 反作弊进程在普通后台治理里一律只保护 不压制 ACE 另有逐游戏「ACE 压制」开关 见 AceSuppression
+    // 反作弊进程在普通后台治理里一律只保护 不压制
     internal class AcGroup
     {
         public readonly string Key;

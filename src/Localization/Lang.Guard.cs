@@ -44,8 +44,6 @@ namespace PaviseApp
             messages.Add("cpucap.title", new string[3] { "已下架的 CPU 限额记录", "Retired CPU cap records", "廃止されたCPU制限の記録" });
             messages.Add("auto.fso", new string[3] { "禁用全屏优化", "Disable fullscreen optimizations", "全画面最適化を無効化" });
             messages.Add("auto.fso.configured", new string[3] { "已配置 · 下次启动生效", "Set for next launch", "設定済み・次回起動時に適用" });
-            messages.Add("auto.cfg.configured", new string[2] { "CFG 已配置 · 下次启动生效", "CFG set for next launch" });
-            messages.Add("auto.cfg.external", new string[2] { "CFG 由 Windows 安全中心的程序设置决定 · 未改动", "CFG follows this program's exploit protection settings; left unchanged" });
             messages.Add("mode.source.global", new string[2] { "全局默认", "Global default" });
             messages.Add("mode.source.game", new string[2] { "来自 {0} 的独立配置", "Per-game profile from {0}" });
             messages.Add("mode.source.game.short", new string[2] { "游戏配置 · {0}", "Game profile · {0}" });
@@ -117,7 +115,6 @@ namespace PaviseApp
             messages.Add("ac.neac.n", new string[2] { "NEAC 反作弊 网易", "NEAC anti-cheat, NetEase" });
             messages.Add("ac.neac.d", new string[2] { "部分网易游戏，另有内核组件", "Some NetEase games; also has kernel components" });
             messages.Add("ac.protectiononly", new string[2] { "仅保护 · 不压制、不绑核", "Protection only · no suppression or core pinning" });
-            messages.Add("ac.ace.scope", new string[2] { "后台治理仅保护 · 可在游戏深度调优开启「ACE 压制」", "Protected from background governance · ACE suppression can be turned on per game in Advanced tuning" });
             messages.Add("ac.punkbuster.n", new string[2] { "PunkBuster Even Balance", "PunkBuster Even Balance" });
             messages.Add("ac.punkbuster.d", new string[2] { "战地 4 等游戏的 PnkBstr 服务；仅保护，不提供压制开关", "PnkBstr services used by Battlefield 4 and other games; protection only, no suppression switch" });
             messages.Add("ac.ngs.n", new string[2] { "Nexon Game Security", "Nexon Game Security" });

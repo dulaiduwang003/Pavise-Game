@@ -698,7 +698,6 @@ namespace PaviseApp
                 SelfYield.TrackHelperRenderer(rendererPid, birth);
                 SelfYield.Engage();
                 ApplyGameProcessActions(processSnapshot);
-                SyncAceSuppression(processSnapshot);
                 StepCriticalThreadRuntime();
                 ReconcileBackgroundCoreReservation(smartSceneSwitchedOut);
             }

@@ -9,7 +9,6 @@ using Microsoft.Win32;
 namespace PaviseApp
 {
     // ACE 亲和性已移除 只按老版本留下的 AntiCheatHardAffinityV1 回执把进程范围恢复一次
-    // 新的逐游戏 ACE 压制用自己的 AceSuppressionLedgerV1 存档 这里只读老回执 不会归还新功能的写入
     internal static class RetiredAntiCheatAffinity
     {
         internal const string ReceiptKey = "AntiCheatHardAffinityV1";

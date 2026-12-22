@@ -82,93 +82,45 @@ namespace PaviseApp {
             {
                 new[]
                 {
-                    "新增    依赖链加速、键鼠响应保护",
-                    "New    Dependency boosting and mouse and keyboard input protection",
-                    "Novidades    Aceleração de dependências e proteção de entrada de mouse e teclado"
+                    "新增    NVIDIA OpenGL 游戏驱动线程优化，下次启动游戏生效",
+                    "New    NVIDIA driver threaded optimization for OpenGL games, effective from the next launch",
+                    "Novidades    Otimização de threads do driver NVIDIA para jogos OpenGL, válida a partir da próxima inicialização"
                 },
                 new[]
                 {
-                    "新增    设备中断手动分配",
-                    "New    Manual device interrupt assignment",
-                    "Novidades    Atribuição manual de interrupções de dispositivos"
+                    "新增    入局切换美式键盘，退局恢复原输入法",
+                    "New    US keyboard during matches; the previous input method returns afterwards",
+                    "Novidades    Teclado americano durante as partidas; o método de entrada anterior volta ao final"
                 },
                 new[]
                 {
-                    "新增    显卡超频、风扇曲线、超频配置与保护",
-                    "New    GPU overclocking, fan curves, profiles and safeguards",
-                    "Novidades    Overclock da GPU, curvas das ventoinhas, perfis e proteção"
+                    "回归    着色器缓存清理，每次清理前确认",
+                    "Back    Shader cache cleanup, with a confirmation each time",
+                    "De volta    Limpeza do cache de shaders, com confirmação a cada vez"
                 },
                 new[]
                 {
-                    "新增    体检评分与结果摘要",
-                    "New    Checkup score and summary",
-                    "Novidades    Pontuação e resumo da verificação"
+                    "修复    8 核 CPU 后台绑核不生效",
+                    "Fixed    Background core pinning not working on 8-core CPUs",
+                    "Correções    Fixação de núcleos em segundo plano que não funcionava em CPUs de 8 núcleos"
                 },
                 new[]
                 {
-                    "新增    按游戏设置 ACE 压制",
-                    "New    Per-game ACE suppression",
-                    "Novidades    Supressão do ACE por jogo"
+                    "修复    显卡电源设置读取失败时，对局电源计划无法应用",
+                    "Fixed    Game power plan not applied when graphics power settings could not be read",
+                    "Correções    Plano de energia do jogo não aplicado quando as configurações de energia da GPU não podiam ser lidas"
                 },
                 new[]
                 {
-                    "回归    计时器恒定节拍",
-                    "Back    Constant timer tick",
-                    "De volta    Tick constante do temporizador"
+                    "优化    核显补帧提示：禁止用于竞技游戏，建议只用于单机游戏",
+                    "Improved    iGPU frame generation notice: not for competitive games, recommended for single-player games only",
+                    "Melhorias    Aviso da geração de quadros pela iGPU: não use em jogos competitivos, recomendada apenas para jogos de um jogador"
                 },
                 new[]
                 {
-                    "回归    一键配置、推荐与极限预设",
-                    "Back    One-click setup with Recommended and Extreme presets",
-                    "De volta    Configuração com um clique e predefinições Recomendada e Extrema"
-                },
-                new[]
-                {
-                    "优化    游戏线程提优、渲染线程亲和性、后台调度",
-                    "Improved    Game thread boost, render thread affinity and background scheduling",
-                    "Melhorias    Prioridade de threads do jogo, afinidade de renderização e agendamento em segundo plano"
-                },
-                new[]
-                {
-                    "优化    设备中断分配与恢复",
-                    "Improved    Interrupt assignment and restore",
-                    "Melhorias    Atribuição e restauração de interrupções"
-                },
-                new[]
-                {
-                    "优化    显卡伪装、GPU 占用率监测、核显补帧",
-                    "Improved    GPU name changes, GPU usage monitoring and iGPU frame generation",
-                    "Melhorias    Nome da GPU, monitoramento de uso e geração de quadros pela iGPU"
-                },
-                new[]
-                {
-                    "优化    对局电源计划、手动清理内存、NVIDIA 最高性能优先",
-                    "Improved    Game power plan, manual memory cleanup and NVIDIA Prefer maximum performance",
-                    "Melhorias    Plano de energia do jogo, limpeza manual de memória e desempenho máximo da NVIDIA"
-                },
-                new[]
-                {
-                    "优化    游戏库、进程规则、游戏识别",
-                    "Improved    Game Library, Process Rules and game detection",
-                    "Melhorias    Biblioteca de Jogos, Regras de Processos e detecção de jogos"
-                },
-                new[]
-                {
-                    "移除    渲染线程自动双核、后台 CPU 硬限额",
-                    "Removed    Auto dual core for rendering and the background CPU cap",
-                    "Removidos    Núcleo duplo automático e limite de CPU em segundo plano"
-                },
-                new[]
-                {
-                    "移除    实验室显卡锁频、功耗墙拉满、NVIDIA 着色器缓存无上限",
-                    "Removed    Lab GPU clock lock, maximum power limit and unlimited NVIDIA shader cache",
-                    "Removidos    Trava de clock da GPU no laboratório, limite de potência no máximo e cache de shaders ilimitado da NVIDIA"
-                },
-                new[]
-                {
-                    "移除    EPP 功耗让路、网卡低延迟模式、NVIDIA 低延迟，升级后自动还原其改动；手动着色器缓存清理一并移除",
-                    "Removed    EPP power yield, low-latency network adapter mode and NVIDIA low latency; their changes are restored after upgrading; manual shader cache cleanup is also removed",
-                    "Removidos    Cessão de energia por EPP, modo de baixa latência da placa de rede e baixa latência NVIDIA; as alterações são restauradas após a atualização; a limpeza manual do cache de shaders também foi removida"
+                    "移除    按游戏的 ACE 压制、关闭 CFG 和关闭硬件影子栈 (CET)，升级后自动还原其改动",
+                    "Removed    Per-game ACE suppression, CFG disabling and CET Shadow Stack disabling; their changes are restored after upgrading",
+                    "Removidos    Supressão do ACE e desativação do CFG e da pilha de sombra (CET) por jogo; as alterações são restauradas após a atualização"
                 },
             };
             int[] languages = { Lang.Chinese, Lang.English, Lang.Portuguese };

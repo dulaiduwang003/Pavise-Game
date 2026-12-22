@@ -43,24 +43,6 @@ namespace PaviseApp
             return ProcessNames.Contains(NormalizeName(name));
         }
 
-        private static readonly HashSet<string> AceProcessNames = BuildAceProcessNames();
-
-        // 逐游戏 ACE 压制只认 ace 组的进程名 其他反作弊一律只保护
-        internal static bool IsAceProcess(string name)
-        {
-            return AceProcessNames.Contains(NormalizeName(name));
-        }
-
-        private static HashSet<string> BuildAceProcessNames()
-        {
-            HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (AcGroup group in Groups)
-            {
-                if (group.Key == "ace") names.UnionWith(group.Procs);
-            }
-            return names;
-        }
-
         private static HashSet<string> BuildProcessNames()
         {
             HashSet<string> hashSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
