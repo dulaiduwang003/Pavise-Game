@@ -65,6 +65,7 @@ namespace PaviseApp
         internal bool PowerLimitReadOnly;
         internal int TempMin, TempMax, TempDefault;
         internal int LockMin, LockMax;
+        internal bool LockUnavailable;
         internal int FanCount, FanMin, FanMax;
         internal int NativeFanCurvePoints;
         internal bool VoltageSupported;
@@ -91,6 +92,12 @@ namespace PaviseApp
             foreach (int offset in offsets)
                 if (offset < min || offset > max) return false;
             return true;
+        }
+
+        internal void RefuseLock()
+        {
+            LockSupported = false;
+            LockUnavailable = true;
         }
 
         internal bool ValidPowerRaw(long raw)

@@ -1150,7 +1150,11 @@ namespace PaviseApp
                 // Restore independent readable settings even when one field remains
                 // unavailable. Its receipt must survive for the next recovery.
                 if (state == null) ReadUntil(receipt.Power, s => MissingOriginal(null, receipt, s) == null, out state);
-                if (state == null) return false;
+                if (state == null)
+                {
+                    LogUnrestored(new List<string> { PerformancePolicy.Text("显卡设置无法读取", "GPU settings unreadable") });
+                    return false;
+                }
                 // After a setter reports success, even repeated echoes of the old
                 // value cannot prove that a delayed write will never land.
                 if ((awaitingPower || phase == "exit" && SuspendReason == "restore-pending")
@@ -1167,7 +1171,7 @@ namespace PaviseApp
         }
 
         private static bool RestoreValue(ref GpuOcReceipt.Item item, GpuOcState state, Func<GpuOcState, long?> read,
-            Func<long, bool> write, List<Func<GpuOcState, bool>> verify)
+            Func<long, bool> write, string name, List<KeyValuePair<string, Func<GpuOcState, bool>>> verify)
         {
             if (item == null) return true;
             long? value = read(state);
@@ -1176,7 +1180,7 @@ namespace PaviseApp
             if (item.Owns(value.Value) && value.Value != original)
             {
                 if (!write(original)) return false;
-                verify.Add(s => read(s) == original);
+                verify.Add(new KeyValuePair<string, Func<GpuOcState, bool>>(name, s => read(s) == original));
             }
             item = null;
             return true;
@@ -1210,52 +1214,81 @@ namespace PaviseApp
             return true;
         }
 
-        private static bool RestoreMinimumCore(GpuOcReceipt receipt, GpuOcState state, List<Func<GpuOcState, bool>> verify)
+        private static bool RestoreMinimumCore(GpuOcReceipt receipt, GpuOcState state,
+            List<KeyValuePair<string, Func<GpuOcState, bool>>> verify)
         {
             var native = driver as IGpuNativeTuning;
             if (native == null || !state.HasCore || !state.MinimumCore.HasValue) return false;
             // Raise the upper bound first if the original minimum exceeds the locked frequency.
             if (receipt.MinimumCore.Original > state.Core && !RestoreValue(ref receipt.Core, state,
-                s => s.HasCore ? (long?)s.Core : null, v => driver.SetCore(caps, (int)v), verify)) return false;
+                s => s.HasCore ? (long?)s.Core : null, v => driver.SetCore(caps, (int)v), LockName(), verify)) return false;
             return RestoreValue(ref receipt.MinimumCore, state, s => s.MinimumCore,
-                v => native.SetMinimumCore(caps, (int)v), verify);
+                v => native.SetMinimumCore(caps, (int)v), LockName(), verify);
         }
 
         private static bool RestoreItemsLocked(GpuOcReceipt receipt, List<string> items, GpuOcState state)
         {
-            bool ok = true;
-            var verify = new List<Func<GpuOcState, bool>>();
-            if (items.Contains("mem"))
-                ok &= RestoreValue(ref receipt.Mem, state, s => s.HasMem ? (long?)s.Mem : null, v => driver.SetMem(caps, (int)v), verify);
-            if (items.Contains("curve") && receipt.CurveOriginal != null)
-                ok &= RestoreCurve(receipt, state);
-            if (items.Contains("voltage"))
-                ok &= RestoreValue(ref receipt.Voltage, state, s => s.HasVoltage ? (long?)s.Voltage : null, v => driver.SetVoltage(caps, (int)v), verify);
+            var failed = new List<string>();
+            var verify = new List<KeyValuePair<string, Func<GpuOcState, bool>>>();
+            if (items.Contains("mem") && !RestoreValue(ref receipt.Mem, state, s => s.HasMem ? (long?)s.Mem : null,
+                v => driver.SetMem(caps, (int)v), ChangedNames(TuningChange.Mem), verify)) failed.Add(ChangedNames(TuningChange.Mem));
+            if (items.Contains("curve") && receipt.CurveOriginal != null && !RestoreCurve(receipt, state)) failed.Add(CurveName());
+            if (items.Contains("voltage") && !RestoreValue(ref receipt.Voltage, state, s => s.HasVoltage ? (long?)s.Voltage : null,
+                v => driver.SetVoltage(caps, (int)v), ChangedNames(TuningChange.Voltage), verify)) failed.Add(ChangedNames(TuningChange.Voltage));
             if (items.Contains("lock") && receipt.LockApplied)
             {
-                if (receipt.MinimumCore != null ? RestoreMinimumCore(receipt, state, verify) : driver.ResetLockedCore(caps))
-                    receipt.LockApplied = false;
-                else ok = false;
+                if (receipt.MinimumCore != null ? RestoreMinimumCore(receipt, state, verify) : ReleaseLock()) receipt.LockApplied = false;
+                else failed.Add(LockName());
             }
-            if (items.Contains("core") && receipt.CurveOriginal == null && receipt.MinimumCore == null)
-                ok &= RestoreValue(ref receipt.Core, state, s => s.HasCore ? (long?)s.Core : null, v => driver.SetCore(caps, (int)v), verify);
-            if (items.Contains("temp"))
-                ok &= RestoreValue(ref receipt.Temp, state, s => s.HasTemp ? (long?)s.TempLimit : null, v => driver.SetTempLimit(caps, (int)v), verify);
-            if (items.Contains("power"))
-                ok &= RestoreValue(ref receipt.Power, state, s => s.HasPower ? (long?)s.PowerRaw : null, v => driver.SetPowerRaw(caps, v), verify);
+            if (items.Contains("core") && receipt.CurveOriginal == null && receipt.MinimumCore == null
+                && !RestoreValue(ref receipt.Core, state, s => s.HasCore ? (long?)s.Core : null,
+                    v => driver.SetCore(caps, (int)v), ChangedNames(TuningChange.Core), verify)) failed.Add(ChangedNames(TuningChange.Core));
+            if (items.Contains("temp") && !RestoreValue(ref receipt.Temp, state, s => s.HasTemp ? (long?)s.TempLimit : null,
+                v => driver.SetTempLimit(caps, (int)v), ChangedNames(TuningChange.Temp), verify)) failed.Add(ChangedNames(TuningChange.Temp));
+            if (items.Contains("power") && !RestoreValue(ref receipt.Power, state, s => s.HasPower ? (long?)s.PowerRaw : null,
+                v => driver.SetPowerRaw(caps, v), ChangedNames(TuningChange.Power), verify)) failed.Add(ChangedNames(TuningChange.Power));
             if (items.Contains("fan") && receipt.FansTouched)
             {
                 if (RestoreFans(receipt, state, fanReleasePending)) receipt.ForgetFanTargets();
-                else ok = false;
+                else failed.Add(PerformancePolicy.Text("风扇", "Fan"));
             }
             if (verify.Count != 0)
             {
                 GpuOcState check;
-                if (!ReadUntil(null, s => verify.TrueForAll(matches => matches(s)), out check)) return false;
+                if (!ReadUntil(null, s => verify.TrueForAll(item => item.Value(s)), out check))
+                {
+                    foreach (var item in verify)
+                        if ((check == null || !item.Value(check)) && !failed.Contains(item.Key)) failed.Add(item.Key);
+                    LogUnrestored(failed);
+                    return false;
+                }
             }
-            if (!SaveReceipt(receipt)) return false;
+            if (!SaveReceipt(receipt))
+            {
+                failed.Add(PerformancePolicy.Text("恢复记录", "Recovery record"));
+                LogUnrestored(failed);
+                return false;
+            }
             if (!receipt.FansTouched) ForgetFans();
-            return ok;
+            if (failed.Count == 0) return true;
+            LogUnrestored(failed);
+            return false;
+        }
+
+        private static bool ReleaseLock()
+        {
+            return caps.LockUnavailable || driver.ResetLockedCore(caps) || caps.LockUnavailable;
+        }
+
+        private static string LockName()
+        {
+            return PerformancePolicy.Text("锁定频率", "Clock lock");
+        }
+
+        private static void LogUnrestored(List<string> names)
+        {
+            string list = string.Join(PerformancePolicy.Text("、", ", "), names.ToArray());
+            Logger.Warn("显卡超频未恢复的项目：" + list, "GPU settings not restored: " + list);
         }
 
         private static bool SameInts(int[] a, int[] b)

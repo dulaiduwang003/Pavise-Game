@@ -6,7 +6,8 @@ namespace PaviseApp
 {
     internal sealed class NvmlOcDriver : IGpuOcDriver, IGpuFanSampler, IGpuCurveBase
     {
-        private const int Success = 0, NotSupported = 3;
+        private const int Success = 0, NotSupported = 3, FunctionNotFound = 13, NoDevice = -1;
+        private const uint ArchVolta = 5;
         private const int ClockGraphics = 0, ClockMem = 2;
         private const int TempGpu = 0;
         private const int AcousticMin = 4, AcousticCurr = 5, AcousticMax = 6;
@@ -50,6 +51,7 @@ namespace PaviseApp
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetMaxClockInfo")] private static extern int MaxClock(IntPtr gpu, int type, out uint mhz);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetGpuLockedClocks")] private static extern int Lock(IntPtr gpu, uint min, uint max);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceResetGpuLockedClocks")] private static extern int Unlock(IntPtr gpu);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetArchitecture")] private static extern int Architecture(IntPtr gpu, out uint architecture);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetNumFans")] private static extern int Fans(IntPtr gpu, out uint count);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetMinMaxFanSpeed")] private static extern int FanRange(IntPtr gpu, out uint min, out uint max);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetFanControlPolicy_v2")] private static extern int FanPolicy(IntPtr gpu, uint fan, out uint policy);
@@ -165,6 +167,7 @@ namespace PaviseApp
                     c.LockSupported = true;
                     c.LockMin = LockFloorMHz; c.LockMax = (int)maxClock;
                 }
+                if (LacksClockLock(gpu)) c.RefuseLock();
                 uint fans, fmin, fmax;
                 if (Fans(gpu, out fans) == Success && fans > 0 && fans <= 8)
                 {
@@ -205,6 +208,24 @@ namespace PaviseApp
                 reason = PerformancePolicy.Text("驱动版本过旧", "The driver is too old");
                 return false;
             }
+        }
+
+        private static bool LacksClockLock(IntPtr gpu)
+        {
+            uint architecture;
+            try { return Architecture(gpu, out architecture) == Success && BeforeVolta(architecture); }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        internal static bool BeforeVolta(uint architecture)
+        {
+            return architecture > 0 && architecture < ArchVolta;
+        }
+
+        internal static bool SettleLock(GpuOcCaps caps, int code)
+        {
+            if (code == NotSupported || code == FunctionNotFound) caps.RefuseLock();
+            return code == Success;
         }
 
         public bool Read(GpuOcCaps caps, out GpuOcState state)
@@ -327,56 +348,66 @@ namespace PaviseApp
             catch (EntryPointNotFoundException) { return false; }
         }
 
-        private static bool Write(GpuOcCaps caps, Func<IntPtr, int> call)
+        private static bool Write(GpuOcCaps caps, string name, Func<IntPtr, int> call)
         {
+            return WriteCode(caps, name, call) == Success;
+        }
+
+        private static int WriteCode(GpuOcCaps caps, string name, Func<IntPtr, int> call)
+        {
+            int code = NoDevice;
             using (var session = new Session())
             {
                 IntPtr gpu;
-                if (!session.Ok || !Device(caps, out gpu)) return false;
-                try { return call(gpu) == Success; }
-                catch (EntryPointNotFoundException) { return false; }
+                if (session.Ok && Device(caps, out gpu))
+                {
+                    try { code = call(gpu); }
+                    catch (EntryPointNotFoundException) { code = FunctionNotFound; }
+                }
             }
+            if (code != Success) Logger.RepeatedInfo("gpu-oc-write-" + name, "NVML write failed item=" + name + " code=" + code);
+            return code;
         }
 
         public bool SetCore(GpuOcCaps caps, int value)
         {
-            return Write(caps, gpu => { ClockOffset o = Offset(ClockGraphics, value); return SetOffsets(gpu, ref o); });
+            return Write(caps, "core", gpu => { ClockOffset o = Offset(ClockGraphics, value); return SetOffsets(gpu, ref o); });
         }
 
         public bool SetMem(GpuOcCaps caps, int value)
         {
-            return Write(caps, gpu => { ClockOffset o = Offset(ClockMem, value * MemScale); return SetOffsets(gpu, ref o); });
+            return Write(caps, "memory", gpu => { ClockOffset o = Offset(ClockMem, value * MemScale); return SetOffsets(gpu, ref o); });
         }
 
         public bool SetPowerRaw(GpuOcCaps caps, long raw)
         {
             if (caps == null || !caps.ValidPowerRaw(raw)) return false;
-            return Write(caps, gpu => SetPower(gpu, (uint)raw));
+            return Write(caps, "power", gpu => SetPower(gpu, (uint)raw));
         }
 
         public bool SetTempLimit(GpuOcCaps caps, int celsius)
         {
-            return Write(caps, gpu => { int value = celsius; return SetThreshold(gpu, AcousticCurr, ref value); });
+            return Write(caps, "temperature", gpu => { int value = celsius; return SetThreshold(gpu, AcousticCurr, ref value); });
         }
 
         public bool SetLockedCore(GpuOcCaps caps, int mhz)
         {
-            return Write(caps, gpu => Lock(gpu, (uint)mhz, (uint)mhz));
+            return SettleLock(caps, WriteCode(caps, "lock", gpu => Lock(gpu, (uint)mhz, (uint)mhz)));
         }
 
         public bool ResetLockedCore(GpuOcCaps caps)
         {
-            return Write(caps, gpu => Unlock(gpu));
+            return SettleLock(caps, WriteCode(caps, "unlock", gpu => Unlock(gpu)));
         }
 
         public bool SetFanPercent(GpuOcCaps caps, int fan, int percent)
         {
-            return Write(caps, gpu => SetFan(gpu, (uint)fan, (uint)percent));
+            return Write(caps, "fan", gpu => SetFan(gpu, (uint)fan, (uint)percent));
         }
 
         public bool SetFanAuto(GpuOcCaps caps, int fan)
         {
-            return Write(caps, gpu => SetFanDefault(gpu, (uint)fan));
+            return Write(caps, "fan-auto", gpu => SetFanDefault(gpu, (uint)fan));
         }
 
         public bool SetFanCurve(GpuOcCaps caps, GpuFanPoint[] points)

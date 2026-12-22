@@ -1115,10 +1115,22 @@ namespace PaviseApp
                     gpuOcApply.Tag = gpuOcReset.Tag = null;
                     gpuOcSnapshot = snapshot;
                     done(ok, reason);
+                    PresentGpuOcLockRefusal();
                     SetGpuOcControlsEnabled(true);
                     RefreshGpuOcState();
                 });
             });
+        }
+
+        private void PresentGpuOcLockRefusal()
+        {
+            GpuOcRow row = gpuOcRows[GpuOcRowLock];
+            if (gpuOcCaps == null || !gpuOcCaps.LockUnavailable || row.Reason.Length != 0) return;
+            if (gpuOcDraft != null) gpuOcDraft.LockedCore = null;
+            ConfigureGpuOcRow(row, false, GpuOcClock, 0, 0, 0, false);
+            gpuOcLockToggle.SetSilently(false);
+            row.Slider.Visible = false;
+            LayoutGpuOcPage();
         }
 
         private void ApplyGpuOc(Action<bool, string> completed = null)
