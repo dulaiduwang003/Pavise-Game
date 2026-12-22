@@ -119,7 +119,7 @@ namespace PaviseApp
                 case "TuningCheckpoint": return Lang.T("checkpoint.operation");
                 case "ConfigurationPresets": return T("环境页选择预设，确认逐项变动和重启提示后应用，可撤销本次改动");
                 case "LolAddonCleanup": case "ManualMemoryCleanup": case "Checkup":
-                case "SettingsReset":
+                case "ShaderCleanup": case "SettingsReset":
                 case "LogManagement": return T("刷新或清空日志、复制所选记录、导出完整诊断日志");
                 case "McpServer": return T("开关+选择所用AI+复制给AI+重置连接密钥");
                 case "SettingsLogsUninstall": case "SettingsAiTuning":
@@ -235,6 +235,7 @@ namespace PaviseApp
                 F("SettingsStartup", T("开机启动"), T("管理Pavise管理员登录启动任务，后台启动进托盘"), T("需要自动守护")),
                 F("AutoHideOnGame", T("入局自动隐藏"), T("检测到游戏10秒后收回托盘，每局一次，保留后台守护"), T("减少界面干扰/可见刷新")),
                 F("GameExitGrace", T("退出宽限"), T("游戏证据暂失后等0/2/5/8/15/30秒（默认8）再恢复会话策略，后台压制先解除不受等待影响"), T("避免短暂重启导致反复切换；0秒可能把进程交接误判退局；会延迟退局恢复")),
+                F("ShaderCleanup", T("着色器缓存清理"), T("手动删受支持的着色器缓存"), T("排查旧/坏缓存；重编译可能卡顿，不宜每局清")),
                 F("SettingsReset", T("重置设置"), T("清空设置、游戏库、白名单、忽略记录和日志后重开，保护原值恢复记录；对局中拒绝"), T("错误配置排障；先恢复已拥有的系统修改，会丢相应偏好")),
                 F("SettingsAppearance", T("视觉定制/窗口/托盘"), T("外观页顶部调整界面缩放（跟随Windows或100%–300%）；语言/明暗/背景图/背景浓度/模式配色；") + MotionCount() + T("款动效（") + (IsPortuguese ? CoreMotionCatalog.PortugueseChoices : T(CoreMotionCatalog.ChineseChoices)) + T("）用静态缩略图选择，两模式可同选，选中即应用/恢复默认；概览动效开合/旋转/蓄能脉冲，配色随主题，失焦/隐藏/离页/对局停播；拖动/最小化/托盘开关"), T("界面可读性，不增帧")),
                 F("LogWritesEnabled", T("写入日志"), T("启停Pavise运行日志写入"), T("减少日志写入或保留排障证据；关闭后记录不完整")),
@@ -242,7 +243,7 @@ namespace PaviseApp
                 F("SettingsLogsUninstall", T("版本/说明/支持/卸载"), T("版本说明/官网/源码/捐赠；卸载先恢复"), T("版本核验；说明仅展示一次")),
                 F("SoftwareUpdate", T("软件内更新/失败手动下载"), T("在设置→关于中检查更新；验签下载EXE，显示下载/校验/安装进度；检查和下载可取消，取消后可重新检查，不将旧版误报为新版；更新期间禁止退出、替换不可取消；安全退出后原位替换，新版启动确认后删除旧版并同步启动入口；失败同一弹窗转手动更新、解除关闭限制，提供夸克官网入口/GitHub"), T("退局/维护结束后联网管理员操作；保留个人数据/恢复资产；替换失败先回滚，不强杀活跃进程；备用下载按页说明更新")),
                 F("SettingsAiTuning", T("AI调优提示词"), T("只读汇总硬件/全部功能/设置，补充目标、预览/复制"), T("供自选AI建议，不联网/应用")),
-                F("McpServer", T("MCP服务"), T("设置→AI开启后只在本机127.0.0.1提供MCP接口，凭连接密钥让Claude/Cursor等AI客户端读取硬件、全部功能与当前设置并直接调整，含游戏库、逐游戏配置、白名单与体检修复；不开放重置设置/LOL插件删除/卸载/安装更新"), T("让外部AI直接调优；默认关，选好所用AI点复制给AI即可连接，连接密钥可重置"))
+                F("McpServer", T("MCP服务"), T("设置→AI开启后只在本机127.0.0.1提供MCP接口，凭连接密钥让Claude/Cursor等AI客户端读取硬件、全部功能与当前设置并直接调整，含游戏库、逐游戏配置、白名单与体检修复；不开放重置设置/着色器缓存清理/LOL插件删除/卸载/安装更新"), T("让外部AI直接调优；默认关，选好所用AI点复制给AI即可连接，连接密钥可重置"))
             };
         }
 

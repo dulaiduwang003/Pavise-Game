@@ -216,6 +216,13 @@ namespace PaviseApp
             messages.Add("env.performance.failed", new string[2] { "执行受限 · 查看日志", "Could not apply or restore; see logs" });
             messages.Add("env.performance.requested", new string[2] { "对局计时请求已执行", "Match timer request active" });
             messages.Add("env.performance.ready", new string[2] { "配置已就绪", "Configuration ready" });
+            messages.Add("shader.busy", new string[2] { "正在清理", "Cleaning" });
+            messages.Add("shader.confirm", new string[2] { "不要随便清理着色器缓存！\r\n\r\n清理后，每个游戏都要重新编译着色器，清理后的第一局、第二局会明显卡顿，之后才恢复流畅。\r\n\r\n只在驱动更新后花屏、闪退或持续卡顿时清理。请先退出所有游戏。\r\n\r\n确定要清空 NVIDIA、AMD、Intel、DirectX 着色器缓存吗？", "Do not clear shader caches casually!\r\n\r\nAfter clearing, every game must recompile its shaders, so your first and second matches will stutter noticeably before things smooth out.\r\n\r\nOnly clear after a driver update causes corruption, crashes or persistent stutter. Exit all games first.\r\n\r\nClear NVIDIA, AMD, Intel, and DirectX shader caches?" });
+            messages.Add("shader.confirm.ok", new string[2] { "仍要清理", "Clear anyway" });
+            messages.Add("shader.freed", new string[2] { "已清理着色器缓存，释放 {0}", "Shader caches cleared, freed {0}" });
+            messages.Add("shader.ingame", new string[2] { "游戏正在运行，清理会立即造成卡顿；请退出游戏后重试。", "A game is running; cleaning would cause immediate stutter. Exit the game first." });
+            messages.Add("shader.skip", new string[2] { "{0} 个项目未能清理，已跳过（可能被占用、权限不足或包含目录链接）。", "{0} items could not be cleaned and were skipped (in use, access denied or linked paths)." });
+            messages.Add("shader.note", new string[2] { "每个游戏都要重新编译着色器，接下来的第一局、第二局会明显卡顿，之后恢复。", "Every game must recompile shaders; the next first and second matches will stutter noticeably before recovering." });
             messages.Add("tm.autostart", new string[2] { "开机自启", "Launch at startup" });
             messages.Add("log.fthtweak.1", new string[2] { "容错堆排除名单写入失败 未摘任何垫片指针 系统保持原样", "Failed to write the fault-tolerant-heap exclusion list; no shim pointer was removed and the system is unchanged" });
             messages.Add("log.fthtweak.2", new string[2] { "容错堆垫片指针摘除失败 ", "Failed to remove the fault-tolerant-heap shim pointer " });

@@ -99,6 +99,7 @@ namespace PaviseApp
             EndAutomationEvidence();
             ResetSessionForeground();
             InvalidateStandbyCleanerWork();
+            EndEnglishInputSession();
             InvalidateRendererHandoff();
             bool reportClean = RunSessionRecoveryRoute("report-finish", delegate { ReportFinish(); return true; });
             RunSessionRecoveryRoute("power-overlay", () => !PowerOverlay.HasResidue || PowerOverlay.Restore());
@@ -186,12 +187,14 @@ namespace PaviseApp
                 activeDetection = null;
                 transitionProbeRendererPid = 0;
                 transitionProbeRendererCreation = 0L;
+                QueueOglSyncAfterSessionLocked();
             }
             ClearSticky();
             NotifyExtensionSession(false);
             bool runRecoveryWaitSucceeded = RunRecoveryWait("standby-worker", () => standbyCleaner == null || standbyCleaner.Drain(0));
+            bool inputWorkerDrained = RunRecoveryWait("input-worker", () => DrainEnglishInput(0));
             bool verified = RunSessionRecoveryRoute("verify", () => EnvRestoreCompleted(true) && !SelfYield.HasResidue, "*");
-            bool recoveryComplete = runSessionRecoveryRouteSucceeded3 && restoreEnvSucceeded && runSessionRecoveryRouteSucceeded4 && runRecoveryWaitSucceeded && runSessionRecoveryRouteSucceeded2 && runSessionRecoveryRouteSucceeded && reportClean && verified && aceRestored && !SelfYield.HasResidue;
+            bool recoveryComplete = runSessionRecoveryRouteSucceeded3 && restoreEnvSucceeded && runSessionRecoveryRouteSucceeded4 && runRecoveryWaitSucceeded && inputWorkerDrained && runSessionRecoveryRouteSucceeded2 && runSessionRecoveryRouteSucceeded && reportClean && verified && aceRestored && !SelfYield.HasResidue;
             // 有界重试耗尽后才报告失败 仍在排队的重试保持恢复中状态
             RecoveryRouteSet captured = recoveryCaptureRoutes;
             bool retrying = !recoveryComplete && CapturingSessionRecovery && captured != null && captured.RetryScheduled;

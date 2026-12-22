@@ -140,6 +140,21 @@ namespace PaviseApp
                         graphics.DrawLine(pen, 13, 14, 13, 24);
                         graphics.DrawLine(pen, 19, 14, 19, 24);
                         break;
+                    case "shader":
+                        graphics.DrawLines(pen, new PointF[7]
+                        {
+                            new PointF(16f, 2f),
+                            new PointF(29f, 10f),
+                            new PointF(29f, 23f),
+                            new PointF(16f, 31f),
+                            new PointF(3f, 23f),
+                            new PointF(3f, 10f),
+                            new PointF(16f, 2f)
+                        });
+                        graphics.DrawLine(pen, 3, 10, 16, 18);
+                        graphics.DrawLine(pen, 29, 10, 16, 18);
+                        graphics.DrawLine(pen, 16, 18, 16, 31);
+                        break;
                     case "logs":
                         graphics.DrawLines(pen, new PointF[6]
                         {

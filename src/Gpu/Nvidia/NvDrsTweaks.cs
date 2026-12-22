@@ -37,6 +37,10 @@ namespace PaviseApp
 
         public const string KeyMaxFrames = "maxframes";
 
+        public const string KeyOglThread = "oglthread";
+
+        internal const string OglKeepListKey = "NvOglThreadKeepV1";
+
         private const char AppliedSep = '~';
 
         internal const string DriverFailureAction = "NvDriverProfile";
@@ -131,7 +135,70 @@ namespace PaviseApp
 
         internal static bool KeptKey(string executable, string key)
         {
+            if (key == KeyOglThread) return IsOglKept(executable);
             return (key == KeyPState || key == KeyForceP2) && IsKept(executable);
+        }
+
+        internal static HashSet<string> OglKeptExecutables()
+        {
+            var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in Settings.LoadStr(OglKeepListKey, "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                kept.Add(name.Trim());
+            return kept;
+        }
+
+        internal static bool IsOglKept(string executable)
+        {
+            return !string.IsNullOrEmpty(executable) && OglKeptExecutables().Contains(Path.GetFileName(executable));
+        }
+
+        internal static bool KeepOgl(string executable)
+        {
+            string name = Path.GetFileName(executable ?? "");
+            if (string.IsNullOrEmpty(name)) return false;
+            lock (sync)
+            {
+                HashSet<string> kept = OglKeptExecutables();
+                if (!kept.Add(name)) return true;
+                var names = new List<string>(kept);
+                names.Sort(StringComparer.OrdinalIgnoreCase);
+                return Settings.SaveStr(OglKeepListKey, string.Join(";", names.ToArray()));
+            }
+        }
+
+        internal static bool NeedsKeptOglWrite(string executable)
+        {
+            if (!IsOglKept(executable)) return false;
+            string stored;
+            Dictionary<string, string> snapshot = ParseSnapshot(Settings.LoadStr(SnapPrefix + Path.GetFileName(executable), ""));
+            return !snapshot.TryGetValue(KeyOglThread, out stored) || stored.IndexOf(AppliedSep) < 0;
+        }
+
+        internal static bool WriteKeptOgl(string executablePath)
+        {
+            if (!IsOglKept(executablePath) || !DriverAvailable()) return false;
+            bool retry;
+            List<string> failed = ApplyForGame(executablePath, new NvGamePlan { MaxPerf = IsKept(executablePath), Automatic = true }, out retry);
+            return failed != null && failed.Count == 0;
+        }
+
+        internal static bool ReleaseOgl(string executable)
+        {
+            string name = Path.GetFileName(executable ?? "");
+            if (string.IsNullOrEmpty(name)) return false;
+            lock (sync)
+            {
+                HashSet<string> kept = OglKeptExecutables();
+                if (kept.Remove(name))
+                {
+                    var names = new List<string>(kept);
+                    names.Sort(StringComparer.OrdinalIgnoreCase);
+                    if (!Settings.SaveStr(OglKeepListKey, string.Join(";", names.ToArray()))) return false;
+                }
+                RestoreTarget(name, KeyOglThread);
+                Dictionary<string, string> snapshot = ParseSnapshot(Settings.LoadStr(SnapPrefix + name, ""));
+                return !snapshot.ContainsKey(KeyOglThread);
+            }
         }
 
         // 有保留中的最高性能优先 退局恢复时不把这项记成已恢复
@@ -217,7 +284,8 @@ namespace PaviseApp
         {
             RestoreKind(KeyPState);
             RestoreKind(KeyForceP2);
-            return !HasSnapshotFor(KeyPState) && !HasSnapshotFor(KeyForceP2);
+            RestoreKind(KeyOglThread);
+            return !HasSnapshotFor(KeyPState) && !HasSnapshotFor(KeyForceP2) && !HasSnapshotFor(KeyOglThread);
         }
 
         internal static bool PlanSatisfied(string executable, NvGamePlan plan)
@@ -271,6 +339,8 @@ namespace PaviseApp
                 return 1675263u;
             case "maxframes":
                 return 8102046u;
+            case "oglthread":
+                return 549528094u;
             default:
                 return 0u;
             }
@@ -530,6 +600,8 @@ namespace PaviseApp
             case "dlssovr":
             case "dlsspreset":
                 return "NvDlss";
+            case "oglthread":
+                return "NvOglThreads";
             default:
                 return "NvSetting_" + key;
             }
@@ -815,6 +887,7 @@ namespace PaviseApp
                     throw;
                 }
                 List<KeyValuePair<string, uint>> list = ((plan == null || plan.Empty) ? new List<KeyValuePair<string, uint>>() : BuildDesired(plan));
+                if (IsOglKept(fileName)) list.Add(new KeyValuePair<string, uint>(KeyOglThread, 1u));
                 Dictionary<string, string> snapshot;
                 if (!TryReadGameSnapshot(fileName, out snapshot))
                 {

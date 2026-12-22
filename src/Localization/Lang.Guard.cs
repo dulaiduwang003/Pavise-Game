@@ -6,6 +6,16 @@ namespace PaviseApp
     {
         private static void AddGuardMessages(Dictionary<string, string[]> messages)
         {
+            messages.Add("englishinput.changed", new string[2] { "已确认切为英文，本局不再干预", "English layout confirmed; no further intervention this session" });
+            messages.Add("englishinput.already", new string[2] { "已经是英文，本局不再干预", "Already using English; no further intervention this session" });
+            messages.Add("englishinput.unconfirmed", new string[2] { "请求已尝试但未确认切换，本局不重试", "Request attempted but the switch was not confirmed; no retry this session" });
+            messages.Add("englishinput.denied", new string[2] { "游戏拒绝或权限不足，本局不重试", "Request denied or blocked by permissions; no retry this session" });
+            messages.Add("englishinput.unavailable", new string[2] { "输入语言接口不可用，保留当前输入法", "Input-language interface unavailable; current input method preserved" });
+            messages.Add("englishinput.nolayout", new string[2] { "未找到可用的独立英文键盘布局；保留当前输入法，可在 Windows 语言设置添加", "No separate English keyboard layout is available. Current input method preserved; add one in Windows language settings" });
+            messages.Add("englishinput.targetchanged", new string[2] { "前台游戏已变化，取消本次切换", "Foreground game changed; switch canceled" });
+            messages.Add("englishinput.expired", new string[2] { "入场等待已超时，保留当前输入法", "Entry window expired; current input method preserved" });
+            messages.Add("englishinput.canceled", new string[2] { "设置或会话变化，取消本次切换", "Settings or session changed; switch canceled" });
+            messages.Add("englishinput.historyfull", new string[2] { "无法可靠去重本局，跳过切换", "Cannot safely deduplicate this session; switch skipped" });
             messages.Add("background.governance.title", new[] { "后台治理", "Background governance", "バックグラウンド制御" });
             messages.Add("background.governance.off", new[] { "关闭", "Off", "無効" });
             messages.Add("background.governance.on", new[] { "开启", "On", "有効" });

@@ -802,9 +802,10 @@ namespace PaviseApp
             var language = SettingsTile(panel, "SettingsLanguage");
             var grace = SettingsTile(panel, "SettingsExitGrace");
             var logs = SettingsTile(panel, "SettingsLogs");
+            var shader = SettingsTile(panel, "SettingsShader");
             var reset = SettingsTile(panel, "SettingsReset");
             var uninstall = SettingsTile(panel, "SettingsUninstall");
-            foreach (var tile in new[] { startup, behavior, updates, language, grace, logs, reset, uninstall }) if (tile == null) return;
+            foreach (var tile in new[] { startup, behavior, updates, language, grace, logs, shader, reset, uninstall }) if (tile == null) return;
             startup.GroupTitle = PanelText("启动与行为", "Startup & behavior", "Inicialização e comportamento");
             language.GroupTitle = PanelText("语言与退局", "Language & game exit", "Idioma e saída do jogo");
             logs.GroupTitle = PanelText("日志与维护", "Logs & maintenance", "Logs e manutenção");
@@ -813,7 +814,7 @@ namespace PaviseApp
             LayoutSettingsGroups(panel, new[]
             {
                 new[] { new[] { startup, behavior, updates }, new[] { language, grace } },
-                new[] { new[] { logs }, new[] { reset, uninstall } }
+                new[] { new[] { logs, shader }, new[] { reset, uninstall } }
             });
         }
 

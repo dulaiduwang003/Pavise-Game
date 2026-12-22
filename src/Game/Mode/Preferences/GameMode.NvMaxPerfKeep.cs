@@ -37,6 +37,7 @@ namespace PaviseApp
             foreach (KeyValuePair<string, string> target in targets) names.Add(target.Key + "|" + target.Value);
             names.Sort(StringComparer.OrdinalIgnoreCase);
             keptNvWanted = string.Join("\n", names.ToArray());
+            keptOglLibrary = OglLibraryOf(list);
             if (Interlocked.Exchange(ref keptNvSyncQueued, 1) != 0) return;
             WaitCallback work = delegate { try { SyncKeptNvMaxPerf(); } catch (Exception error) { Logger.RepeatedInfo("nv-kept-sync", Logger.Format("NVIDIA 最高性能保留核对失败： {0}", "NVIDIA kept maximum performance check failed: {0}", error.Message), -1L); } };
 #if PAVISE_SELFTEST
@@ -49,10 +50,11 @@ namespace PaviseApp
         {
             Interlocked.Exchange(ref keptNvSyncQueued, 0);
             var wanted = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            string busyActive = null, busyArmed = null, busyStaged;
+            string busyActive = null, busyArmed = null, busyStaged, oglLibrary;
             lock (sync)
             {
                 if (stopping) return;
+                oglLibrary = keptOglLibrary;
                 foreach (string line in keptNvWanted.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     int split = line.IndexOf('|');
@@ -82,6 +84,7 @@ namespace PaviseApp
                     if (NvDrsTweaks.WriteKept(target.Value))
                         Logger.Info(Logger.Format("NVIDIA 最高性能优先已写入：{0}，下次启动生效", "NVIDIA Prefer maximum performance written: {0}; applies on next launch", target.Key));
                 }
+                SyncKeptOglThreads(oglLibrary, busyActive, busyArmed, busyStaged);
             }
         }
 

@@ -105,6 +105,7 @@ namespace PaviseApp
             messages.Add("contact.close", new string[2] { "关闭", "Close" });
             messages.Add("set.timertick", new string[2] { "计时器恒定节拍", "Constant timer tick" });
             messages.Add("set.gtimer", new string[2] { "全局计时器分辨率", "Global timer resolution" });
+            messages.Add("set.shader.n", new string[2] { "只在驱动更新后花屏或卡顿时清理，不要随便清理。之后各游戏要重新编译着色器，第一局、第二局会明显卡顿。", "Clear only after driver-update corruption or stutter, never casually. Games then recompile shaders, so the first and second matches stutter noticeably." });
             messages.Add("about.desc", new string[3] { "开源 Windows 游戏运行时资源编排器", "Open-source Windows game runtime orchestrator", "オープンソースの Windows ゲーム実行時リソース管理ツール" });
             messages.Add("about.author", new string[2] { "作者", "Author" });
             messages.Add("about.douyin", new string[2] { "抖音", "Douyin" });

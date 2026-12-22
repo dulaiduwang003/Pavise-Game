@@ -244,7 +244,7 @@ namespace PaviseApp
                     Check(System.Text.RegularExpressions.Regex.IsMatch(tool.Name, "^[a-z][a-z0-9_]{2,63}$"), "tool name is not snake_case: " + tool.Name);
                     Check(tool.Description.Length >= 20, "tool description is too short: " + tool.Name);
                     Check(McpJson.Parse(McpJson.Write(tool.Describe())) is Dictionary<string, object>, "tool description is not valid JSON: " + tool.Name);
-                    foreach (string banned in new[] { "uninstall", "reset_settings", "install_update", "addon", "factory", "bench" })
+                    foreach (string banned in new[] { "uninstall", "shader", "reset_settings", "install_update", "addon", "factory", "bench" })
                         Check(tool.Name.IndexOf(banned, StringComparison.Ordinal) < 0, "excluded operation exposed: " + tool.Name);
                 }
                 string listed = protocol.Handle("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}");

@@ -306,11 +306,11 @@ namespace PaviseApp
             list.AddRange(PerformanceTuning.RestoreAllFailures(ReportRestoreProgress));
             StepIf(Lang.T("irqcheck.purge"), () => GpuIrqCheck.HasResidue, GpuIrqCheck.RestoreAll, list);
             if (IrqPolicyStore.Pending) list.Add(Lang.Text("请先在设备中断页确认恢复原配置", "Restore device interrupt assignments in Device Interrupts first"));
-            string[] textEntries = new string[13]
+            string[] textEntries = new string[14]
             {
                 "pstate", "smooth", "shadercache", "ansel", "rebarfeat", "rebaropt", "rebarsize",
                 "dlssovr", "dlsspreset", NvDrsTweaks.KeyMaxFrames, NvDrsTweaks.KeyForceP2,
-                NvDrsTweaks.KeyShaderOn, NvDrsTweaks.KeyFrl
+                NvDrsTweaks.KeyShaderOn, NvDrsTweaks.KeyFrl, NvDrsTweaks.KeyOglThread
             };
             foreach (string entryText in textEntries)
             {

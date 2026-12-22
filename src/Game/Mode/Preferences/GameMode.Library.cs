@@ -342,6 +342,7 @@ namespace PaviseApp
                     store.MarkEntryOnly(profileId, previousPath, executablePath);
                 ForgetRendererObservation(profileId);
                 InvalidateStandbyCleanerWork();
+                InvalidateEnglishInputWork();
                 if ((activeDetection != null && activeDetection.Profile != null && string.Equals(activeDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase))
                     || (sessionPolicy != null && string.Equals(sessionPolicy.ProfileId, profileId, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -671,6 +672,7 @@ namespace PaviseApp
                 ModeLockGame.ClearForProfileLocked(profileId);
                 ExeLaunchSettings.Invalidate();
                 InvalidateStandbyCleanerWork();
+                InvalidateEnglishInputWork();
                 ClearFamilyDiscovery();
                 ForgetRendererObservation(profileId);
                 if ((activeDetection != null && activeDetection.Profile != null && string.Equals(activeDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase)) || (sessionPolicy != null && string.Equals(sessionPolicy.ProfileId, profileId, StringComparison.OrdinalIgnoreCase)))
@@ -774,6 +776,7 @@ namespace PaviseApp
                 return;
             }
             InvalidateStandbyCleanerWork();
+            InvalidateEnglishInputWork();
             InvalidateRendererHandoff();
             Action profileStoreSaveFailure = this.ProfileStoreSaveFailure;
             if (profileStoreSaveFailure == null)

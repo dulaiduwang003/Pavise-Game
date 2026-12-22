@@ -1269,6 +1269,10 @@ namespace PaviseApp
         private Toggle swAutoHide;
         private Toggle swUpdateOff;
 
+        private SettingCard cardShader;
+
+        private PillButton btnShaderGo;
+
         private PillButton btnBackdrop;
 
         private PillButton btnBackdropReset;
@@ -1305,6 +1309,10 @@ namespace PaviseApp
             new List<ColorSwatch>(),
             new List<ColorSwatch>()
         };
+
+        private static int shaderCleaning;
+
+        private static int shaderCleanupVersion;
 
         private int slowBusy;
 
@@ -1562,6 +1570,14 @@ namespace PaviseApp
                     return this;
                 }
                 return libraryConfigurationDialog;
+            }
+        }
+
+        private static bool ShaderCleanupBusy
+        {
+            get
+            {
+                return Volatile.Read(ref shaderCleaning) != 0;
             }
         }
 

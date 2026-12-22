@@ -681,6 +681,7 @@ namespace PaviseApp
                         }
                         Interlocked.Increment(ref optionalServiceGeneration);
                         InvalidateStandbyCleanerWork();
+                        InvalidateEnglishInputWork();
                         ClearFamilyDiscovery();
                         InvalidateRendererHandoff();
                     }

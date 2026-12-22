@@ -6,6 +6,7 @@ namespace PaviseApp
     {
         private static void AddLogsMessages(Dictionary<string, string[]> messages)
         {
+            messages.Add("log.englishinput.result", new string[2] { "进入游戏英文切换：{0} · {1}（代码 {2}）", "Game-entry English switch: {0} · {1} (code {2})" });
             messages.Add("log.latest.session", new string[3] { "最近一局", "Latest game", "直近の対局" });
             messages.Add("log.category.diagnostics", new string[3] { "诊断日志", "Diagnostic log", "診断ログ" });
             messages.Add("log.category.issues", new string[3] { "异常", "Issues", "異常" });
@@ -88,6 +89,8 @@ namespace PaviseApp
             messages.Add("log.panelformauditpage.4", new string[2] { " 项 重新体检核对", " item(s), run checkup again to verify" });
             messages.Add("log.panelformauditpage.5", new string[2] { "体检一键修复 无待修项", "Checkup one-click fix: nothing to fix" });
             messages.Add("log.panelformlogpage.1", new string[2] { "运行日志已手动清除", "Run log manually cleared" });
+            messages.Add("log.panelformsettingspage.1", new string[2] { "着色器缓存清理 释放 ", "Shader cache cleanup: freed " });
+            messages.Add("log.panelformsettingspage.2", new string[2] { " 个文件被占用已跳过", " file(s) in use skipped" });
         }
     }
 }

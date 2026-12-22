@@ -124,6 +124,7 @@ namespace PaviseApp
             pauseServicesOn = false;
             Settings.Remove("GmPauseServices");
             InitializeStandbyCleaner();
+            InitializeEnglishInput();
             // 旧的着色器缓存无上限开关只清掉 已写入的驱动项由恢复记录还原
             Settings.Remove("NvShaderCache");
             nvRebarOn = Settings.Load("NvRebar", false);

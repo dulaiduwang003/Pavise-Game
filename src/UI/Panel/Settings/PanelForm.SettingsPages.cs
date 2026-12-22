@@ -330,6 +330,18 @@ namespace PaviseApp
                 OnUninstall();
             };
             AddSettingsTile(scroll, "SettingsUninstall", Lang.T("btn.uninstall"), Lang.T("set.uninstall.desc"), "uninstall", btnUninstall).Summary = AutoText("恢复修改后移除 Pavise", "Restore changes, then remove Pavise");
+            btnShaderGo = new PillButton(Lang.T("btn.clean"))
+            {
+                Size = new Size(Theme.S(136), Theme.S(36))
+            };
+            btnShaderGo.Click += delegate(object s, EventArgs e)
+            {
+                OnShaderClean((PillButton)s);
+            };
+            cardShader = AddSettingsTile(scroll, "SettingsShader", Lang.T("btn.shader"), Lang.T("set.shader.n"), "shader", btnShaderGo);
+            ((SettingsWorkspaceTile)cardShader).Summary = AutoText("不要随便清理，清理后前两局会卡顿", "Clear only when needed; the next two matches stutter");
+            cardShader.Value = " ";
+            SyncShaderCleanupPresentation();
             scroll = settingsTabPanels[AppearanceTab];
             BuildUiScaleSetting(scroll);
             BuildAppearanceSection(scroll);

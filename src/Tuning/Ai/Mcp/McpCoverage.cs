@@ -102,6 +102,7 @@ namespace PaviseApp
         internal static readonly Dictionary<string, string> Excluded = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "LolAddonCleanup", "删除文件 按作者决定不开放" },
+            { "ShaderCleanup", "删除缓存文件 按作者决定不开放" },
             { "SettingsReset", "清空全部数据 按作者决定不开放" },
             { "SoftwareUpdate", "安装更新 按作者决定不开放 检查更新开关在 set_general_setting" },
             { "McpServer", "MCP 服务自身的开关和口令只能在界面上改" }

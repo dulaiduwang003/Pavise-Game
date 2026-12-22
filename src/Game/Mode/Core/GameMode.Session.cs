@@ -288,6 +288,7 @@ namespace PaviseApp
             Laboratory.Sync();
             RevokeCriticalThreadIntent("Stop");
             InvalidateStandbyCleanerWork();
+            InvalidateEnglishInputWork();
             kick.Set();
             if (Monitor.IsEntered(sync) || !Monitor.TryEnter(sync, 8000))
             {
@@ -432,6 +433,10 @@ namespace PaviseApp
                 return false;
             }
             if (!DrainShutdownGate(whiteEvalSync, RemainingShutdownMs(elapsed, timeoutMs)))
+            {
+                return false;
+            }
+            if (!DrainEnglishInput(RemainingShutdownMs(elapsed, timeoutMs)))
             {
                 return false;
             }
@@ -676,6 +681,8 @@ namespace PaviseApp
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
                 SyncGameDisplay();
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
+                StepEnglishInputSession();
+                StepOglThreadDetect();
                 ApplyEnv();
                 Laboratory.Sync(laboratoryReads);
                 ApplyStandbyCleanerPolicy();
@@ -711,6 +718,7 @@ namespace PaviseApp
                     StopCriticalThreads(0, "session-unconfirmed/exit-grace");
                     NotifyCorePlacementChanged();
                     InvalidateStandbyCleanerWork();
+                    InvalidateEnglishInputWork();
                     Logger.Log(() => Lang.T("log.gamemode.47") + ExitGraceSeconds + Lang.T("log.gamemode.48"));
                     gracePreReleased += ReleaseBackground(Lang.T("t.gamemode.49"));
                 }
@@ -1057,6 +1065,7 @@ namespace PaviseApp
             BeginBoostScopeSession(gameProfile == null ? null : gameProfile.Name);
             SyncAutomationPolicy();
             BeginAutomationEvidence();
+            BeginEnglishInputSession();
             if (!policySnapshot.IsGlobal)
             {
                 Logger.Info(() => Lang.T("log.gamemode.34") + policySnapshot.ProfileName + Lang.T("log.gamemode.35") + policySnapshot.OverrideCount + Lang.T("log.gamemode.36"));
