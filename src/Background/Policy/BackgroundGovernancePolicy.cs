@@ -12,15 +12,24 @@ namespace PaviseApp
         // 先避开整颗物理核。只有原选核会与游戏共用 L2 时才尝试换簇。
         internal static ulong BackgroundCores(ulong all, ulong allowed, ulong efficiency, bool hybrid, bool multiGroup,
             ulong reserved, ulong game, ulong[] physical, out bool insufficientSafeCores,
-            System.Collections.Generic.IList<ulong> efficiencyL2 = null)
+            System.Collections.Generic.IList<ulong> efficiencyL2 = null, ulong fallback = 0)
         {
             insufficientSafeCores = false;
             if (multiGroup) return 0;
             ulong candidates = SuppressionAffinityPolicy.SafeBackgroundCores(all & allowed, game, reserved, physical);
             if (CountBits(candidates) < BackgroundLogicalProcessors)
             {
-                insufficientSafeCores = true;
-                return 0;
+                ulong spare = fallback == 0 ? 0
+                    : SuppressionAffinityPolicy.SafeBackgroundCores(all & fallback, game | reserved, 0, physical) & ~candidates;
+                if (CountBits(candidates | spare) < BackgroundLogicalProcessors)
+                {
+                    insufficientSafeCores = true;
+                    return 0;
+                }
+                if (CountBits(all) < MinimumLogicalProcessors) return 0;
+                ulong filled = candidates;
+                filled |= TakeHighest(hybrid ? spare & efficiency : 0, BackgroundLogicalProcessors - CountBits(filled));
+                return filled | TakeHighest(spare & ~filled, BackgroundLogicalProcessors - CountBits(filled));
             }
             if (CountBits(all) < MinimumLogicalProcessors) return 0;
             ulong chosen = TakeHighest(hybrid ? candidates & efficiency : 0, BackgroundLogicalProcessors);

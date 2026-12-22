@@ -84,7 +84,7 @@ namespace PaviseApp
                 game |= coreManual.GameMask;
             return BackgroundGovernancePolicy.BackgroundCores(CpuTopology.AllMask, allowed, CpuTopology.EffMask,
                 CpuTopology.Hybrid, CpuTopology.MultiGroup, reserved, game, CpuTopology.PhysicalCoreMasks(),
-                out insufficientSafeCores, CpuTopology.EfficiencyL2Groups);
+                out insufficientSafeCores, CpuTopology.EfficiencyL2Groups, CoreIsolationBackgroundAllowed());
         }
 
         // 每轮扫描只处理已压到 Isolated 的普通后台，排除前台进程及其家族。

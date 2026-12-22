@@ -201,13 +201,28 @@ namespace PaviseApp
                 ManagedPowerReadEvidence read = evidence.ReadEvidence(scheme, sub, setting, ac);
                 value = read.Value;
                 if (recordFailure && read.State == ManagedPowerReadState.Unavailable)
-                    PresetPreparationFailed("legacy3110 setting read failed " + setting.ToString("D"), read.NativeCode, read.ResolutionCode);
+                    PresetPreparationFailed("legacy3110 setting read failed " + setting.ToString("D") + Legacy3110ReadCodes(read, ac),
+                        read.NativeCode, read.ResolutionCode);
                 return read.State;
             }
             uint? actual = plans.Read(scheme, sub, setting, ac);
             value = actual.GetValueOrDefault();
             return actual.HasValue ? ManagedPowerReadState.Value : ManagedPowerReadState.Unavailable;
         }
+
+        private static string Legacy3110ReadCodes(ManagedPowerReadEvidence read, bool ac)
+        { return " " + (ac ? "ac" : "dc") + " state=" + read.State + " code=" + read.NativeCode + " resolution=" + read.ResolutionCode; }
+
+        private static string Legacy3110ReadCodes(IManagedPowerPlans plans, Guid scheme, Knob knob)
+        {
+            var evidence = plans as IManagedPowerReadEvidence;
+            if (evidence == null) return "";
+            return Legacy3110ReadCodes(evidence.ReadEvidence(scheme, knob.Sub, knob.Setting, true), true)
+                + Legacy3110ReadCodes(evidence.ReadEvidence(scheme, knob.Sub, knob.Setting, false), false);
+        }
+
+        internal static bool IsDriverGraphicsSubgroup(Guid sub)
+        { return sub == SubIntelGfx || sub == SubSwitchGfx; }
 
         private static bool IsProcessorMinimum(Guid setting)
         { return setting == ProcThrottleMin || setting == ProcThrottleMin1; }
@@ -316,12 +331,21 @@ namespace PaviseApp
                 if (laboratory != null && knob.Sub == SubProcessor && laboratory.Contains(knob.Setting)) continue;
                 if (aggressive && IsProcessorMinimum(knob.Setting)
                     && !context.AutonomousAc.HasValue && !context.AutonomousDc.HasValue) { skipped++; continue; }
+                bool driverGraphics = IsDriverGraphicsSubgroup(knob.Sub);
                 uint actualAc, actualDc;
-                ManagedPowerReadState acState = ReadLegacy3110Value(plans, scheme, knob.Sub, knob.Setting, true, out actualAc, write);
-                ManagedPowerReadState dcState = ReadLegacy3110Value(plans, scheme, knob.Sub, knob.Setting, false, out actualDc, write);
+                ManagedPowerReadState acState = ReadLegacy3110Value(plans, scheme, knob.Sub, knob.Setting, true, out actualAc, write && !driverGraphics);
+                ManagedPowerReadState dcState = ReadLegacy3110Value(plans, scheme, knob.Sub, knob.Setting, false, out actualDc, write && !driverGraphics);
                 if (acState == ManagedPowerReadState.ConfirmedUnregistered && dcState == ManagedPowerReadState.ConfirmedUnregistered)
                 { skipped++; continue; }
-                if (acState != ManagedPowerReadState.Value || dcState != ManagedPowerReadState.Value)
+                bool readable = acState == ManagedPowerReadState.Value && dcState == ManagedPowerReadState.Value;
+                if (!readable && driverGraphics)
+                {
+                    if (write) Logger.Info(Logger.Format("电源 显卡驱动设置读取失败，已跳过该项：{0}", "POWER graphics driver setting unreadable, skipped: {0}",
+                        Legacy3110KnobName(knob) + Legacy3110ReadCodes(plans, scheme, knob)));
+                    skipped++;
+                    continue;
+                }
+                if (!readable)
                     return write ? PresetPreparationFailed("legacy3110 setting read failed " + knob.Setting.ToString("D"))
                         : NoteIntactMismatch(Legacy3110KnobName(knob) + " read ac=" + acState + " dc=" + dcState);
                 uint ac, dc;
