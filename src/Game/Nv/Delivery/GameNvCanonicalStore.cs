@@ -371,7 +371,7 @@ namespace PaviseApp
             {
                 throw new IOException("Network recovery root is unsupported");
             }
-            for (string iterationIndex = getFullPathTrimmed; !string.IsNullOrEmpty(iterationIndex); iterationIndex = Path.GetDirectoryName(iterationIndex))
+            for (string iterationIndex = getFullPathTrimmed; !string.IsNullOrEmpty(iterationIndex); iterationIndex = NoReparse.Parent(iterationIndex))
             {
                 FileAttributes fileAttributes;
                 try

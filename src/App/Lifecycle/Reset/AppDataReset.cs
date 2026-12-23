@@ -239,7 +239,7 @@ namespace PaviseApp
             {
                 throw new IOException("A drive root is not an app data directory");
             }
-            for (string iterationIndex = getFullPathTrimmed; !string.IsNullOrEmpty(iterationIndex); iterationIndex = Path.GetDirectoryName(iterationIndex))
+            for (string iterationIndex = getFullPathTrimmed; !string.IsNullOrEmpty(iterationIndex); iterationIndex = NoReparse.Parent(iterationIndex))
             {
                 FileAttributes attributes;
                 try

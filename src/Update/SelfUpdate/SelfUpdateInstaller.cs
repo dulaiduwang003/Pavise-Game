@@ -828,7 +828,7 @@ namespace PaviseApp
             while (!string.IsNullOrEmpty(current))
             {
                 if ((File.Exists(current) || System.IO.Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new IOException("An update path is redirected.");
-                current = Path.GetDirectoryName(current);
+                current = NoReparse.Parent(current);
             }
         }
         private static string Argument(string[] args, string name)

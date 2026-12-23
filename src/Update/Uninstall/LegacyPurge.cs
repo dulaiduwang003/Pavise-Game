@@ -160,7 +160,7 @@ namespace PaviseApp
                     {
                         return false;
                     }
-                    rootSnapshot = Path.GetDirectoryName(rootSnapshot);
+                    rootSnapshot = NoReparse.Parent(rootSnapshot);
                 }
                 return true;
             }

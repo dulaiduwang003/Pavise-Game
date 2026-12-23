@@ -171,9 +171,9 @@ namespace PaviseApp
             {
                 throw new IOException("original store does not exist");
             }
-            for (DirectoryInfo directoryInfo2 = directoryInfo; directoryInfo2 != null; directoryInfo2 = directoryInfo2.Parent)
+            for (string current = directoryInfo.FullName; !string.IsNullOrEmpty(current); current = NoReparse.Parent(current))
             {
-                if ((directoryInfo2.Attributes & FileAttributes.ReparsePoint) != 0)
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                 {
                     throw new IOException("reparse store path refused");
                 }
@@ -340,12 +340,12 @@ namespace PaviseApp
                 }
                 string fullPath = Path.GetFullPath(canonicalRoot);
                 bool rootExists = false;
-                for (DirectoryInfo directoryInfo = new DirectoryInfo(fullPath); directoryInfo != null; directoryInfo = directoryInfo.Parent)
+                for (string current = fullPath; !string.IsNullOrEmpty(current); current = NoReparse.Parent(current))
                 {
                     FileAttributes attributes;
                     try
                     {
-                        attributes = File.GetAttributes(directoryInfo.FullName);
+                        attributes = File.GetAttributes(current);
                     }
                     catch (FileNotFoundException)
                     {
@@ -359,7 +359,7 @@ namespace PaviseApp
                     {
                         return false;
                     }
-                    if (string.Equals(directoryInfo.FullName.TrimEnd('\\'), fullPath.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(current.TrimEnd('\\'), fullPath.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
                     {
                         rootExists = true;
                     }

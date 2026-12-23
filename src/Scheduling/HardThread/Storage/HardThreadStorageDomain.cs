@@ -81,7 +81,7 @@ namespace PaviseApp
             {
                 try
                 {
-                    if (!Directory.Exists(root)) return true;
+                    if (!Directory.Exists(root) || UnfinishedRoot(root)) return true;
                     RequireAcl(root, UserSid());
                     RemoveRetiredGuards(root);
                     HardThreadJournal[] journals;
@@ -183,11 +183,11 @@ namespace PaviseApp
             return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
 
-        private static void NoReparse(string path)
+        private static void RejectRedirects(string path)
         {
-            for (DirectoryInfo directory = new DirectoryInfo(path); directory != null; directory = directory.Parent)
+            for (string current = Path.GetFullPath(path); !string.IsNullOrEmpty(current); current = NoReparse.Parent(current))
             {
-                if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                 {
                     throw new IOException("hard thread store reparse directory refused");
                 }
@@ -209,7 +209,7 @@ namespace PaviseApp
 
         private static void RequireAcl(string root, string sid)
         {
-            NoReparse(root);
+            RejectRedirects(root);
             DirectorySecurity security = Directory.GetAccessControl(root, AccessControlSections.Access | AccessControlSections.Owner);
             if (!security.AreAccessRulesProtected || !TrustedSid(security.GetOwner(typeof(SecurityIdentifier)).Value, sid))
             {
@@ -235,12 +235,19 @@ namespace PaviseApp
             }
         }
 
+        private static bool UnfinishedRoot(string root)
+        {
+            RejectRedirects(root);
+            return !Directory.GetAccessControl(root, AccessControlSections.Access).AreAccessRulesProtected
+                && Directory.GetFileSystemEntries(root).Length == 0;
+        }
+
         private static void ProvisionRoot(string root, string sid)
         {
-            if (!Directory.Exists(root))
+            if (!Directory.Exists(root) || UnfinishedRoot(root))
             {
                 Directory.CreateDirectory(root);
-                NoReparse(root);
+                RejectRedirects(root);
                 DirectorySecurity security = new DirectorySecurity();
                 security.SetOwner(new SecurityIdentifier(sid));
                 security.SetAccessRuleProtection(true, false);

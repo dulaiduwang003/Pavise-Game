@@ -31,6 +31,10 @@ namespace PaviseApp
             messages.Add("uninstall.manualdelete", new string[2] { "未能安排本体删除，请退出后手动删除程序。原因：{0}", "Executable deletion could not be scheduled. Delete the app manually after exit. Reason: {0}" });
             messages.Add("uninstall.failed", new string[2] { "卸载未开始清理：{0}\r\n\r\n后台尚未确认停止，数据和恢复记录保留。程序将退出。", "Uninstall cleanup did not start: {0}\r\n\r\nBackground shutdown was not confirmed. Data and recovery records are retained. The app will exit." });
             messages.Add("uninstall.taskfail", new string[2] { "开机任务未能删除或确认：{0}", "Could not remove or verify the startup task: {0}" });
+            messages.Add("startup.redirected", new[] { "自启文件夹路径中有指向其他位置的链接，出于安全已停止。这不是权限问题。链接位置：{0}",
+                "The startup folder path contains a link to another location, so setup stopped for safety. This is not a permission problem. Link: {0}", null,
+                "O caminho da pasta de inicialização contém um link para outro local; a configuração foi interrompida por segurança. Não é um problema de permissão. Link: {0}",
+                "自啟資料夾路徑中有指向其他位置的連結，出於安全已停止。這不是權限問題。連結位置：{0}" });
             messages.Add("cfg.back", new string[2] { "返回游戏库", "Back to game library" });
             messages.Add("cfg.group.mode", new string[2] { "模式", "Mode" });
             messages.Add("cfg.group.bg", new string[2] { "后台压制", "Background suppression" });

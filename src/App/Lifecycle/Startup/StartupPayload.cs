@@ -300,7 +300,7 @@ namespace PaviseApp
         {
             if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             {
-                throw new IOException("Startup payload path is redirected");
+                throw new IOException(Lang.F("startup.redirected", path));
             }
         }
 
@@ -310,7 +310,7 @@ namespace PaviseApp
             while (!string.IsNullOrEmpty(fullPath))
             {
                 RejectReparse(fullPath);
-                fullPath = Path.GetDirectoryName(fullPath);
+                fullPath = NoReparse.Parent(fullPath);
             }
         }
 

@@ -390,7 +390,7 @@ namespace PaviseApp
                 {
                     throw new IOException("Redirected cleanup path");
                 }
-                fullPath = Path.GetDirectoryName(fullPath);
+                fullPath = NoReparse.Parent(fullPath);
             }
         }
 

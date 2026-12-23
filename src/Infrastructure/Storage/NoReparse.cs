@@ -1,9 +1,38 @@
+using System;
 using System.IO;
 
 namespace PaviseApp
 {
     internal static class NoReparse
     {
+#if PAVISE_SELFTEST
+        internal static string ProfileRootForTest;
+#endif
+
+        private static string ProfileRoot
+        {
+            get
+            {
+#if PAVISE_SELFTEST
+                if (ProfileRootForTest != null) return ProfileRootForTest;
+#endif
+                return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            }
+        }
+
+        internal static string Parent(string path)
+        {
+            string parent = Path.GetDirectoryName(path);
+            return IsProfileRoot(parent) ? null : parent;
+        }
+
+        private static bool IsProfileRoot(string path)
+        {
+            string profile = ProfileRoot;
+            return !string.IsNullOrEmpty(path) && !string.IsNullOrEmpty(profile)
+                && string.Equals(path.TrimEnd('\\', '/'), profile.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static void CheckPath(string path)
         {
             string fullPath = Path.GetFullPath(path);
@@ -13,7 +42,7 @@ namespace PaviseApp
                 {
                     throw new InvalidDataException("Path crosses a reparse point");
                 }
-                fullPath = Path.GetDirectoryName(fullPath);
+                fullPath = Parent(fullPath);
             }
         }
 
