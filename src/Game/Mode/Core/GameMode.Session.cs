@@ -376,6 +376,14 @@ namespace PaviseApp
         private const int LoopWatchdogPeriodMs = 30000;
 
         private const int LoopStallSeconds = 120;
+        private const int LoopSuspendedSeconds = 60;
+
+        internal static double LoopStalledFor(long now, long heartbeat, long frequency, ref long lastChecked, ref long baseline)
+        {
+            long previous = Interlocked.Exchange(ref lastChecked, now);
+            if (previous != 0 && (now - previous) / (double)frequency >= LoopSuspendedSeconds) Volatile.Write(ref baseline, now);
+            return (now - Math.Max(heartbeat, Volatile.Read(ref baseline))) / (double)frequency;
+        }
 
         private void CheckLoopStall(object state)
         {
@@ -383,10 +391,11 @@ namespace PaviseApp
             {
                 Thread thread = worker;
                 if (stopping || thread == null || !thread.IsAlive) return;
-                double stalled = (Stopwatch.GetTimestamp() - Volatile.Read(ref loopHeartbeat)) / (double)Stopwatch.Frequency;
+                long now = Stopwatch.GetTimestamp(), heartbeat = Volatile.Read(ref loopHeartbeat);
+                double stalled = LoopStalledFor(now, heartbeat, Stopwatch.Frequency, ref loopWatchdogChecked, ref loopWatchdogBaseline);
                 if (stalled < LoopStallSeconds)
                 {
-                    if (Interlocked.Exchange(ref loopStallReported, 0) != 0)
+                    if ((now - heartbeat) / (double)Stopwatch.Frequency < LoopStallSeconds && Interlocked.Exchange(ref loopStallReported, 0) != 0)
                         Logger.Info("游戏检测循环已恢复运转", "Game detection loop resumed");
                     return;
                 }

@@ -68,6 +68,8 @@ namespace PaviseApp
             }
         }
 
+        internal bool CandidateHasCpuSets { get; private set; }
+
         internal HardThreadFailureKind LastFailureKind
         {
             get
@@ -280,6 +282,7 @@ namespace PaviseApp
                 throw new ObjectDisposedException("hard thread session");
             }
             lastFailureKind = HardThreadFailureKind.None;
+            CandidateHasCpuSets = false;
             lastOperationWriteIntent = false;
             lastOperationNativeAttempt = false;
             LastReassertion = null;

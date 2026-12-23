@@ -196,7 +196,7 @@ namespace PaviseApp
                 var outcome = snapshot == null ? null : snapshot[(int)part];
                 row.SubmissionFailed = !succeeded && (outcome == null ||
                     (outcome.Requested != value && !IsFailure(outcome.State)
-                        && outcome.State != "unsupported" && outcome.State != "unverified"));
+                        && outcome.State != "unsupported"));
                 ApplySnapshot(snapshot, false);
             }))
             {
@@ -227,7 +227,7 @@ namespace PaviseApp
                     && !observation.Busy && !row.Pending && !(isCpu && cpuBusy);
                 row.Status.Text = status;
                 row.Status.Cursor = state == "retry" && row.Switch.Enabled ? Cursors.Hand : Cursors.Default;
-                row.Status.ForeColor = IsFailure(state) || state == "retry" || PerformanceTuning.EnhancementBlocked(state) || state == "pending-reboot" || state == "restore-pending-reboot"
+                row.Status.ForeColor = IsFailure(state) || state == "retry" || PerformanceTuning.EnhancementBlocked(state)
                     ? Theme.Warning : selected ? Theme.Accent : Theme.Dim;
                 row.Switch.AccessibleDescription = row.Description + " " + status;
             }
@@ -241,7 +241,7 @@ namespace PaviseApp
 
         private static bool IsFailure(string state)
         {
-            return state == "failed" || state == "stopped" || state == "restore-failed" || state == "not-effective";
+            return state == "failed" || state == "stopped" || state == "restore-failed";
         }
 
         private static Label TextLabel(string text, float size, bool bold, Color color)

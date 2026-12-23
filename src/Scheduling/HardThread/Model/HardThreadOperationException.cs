@@ -8,6 +8,8 @@ namespace PaviseApp
 
         internal readonly bool Recover;
 
+        internal bool CandidateHasCpuSets;
+
         internal HardThreadOperationException(HardThreadFailureKind kind, string message, bool recover = false)
             : base(message)
         {

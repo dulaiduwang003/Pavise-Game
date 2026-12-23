@@ -144,7 +144,6 @@ namespace PaviseApp
         {
             internal PerformanceTuning.SystemEnhancementObservation[] Parts;
             internal int EnabledCount;
-            internal bool RestartPending;
         }
 
         private sealed class EnvironmentObservationCycle

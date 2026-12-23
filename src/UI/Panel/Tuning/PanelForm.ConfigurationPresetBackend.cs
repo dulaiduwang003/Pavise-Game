@@ -198,11 +198,9 @@ namespace PaviseApp
                     string value = enhancement != null ? On(enhancement.Requested)
                         : read == null ? ReadGlobalValue(entry.Key) : read.GlobalValue(entry.Key);
                     string detail = Block(entry, value, target, enhancements, read);
-                    string state = enhancement == null ? null : enhancement.State;
-                    string restartDetail = state == "pending-reboot" || state == "restore-pending-reboot" ? Lang.T("env.enhance.state." + state) : null;
                     string label = read != null && entry.Key == ConfigurationPresetCatalog.Power ? ConfigurationPresetValueLabel(entry, value) : null;
                     return Item(entry, null, null, value, target, detail, value == null ? -1 : ObserveValue(entry.Key, value, true, persist, read),
-                        value, restartDetail, label);
+                        value, label);
                 }
                 catch (Exception)
                 {
@@ -461,12 +459,12 @@ namespace PaviseApp
             }
 
             private static ConfigurationPresetItem Item(ConfigurationPresetEntry entry, string gameId, string gameName,
-                string current, string target, string detail, int revision, string ownership = null, string restartDetail = null,
+                string current, string target, string detail, int revision, string ownership = null,
                 string currentValueLabel = null)
             {
                 var status = detail != null ? ConfigurationPresetItemStatus.Skipped
                     : current == target ? ConfigurationPresetItemStatus.Unchanged : ConfigurationPresetItemStatus.Change;
-                return new ConfigurationPresetItem(entry, gameId, gameName, current, target, status, detail ?? restartDetail, revision,
+                return new ConfigurationPresetItem(entry, gameId, gameName, current, target, status, detail, revision,
                     ownership, currentValueLabel);
             }
 

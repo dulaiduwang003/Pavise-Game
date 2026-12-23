@@ -185,11 +185,11 @@ namespace PaviseApp
         {
             lock (gate)
             {
-                return ReadStateLocked(id, Boot);
+                return ReadStateLocked(id);
             }
         }
 
-        private static string ReadStateLocked(string id, Func<string> readBoot)
+        private static string ReadStateLocked(string id)
         {
             if (busy.Contains(id))
             {
@@ -200,19 +200,7 @@ namespace PaviseApp
             {
                 value = Settings.LoadStr(id + "State", "");
             }
-            if (value != "configured" && value != "restored")
-            {
-                return value;
-            }
-            switch (BootSessionIdentity.Compare(Settings.LoadStr(id + "Boot", ""), readBoot()))
-            {
-            case IrqRebootState.Rebooted:
-                return value == "configured" ? "ready" : "restored";
-            case IrqRebootState.Unknown:
-                return "unverified";
-            default:
-                return value == "configured" ? "pending-reboot" : "restore-pending-reboot";
-            }
+            return value == "configured" ? "ready" : value;
         }
 
         internal static bool SetEnvironment(string id, bool on, Action completed)

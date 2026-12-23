@@ -15,13 +15,13 @@ namespace PaviseApp
         private IEnumerable<McpTool> McpSystemTools()
         {
             yield return new McpTool("get_system_enhancements",
-                "List every system enhancement part (key env.enhance.*) with its requested state, whether this PC supports it, whether a change is in progress and the effective state "
-                + "(e.g. ready, pending-reboot, restore-pending-reboot, failed, unsupported, not-effective). Most parts take effect after a Windows restart.",
+                "List every system enhancement part (key env.enhance.*) with its requested state, whether this PC supports it, whether a change is in progress and the saved state "
+                + "(e.g. ready = turned on, restored, failed, unsupported). Most parts take effect after a Windows restart.",
                 null, true, args => McpSystemEnhancements());
 
             yield return new McpTool("set_system_enhancement",
                 "Request or withdraw one system enhancement part. Needs Pavise running as administrator. The change runs in the background; the result reports the part's state "
-                + "after it finishes (usually pending-reboot: restart Windows to apply).",
+                + "after it finishes (restart Windows for it to take effect).",
                 new McpSchema().Str("part", "Part key from get_system_enhancements, e.g. env.enhance.memoryIntegrity (or the bare name MemoryIntegrity).")
                     .Bool("enabled", "true to request the enhancement, false to restore the original setting."),
                 false, args => McpSetSystemEnhancement(args.Str("part"), args.Bool("enabled")));

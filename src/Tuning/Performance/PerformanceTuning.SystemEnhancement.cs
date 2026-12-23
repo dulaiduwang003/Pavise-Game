@@ -37,7 +37,6 @@ namespace PaviseApp
         {
             internal int EnabledCount;
             internal bool Busy;
-            internal bool RestartRequired;
             internal string State;
         }
 
@@ -121,7 +120,6 @@ namespace PaviseApp
         {
             var result = new SystemEnhancementObservation[SystemEnhancementParts.Length];
             bool expansionSupported = CpuMitigationsExpansionSupported();
-            string boot = Boot();
             int vbs = ReadEnhancementMask(EnvironmentVbsPartsKey, EnvironmentVbsKey, (int)VbsParts.All);
             int multimedia = ReadEnhancementMask(EnvironmentMultimediaPartsKey, PerformanceActionCatalog.MultimediaProfile, (int)MultimediaParts.All);
             bool cpu = LegacyEnhancementRequested(PerformanceActionCatalog.CpuMitigations);
@@ -129,7 +127,6 @@ namespace PaviseApp
             bool audio = LegacyEnhancementRequested(PerformanceActionCatalog.AudioIdle);
             bool autologgers = Settings.LoadCached(AutologgerSlimTweak.PreferenceKey, false);
             RecheckVbsProblems(vbs);
-            EnhancementLiveEffect[] live = null;
             lock (gate)
             {
                 foreach (SystemEnhancementPart part in SystemEnhancementParts)
@@ -147,23 +144,16 @@ namespace PaviseApp
                         working = enhancementWork.TryGetValue(paired, out applying);
                     }
 
-                    string state = ReadStateLocked(key, () => boot);
+                    string state = ReadStateLocked(key);
                     if (string.IsNullOrEmpty(state) && (requested || part == SystemEnhancementPart.AudioIdle))
                     {
-                        state = ReadStateLocked(group, () => boot);
+                        state = ReadStateLocked(group);
                         // 旧版整组停止只说明当时没应用上 失败隔离不跨进程 迁移后按可重试的失败显示
                         if (state == "stopped" && part != SystemEnhancementPart.AudioIdle) state = "failed";
                     }
-                    if (string.IsNullOrEmpty(state)) state = requested ? "unverified" : "off";
-                    if (!requested && (state == "pending-reboot" || state == "ready")) state = "restore-failed";
-                    if (requested && (state == "off" || state == "restored" || state == "restore-pending-reboot")) state = "unverified";
-                    if (supported && !working && part <= SystemEnhancementPart.CpuExpanded
-                        && (requested ? state == "pending-reboot" || state == "ready" || state == "unverified"
-                            : state == "restore-pending-reboot" && part <= SystemEnhancementPart.VirtualizationSecurity))
-                    {
-                        if (live == null) live = SystemEnhancementLiveState.ReadSnapshot();
-                        state = ResolveEnhancementLiveState(state, requested, live[(int)part]);
-                    }
+                    if (string.IsNullOrEmpty(state)) state = requested ? "ready" : "off";
+                    if (!requested && state == "ready") state = "restore-failed";
+                    if (requested && (state == "off" || state == "restored")) state = "ready";
                     if (working) state = applying ? "working" : "restoring";
                     else if (retiredCpuRecoveryFailed && group == PerformanceActionCatalog.CpuMitigations) state = "restore-failed";
                     else if (!supported) state = "unsupported";
@@ -172,16 +162,6 @@ namespace PaviseApp
                 }
             }
             return result;
-        }
-
-        // 内核读回可提前确认生效或还原 唤醒和服务运行本身不证明配置已重载
-        private static string ResolveEnhancementLiveState(string state, bool requested, EnhancementLiveEffect live)
-        {
-            if (!requested)
-                return state == "restore-pending-reboot" && live == EnhancementLiveEffect.Inactive ? "restored" : state;
-            if (live == EnhancementLiveEffect.Active) return "ready";
-            if (live == EnhancementLiveEffect.Inactive && state == "ready") return "not-effective";
-            return state;
         }
 
         // 存下来的失败 不支持或旧版整组失败只代表当时 每次启动按系统实际值重判一次 结果只放内存
@@ -201,7 +181,7 @@ namespace PaviseApp
                     if (saved != "failed" && saved != "stopped" && saved != "unsupported" && !EnhancementBlocked(saved)) continue;
                 }
                 string state = !VbsTweak.AlreadyOff(flag) ? VbsTweak.BlockedState(flag) ?? "failed"
-                    : (VbsTweak.OwnedParts & flag) != 0 ? "unverified" : "external";
+                    : (VbsTweak.OwnedParts & flag) != 0 ? "configured" : "external";
                 lock (gate)
                 {
                     if (!states.ContainsKey(key) && !busy.Contains(key)) states[key] = state;
@@ -216,21 +196,16 @@ namespace PaviseApp
 
         internal static EnvironmentBundleObservation ReadEnvironmentBundle(SystemEnhancementObservation[] parts = null)
         {
-            var result = new EnvironmentBundleObservation { State = "off", RestartRequired = retiredCpuRestartRequired };
+            var result = new EnvironmentBundleObservation { State = "off" };
             foreach (SystemEnhancementObservation row in parts ?? ReadSystemEnhancements())
             {
                 if (row.Requested) result.EnabledCount++;
                 result.Busy |= row.Busy;
-                result.RestartRequired |= row.State == "pending-reboot" || row.State == "restore-pending-reboot";
                 if (row.State == "failed" || row.State == "stopped" || row.State == "restore-failed") result.State = row.State;
             }
             if (result.Busy) result.State = "working";
             else if (retiredCpuRecoveryFailed) result.State = "restore-failed";
-            else if (result.State == "off")
-            {
-                if (result.RestartRequired) result.State = "pending-reboot";
-                else if (result.EnabledCount != 0) result.State = "ready";
-            }
+            else if (result.State == "off" && result.EnabledCount != 0) result.State = "ready";
             return result;
         }
 
@@ -480,7 +455,7 @@ namespace PaviseApp
             return succeeded;
         }
 
-        private static volatile bool retiredCpuRecoveryFailed, retiredCpuRestartRequired;
+        private static volatile bool retiredCpuRecoveryFailed;
 
         internal static bool RecoverRetiredCpuMitigations()
         {
@@ -497,7 +472,6 @@ namespace PaviseApp
                 catch (System.Security.SecurityException) { return false; }
                 catch (System.IO.IOException) { return false; }
                 retiredCpuRecoveryFailed = false;
-                retiredCpuRestartRequired = State(PerformanceActionCatalog.CpuMitigations) == "restore-pending-reboot";
                 return true;
             }
         }

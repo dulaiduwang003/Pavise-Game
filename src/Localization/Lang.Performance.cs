@@ -153,8 +153,7 @@ namespace PaviseApp
             messages.Add("env.enhance.adjust", new string[3] { "调整", "Adjust", "調整" });
             messages.Add("env.enhance.close", new string[3] { "关闭", "Close", "閉じる" });
             messages.Add("env.enhance.summary", new string[2] { "已开 {0}/{1}", "{0}/{1} enabled" });
-            messages.Add("env.enhance.summary.reboot", new string[2] { "已开 {0}/{1} · 需重启", "{0}/{1} enabled · Restart required" });
-            messages.Add("env.enhance.reboot.note", new string[3] { "应用或恢复后需重启电脑", "Restart your PC after applying or restoring", "適用または復元後に PC を再起動してください" });
+            messages.Add("env.enhance.reboot.note", new string[3] { "应用或恢复后需重启电脑：请在开始菜单点「重启」，关机再开机可能不生效", "Restart your PC after applying or restoring: choose Restart in the Start menu; shutting down and powering on may not apply it", "適用または復元後に PC を再起動してください：スタートメニューの「再起動」を選んでください。シャットダウンして電源を入れ直しても反映されない場合があります" });
             messages.Add("env.enhance.group.vbs", new string[3] { "虚拟化安全", "Virtualization security", "仮想化セキュリティ" });
             messages.Add("env.enhance.group.cpu", new string[3] { "CPU 软件缓解", "CPU software mitigations", "CPU のソフトウェア緩和策" });
             messages.Add("env.enhance.group.audio", new string[3] { "音频", "Audio", "オーディオ" });
@@ -188,11 +187,8 @@ namespace PaviseApp
             messages.Add("env.enhance.state.off", new string[3] { "已关闭", "Off", "オフ" });
             messages.Add("env.enhance.state.working", new string[3] { "正在应用", "Applying", "適用中" });
             messages.Add("env.enhance.state.restoring", new string[3] { "恢复中", "Restoring", "復元中" });
-            messages.Add("env.enhance.state.pending-reboot", new string[3] { "待重启", "Restart required", "再起動が必要" });
-            messages.Add("env.enhance.state.restore-pending-reboot", new string[3] { "已恢复 · 待重启", "Restored · Restart required", "復元済み · 再起動が必要" });
-            messages.Add("env.enhance.state.ready", new string[3] { "已生效", "Active", "適用済み" });
+            messages.Add("env.enhance.state.ready", new string[3] { "已开启", "On", "オン" });
             messages.Add("env.enhance.state.restored", new string[3] { "已恢复", "Restored", "復元済み" });
-            messages.Add("env.enhance.state.unverified", new string[3] { "重启状态待确认", "Restart status unverified", "再起動の状態は未確認" });
             messages.Add("env.enhance.state.external", new string[3] { "系统已配置", "Configured by Windows", "Windows で設定済み" });
             messages.Add("env.enhance.state.unsupported", new string[3] { "不支持", "Unsupported", "未対応" });
             messages.Add("env.enhance.state.policy-forced", new string[3] { "组策略强制开启", "Forced on by policy", "ポリシーで強制オン" });
@@ -200,7 +196,6 @@ namespace PaviseApp
             messages.Add("env.enhance.state.failed", new string[3] { "应用失败", "Apply failed", "適用失敗" });
             messages.Add("env.enhance.state.retry", new string[3] { "应用失败 · 点此重试", "Apply failed · Click here to retry", "適用失敗 · ここをクリックで再試行" });
             messages.Add("env.enhance.state.stopped", new string[3] { "应用失败 · 已停止", "Apply failed · Stopped", "適用失敗 · 停止済み" });
-            messages.Add("env.enhance.state.not-effective", new string[3] { "重启后未生效", "Not active after restart", "再起動後も未適用" });
             messages.Add("env.enhance.state.restore-failed", new string[3] { "恢复失败", "Restore failed", "復元失敗" });
             messages.Add("env.enhance.ai.operation", new string[3] { "环境页 → 系统增强 → 调整 → 独立开关", "Environment → System enhancements → Adjust → individual switch", "環境 → システム強化 → 調整 → 個別スイッチ" });
             messages.Add("env.enhance.ai.requested", new string[3] { "请求应用", "Application requested", "適用を要求済み" });

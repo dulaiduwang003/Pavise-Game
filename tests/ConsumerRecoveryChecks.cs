@@ -501,7 +501,7 @@ namespace PaviseApp
                 && reason == "irqcheck.reason.ignored", "Verification ignored delivery beyond the single-group target");
         }
 
-        private static void SystemEnhancementLiveEvidence()
+        private static void SystemEnhancementSavedState()
         {
             Check(VbsTweak.ClassifyBlockedState(VbsParts.MemoryIntegrity, null, 2, null, null, null) == "policy-forced",
                 "An enforced HVCI policy did not block disabling memory integrity");
@@ -516,33 +516,30 @@ namespace PaviseApp
             string boot = BootSessionIdentity.Create(new Guid("1ec7eb08-532d-471b-85df-05a281fac086"), 1);
             PerformanceTuning.BootForTest = () => boot;
             PerformanceTuning.CpuMitigationsSupportedForTest = () => true;
-            var effect = EnhancementLiveEffect.Active;
-            SystemEnhancementLiveState.ReadForTest = part => part == SystemEnhancementPart.MemoryIntegrity ? effect : EnhancementLiveEffect.Inactive;
             try
             {
                 const string id = "EnvEnhancementV1.MemoryIntegrity";
-                Settings.Save(PerformanceTuning.EnvironmentVbsKey, false);
-                Settings.SaveStr(id + "State", "restored");
                 Settings.SaveStr(id + "Boot", boot);
-                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restore-pending-reboot",
-                    "Restoration completed while the old state was still effective");
-                effect = EnhancementLiveEffect.Unknown;
-                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restore-pending-reboot",
-                    "An unknown live reading was treated as restoration");
-                effect = EnhancementLiveEffect.Inactive;
-                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restored",
-                    "The same boot stamp hid that the kernel reported successful restoration");
-
-                const string cpuId = "EnvEnhancementV1.CpuExpanded";
-                Settings.Save(PerformanceActionCatalog.CpuMitigations, false);
-                Settings.SaveStr(cpuId + "State", "restored");
-                Settings.SaveStr(cpuId + "Boot", boot);
-                Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.CpuExpanded).State == "restore-pending-reboot",
-                    "A partial CPU mitigation reading was treated as proof of full restoration");
+                foreach (string current in new[] { boot, BootSessionIdentity.Create(new Guid("1ec7eb08-532d-471b-85df-05a281fac086"), 2), null })
+                {
+                    PerformanceTuning.BootForTest = () => current;
+                    Settings.Save(PerformanceTuning.EnvironmentVbsKey, false);
+                    Settings.SaveStr(id + "State", "restored");
+                    Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restored",
+                        "A restored enhancement depended on the boot stamp");
+                    Settings.SaveStr(id + "State", "configured");
+                    Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restore-failed",
+                        "A switched-off enhancement that is still configured was reported as restored");
+                    Settings.Save(PerformanceTuning.EnvironmentVbsKey, true);
+                    Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "ready",
+                        "An enabled enhancement depended on the boot stamp");
+                    Settings.SaveStr(id + "State", "restore-failed");
+                    Check(PerformanceTuning.ReadSystemEnhancement(SystemEnhancementPart.MemoryIntegrity).State == "restore-failed",
+                        "A failed restore was hidden");
+                }
             }
             finally
             {
-                SystemEnhancementLiveState.ReadForTest = null;
                 PerformanceTuning.BootForTest = null;
                 PerformanceTuning.CpuMitigationsSupportedForTest = null;
                 Settings.UseTransientStoreForCurrentProcess();
@@ -553,7 +550,7 @@ namespace PaviseApp
         {
             try { Settings.UseTransientStoreForCurrentProcess(); Logger.WritesEnabled = false;
                 SharedBudget(); AutomaticPhaseCycle(); PrivacyReceipt(); SuppressionPhases(); ReconcileLogsOnlyExhaustion(); HistoricalBudgets(); SuppressionActualRecovery(); StandbyStableCycle(); BackgroundJournalDebt(); RecoveryOwnerReporters(); DanglingIntentWithoutReceipt();
-                UserRestoreBudget(); StandbyThresholdUsesStandbyPages(); GpuIrqUsesProcessorEvidence(); SystemEnhancementLiveEvidence();
+                UserRestoreBudget(); StandbyThresholdUsesStandbyPages(); GpuIrqUsesProcessorEvidence(); SystemEnhancementSavedState();
                 GameInputRestoreChecks.Run();
                 Console.WriteLine("PASS ConsumerRecoveryChecks checks=" + checks + " production_methods=true transient_settings=true native_writes=0 product_started=false"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }

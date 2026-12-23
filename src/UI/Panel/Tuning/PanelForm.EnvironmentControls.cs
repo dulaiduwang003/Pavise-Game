@@ -45,8 +45,7 @@ namespace PaviseApp
             return new EnvironmentTuningObservation
             {
                 Parts = parts,
-                EnabledCount = summary.EnabledCount,
-                RestartPending = summary.RestartRequired
+                EnabledCount = summary.EnabledCount
             };
         }
         private string EnvironmentObservationConfiguration()
@@ -264,7 +263,7 @@ namespace PaviseApp
         {
             EnvironmentTuningObservation tuning = CachedEnvironmentTuning;
             return tuning == null ? Lang.T("env.enhance.loading")
-                : Lang.F(tuning.RestartPending ? "env.enhance.summary.reboot" : "env.enhance.summary", tuning.EnabledCount, PerformanceTuning.SystemEnhancementParts.Length);
+                : Lang.F("env.enhance.summary", tuning.EnabledCount, PerformanceTuning.SystemEnhancementParts.Length);
         }
         private void ShowSystemEnhancementDialog(object sender, EventArgs args)
         {

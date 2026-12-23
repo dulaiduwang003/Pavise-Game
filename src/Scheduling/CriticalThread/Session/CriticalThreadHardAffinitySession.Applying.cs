@@ -825,6 +825,7 @@ namespace PaviseApp
                             || plan.MaskFor(thread, observed.Mask) == 0)
                         {
                             // 已退役的弹性辅助池要求完整保留两个处理器 成员缺失时仍整体拒绝 不退化成单核排队
+                            CandidateHasCpuSets = plan.IsCandidate(thread) && observed != null && observed.Read == HardThreadRead.Known && !observed.CpuSetsEmpty;
                             if (plan.IsCandidate(thread) || plan.IsWorkerPlacement(thread))
                                 throw new HardThreadOperationException(HardThreadFailureKind.ObservationUnavailable,
                                     (plan.IsCandidate(thread) ? "candidate" : "auxiliary worker") + " preflight unavailable or externally constrained" + ThreadFact(thread, observed), Pending());
@@ -850,6 +851,7 @@ namespace PaviseApp
                     if (hardThreadObserved == null || hardThreadObserved.Read != 0 || !hardThreadObserved.CpuSetsEmpty || hardThreadObserved.Group != plan.Group || !OriginalMaskAdmissible(hardThreadObserved.Mask)
                         || plan.MaskFor(hardThreadChoice.Thread, hardThreadObserved.Mask) == 0)
                     {
+                        CandidateHasCpuSets = hardThreadObserved != null && hardThreadObserved.Read == HardThreadRead.Known && !hardThreadObserved.CpuSetsEmpty;
                         throw new HardThreadOperationException(HardThreadFailureKind.ObservationUnavailable, "original candidate is unavailable or externally constrained" + ThreadFact(hardThreadChoice.Thread, hardThreadObserved), Pending());
                     }
                 }

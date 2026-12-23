@@ -348,6 +348,8 @@ namespace PaviseApp
         private bool shutdownDeactivateFailed;
 
         private long loopHeartbeat;
+        private long loopWatchdogChecked;
+        private long loopWatchdogBaseline;
 
         private int loopStallReported;
 

@@ -508,7 +508,8 @@ namespace PaviseApp
             switch (operation.Kind)
             {
                 case HardThreadFailureKind.AuthorityUnavailable: return "lib.runtime.affinity.permission";
-                case HardThreadFailureKind.ObservationUnavailable: return "lib.runtime.affinity.identity";
+                case HardThreadFailureKind.ObservationUnavailable:
+                    return operation.CandidateHasCpuSets ? "lib.runtime.affinity.cpusets" : "lib.runtime.affinity.identity";
                 case HardThreadFailureKind.InvalidRequest: return "lib.runtime.affinity.range";
                 case HardThreadFailureKind.RecoveryPending: return "lib.runtime.affinity.recovery";
                 default: return "lib.runtime.affinity.write";
@@ -663,7 +664,7 @@ namespace PaviseApp
                     criticalPlan = criticalSession.CreatePlan(choices, false, phase.RenderClear, null, true);
                     if (!criticalSession.Apply(criticalPlan, phase.Roles, HardThreadCoverage.CandidatesOnly))
                         throw new HardThreadOperationException(criticalSession.LastFailureKind,
-                            Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail);
+                            Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail) { CandidateHasCpuSets = criticalSession.CandidateHasCpuSets };
                 }
                 if (pairedLogic != null && !TryPlaceMainLogic(source, phase, pairedLogic))
                     throw new HardThreadOperationException(criticalSession.LastFailureKind,
@@ -836,7 +837,7 @@ namespace PaviseApp
             criticalPlan = criticalSession.CreatePlan(choices, true, true);
             if (!criticalSession.ApplyRenderPlan(criticalPlan))
                 throw new HardThreadOperationException(criticalSession.LastFailureKind,
-                    Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail);
+                    Logger.Text("渲染线程首次固定未核验：", "Initial render thread pin not verified: ") + criticalSession.Detail) { CandidateHasCpuSets = criticalSession.CandidateHasCpuSets };
             unifiedNextClearCoreScan = 0;
             unifiedClearCoreQuickScans = 0;
             AdmitClearCoreNewcomers(source, phase, AutoCores.NowTicks, true);
