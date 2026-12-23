@@ -8,14 +8,21 @@ namespace PaviseApp
         internal const int BackgroundLogicalProcessors = 3;
         // 逻辑核不超过 4 个时不收核 和 3.3.1.6 一样
         internal const int MinimumLogicalProcessors = 5;
+        internal const int UnrestrictedLogicalProcessors = 12;
 
         // 先避开整颗物理核。只有原选核会与游戏共用 L2 时才尝试换簇。
         internal static ulong BackgroundCores(ulong all, ulong allowed, ulong efficiency, bool hybrid, bool multiGroup,
-            ulong reserved, ulong game, ulong[] physical, out bool insufficientSafeCores,
+            ulong reserved, ulong game, ulong[] physical, out bool diskOnly,
             System.Collections.Generic.IList<ulong> efficiencyL2 = null, ulong fallback = 0)
         {
-            insufficientSafeCores = false;
+            diskOnly = false;
             if (multiGroup) return 0;
+            int logical = CountBits(all);
+            if (!hybrid && (game | reserved) == 0 && logical >= MinimumLogicalProcessors && logical <= UnrestrictedLogicalProcessors)
+            {
+                diskOnly = true;
+                return 0;
+            }
             ulong candidates = SuppressionAffinityPolicy.SafeBackgroundCores(all & allowed, game, reserved, physical);
             if (CountBits(candidates) < BackgroundLogicalProcessors)
             {
@@ -23,7 +30,7 @@ namespace PaviseApp
                     : SuppressionAffinityPolicy.SafeBackgroundCores(all & fallback, game | reserved, 0, physical) & ~candidates;
                 if (CountBits(candidates | spare) < BackgroundLogicalProcessors)
                 {
-                    insufficientSafeCores = true;
+                    diskOnly = true;
                     return 0;
                 }
                 if (CountBits(all) < MinimumLogicalProcessors) return 0;

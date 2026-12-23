@@ -14,7 +14,7 @@ namespace PaviseApp
         // 游戏模式每轮下发 后台治理关着时不用资源 Job
         private bool resourceJobsEnabled;
         private ulong resourceJobAffinity;
-        private bool resourceJobInsufficientSafeCores;
+        private bool resourceJobDiskOnly;
         private HashSet<int> resourceJobExempt = new HashSet<int>();
         private string resourceJobSummaryLogged;
 
@@ -67,7 +67,7 @@ namespace PaviseApp
         }
 
         // 每轮下发资源限额和进程豁免
-        internal void SetResourceJobPolicy(bool enabled, ulong affinity, ICollection<int> exempt, bool insufficientSafeCores = false)
+        internal void SetResourceJobPolicy(bool enabled, ulong affinity, ICollection<int> exempt, bool diskOnly = false)
         {
             lock (sync)
             {
@@ -76,7 +76,7 @@ namespace PaviseApp
                         enabled, affinity.ToString("X")));
                 resourceJobsEnabled = enabled;
                 resourceJobAffinity = affinity;
-                resourceJobInsufficientSafeCores = insufficientSafeCores;
+                resourceJobDiskOnly = diskOnly;
                 if (!enabled) resourceJobSummaryLogged = null;
                 resourceJobExempt = exempt == null ? new HashSet<int>() : new HashSet<int>(exempt);
                 ReconcileResourceJobsLocked();
@@ -84,14 +84,14 @@ namespace PaviseApp
         }
 
         // 游戏范围或预留变化时当场更新 Job
-        internal void SetResourceJobAffinity(ulong affinity, bool insufficientSafeCores = false)
+        internal void SetResourceJobAffinity(ulong affinity, bool diskOnly = false)
         {
             lock (sync)
             {
-                if (affinity == resourceJobAffinity && insufficientSafeCores == resourceJobInsufficientSafeCores) return;
+                if (affinity == resourceJobAffinity && diskOnly == resourceJobDiskOnly) return;
                 Logger.Info(Logger.Format("后台资源 Job：后台核心=0x{0}", "Background resource Job: background cores=0x{0}", affinity.ToString("X")));
                 resourceJobAffinity = affinity;
-                resourceJobInsufficientSafeCores = insufficientSafeCores;
+                resourceJobDiskOnly = diskOnly;
                 ReconcileResourceJobsLocked();
             }
         }
@@ -132,8 +132,8 @@ namespace PaviseApp
         {
             if (ClassifyResourceJob(e, pid) != ResourceJobKind.Governed) return null;
             // 只有原来需要收核或核心候选不足、须单独限盘的后台才创建 Job。
-            ulong affinity = resourceJobInsufficientSafeCores || AffinityOwnedElsewhere(e) ? 0 : resourceJobAffinity;
-            if (!resourceJobInsufficientSafeCores && affinity == 0) return null;
+            ulong affinity = resourceJobDiskOnly || AffinityOwnedElsewhere(e) ? 0 : resourceJobAffinity;
+            if (!resourceJobDiskOnly && affinity == 0) return null;
             return new ResourceJobLimits
             {
                 Affinity = affinity,
@@ -175,8 +175,8 @@ namespace PaviseApp
                 line = Logger.Format("后台资源 Job 汇总：限核心={0} 仅限磁盘={1} 反作弊跳过={2} 豁免={3} 未生效={4}",
                     "Background resource Job summary: affinity={0} disk-only={1} skipped-anticheat={2} exempt={3} unusable={4}",
                     affinity, diskOnly, antiCheat, exempt, unusable);
-                if (resourceJobInsufficientSafeCores)
-                    line += Logger.Text("；安全候选不足 3 个逻辑核，取消 Job 绑核", "; fewer than 3 safe logical processors, Job affinity disabled");
+                if (resourceJobDiskOnly)
+                    line += Logger.Text("；不限制后台核心，只限磁盘", "; background cores not restricted, disk cap only");
                 if (line == resourceJobSummaryLogged) return;
                 resourceJobSummaryLogged = line;
             }

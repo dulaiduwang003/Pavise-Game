@@ -155,7 +155,7 @@ namespace PaviseApp
 
         private bool ResourceJobNeedsDiskOnly(Entry entry, int pid)
         {
-            return resourceJobInsufficientSafeCores && ClassifyResourceJob(entry, pid) == ResourceJobKind.Governed;
+            return resourceJobDiskOnly && ClassifyResourceJob(entry, pid) == ResourceJobKind.Governed;
         }
 
         public bool SetSqueeze(int pid, long creation, string name, ulong squeezeMask, SuppressReason reason, out bool changed)

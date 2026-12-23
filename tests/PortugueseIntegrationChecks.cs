@@ -82,6 +82,12 @@ namespace PaviseApp {
             {
                 new[]
                 {
+                    "新增    对局中压制 Windows 更新、扫描等系统维护任务",
+                    "New    Windows Update, scans and other maintenance tasks are held back during matches",
+                    "Novidades    Windows Update, verificações e outras tarefas de manutenção são contidas durante as partidas"
+                },
+                new[]
+                {
                     "新增    NVIDIA OpenGL 游戏驱动线程优化，下次启动游戏生效",
                     "New    NVIDIA driver threaded optimization for OpenGL games, effective from the next launch",
                     "Novidades    Otimização de threads do driver NVIDIA para jogos OpenGL, válida a partir da próxima inicialização"
@@ -94,9 +100,39 @@ namespace PaviseApp {
                 },
                 new[]
                 {
+                    "新增    体检提示显示器接在主板接口、内存未开 XMP",
+                    "New    Checkup reports a monitor plugged into the motherboard and memory running without XMP",
+                    "Novidades    A verificação avisa sobre monitor ligado à placa-mãe e memória sem XMP"
+                },
+                new[]
+                {
+                    "新增    设备中断手动选核支持更多 PCI 设备，并显示只读原因",
+                    "New    Manual interrupt core selection supports more PCI devices and shows why a device is read-only",
+                    "Novidades    A escolha manual de núcleos para interrupções aceita mais dispositivos PCI e mostra por que um deles é somente leitura"
+                },
+                new[]
+                {
                     "回归    着色器缓存清理，每次清理前确认",
                     "Back    Shader cache cleanup, with a confirmation each time",
                     "De volta    Limpeza do cache de shaders, com confirmação a cada vez"
+                },
+                new[]
+                {
+                    "优化    6 核 12 线程及以下的无小核 CPU，默认不再把后台挤到 3 个线程，减少对游戏的拖累",
+                    "Improved    CPUs without E-cores and with up to 12 threads no longer squeeze background apps onto 3 threads by default, which could slow games down",
+                    "Melhorias    CPUs sem núcleos E e com até 12 threads não concentram mais os apps em segundo plano em 3 threads por padrão, o que podia deixar os jogos mais lentos"
+                },
+                new[]
+                {
+                    "优化    核显补帧更换算法，快速移动的画面更清楚",
+                    "Improved    New iGPU frame generation algorithm with clearer fast motion",
+                    "Melhorias    Novo algoritmo de geração de quadros pela iGPU, com movimentos rápidos mais nítidos"
+                },
+                new[]
+                {
+                    "优化    核显补帧提示：禁止用于竞技游戏，建议只用于单机游戏",
+                    "Improved    iGPU frame generation notice: not for competitive games, recommended for single-player games only",
+                    "Melhorias    Aviso da geração de quadros pela iGPU: não use em jogos competitivos, recomendada apenas para jogos de um jogador"
                 },
                 new[]
                 {
@@ -106,15 +142,21 @@ namespace PaviseApp {
                 },
                 new[]
                 {
+                    "修复    用户文件夹移到其他盘或用户名特殊时，开机自启等功能失败",
+                    "Fixed    Autostart and other features failing with a relocated user folder or an unusual user name",
+                    "Correções    Início automático e outros recursos que falhavam com a pasta do usuário em outro disco ou nome de usuário incomum"
+                },
+                new[]
+                {
                     "修复    显卡电源设置读取失败时，对局电源计划无法应用",
                     "Fixed    Game power plan not applied when graphics power settings could not be read",
                     "Correções    Plano de energia do jogo não aplicado quando as configurações de energia da GPU não podiam ser lidas"
                 },
                 new[]
                 {
-                    "优化    核显补帧提示：禁止用于竞技游戏，建议只用于单机游戏",
-                    "Improved    iGPU frame generation notice: not for competitive games, recommended for single-player games only",
-                    "Melhorias    Aviso da geração de quadros pela iGPU: não use em jogos competitivos, recomendada apenas para jogos de um jogador"
+                    "修复    显卡超频恢复一直未完成，导致无法再次超频",
+                    "Fixed    GPU overclock restore never finishing, which blocked overclocking again",
+                    "Correções    Restauração do overclock da GPU que nunca terminava e impedia um novo overclock"
                 },
                 new[]
                 {

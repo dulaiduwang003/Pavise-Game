@@ -76,7 +76,7 @@ namespace PaviseApp
             }
         }
 
-        private ulong BackgroundJobAffinity(ulong game, ulong reserved, ulong allowed, out bool insufficientSafeCores)
+        private ulong BackgroundJobAffinity(ulong game, ulong reserved, ulong allowed, out bool diskOnly)
         {
             // 开局先避开本局已解析的范围。
             if (active && coreManual != null && !coreObservationOnly && !coreRangeUnrestricted
@@ -84,7 +84,7 @@ namespace PaviseApp
                 game |= coreManual.GameMask;
             return BackgroundGovernancePolicy.BackgroundCores(CpuTopology.AllMask, allowed, CpuTopology.EffMask,
                 CpuTopology.Hybrid, CpuTopology.MultiGroup, reserved, game, CpuTopology.PhysicalCoreMasks(),
-                out insufficientSafeCores, CpuTopology.EfficiencyL2Groups, CoreIsolationBackgroundAllowed());
+                out diskOnly, CpuTopology.EfficiencyL2Groups, CoreIsolationBackgroundAllowed());
         }
 
         // 每轮扫描只处理已压到 Isolated 的普通后台，排除前台进程及其家族。
@@ -94,9 +94,9 @@ namespace PaviseApp
             var exempt = new HashSet<int>(families.MembersOf(foregroundPid));
             if (foregroundPid > 4) exempt.Add(foregroundPid);
             ulong game = GameBackgroundScope(), reserved = GameBackgroundReservedCores(), allowed = CoreBackgroundAllowed();
-            bool insufficientSafeCores;
-            core.SetResourceJobPolicy(governanceEnabled, BackgroundJobAffinity(game, reserved, allowed, out insufficientSafeCores),
-                exempt, insufficientSafeCores);
+            bool diskOnly;
+            core.SetResourceJobPolicy(governanceEnabled, BackgroundJobAffinity(game, reserved, allowed, out diskOnly),
+                exempt, diskOnly);
             backgroundJobPolicyChanged = BackgroundCoreInputsChanged(game, reserved, allowed);
         }
 
@@ -135,8 +135,8 @@ namespace PaviseApp
             if (!EffSuppress || switchedOut || !FamilyPolicyEpochCurrent(epoch)) return;
             if (!RunBackgroundPolicy(epoch, delegate
             {
-                bool insufficientSafeCores;
-                core.SetResourceJobAffinity(BackgroundJobAffinity(game, reserved, allowed, out insufficientSafeCores), insufficientSafeCores);
+                bool diskOnly;
+                core.SetResourceJobAffinity(BackgroundJobAffinity(game, reserved, allowed, out diskOnly), diskOnly);
                 using (SuccessLogBatch.Begin("background-core-coordination session=" + AutomationSession))
                     SyncCoreBackgroundImpl(backgroundCoreProtected, GameSessionDetector.ForegroundPid());
                 core.LogResourceJobSummary();
