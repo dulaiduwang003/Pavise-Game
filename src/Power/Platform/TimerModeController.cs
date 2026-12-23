@@ -11,7 +11,7 @@ namespace PaviseApp
 
         internal Func<string> Boot = BootSessionIdentity.Read;
 
-        internal Func<bool> TickOn = TimerTickTweak.CurrentlyOn;
+        internal Func<bool> TickOn = TimerTickTweak.ReadCurrent;
 
         internal Func<bool> TickOwned = () => TimerTickTweak.OwnsState;
 
@@ -186,13 +186,13 @@ namespace PaviseApp
                         ActionFailureStore.Trip(action, "system", "Timer setting recovery incomplete before apply");
                         return "restore-failed";
                     }
+                    bool readSucceeded = read();
                     string reason;
                     if (!ActionFailureStore.TryBeginApply(action, "system", out reason))
                     {
                         return "stopped";
                     }
                     admitted = true;
-                    bool readSucceeded = read();
                     if (!readSucceeded)
                     {
                         if (!BootSessionIdentity.Valid(boot))
@@ -259,6 +259,12 @@ namespace PaviseApp
                     return status;
                 }
                 return "";
+            }
+            catch (TimerStateUnavailableException error)
+            {
+                if (admitted) ActionFailureStore.CancelApply(action, "system");
+                Logger.InfoFormat("计时器启动配置暂时读不到 保留现有设置稍后复核 {0}", "Timer boot settings could not be read; keeping them and checking again later: {0}", error.Message);
+                return "unverified";
             }
             catch (NotSupportedException)
             {

@@ -140,7 +140,6 @@ namespace PaviseApp
 
         private void Hook(WhitelistRow row)
         {
-            row.EnableFileDrop(ForwardFileDragEnter, ForwardFileDragDrop);
             row.SelectionRequested += delegate
             {
                 SelectRow(row);
@@ -310,16 +309,6 @@ namespace PaviseApp
                 }
             }
             return base.ProcessCmdKey(ref msg, keyData);
-        }
-
-        private void ForwardFileDragEnter(object sender, DragEventArgs e)
-        {
-            OnDragEnter(e);
-        }
-
-        private void ForwardFileDragDrop(object sender, DragEventArgs e)
-        {
-            OnDragDrop(e);
         }
 
         private WhitelistRow RowAt(int y)

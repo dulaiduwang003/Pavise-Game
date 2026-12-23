@@ -1076,19 +1076,11 @@ namespace PaviseApp
             RefreshStandbyCleanerPresentation();
             return trySetStandbyCleanerEnabled;
         }
-        private void OnWhiteDragEnter(object sender, DragEventArgs e)
+        internal void AcceptDroppedFiles(string[] files)
         {
-            e.Effect = processRulesTabIndex == 0 && e.Data.GetDataPresent(DataFormats.FileDrop)
-                ? DragDropEffects.Copy : DragDropEffects.None;
-        }
-        private void OnWhiteDragDrop(object sender, DragEventArgs e)
-        {
-            if (processRulesTabIndex != 0) return;
-            string[] getDataOffset = e.Data.GetData(DataFormats.FileDrop) as string[];
-            if (getDataOffset != null && getDataOffset.Length != 0)
-            {
-                AddWhitelistFiles(getDataOffset);
-            }
+            if (files == null || files.Length == 0) return;
+            if (curPage != pageWhitelist) AddDroppedGames(files);
+            else if (processRulesTabIndex == 0) AddWhitelistFiles(files);
         }
         private bool ShowSelectedAutomaticExemption()
         {

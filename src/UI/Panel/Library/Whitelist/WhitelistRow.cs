@@ -262,25 +262,6 @@ namespace PaviseApp
             RequestDetails();
         }
 
-        internal void EnableFileDrop(DragEventHandler enter, DragEventHandler drop)
-        {
-            AllowDrop = true;
-            DragEnter += enter;
-            DragDrop += drop;
-            if (toggle != null)
-            {
-                toggle.AllowDrop = true;
-                toggle.DragEnter += enter;
-                toggle.DragDrop += drop;
-            }
-            if (details != null)
-            {
-                details.AllowDrop = true;
-                details.DragEnter += enter;
-                details.DragDrop += drop;
-            }
-        }
-
         internal void AttachContextMenu(ContextMenuStrip menu)
         {
             ContextMenuStrip = menu;

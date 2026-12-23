@@ -61,7 +61,7 @@ namespace PaviseApp
             lock (startupGate)
             {
                 string stdout;
-                bool taskRead = RunCore("/Query /TN PaviseAuto /XML", true, out stdout) == 0;
+                bool taskRead = ReadTaskXml(TaskName, out stdout) == 0;
                 var task = taskRead ? StartupTaskDefinition.Read(stdout) : null;
                 bool taskEnabled = task != null && task.CanLaunch && !string.IsNullOrEmpty(Paths.Data) &&
                     string.Equals(task.Arguments, BuildStartupArguments(Paths.Data), StringComparison.OrdinalIgnoreCase);
@@ -169,7 +169,7 @@ namespace PaviseApp
         private static int ConfirmStartupTask(string executable, string arguments)
         {
             string xml;
-            int result = RunCore("/Query /TN PaviseAuto /XML", true, out xml);
+            int result = ReadTaskXml(TaskName, out xml);
             if (result != 0) return result;
             var task = StartupTaskDefinition.Read(xml);
             if (task == null || !task.Matches(executable, arguments) ||
@@ -439,7 +439,20 @@ namespace PaviseApp
 
         internal static bool TryReadTaskXml(string name, out string xml)
         {
-            return RunCore("/Query /TN " + name + " /XML", true, out xml) == 0;
+            return ReadTaskXml(name, out xml) == 0;
+        }
+
+        private static int ReadTaskXml(string name, out string xml)
+        {
+#if PAVISE_SELFTEST
+            return RunCore("/Query /TN " + name + " /XML", true, out xml);
+#else
+            lastSchtasksError = null;
+            bool? found = OpenTask(name, true, out xml);
+            if (found == true && !string.IsNullOrEmpty(xml)) return 0;
+            xml = null;
+            return found == false ? 1 : -1;
+#endif
         }
 
         internal static bool? ReadTaskPresence(string name)
@@ -447,37 +460,48 @@ namespace PaviseApp
 #if PAVISE_SELFTEST
             return PresenceForTest == null ? (bool?)null : PresenceForTest(name);
 #else
-            object instance = null;
-            object invokeMemberResult = null;
-            object invokeMemberResult2 = null;
+            string xml;
+            return OpenTask(name, false, out xml);
+#endif
+        }
+
+#if !PAVISE_SELFTEST
+        private static bool? OpenTask(string name, bool readXml, out string xml)
+        {
+            xml = null;
+            object service = null;
+            object folder = null;
+            object task = null;
             try
             {
-                Type typeFromProgID = Type.GetTypeFromProgID("Schedule.Service", true);
-                instance = Activator.CreateInstance(typeFromProgID);
-                typeFromProgID.InvokeMember("Connect", BindingFlags.InvokeMethod, null, instance, new object[4]
+                Type type = Type.GetTypeFromProgID("Schedule.Service", true);
+                service = Activator.CreateInstance(type);
+                type.InvokeMember("Connect", BindingFlags.InvokeMethod, null, service, new object[4]
                 {
                     Type.Missing,
                     Type.Missing,
                     Type.Missing,
                     Type.Missing
                 });
-                invokeMemberResult = typeFromProgID.InvokeMember("GetFolder", BindingFlags.InvokeMethod, null, instance, new object[1] { "\\" });
+                folder = type.InvokeMember("GetFolder", BindingFlags.InvokeMethod, null, service, new object[1] { "\\" });
                 try
                 {
-                    invokeMemberResult2 = invokeMemberResult.GetType().InvokeMember("GetTask", BindingFlags.InvokeMethod, null, invokeMemberResult, new object[1] { name });
-                    return (invokeMemberResult2 == null) ? null : new bool?(true);
+                    task = folder.GetType().InvokeMember("GetTask", BindingFlags.InvokeMethod, null, folder, new object[1] { name });
+                    if (task == null) return null;
+                    if (readXml) xml = task.GetType().InvokeMember("Xml", BindingFlags.GetProperty, null, task, null) as string;
+                    return true;
                 }
-                catch (Exception innerException)
+                catch (Exception error)
                 {
-                    while (innerException is TargetInvocationException && innerException.InnerException != null)
+                    while (error is TargetInvocationException && error.InnerException != null)
                     {
-                        innerException = innerException.InnerException;
+                        error = error.InnerException;
                     }
-                    if (Marshal.GetHRForException(innerException) == -2147024894)
+                    lastSchtasksError = error.Message;
+                    if (Marshal.GetHRForException(error) == -2147024894)
                     {
                         return false;
                     }
-                    lastSchtasksError = innerException.Message;
                     return null;
                 }
             }
@@ -488,14 +512,13 @@ namespace PaviseApp
             }
             finally
             {
-                object[] instanceItems = new object[3] { invokeMemberResult2, invokeMemberResult, instance };
-                foreach (object instanceEntry in instanceItems)
+                foreach (object instance in new object[3] { task, folder, service })
                 {
-                    if (instanceEntry != null && Marshal.IsComObject(instanceEntry))
+                    if (instance != null && Marshal.IsComObject(instance))
                     {
                         try
                         {
-                            Marshal.ReleaseComObject(instanceEntry);
+                            Marshal.ReleaseComObject(instance);
                         }
                         catch
                         {
@@ -503,8 +526,8 @@ namespace PaviseApp
                     }
                 }
             }
-#endif
         }
+#endif
 
         public static void RefreshStartupTask()
         {
@@ -713,7 +736,7 @@ namespace PaviseApp
             lock (startupGate)
             {
                 string xml;
-                if (RunCore("/Query /TN PaviseAuto /XML", true, out xml) == 0)
+                if (ReadTaskXml(TaskName, out xml) == 0)
                 {
                     if (string.IsNullOrWhiteSpace(ParseTaskCommandXml(xml)) || ParseTaskArgumentsXml(xml) == null) throw new IOException("The startup task could not be read safely.");
                     return xml;
@@ -816,7 +839,7 @@ namespace PaviseApp
             lock (startupGate)
             {
                 string xml;
-                if (RunCore("/Query /TN PaviseAuto /XML", true, out xml) != 0) return false;
+                if (ReadTaskXml(TaskName, out xml) != 0) return false;
                 return string.Equals(ParseTaskCommandXml(xml), executable, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(ParseTaskArgumentsXml(xml), BuildStartupArguments(dataDirectory), StringComparison.OrdinalIgnoreCase)
                     && StartupTaskEnabled(xml) == StartupTaskEnabled(originalXml)
@@ -829,7 +852,7 @@ namespace PaviseApp
             command = null;
             arguments = null;
             string stdout;
-            if (RunCore("/Query /TN PaviseAuto /XML", true, out stdout) != 0)
+            if (ReadTaskXml(TaskName, out stdout) != 0)
             {
                 return false;
             }

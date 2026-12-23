@@ -172,6 +172,20 @@ namespace PaviseApp
             return value;
         }
 
+        internal static bool Knows(string key)
+        {
+            return GameDisplayPolicy.IsKey(key) || key == BoostScope.Key || key == "GameCriticalThreadHardRuleV1"
+                || key == "GmManualCorePlanV2" || ItemOf(key) != null;
+        }
+
+        internal static bool IsKeyName(string key)
+        {
+            if (string.IsNullOrEmpty(key) || key.Length > 64) return false;
+            foreach (char c in key)
+                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_')) return false;
+            return true;
+        }
+
         public static string Canonical(string key, string value)
         {
             if (GameDisplayPolicy.IsKey(key)) return GameDisplayPolicy.Canonical(key, value);

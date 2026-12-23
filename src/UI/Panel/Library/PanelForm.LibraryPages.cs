@@ -673,6 +673,7 @@ namespace PaviseApp
             }
             List<string> list = new List<string>();
             var hits = new List<ScanHit>();
+            string rejected = null;
             foreach (string filePath in files)
             {
                 if (!string.IsNullOrEmpty(filePath))
@@ -687,8 +688,8 @@ namespace PaviseApp
                         string executablePath, resolveError;
                         if (!GameExecutableResolver.TryResolve(filePath, out executablePath, out resolveError))
                         {
-                            PaviseDialog.Warn(this, "PAVISE AUTO", resolveError);
-                            break;
+                            if (rejected == null) rejected = resolveError;
+                            continue;
                         }
                         if (gameMode.GetProfiles().Exists(p => GameMode.SameLibraryPath(p.ExecutablePath, executablePath))) continue;
                         hits.Add(new ScanHit { Exe = executablePath });
@@ -702,6 +703,7 @@ namespace PaviseApp
                 if (added == 0 && !string.IsNullOrEmpty(error) && !gameMode.ProfileStoreSaveFailed) PaviseDialog.Warn(this, "PAVISE AUTO", error);
             }
             RefreshGames();
+            if (rejected != null) PaviseDialog.Warn(this, "PAVISE AUTO", rejected);
             if (list.Count > 0)
             {
                 ShowAddGameDialog(list);
@@ -1346,13 +1348,6 @@ namespace PaviseApp
                 ownedMenu.Dispose();
             };
             whitePanel.Controls.Add(lstWhite);
-            Control[] controlItems = new Control[] { pageWhitelist, whiteContent, whitePanel, lstWhite };
-            foreach (Control control in controlItems)
-            {
-                control.AllowDrop = true;
-                control.DragEnter += OnWhiteDragEnter;
-                control.DragDrop += OnWhiteDragDrop;
-            }
             Native.Dark(whitePanel);
             btnRemoveWhitelist = new PillButton(Lang.T("btn.remove"))
             {

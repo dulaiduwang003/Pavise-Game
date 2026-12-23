@@ -40,6 +40,8 @@ namespace PaviseApp
         // 启停等待按有限间隔复核 耗尽后仅状态变化可唤醒
         internal const int MaximumWaitObservations = 6;
 
+        private const int ErrorServiceDisabled = 1058;
+
         private static readonly int[] WaitSeconds = new int[MaximumWaitObservations] { 5, 10, 20, 30, 30, 30 };
 
         private int waitObservations;
@@ -361,6 +363,11 @@ namespace PaviseApp
                         int queryResult2 = Query(entryText);
                         if (queryResult2 == 4 || queryResult2 == 7)
                         {
+                            Settle(value);
+                        }
+                        else if (queryResult2 == 1 && value.StartWin32 == ErrorServiceDisabled)
+                        {
+                            Logger.InfoFormat("服务已被外部设为禁用 不再重新启动 {0}", "The service was disabled externally and will not be started again: {0}", entryText);
                             Settle(value);
                         }
                         else

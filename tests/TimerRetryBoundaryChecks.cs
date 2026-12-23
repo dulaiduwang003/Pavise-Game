@@ -106,6 +106,18 @@ namespace PaviseApp
    Fresh();Settings.SaveStr("AutoGlobalTimerBoot","on|"+BootSessionIdentity.Create(new Guid("492d4395-a022-451e-a8b3-8481dff82763"),1));f=new Fixture{On=true};timer=f.Controller();for(int i=0;i<20;i++)timer.Sync(true,22621,i==0?1000:Due(timer)+1);Check(f.Reads==40&&f.Enables==0,"normal healthy observation was capped");
    Console.WriteLine("PASS unknown boot/skip finite, 3 recovery failures, owner retention and healthy monitoring");
   }
+  static void UnreadableBootSettings(){
+   Fresh();string slot="on|"+BootSessionIdentity.Create(new Guid("492d4395-a022-451e-a8b3-8481dff82763"),1);Settings.SaveStr("AutoTimerTickBoot",slot);
+   bool broken=false;int enables=0,restores=0;var timer=new TimerModeController{Boot=delegate{return BootId;},
+    TickOn=delegate{if(broken)throw new TimerStateUnavailableException();return true;},TickOwned=delegate{return true;},
+    TickEnable=delegate{enables++;return true;},TickRestore=delegate{restores++;return true;}};
+   timer.Sync(true,false,22621,1000);Check(timer.TickState=="ready","timer tick fixture is not ready: "+timer.TickState);
+   broken=true;timer.Sync(true,false,22621,TimeSpan.FromHours(1).Ticks);
+   Check(timer.TickState=="unverified"&&enables==0&&restores==0&&Settings.LoadStr("AutoTimerTickBoot","")==slot,"one failed read changed the timer setting");
+   broken=false;timer.Sync(true,false,22621,TimeSpan.FromHours(2).Ticks);
+   Check(timer.TickState=="ready"&&enables==0&&restores==0,"timer tick did not recover after a failed read: "+timer.TickState);
+   Console.WriteLine("PASS unreadable boot settings leave the timer setting alone");
+  }
   static void LeaseStages(){
    Fresh();var lease=new TimerResolutionLease();int acquire=0,release=0;bool failRelease=true;
    lease.Set=delegate(uint desired,bool on,out uint actual){actual=5033;if(on){acquire++;return 0;}release++;return failRelease?-1:0;};
@@ -189,7 +201,7 @@ namespace PaviseApp
    }finally{VbsTweak.DisableForTest=null;VbsTweak.RestoreForTest=null;VbsTweak.BcdForTest=null;VbsTweak.BcdStartForTest=null;Fresh();}
    Console.WriteLine("PASS vbs disable restore and bcdedit refuse without injected doubles");
   }
-  static int Main(){try{RecoveryRouteReports();StoreCycles();HistoryAndIntent();RecoveryCycles();TimerStages();TimerRecoveryLogs();LeaseStages();TickRestoreRefusal();VbsRefusal();Console.WriteLine("PASS automatic timer/store boundaries assertions="+checks+" transient_settings=true native_mutations=0 product_startup=0");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+  static int Main(){try{RecoveryRouteReports();StoreCycles();HistoryAndIntent();RecoveryCycles();TimerStages();TimerRecoveryLogs();UnreadableBootSettings();LeaseStages();TickRestoreRefusal();VbsRefusal();Console.WriteLine("PASS automatic timer/store boundaries assertions="+checks+" transient_settings=true native_mutations=0 product_startup=0");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
  }
 }
 #endif

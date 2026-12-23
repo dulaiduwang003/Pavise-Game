@@ -217,7 +217,6 @@ namespace PaviseApp
                     bool whitelist = index == 0;
                     whiteContent.Visible = whitelist;
                     foreach (PillButton action in whiteActions) action.Visible = whitelist;
-                    page.AllowDrop = whitelist;
                 }
                 finally { page.ResumeLayout(false); }
 

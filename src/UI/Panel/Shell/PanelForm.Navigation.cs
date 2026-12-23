@@ -413,7 +413,7 @@ namespace PaviseApp
             if (m.Msg == 10 && m.WParam == IntPtr.Zero) StopPageReveal();
             if (m.Msg == 563)
             {
-                AddDroppedGames(Native.ReadDroppedFiles(m.WParam));
+                AcceptDroppedFiles(Native.ReadDroppedFiles(m.WParam));
                 m.Result = IntPtr.Zero;
                 return;
             }

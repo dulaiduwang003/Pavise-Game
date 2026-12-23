@@ -770,6 +770,10 @@ namespace PaviseApp
 
         private static BoostIdentity Identify(IntPtr h, BoostEntry entry)
         {
+            if (Native.QueryProcessIdentityState(h, entry.Creation) == 1)
+            {
+                return BoostIdentity.Mismatch;
+            }
             string imageNameResult = Native.ImageName(h);
             if (imageNameResult == null)
             {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace PaviseApp
 {
@@ -522,7 +523,7 @@ namespace PaviseApp
                     return false;
                 }
                 uint pid2;
-                GetWindowThreadProcessId(foregroundWindow, out pid2);
+                pid2 = WindowOwnerPid(foregroundWindow);
                 if (pid2 == 0 || pid2 > int.MaxValue)
                 {
                     return false;
@@ -994,8 +995,7 @@ namespace PaviseApp
             {
                 return true;
             }
-            string lowered = ((path ?? "") + "\\" + trimmed).ToLowerInvariant();
-            return AntiCheatCatalog.ContainsToken(lowered);
+            return false;
         }
 
         internal static bool IsLibraryCandidate(string name, string path, string windowsRoot)
@@ -1263,7 +1263,7 @@ namespace PaviseApp
                     return false;
                 }
                 uint pid2;
-                GetWindowThreadProcessId(foregroundWindow, out pid2);
+                pid2 = WindowOwnerPid(foregroundWindow);
                 if (pid2 == 0 || pid2 > int.MaxValue)
                 {
                     return false;
@@ -1297,7 +1297,8 @@ namespace PaviseApp
                     return false;
                 }
                 uint pid;
-                if (GetWindowThreadProcessId(foregroundWindow, out pid) == 0 || pid == 0 || pid > int.MaxValue)
+                pid = WindowOwnerPid(foregroundWindow);
+                if (pid == 0 || pid > int.MaxValue)
                 {
                     return false;
                 }
@@ -1312,8 +1313,7 @@ namespace PaviseApp
                     return false;
                 }
                 bool fullscreenLike = IsAutoAddFullscreenWindow(foregroundWindow, client);
-                uint pid2;
-                if (GetForegroundWindow() != foregroundWindow || GetWindowThreadProcessId(foregroundWindow, out pid2) == 0 || pid2 != pid)
+                if (GetForegroundWindow() != foregroundWindow || WindowOwnerPid(foregroundWindow) != pid)
                 {
                     return false;
                 }
@@ -1500,7 +1500,7 @@ namespace PaviseApp
                             return true;
                         }
                         uint pid;
-                        GetWindowThreadProcessId(window, out pid);
+                        pid = WindowOwnerPid(window);
                         if (pid != 0 && pid <= int.MaxValue)
                         {
                             result.Add((int)pid);
@@ -1552,8 +1552,7 @@ namespace PaviseApp
 
         private static bool IsDisplayWindow(IntPtr window, int pid)
         {
-            uint owner;
-            if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out owner) == 0 || owner != (uint)pid
+            if (window == IntPtr.Zero || pid <= 0 || WindowOwnerPid(window) != (uint)pid
                 || !IsWindowVisible(window) || IsIconic(window)
                 || ((uint)GetWindowLong(window, GwlExStyle) & WsExToolWindow) != 0) return false;
             int cloaked;
@@ -1566,15 +1565,47 @@ namespace PaviseApp
         {
             try
             {
-                uint pid;
-                GetWindowThreadProcessId(GetForegroundWindow(), out pid);
-                return (int)pid;
+                return (int)WindowOwnerPid(GetForegroundWindow());
             }
             catch
             {
                 return -1;
             }
         }
+
+        internal static uint WindowOwnerPid(IntPtr window)
+        {
+            uint frame;
+            if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out frame) == 0) return 0;
+            if (!HasWindowClass(window, "ApplicationFrameWindow")) return frame;
+            uint hosted = 0;
+            EnumChildWindows(window, delegate(IntPtr child, IntPtr state)
+            {
+                uint owner;
+                if (!HasWindowClass(child, "Windows.UI.Core.CoreWindow") || GetWindowThreadProcessId(child, out owner) == 0
+                    || owner == 0 || owner == frame) return true;
+                hosted = owner;
+                return false;
+            }, IntPtr.Zero);
+            return HostedWindowOwner(frame, hosted);
+        }
+
+        internal static uint HostedWindowOwner(uint frame, uint hosted)
+        {
+            return hosted != 0 && hosted <= int.MaxValue ? hosted : frame;
+        }
+
+        private static bool HasWindowClass(IntPtr window, string expected)
+        {
+            StringBuilder name = new StringBuilder(64);
+            return GetClassName(window, name, name.Capacity) > 0 && string.Equals(name.ToString(), expected, StringComparison.Ordinal);
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsCallback callback, IntPtr state);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();

@@ -619,6 +619,11 @@ namespace PaviseApp
                             }
                             continue;
                         }
+                        if (!ThreadBoostSelection.IsLegacy(decodeResult4) && !PolicyCatalog.Knows(decodeResult4) && PolicyCatalog.IsKeyName(decodeResult4))
+                        {
+                            Logger.InfoFormat("游戏档案中有当前版本不认识的设置 已跳过 {0}", "Skipped a game setting this version does not know: {0}", decodeResult4);
+                            continue;
+                        }
                         string canonicalResult = ((!ThreadBoostSelection.IsLegacy(decodeResult4)) ? PolicyCatalog.Canonical(decodeResult4, decodeResult5) : ((decodeResult5 == "0" || decodeResult5 == "1") ? decodeResult5 : null));
                         if (decodeResult4 == PolicyCatalog.KeyGameFrameMultiplier && decodeResult5 != canonicalResult)
                         {

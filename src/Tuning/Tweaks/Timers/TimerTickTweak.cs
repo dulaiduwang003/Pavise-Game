@@ -3,6 +3,11 @@ using System.Collections.Generic;
 
 namespace PaviseApp
 {
+    internal sealed class TimerStateUnavailableException : Exception
+    {
+        internal TimerStateUnavailableException() : base("Timer boot settings could not be read") { }
+    }
+
     // 计时器恒定节拍 开启时写三项启动配置并留快照 关闭时按快照还原 重启后生效
     internal static class TimerTickTweak
     {
@@ -158,6 +163,15 @@ namespace PaviseApp
             bool ok;
             string[] vals = ReadValues(out ok);
             lastOn = ok && AllOn(vals);
+            return lastOn;
+        }
+
+        internal static bool ReadCurrent()
+        {
+            bool ok;
+            string[] vals = ReadValues(out ok);
+            if (!ok) throw new TimerStateUnavailableException();
+            lastOn = AllOn(vals);
             return lastOn;
         }
 
