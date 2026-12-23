@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Microsoft.Win32;
 
 namespace PaviseApp
@@ -13,8 +14,6 @@ namespace PaviseApp
         private const string IntrSuffix = "\\Device Parameters\\Interrupt Management";
 
         private const string MsiSuffix = "\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties";
-
-        private const string NetClassGuid = "{4d36e972-e325-11ce-bfc1-08002be10318}";
 
         private const int MaxPerBus = 512;
 
@@ -123,6 +122,7 @@ namespace PaviseApp
                             irqDevice.Name = irqDevice.Name.Substring(matchIndex + 1);
                         }
                         irqDevice.Service = (registryKey3.GetValue("Service") as string) ?? "";
+                        if (bus == "PCI") irqDevice.PciClassCode = PciClassCode(registryKey3.GetValue("CompatibleIDs") as string[]);
                     }
                 }
             }
@@ -151,8 +151,7 @@ namespace PaviseApp
             catch
             {
             }
-            irqDevice.MessageCount = ReadMessageCount(instanceId);
-            irqDevice.MultiMessageRisk = LooksMultiQueue(irqDevice);
+            irqDevice.MessageLimit = ReadMessageLimit(instanceId);
             try
             {
                 using (RegistryKey registryKey5 = Registry.LocalMachine.OpenSubKey(EnumRoot + instanceId + AffSuffix))
@@ -212,7 +211,29 @@ namespace PaviseApp
             }
         }
 
-        private static int ReadMessageCount(string instanceId)
+        internal static int PciClassCode(string[] ids)
+        {
+            const string prefix = @"PCI\CC_";
+            int code = -1, subclass = -1;
+            if (ids == null) return -1;
+            foreach (string id in ids)
+            {
+                if (id == null || !id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                string value = id.Substring(prefix.Length);
+                if (value.Length != 6 && value.Length != 4) continue;
+                int parsed;
+                if (!int.TryParse(value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out parsed)) return -1;
+                int current = value.Length == 6 ? parsed >> 8 : parsed;
+                if (subclass >= 0 && current != subclass) return -1;
+                subclass = current;
+                if (value.Length == 4) continue;
+                if (code >= 0 && code != parsed) return -1;
+                code = parsed;
+            }
+            return code;
+        }
+
+        private static int ReadMessageLimit(string instanceId)
         {
             try
             {
@@ -234,23 +255,6 @@ namespace PaviseApp
             {
                 return 0;
             }
-        }
-
-        internal static bool LooksMultiQueue(IrqDevice d)
-        {
-            if (d == null)
-            {
-                return false;
-            }
-            if (d.MessageCount > 1)
-            {
-                return true;
-            }
-            if (string.Equals(d.ClassGuid, NetClassGuid, StringComparison.OrdinalIgnoreCase))
-            {
-                return d.MessageCount == 0;
-            }
-            return false;
         }
     }
 }

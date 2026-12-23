@@ -74,7 +74,9 @@ Pavise 在遊戲進行時協調背景負載、遊戲核心、關鍵執行緒、�
 
 「裝置中斷」頁預設隱藏，在「設定 → 高級功能」開啟「顯示裝置中斷頁」。在該頁為支援的裝置手動選擇邏輯核心。選取裝置和邏輯核心，在對局外點「套用分配」。Pavise 會寫入並回讀設定，再重新啟動這台裝置，讓新分配立即生效。裝置會短暫中斷：顯示卡黑屏幾秒，網路卡短暫斷線，USB 控制器可能短暫失去鍵盤滑鼠。裝置無法立即重新啟動時，Pavise 會自動還原原值，不會留下要重新開機才生效的變更。
 
-MCP 可用 `list_interrupt_devices` 查看可分配的裝置和目前分配；用 `preview_interrupt_assignment` 預覽，使用者在對話中同意後，用 `apply_interrupt_assignment`／`restore_interrupt_assignment` 分配或還原，本機不跳出確認。
+符合條件的 PCI/PCIe 顯示卡、網路卡、USB 主機控制器、音訊控制器和音效卡、影像擷取卡、序列埠及平行埠可手動選擇核心。Pavise 會核對裝置類別和 Windows 目前分配的中斷，確認裝置獨佔單一中斷並通過其他檢查後才開放選擇。儲存控制器、PCI 橋接器和根連接埠等受保護裝置維持唯讀，頁面會顯示原因。套用後若中斷分配超出所選 CPU 範圍或無法確認，可點「還原原值」。
+
+MCP 可用 `list_interrupt_devices` 查看可分配的裝置、目前分配和唯讀原因（`read_only_reason`）。用 `preview_interrupt_assignment` 預覽，使用者在對話中同意後，用 `apply_interrupt_assignment`／`restore_interrupt_assignment` 分配或還原，本機不跳出確認。
 
 ## 使用前請了解
 

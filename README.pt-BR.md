@@ -64,7 +64,9 @@ ACE, EasyAntiCheat, BattlEye, Vanguard e os demais anti-cheats recebem apenas pr
 
 A página Interrupções do dispositivo fica oculta por padrão; ative Mostrar página Interrupções do dispositivo em Configurações → Avançado. Nela, você escolhe manualmente as CPUs de um dispositivo compatível. Selecione o dispositivo e as CPUs lógicas, toque em Aplicar fora da partida. O Pavise grava e confere a configuração e reinicia esse dispositivo para aplicar a nova distribuição na hora. O dispositivo se desconecta por instantes: com uma GPU a tela fica preta por alguns segundos, um adaptador de rede perde a conexão e um controlador USB pode desligar teclado e mouse por um momento. Se o dispositivo não puder reiniciar na hora, o Pavise restaura os valores originais automaticamente, sem deixar mudanças pendentes de reinicialização.
 
-Via MCP, `list_interrupt_devices` lista os dispositivos compatíveis e as atribuições atuais. Depois de `preview_interrupt_assignment` e da aprovação do usuário no chat, `apply_interrupt_assignment` ou `restore_interrupt_assignment` aplica ou restaura a atribuição sem diálogo de confirmação local.
+A seleção manual de CPUs está disponível para placas de vídeo e de rede, controladores de host USB, controladores e placas de áudio, placas de captura de vídeo e portas seriais e paralelas PCI/PCIe compatíveis. O Pavise verifica a classe do dispositivo e a alocação atual do Windows. O dispositivo deve ter uma única interrupção exclusiva e passar pelas demais verificações. Controladores de armazenamento, pontes e portas raiz PCI continuam protegidos. A página explica o motivo do modo somente leitura. Se a nova alocação ficar fora das CPUs escolhidas ou não puder ser confirmada, toque em Restaurar.
+
+Via MCP, `list_interrupt_devices` mostra os dispositivos compatíveis, as atribuições atuais e o motivo do modo somente leitura (`read_only_reason`). Depois de `preview_interrupt_assignment` e da aprovação do usuário no chat, `apply_interrupt_assignment` ou `restore_interrupt_assignment` aplica ou restaura a atribuição sem diálogo de confirmação local.
 
 ## Compilação e testes
 

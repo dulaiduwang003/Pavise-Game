@@ -79,8 +79,7 @@ namespace PaviseApp
                     catch (Exception e) { rollback = e.Message; }
                 }
                 if (applied)
-                    Logger.Info(Logger.Format("设备中断 {0} | 已重启设备，{1}已生效", "IRQ {0} | Device restarted; {1} active", name,
-                        restore ? Logger.Text("原分配", "original assignment") : Logger.Text("新分配", "new assignment")));
+                    Logger.Info(Logger.Format("设备中断 {0} | 设备已重启，正在刷新中断资源", "IRQ {0} | Device restarted, refreshing interrupt resources", name));
                 else
                     Logger.Warn(Logger.Format("设备中断 {0} | 设备无法立即重启 {1} {2}，{3}", "IRQ {0} | Device could not restart now {1} {2}; {3}", name, result, detail,
                         restore ? Logger.Text("原值已写回，设备下次启动时生效", "original values written back for the next device start")
@@ -91,7 +90,7 @@ namespace PaviseApp
                     irqRestarting = false;
                     irqRestartState = applied ? "restarted" : restore ? "restore-deferred" : "not-applied";
                     if (applied && !restore)
-                        irqMessage = AutoText("新分配已生效，配置回读一致。", "The new assignment is active and the configuration reads back correctly.");
+                        irqMessage = AutoText("设备已重启。请查看当前的中断分配。", "Device restarted. Check its current interrupt assignment.");
                     else if (applied)
                         irqMessage = AutoText("已恢复原值并立即生效。", "Original settings restored and active.");
                     else if (restore)
@@ -125,6 +124,10 @@ namespace PaviseApp
             var reboot = BootSessionIdentity.Compare(backup.Boot, boot);
             if (reboot == IrqRebootState.Unknown) return "unknown-boot";
             if (reboot == IrqRebootState.AwaitingReboot && !IrqDeviceRestart.Applied(backup, boot)) return "not-active";
+            bool network = device.Device.Kind == IrqDeviceKind.Network;
+            if (!device.Exclusive || device.Lines != 1 || device.MultiMessageRisk || device.Assigned == 0)
+                return network ? "network-unverified" : "resource-unverified";
+            if ((device.Assigned & ~backup.Target) != 0) return network ? "network-mismatch" : "resource-mismatch";
             return "active";
         }
 
@@ -132,8 +135,12 @@ namespace PaviseApp
         {
             switch (state)
             {
-                case "active": return AutoText("已分配 · 配置回读一致 · CPU ", "Assigned · registry readback matches · CPU ") + InterruptCpuSet.FormatMask(target);
+                case "active": return AutoText("已分配 · 中断资源在所选范围内 · CPU ", "Assigned · interrupt within selection · CPU ") + InterruptCpuSet.FormatMask(target);
                 case "not-active": return AutoText("已写入，尚未生效", "Written, not active yet");
+                case "network-unverified":
+                case "resource-unverified": return AutoText("无法核实设备仍独占单条中断，可恢复原值。", "Single exclusive interrupt unverified. You can restore the original settings.");
+                case "network-mismatch":
+                case "resource-mismatch": return AutoText("设备的中断分配超出所选 CPU 范围，可恢复原值。", "Interrupts extend beyond the selected CPUs. You can restore the original settings.");
                 case "external-change": return AutoText("配置已由外部更改，可恢复原值", "Changed outside Pavise. You can restore the original settings.");
                 case "unknown-boot": return AutoText("启动标识未知，可恢复原值", "Unknown boot identity. You can restore the original settings.");
                 default: return AutoText("配置或驱动变化，可恢复原值", "Configuration or driver changed. You can restore the original settings.");
@@ -202,15 +209,15 @@ namespace PaviseApp
         {
             string title = PanelText("设备中断教程", "Device interrupts guide", "Guia de interrupções de dispositivos");
             string body = PanelText(
-                "怎样选核\r\n设备运行正常时优先使用 Windows 默认策略。手动选核时避开持续忙碌的核心，以及游戏主线程和渲染线程使用的物理核心。设备只读时保持原设置。在对局外操作。\r\n\r\n"
-                + "怎样分配\r\n每次只改一台设备。选择逻辑核后点「应用分配」，Pavise 会写入并回读配置，再重启这台设备让分配立即生效；设备短暂断开，显卡会黑屏几秒，USB 控制器会短暂失去键鼠。设备无法立即重启时会自动恢复原值。\r\n\r\n"
-                + "怎样撤回\r\n效果变差或设备异常时，选择这台设备点「恢复原值」。",
-                "Choose CPUs\r\nPrefer the Windows default policy when the device works normally. For manual selection, avoid persistently busy cores and physical cores used by the game's main and render threads. Keep the current settings when the device is read-only. Use it outside games.\r\n\r\n"
-                + "Assign\r\nChange one device at a time. Select CPUs and select Apply. Pavise writes and reads back the settings, then restarts that device so the assignment applies at once. The device disconnects briefly: the screen goes black for a few seconds for a GPU, and a USB controller can drop the keyboard and mouse for a moment. If the device cannot restart right away, the original settings are restored automatically.\r\n\r\n"
-                + "Undo\r\nIf performance gets worse or the device misbehaves, select it and restore the original settings.",
-                "Escolha as CPUs\r\nPrefira a política padrão do Windows quando o dispositivo funcionar normalmente. Na seleção manual, evite núcleos com carga alta constante e os núcleos físicos usados pelas threads principal e de renderização do jogo. Mantenha a configuração atual se o dispositivo for somente leitura. Use fora dos jogos.\r\n\r\n"
-                + "Atribua\r\nAltere um dispositivo por vez. Selecione as CPUs e toque em Aplicar. O Pavise grava e confere a configuração e reinicia esse dispositivo para aplicar a atribuição na hora. O dispositivo se desconecta por instantes: com uma GPU a tela fica preta por alguns segundos, e um controlador USB pode desligar teclado e mouse por um momento. Se o dispositivo não puder reiniciar na hora, os valores originais são restaurados automaticamente.\r\n\r\n"
-                + "Desfaça\r\nSe o desempenho piorar ou o dispositivo apresentar problemas, selecione-o e restaure os valores originais.");
+                "怎样选核\r\n设备运行正常时优先使用 Windows 默认策略。手动选核时避开持续忙碌的核心，以及游戏主线程和渲染线程使用的物理核心。支持的 PCI/PCIe 显卡、网卡、USB 主控、声卡、音频控制器、视频采集卡和串并口须独占单条中断。设备名称下方会显示只读原因。\r\n\r\n"
+                + "怎样分配\r\n在对局外操作，每次只改一台设备。选择逻辑核后点「应用分配」，Pavise 会写入并回读配置，再重启这台设备。网卡会短暂断网，显卡会黑屏几秒，USB 控制器可能短暂失去键鼠。设备无法立即重启时会自动恢复原值。\r\n\r\n"
+                + "怎样撤回\r\n分配超出所选范围、无法核实或设备异常时，选择这台设备点「恢复原值」。",
+                "Choose CPUs\r\nPrefer the Windows default policy when the device works normally. Avoid busy cores and physical cores used by the game's main and render threads. Supported PCI/PCIe graphics and network adapters, USB hosts, audio devices, video capture cards and serial or parallel ports require a single exclusive interrupt. The reason for read-only status appears below the device name.\r\n\r\n"
+                + "Assign\r\nOutside games, change one device at a time. Select CPUs and select Apply. Pavise writes and reads back the settings, then restarts that device. A network adapter briefly disconnects, a GPU blanks the screen for a few seconds and a USB controller may briefly disconnect the keyboard and mouse. If the device cannot restart right away, the original settings are restored automatically.\r\n\r\n"
+                + "Undo\r\nSelect Restore if the assignment falls outside the chosen CPUs, cannot be verified or causes problems.",
+                "Escolha as CPUs\r\nPrefira a política padrão do Windows quando o dispositivo funcionar normalmente. Evite núcleos ocupados e os núcleos físicos usados pelas threads principal e de renderização do jogo. Dispositivos PCI/PCIe compatíveis exigem uma única interrupção exclusiva. Isso inclui placas de vídeo, rede, som e captura de vídeo, controladores de áudio e de host USB e portas seriais e paralelas. O motivo do modo somente leitura aparece abaixo do nome do dispositivo.\r\n\r\n"
+                + "Atribua\r\nFora dos jogos, altere um dispositivo por vez. Selecione as CPUs e toque em Aplicar. O Pavise grava e confere a configuração e reinicia o dispositivo. A placa de rede perde a conexão por instantes, a GPU deixa a tela preta por alguns segundos e o controlador USB pode desconectar o teclado e o mouse por um momento. Se o dispositivo não puder reiniciar na hora, os valores originais são restaurados automaticamente.\r\n\r\n"
+                + "Desfaça\r\nToque em Restaurar se a atribuição ficar fora das CPUs escolhidas, não puder ser confirmada ou causar problemas.");
             PaviseDialog.Show(this, title, body, null, 560);
         }
 
@@ -266,8 +273,8 @@ namespace PaviseApp
             string text = irqReadWarning ?? irqMessage;
             if (irqReading) text = AutoText("正在读取设备…", "Reading devices…");
             if (string.IsNullOrEmpty(text)) text = IrqPolicyStore.Pending
-                ? AutoText("存在 Pavise 写入的中断分配。选择设备可查看或恢复原值。", "Pavise has saved interrupt assignments. Select a device to review or restore it.")
-                : AutoText("为支持的设备手动选择逻辑核，预览后确认分配。", "Pick CPUs for a supported device, then preview and confirm.");
+                ? AutoText("Pavise 已为部分设备保存原配置。仅这些设备可以恢复原值。", "Only devices with settings saved by Pavise can be restored.")
+                : AutoText("请在对局外操作。点击「应用分配」会立即重启所选设备。", "Use outside games. Apply immediately restarts the selected device.");
             irqOverview = text;
             irqEmpty.Visible = !irqReading && irqList.Items.Count==0;
             irqSearch.Enabled = !irqReading;
@@ -304,11 +311,15 @@ namespace PaviseApp
                         state = IrqAssignmentState(device, backup);
                         irqHint.Text = IrqAssignmentText(state, backup.Target);
                     }
-                    else if (device.Device.IsPinned) irqHint.Text = AutoText("只读 · 设备已有外部分配策略。", "Read-only · a policy is already configured outside Pavise.");
-                    else if (!IrqPolicy.CanManuallyAssign(device)) irqHint.Text = AutoText("只读 · 多队列、受保护设备或资源信息不足。", "Read-only · multi-queue, protected or incomplete resources. ");
-                    else if (GpuIrqCheck.OwnsOrUnknown(device.Id)) irqHint.Text =
-                        AutoText("只读 · GPU 中断策略已接管该设备，或策略状态未知。", "Read-only · GPU interrupt policy controls this device or its status is unknown.");
-                    else editable = true;
+                    else
+                    {
+                        var block = IrqPolicy.ManualBlock(device);
+                        editable = block == IrqAssignmentBlock.None;
+                        if (!editable) irqHint.Text = IrqPolicy.BlockText(block, device);
+                        else if (device.Device.Kind == IrqDeviceKind.Network)
+                            irqHint.Text = AutoText("请选择逻辑核。应用分配会重启网卡，网络将短暂断开。",
+                                "Select CPUs. Applying restarts the adapter and briefly disconnects the network.");
+                    }
                 }
                 catch (Exception ex) { irqHint.Text = ex.Message; readable = false; }
             }
@@ -326,12 +337,15 @@ namespace PaviseApp
             irqActionTitle.Text = irqCores.Editable ? AutoText("手动选核","Select CPUs")
                 : irqReading || irqRestarting ? irqBadge.Text : AutoText("当前分配","Current assignment");
             irqActionTitle.ForeColor=Theme.Fg;
-            irqActionDetail.Text = irqCores.Editable ? AutoText("点击逻辑核可多选","Click one or more logical CPUs")
+            bool canChange = device != null && (irqCores.Editable || irqRestore.Enabled);
+            irqActionDetail.Text = canChange ? IrqPolicy.RestartEffect(device.Device.Kind, irqRestore.Enabled)
                 : controlled ? AutoText("存在原配置备份","Original settings saved") : irqHint.Text;
+            irqActionDetail.ForeColor = canChange ? Theme.Warning : Theme.Dim;
             LayoutIrqEvidence();
             irqSelectionTip.SetToolTip(irqIdentity,irqIdentity.Text);
             irqSelectionTip.SetToolTip(irqEvidence,irqEvidence.Text);
             irqSelectionTip.SetToolTip(irqHint,irqHint.Text);
+            irqSelectionTip.SetToolTip(irqActionDetail,irqActionDetail.Text);
             irqSelectionTip.SetToolTip(irqBadge,irqOverview);
             irqSelectionTip.SetToolTip(irqStatus,irqStatus.Text);
             UpdateIrqSelection();
@@ -346,6 +360,8 @@ namespace PaviseApp
             int right=irqClear.Left-Theme.S(3);
             int width=Theme.S(180);
             irqSelection.SetBounds(right-width,irqSelection.Top,width,irqSelection.Height);
+            irqSelection.Visible = mask != 0;
+            irqActionDetail.Width = (mask == 0 ? irqRestore.Left : irqSelection.Left) - irqActionDetail.Left - Theme.S(8);
             irqSelection.ForeColor = mask==0 ? Theme.Dim : mask==CpuTopology.AllMask ? Theme.Warning : Theme.Accent;
             string prefix = irqCores.Editable ? AutoText("已选  ", "Selected  ") : AutoText("已配置  ", "Configured  ");
             string text = mask==0 ? "" : prefix+"CPU "+InterruptCpuSet.FormatMask(mask);

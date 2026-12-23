@@ -12,9 +12,13 @@ namespace PaviseApp
     internal sealed class IrqResources
     {
         private const string Pnp = @"HARDWARE\RESOURCEMAP\PnP Manager\PnpManager";
+        private const byte DeviceExclusive = 1;
+        private const ushort InterruptMessage = 2;
         private readonly Dictionary<int, string> owners = new Dictionary<int, string>();
         private readonly Dictionary<string, int> lines = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, ulong> assigned = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, bool> exclusiveInterruptIsMsi = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> msiCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         internal bool Known;
         internal string Error;
 
@@ -46,6 +50,16 @@ namespace PaviseApp
                             type != 8 || !map.Parse(name.Substring(0, name.Length - suffix.Length), bytes, length))
                             throw new InvalidDataException("CM_RESOURCE_LIST");
                     }
+                    foreach (string pdo in map.exclusiveInterruptIsMsi.Keys)
+                    {
+                        if (map.lines[pdo] != 1) continue;
+                        int length = bytes.Length;
+                        uint type;
+                        if (RegQueryValueEx(key.Handle, pdo + ".Raw", IntPtr.Zero, out type, bytes, ref length) != 0 || type != 8)
+                            continue;
+                        var count = map.ParseMsiMessages(pdo, bytes, length);
+                        if (count.HasValue) map.msiCounts[pdo] = count.Value;
+                    }
                 }
                 map.Known = map.owners.Count != 0;
                 if (!map.Known) map.Error = "No translated interrupt resources";
@@ -56,9 +70,9 @@ namespace PaviseApp
 
         // Windows x64, pack(4). Reject unfamiliar or truncated records, including
         // variable-length device-specific data outside the final descriptor.
-        internal bool Parse(string pdo, byte[] bytes, int length)
+        private static bool VisitInterrupts(byte[] bytes, int length, Func<int, bool> visit)
         {
-            if (bytes == null || length > bytes.Length || length < 4 || string.IsNullOrEmpty(pdo)) return false;
+            if (bytes == null || length > bytes.Length || length < 4) return false;
             uint lists = BitConverter.ToUInt32(bytes, 0);
             int offset = 4;
             for (uint list = 0; list < lists; list++)
@@ -76,27 +90,59 @@ namespace PaviseApp
                         offset += (int)extra;
                         continue;
                     }
-                    if (bytes[offset] != 2) continue;
-                    int vector = BitConverter.ToInt32(bytes, offset + 8);
-                    ulong mask = BitConverter.ToUInt64(bytes, offset + 12);
-                    if (vector <= 0 || vector > ushort.MaxValue || mask == 0 || BitConverter.ToUInt16(bytes, offset + 6) != 0)
-                        return false;
-                    int n;
-                    lines.TryGetValue(pdo, out n);
-                    lines[pdo] = n + 1;
-                    ulong prior;
-                    assigned.TryGetValue(pdo, out prior);
-                    assigned[pdo] = prior | mask;
-                    for (int cpu = 0; cpu < 64; cpu++)
-                    {
-                        if ((mask & (1UL << cpu)) == 0) continue;
-                        int key = (cpu << 16) | vector;
-                        string previous;
-                        owners[key] = owners.TryGetValue(key, out previous) && previous != pdo ? null : pdo;
-                    }
+                    if (bytes[offset] == 2 && !visit(offset)) return false;
                 }
             }
             return offset == length;
+        }
+
+        internal bool Parse(string pdo, byte[] bytes, int length)
+        {
+            if (string.IsNullOrEmpty(pdo)) return false;
+            return VisitInterrupts(bytes, length, offset =>
+            {
+                int vector = BitConverter.ToInt32(bytes, offset + 8);
+                ulong mask = BitConverter.ToUInt64(bytes, offset + 12);
+                if (vector <= 0 || vector > ushort.MaxValue || mask == 0 || BitConverter.ToUInt16(bytes, offset + 6) != 0)
+                    return false;
+                int n;
+                lines.TryGetValue(pdo, out n);
+                lines[pdo] = n + 1;
+                if (n == 0 && bytes[offset + 1] == DeviceExclusive)
+                    exclusiveInterruptIsMsi[pdo] = (BitConverter.ToUInt16(bytes, offset + 2) & InterruptMessage) != 0;
+                ulong prior;
+                assigned.TryGetValue(pdo, out prior);
+                assigned[pdo] = prior | mask;
+                for (int cpu = 0; cpu < 64; cpu++)
+                {
+                    if ((mask & (1UL << cpu)) == 0) continue;
+                    int key = (cpu << 16) | vector;
+                    string previous;
+                    owners[key] = owners.TryGetValue(key, out previous) && previous != pdo ? null : pdo;
+                }
+                return true;
+            });
+        }
+
+        internal int? MsiMessages(string pdo)
+        {
+            int count;
+            return Known && pdo != null && msiCounts.TryGetValue(pdo, out count) ? (int?)count : null;
+        }
+
+        internal int? ParseMsiMessages(string pdo, byte[] raw, int length)
+        {
+            bool msi;
+            if (pdo == null || !exclusiveInterruptIsMsi.TryGetValue(pdo, out msi) || lines[pdo] != 1) return null;
+            int? count = null;
+            bool valid = VisitInterrupts(raw, length, offset =>
+            {
+                if (count.HasValue || raw[offset + 1] != DeviceExclusive ||
+                    ((BitConverter.ToUInt16(raw, offset + 2) & InterruptMessage) != 0) != msi) return false;
+                count = msi ? BitConverter.ToUInt16(raw, offset + 6) : 0;
+                return !msi || count > 0;
+            });
+            return valid ? count : null;
         }
 
         internal string Owner(int key)
@@ -135,6 +181,11 @@ namespace PaviseApp
         internal bool Exclusive;
         internal int Lines;
         internal ulong Assigned;
+        internal int? MsiMessages;
+        internal bool MultiMessageRisk
+        {
+            get { return Lines > 1 || !MsiMessages.HasValue || MsiMessages > 1; }
+        }
         internal string Id { get { return Device.InstanceId; } }
         internal bool DifferentDisplayName
         {
@@ -161,7 +212,9 @@ namespace PaviseApp
                 && other.Device.Service == Device.Service && other.Image == Image && other.Device.Name == Device.Name
                 && other.Device.DriverDescription == Device.DriverDescription && other.UniqueService == UniqueService
                 && other.Device.ClassGuid == Device.ClassGuid && other.Device.DriverVersion == Device.DriverVersion
-                && other.Lines == Lines && other.Assigned == Assigned && other.Exclusive == Exclusive && other.Device.MessageCount == Device.MessageCount
+                && other.Lines == Lines && other.Assigned == Assigned && other.Exclusive == Exclusive
+                && other.Device.PciClassCode == Device.PciClassCode && other.Device.MessageLimit == Device.MessageLimit
+                && other.MsiMessages == MsiMessages
                 && other.Device.ConfigurationKnown == Device.ConfigurationKnown && other.Device.Policy == Device.Policy
                 && other.Device.Mask == Device.Mask;
         }
@@ -193,7 +246,8 @@ namespace PaviseApp
                 string pdo = PresentDevices.PhysicalDeviceObject(device.InstanceId);
                 device.Name = PresentDevices.FriendlyName(device.InstanceId) ?? PresentDevices.DeviceDescription(device.InstanceId) ?? device.Name;
                 var item = new IrqEndpoint { Device = device, Pdo = pdo, Lines = result.Map.Lines(pdo),
-                    Assigned = result.Map.Assigned(pdo), Exclusive = result.Map.Exclusive(pdo), Image = "" };
+                    Assigned = result.Map.Assigned(pdo), Exclusive = result.Map.Exclusive(pdo),
+                    MsiMessages = result.Map.MsiMessages(pdo), Image = "" };
                 result.Devices.Add(item);
                 if (string.IsNullOrWhiteSpace(device.Service) || device.Service.IndexOf('\\') >= 0) continue;
                 try

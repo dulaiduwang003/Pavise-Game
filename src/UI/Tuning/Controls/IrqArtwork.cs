@@ -14,6 +14,7 @@ namespace PaviseApp
         internal static string Symbol(IrqEndpoint endpoint)
         {
             if (endpoint == null) return "chip";
+            if (endpoint.Device.Kind == IrqDeviceKind.Video) return "video";
             string kind = (endpoint.Device.ClassGuid ?? "").TrimStart('{').ToLowerInvariant();
             string service = (endpoint.Device.Service ?? "").ToLowerInvariant();
             if (kind.StartsWith("4d36e968")) return "gpu";
@@ -66,6 +67,9 @@ namespace PaviseApp
                     case "audio":
                         Path(g,p,2,9,6,9,12,4,12,20,6,15,2,15,2,9);
                         g.DrawArc(p,8,6,10,12,-53,106); g.DrawArc(p,7,2,15,20,-55,110); break;
+                    case "video":
+                        g.DrawRectangle(p,2,5,13,14);
+                        Path(g,p,15,10,22,6,22,18,15,14); g.FillEllipse(b,5,8,3,3); break;
                     case "disk":
                         Path(g,p,2,14,5,4,19,4,22,14,22,20,2,20,2,14,22,14); g.DrawLine(p,6,17,9,17); break;
                     case "port":

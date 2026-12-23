@@ -98,7 +98,9 @@ CPU 调度、线程协同、电源与图形设置可与后台压制配合，把�
 
 「设备中断」页默认隐藏，在「设置 → 高级功能」打开「显示设备中断页」。在该页为支持的设备手动选择逻辑核。选中设备和逻辑核，在对局外点「应用分配」。Pavise 会写入并回读配置，再重启这台设备，让新分配立即生效。设备会短暂断开：显卡黑屏几秒，网卡短暂断网，USB 控制器可能短暂失去键鼠。设备无法立即重启时，Pavise 会自动恢复原值，不会留下等重启才生效的改动。
 
-- MCP 可用 `list_interrupt_devices` 查看可分配的设备和当前分配；用 `preview_interrupt_assignment` 预览，用户在对话中同意后，用 `apply_interrupt_assignment`／`restore_interrupt_assignment` 分配或恢复，本机不弹确认。
+手动选核支持符合条件的 PCI/PCIe 显卡、网卡、USB 主控、音频控制器和声卡、视频采集卡及串并口。Pavise 核对设备类别和 Windows 当前分配的中断，仅在确认设备独占单条中断并通过其他检查时开放选核。存储控制器、PCI 桥、根端口等受保护设备保持只读。页面会说明只读原因。应用后若中断分配超出所选 CPU 范围或无法核实，可点「恢复原值」。
+
+- MCP 可用 `list_interrupt_devices` 查看可分配的设备、当前分配和只读原因（`read_only_reason`）。用 `preview_interrupt_assignment` 预览，用户在对话中同意后，用 `apply_interrupt_assignment`／`restore_interrupt_assignment` 分配或恢复，本机不弹确认。
 
 ## 使用前请了解
 

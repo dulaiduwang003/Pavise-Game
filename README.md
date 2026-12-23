@@ -98,7 +98,9 @@ The following lists all Pavise features and sub-capabilities. Availability depen
 
 The Device Interrupts page is hidden by default; turn on Show Device Interrupts page in Settings → Advanced. There, you choose the CPUs for a supported device manually. Pick the device and logical CPUs, then select Apply outside a game. Pavise writes and reads back the setting, then restarts that device so the new placement takes effect immediately. The device disconnects briefly: a GPU blacks out the screen for a few seconds, a network adapter drops the connection, and a USB controller can drop the keyboard and mouse for a moment. If the device cannot restart right away, Pavise restores the original settings automatically, so nothing is left waiting for a PC restart.
 
-- Through MCP, `list_interrupt_devices` lists eligible devices and their current assignments. After `preview_interrupt_assignment` and the user's approval in chat, `apply_interrupt_assignment` or `restore_interrupt_assignment` applies or restores the assignment without a local confirmation dialog.
+Manual CPU selection is available for eligible PCI/PCIe graphics and network adapters, USB host controllers, audio controllers and sound cards, video capture cards, and serial and parallel ports. Pavise checks the device class and the current Windows allocation. Each device must have a single exclusive interrupt and pass the other checks. Storage controllers, PCI bridges and root ports stay protected. The page explains why a device is read-only. If the new allocation falls outside the selected CPUs or cannot be verified, select Restore.
+
+- Through MCP, `list_interrupt_devices` reports eligibility, current assignments and the reason for a read-only device (`read_only_reason`). After `preview_interrupt_assignment` and the user's approval in chat, `apply_interrupt_assignment` or `restore_interrupt_assignment` applies or restores the assignment without a local confirmation dialog.
 
 ## Before you start
 

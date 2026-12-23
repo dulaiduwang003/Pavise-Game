@@ -21,7 +21,7 @@ namespace PaviseApp
                 bool restoring = verb == "restore";
                 yield return new McpTool(verb + "_interrupt_assignment",
                     "Apply this exact " + verb + " preview after the user approved it in chat. Pavise writes and reads back the registry, then restarts only this device (brief disconnect) and never restarts the PC. "
-                    + "Poll list_interrupt_devices: device_restart is restarting, restarted, not-applied (original settings restored automatically) or restore-deferred; assignment_state then reports the registry readback.",
+                    + "Poll list_interrupt_devices for device_restart and assignment_state. A successful restart alone does not verify the interrupt allocation. Check for mismatch or unverified states.",
                     new McpSchema().Str("preview_token", "Single-use token, expires after 90 seconds.")
                         .Bool("confirmed", "True only after explicit user approval."), false, args => McpIrqCommit(args, restoring));
             }
@@ -34,6 +34,7 @@ namespace PaviseApp
             foreach (var d in inventory.Devices)
             {
                 var backup = IrqPolicy.Store.Backup(d.Id);
+                var block = backup == null ? IrqPolicy.ManualBlock(d) : IrqAssignmentBlock.None;
                 string state;
                 try { state = PanelForm.IrqAssignmentState(d, backup); }
                 catch (Exception) { state = "unreadable"; }
@@ -43,10 +44,11 @@ namespace PaviseApp
                     "policy", d.Device.ConfigurationKnown ? (int?)d.Device.Policy : null,
                     "policy_cpus", d.Device.IsPinned ? InterruptCpuSet.FormatMask(d.Device.Mask) : null,
                     "interrupt_resources", inventory.Map.Known ? (int?)d.Lines : null,
-                    "multi_queue_risk", d.Device.MultiMessageRisk || d.Lines > 1, "backup", backup != null,
+                    "msi_messages", d.MsiMessages, "interrupt_cpus", d.Assigned == 0 ? null : InterruptCpuSet.FormatMask(d.Assigned),
+                    "multi_queue_risk", d.MultiMessageRisk, "backup", backup != null,
+                    "read_only_reason", IrqPolicy.BlockText(block, d),
                     "assigned_cpus", backup != null ? InterruptCpuSet.FormatMask(backup.Target) : null, "assignment_state", state,
-                    "eligible_for_preview", backup == null && d.Device.Policy != 4 && IrqPolicy.CanManuallyAssign(d) &&
-                        !GpuIrqCheck.OwnsOrUnknown(d.Id)));
+                    "eligible_for_preview", backup == null && block == IrqAssignmentBlock.None));
             }
             return McpMap("devices", items, "pending_ids", IrqPolicy.Store.PendingIds(), "resource_error", inventory.Map.Error,
                 "device_restart", irqRestartState, "restarting", irqRestarting);

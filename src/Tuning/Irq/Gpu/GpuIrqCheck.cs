@@ -222,7 +222,7 @@ namespace PaviseApp
                     gpuIrqSample2.Events = driverInterrupt.Dpc;
                     gpuIrqSample2.P99Us = IrqPercentile.ApproxUs(driverInterrupt.DpcBuckets, driverInterrupt.DpcMaxUs, 0.99);
                     gpuIrqSample2.MaxUs = driverInterrupt.DpcMaxUs;
-                    gpuIrqSample2.MultiMessage = device.MultiMessageRisk;
+                    gpuIrqSample2.MultiMessage = device.MessageLimit > 1;
                     gpuIrqSample2.ConfigurationKnown = device.ConfigurationKnown;
                     gpuIrqSample2.ExternalPin = device.IsPinned && !string.Equals(device.InstanceId, ownedDevice ?? "", StringComparison.OrdinalIgnoreCase);
                     GpuIrqSample gpuIrqSample3 = gpuIrqSample2;
