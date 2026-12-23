@@ -23,6 +23,8 @@ namespace PaviseApp
 
             public bool IntegratedOnly;
 
+            public GpuConnectionState Connection;
+
             public bool Partition;
 
             public bool Eco;
@@ -80,6 +82,8 @@ namespace PaviseApp
             public int MemConfiguredMhz;
 
             public int MemRatedMhz;
+
+            public int MemPartRatedMhz;
 
             public List<int> AllHz;
 
@@ -192,6 +196,13 @@ namespace PaviseApp
                     }
                 }
                 facts.IntegratedOnly = GpuInventory.IntegratedOnly;
+            }
+            catch
+            {
+            }
+            try
+            {
+                facts.Connection = GpuConnectionProbe.Read(facts.Gpus);
             }
             catch
             {
@@ -318,10 +329,11 @@ namespace PaviseApp
 
         private static void GatherMemoryModules(Facts f)
         {
-            using (ManagementObjectSearcher managementObjectSearcher = new ManagementObjectSearcher("SELECT Speed, ConfiguredClockSpeed, Capacity FROM Win32_PhysicalMemory"))
+            using (ManagementObjectSearcher managementObjectSearcher = new ManagementObjectSearcher("SELECT Speed, ConfiguredClockSpeed, Capacity, PartNumber, FormFactor FROM Win32_PhysicalMemory"))
             {
                 managementObjectSearcher.Options.Timeout = TimeSpan.FromSeconds(10.0);
                 f.MemModuleGb = new List<double>();
+                MemoryModuleRating rating = new MemoryModuleRating();
                 using (ManagementObjectCollection managementObjectCollection = managementObjectSearcher.Get())
                 {
                     foreach (ManagementBaseObject item in managementObjectCollection)
@@ -329,6 +341,7 @@ namespace PaviseApp
                         using (item)
                         {
                             f.MemModules++;
+                            rating.Add(item["PartNumber"] as string, ToMhz(item["FormFactor"]));
                             int memRatedMhzValue = ToMhz(item["Speed"]);
                             int memConfiguredMhzValue = ToMhz(item["ConfiguredClockSpeed"]);
                             if (memRatedMhzValue > f.MemRatedMhz)
@@ -353,6 +366,7 @@ namespace PaviseApp
                         }
                     }
                 }
+                f.MemPartRatedMhz = rating.Rated;
             }
         }
 

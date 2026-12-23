@@ -84,15 +84,7 @@ namespace PaviseApp
             }
             if (facts.MemModules > 0)
             {
-                bool memoryBelowRatedSpeed = facts.MemConfiguredMhz > 0 && facts.MemRatedMhz > 0 && facts.MemConfiguredMhz * 10 < facts.MemRatedMhz * 9;
-                report.Machine.Add(new AuditRow
-                {
-                    Name = Lang.T("t.systemaudithardware.1"),
-                    Value = ((facts.MemConfiguredMhz > 0) ? (facts.MemConfiguredMhz + " MHz" + ((facts.MemRatedMhz > facts.MemConfiguredMhz) ? (Lang.T("t.systemaudithardware.2") + facts.MemRatedMhz) : "")) : Lang.T("t.systemaudithardware.3")),
-                    Note = (memoryBelowRatedSpeed ? Lang.T("t.systemaudithardware.4") : Lang.T("t.systemaudithardware.5")),
-                    Evidence = facts.MemConfiguredMhz <= 0 ? EvUnverified : (memoryBelowRatedSpeed ? EvMeasuredControlled : EvMechanism),
-                    Warn = memoryBelowRatedSpeed
-                });
+                BuildMemorySpeed(report, facts.MemConfiguredMhz, facts.MemPartRatedMhz, facts.MemRatedMhz);
                 report.Machine.Add(new AuditRow
                 {
                     Name = Lang.T("t.systemaudithardware.6"),
@@ -130,6 +122,7 @@ namespace PaviseApp
                     Warn = (valuesMatch && belowPreferredBuild)
                 });
             }
+            BuildGpuConnection(report, facts.Connection);
             report.Machine.Add(new AuditRow
             {
                 Name = Lang.T("t.systemaudithardware.14"),
@@ -173,6 +166,29 @@ namespace PaviseApp
             {
                 report.Capability.Add(X3dOptimizerRow());
             }
+        }
+
+        internal static void BuildMemorySpeed(AuditReport report, int configured, int partRated, int reportedRated)
+        {
+            int rated = partRated > 0 ? partRated : reportedRated;
+            bool belowRated = MemoryModuleRating.BelowRated(configured, partRated, reportedRated);
+            report.Machine.Add(new AuditRow
+            {
+                Name = Lang.T("t.systemaudithardware.1"),
+                Value = configured > 0 ? configured + " MHz" + (rated > configured ? Lang.T("t.systemaudithardware.2") + rated : "") : Lang.T("t.systemaudithardware.3"),
+                Note = Lang.T(belowRated ? "t.systemaudithardware.4" : "t.systemaudithardware.5"),
+                Evidence = configured <= 0 ? EvUnverified : belowRated ? EvMeasuredControlled : EvMechanism,
+                Warn = belowRated
+            });
+            if (!belowRated) return;
+            report.Verdicts.Add(new AuditRow
+            {
+                Name = Lang.T("t.systemaudithardware.1"),
+                Value = Lang.T("audit.memory.xmp"),
+                Note = Lang.F("audit.memory.xmp.note", configured, rated),
+                Evidence = EvMechanism,
+                Warn = true
+            });
         }
 
         internal static bool X3dOptimizerPresent()

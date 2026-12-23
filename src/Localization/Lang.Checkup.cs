@@ -167,6 +167,12 @@ namespace PaviseApp
             messages.Add("t.systemaudithardware.11", new string[2] { "显示器刷新率不一致，旧版桌面合成器可能掉帧。更新至 24H2，或统一刷新率。", "Mismatched monitor refresh rates can make older desktop compositors drop frames. Update to 24H2 or match the rates." });
             messages.Add("t.systemaudithardware.12", new string[2] { "刷新率不一致，但当前系统版本已包含混合刷新率改进，一般无影响。", "The refresh rates differ, but this Windows version already includes the mixed-refresh-rate improvements, so there is generally no impact." });
             messages.Add("t.systemaudithardware.13", new string[2] { "各显示器一致，无需处理。", "All displays match; no action required." });
+            messages.Add("audit.memory.xmp", new string[2] { "建议开启 XMP/EXPO", "Enable XMP/EXPO" });
+            messages.Add("audit.memory.xmp.note", new string[2] { "内存现在跑 {0}，标称 {1}。重启进 BIOS，打开 XMP（AMD 主板叫 EXPO 或 DOCP）后保存。开启后如果死机或蓝屏，改回默认即可。插了四条内存时可能跑不到标称值。", "Memory runs at {0}, rated {1}. Restart into the BIOS, turn on XMP (EXPO or DOCP on AMD boards) and save. If the PC then freezes or crashes, return to the default. Four modules may not reach the rated speed." });
+            messages.Add("audit.display.port", new string[2] { "主显示器接在", "Main display connected to" });
+            messages.Add("audit.display.port.ok", new string[2] { "主显示器接在独立显卡上，无需处理。", "The main display is connected to the discrete GPU; no action required." });
+            messages.Add("audit.display.port.fix", new string[2] { "主显示器接在核显上，游戏画面要多转一道，帧率和延迟都会变差。请关机后把视频线从主板接口改插到 {0} 的接口。特意这样接的可以忽略。", "The main display runs from the integrated GPU, so game frames take an extra copy that costs frame rate and latency. Shut down and move the video cable from the motherboard to {0}. Ignore this if the setup is intentional." });
+            messages.Add("audit.display.port.laptop", new string[2] { "笔记本由核显输出画面属于正常设计。机型支持独显直连时，可在厂商控制软件里开启。", "Laptops normally output through the integrated GPU. If this model supports a discrete GPU mode, enable it in the vendor control app." });
             messages.Add("t.systemaudithardware.14", new string[2] { "CPU 降频事件", "CPU throttling events" });
             messages.Add("t.systemaudithardware.15", new string[2] { "近 7 天 ", "Last 7 days " });
             messages.Add("t.systemaudithardware.16", new string[2] { "近 7 天无记录", "No records in the last 7 days" });
