@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace PaviseApp
 {
     internal static class MaintenancePause
@@ -57,7 +59,12 @@ namespace PaviseApp
                     return false;
                 }
                 bool activateSucceeded = engine.Activate();
-                if (activateSucceeded) Logger.Success(() => Lang.T("log.maint.2"));
+                if (activateSucceeded)
+                {
+                    Logger.Success(() => Lang.T("log.maint.2"));
+                    List<string> stopped = MaintenanceTaskStop.StopRunning();
+                    if (stopped.Count != 0) Logger.Success(() => string.Format(Lang.T("log.maint.5"), string.Join(", ", stopped.ToArray())));
+                }
                 else Logger.Info(() => Lang.T("log.maint.1"));
                 return activateSucceeded;
             }

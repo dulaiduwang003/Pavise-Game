@@ -152,6 +152,7 @@ namespace PaviseApp
             HashSet<int> launchChainCoreExempt = new HashSet<int>();
             List<BackgroundRequest> pending = new List<BackgroundRequest>();
             long scanTime = DateTime.UtcNow.ToFileTimeUtc();
+            Dictionary<int, List<string>> hostedServices = null;
             ProcEntry[] entries = all.Entries;
             foreach (ProcEntry procEntry in entries)
             {
@@ -211,6 +212,27 @@ namespace PaviseApp
                     }
                     if (!sameSession)
                     {
+                        if (EffSuppress && WindowsMaintenanceEligible(procEntry, nm, ref hostedServices))
+                        {
+                            SuppressionLevel maintenanceLevel = BackgroundLevel();
+                            bool tracked = core.HasReason(pid, SuppressReason.Background) && core.CreationOf(pid) == procEntry.Creation;
+                            if (tracked && core.LevelOf(pid, SuppressReason.Background) == maintenanceLevel)
+                            {
+                                bool settled = false;
+                                if (!RunBackgroundPolicy(epoch, delegate { settled = core.Reconcile(pid, nm, SuppressReason.Background); })) return;
+                                if (settled) continue;
+                            }
+                            pending.Add(new BackgroundRequest
+                            {
+                                Pid = pid,
+                                Name = nm,
+                                Creation = procEntry.Creation,
+                                Desired = maintenanceLevel,
+                                Previous = core.LevelOf(pid, SuppressReason.Background),
+                                HadBackgroundReason = core.HasReason(pid, SuppressReason.Background)
+                            });
+                            continue;
+                        }
                         ReleaseBackgroundExemption(pid, nm, null);
                         continue;
                     }

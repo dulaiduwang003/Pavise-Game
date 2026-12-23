@@ -29,7 +29,8 @@ namespace PaviseApp
             messages.Add("log.renderer.unconfirmed", new string[2] { "渲染候选 暂未获得足够证据 仅保护当前候选并低频复查 不改写游戏库 ", "Renderer candidate: evidence not yet sufficient; protecting only this candidate and rechecking at low frequency, without changing the library: " });
             messages.Add("log.renderer.confirmed", new string[2] { "渲染交接 GPU 证据确认 ", "Renderer handoff confirmed by GPU evidence: " });
             messages.Add("log.maint.1", new string[2] { "自动维护暂停 写入失败", "Automatic maintenance pause: write failed" });
-            messages.Add("log.maint.2", new string[2] { "自动维护触发配置已写入；已有任务未终止，退局恢复", "Maintenance trigger configuration written; existing tasks are not stopped; restores on match exit" });
+            messages.Add("log.maint.2", new string[2] { "自动维护触发配置已写入，退局恢复", "Maintenance trigger configuration written; restores on match exit" });
+            messages.Add("log.maint.5", new string[2] { "已停止正在运行的维护任务：{0}", "Stopped running maintenance tasks: {0}" });
             messages.Add("log.maint.3", new string[2] { "自动维护已写回", "Automatic maintenance written back" });
             messages.Add("log.maint.4", new string[2] { "自动维护写回失败 记录保留待重试", "Automatic maintenance write-back failed; the record is kept for retry" });
             messages.Add("log.logwrites.off", new string[2] { "运行日志记录已关闭 后续动作不再写入 重新开启即恢复", "Run log writing turned off; later actions are not recorded. Turn it back on to resume." });

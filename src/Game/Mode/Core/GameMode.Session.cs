@@ -776,7 +776,6 @@ namespace PaviseApp
             {
                 // 对局中只有本会话新启动的进程需要马上拍新快照去压制
                 // 进程退出不用 它的记录由之后的快照清掉 恢复按创建时间核对 晚几秒无妨 渲染进程退出另走紧急扫描
-                // 其他会话 比如服务会话 里启动的进程后台治理本来就不处理
                 bool sessionWatch = active || armedAwaitingElection;
                 ProcessChange[] changes = batch.Changes;
                 foreach (ProcessChange processChange in changes)
@@ -845,10 +844,10 @@ namespace PaviseApp
                 kick.Set();
             }
         }
-        // 对局中哪些进程事件要马上拍新快照 只有本会话或会话未知的新进程 退出和其他会话的启动都不用
         internal static bool ChangeNeedsFreshSnapshot(ProcessChange change, int selfSession)
         {
-            return change != null && change.Kind != ProcessChangeKind.Stopped && (change.Session < 0 || change.Session == selfSession);
+            return change != null && change.Kind != ProcessChangeKind.Stopped && (change.Session < 0 || change.Session == selfSession
+                || WindowsMaintenanceCatalog.StartNeedsSweep(change.Session, change.Name));
         }
         internal static bool IsSameTransitionEpoch(int storedPid, long storedCreation, int currentPid, long currentCreation)
         {

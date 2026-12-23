@@ -247,7 +247,7 @@ namespace PaviseApp
             if (process == IntPtr.Zero) { MarkResourceJobUnusable(e, pid, job, "process-access"); return; }
             try
             {
-                if (!platform.SameSession(process)) { MarkResourceJobUnusable(e, pid, job, "other-session"); return; }
+                if (!platform.SameSession(process) && !WindowsMaintenanceCatalog.AllowsResourceJob(e.Name)) { MarkResourceJobUnusable(e, pid, job, "other-session"); return; }
                 if (job == null)
                 {
                     string name = ResourceJobPrefix + Guid.NewGuid().ToString("N") + "." + pid + "." + e.Creation;

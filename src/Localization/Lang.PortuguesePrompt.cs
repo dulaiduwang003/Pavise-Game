@@ -294,7 +294,7 @@ namespace PaviseApp
             { "系统排障；不测FPS、1% low、帧时间或输入延迟", "Para investigar o sistema; não mede FPS, 1% low, tempo de quadro nem latência de entrada." },
             { "系统未报告电池", "O sistema não informa bateria" },
             { "约3秒快速只读采样，可取消/重新体检；按结果提供下列修复入口", "Coleta rápida somente de leitura por cerca de 3 segundos; é possível cancelar ou repetir a verificação. Mostra opções de reparo conforme o resultado." },
-            { "维护任务竞争资源；不中止已在运行的维护", "As tarefas de manutenção competem por recursos; não aborte a manutenção que já está em execução" },
+            { "维护任务竞争资源；入局时停止名单内正在运行的维护任务，不碰Windows更新和Defender", "As tarefas de manutenção competem por recursos; ao entrar na partida, interrompe as tarefas de manutenção listadas em execução, sem tocar no Windows Update nem no Defender" },
             { "缓存淘汰导致重编译；占用磁盘，通常重启游戏", "Quando o cache é descartado, shaders podem ser recompilados. Usa espaço em disco; geralmente requer reiniciar o jogo." },
             { "能力不等于可由Pavise开关", "Ter capacidade não significa que o Pavise possa ativar ou desativar o recurso." },
             { "自动入库开关+游戏管理", "Opção de adição automática e gerenciamento de jogos" },

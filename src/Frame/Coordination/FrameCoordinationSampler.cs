@@ -1166,7 +1166,7 @@ namespace PaviseApp
                 if (frameCaptureIssue == FrameCaptureIssue.EventsLost && !schedulerEvents
                     && presentTidValue != 0 && presentTidValue == dominantResult)
                 {
-                    FrameCaptureIssue remaining = CaptureIssue(alive(), NativeFrameThreads.ProcessState(pid, birth), stopped, frameCoordinationTrace.Drained,
+                    FrameCaptureIssue remaining = CaptureIssue(alive(), NativeFrameThreads.ProcessState(pid, birth), true, frameCoordinationTrace.Drained,
                         frameCoordinationTrace.Error, 0, evidence2.Fault, frameCoordinationSample2.CpuMs);
                     if (remaining == FrameCaptureIssue.None && CpuEmergencyExceeded(frameCoordinationTrace.CpuMs,
                         CpuSince(captureThreadCpuStart, CaptureThreadCpuMs())))
