@@ -448,7 +448,7 @@ namespace PaviseApp
         {
             if (!plan.SharedCandidate) return CorrectionScopeKnown(machine);
             if (machine == null || machine.Read != HardThreadRead.Known || machine.GroupCount != 1
-                || machine.Group != plan.Group || !machine.CpuSetsEmpty || machine.ProcessMask == 0) return false;
+                || machine.Group != plan.Group || machine.ProcessMask == 0) return false;
             // 仅核验已选目标在当前范围内仍合法 原进程范围只作恢复基线 不扩展目标或授权
             ulong available = machine.ProcessMask & gate.Target.AllowedMask;
             foreach (HardThreadChoice choice in plan.Choices)
@@ -462,7 +462,6 @@ namespace PaviseApp
             if (observed == null || observed.Read == HardThreadRead.Unknown) return Logger.Text("原生读取未确认", "native read unconfirmed");
             if (observed.Read == HardThreadRead.Gone) return Logger.Text("原线程已退出", "original thread exited");
             if (observed.Read != HardThreadRead.Known) return Logger.Text("线程身份未确认", "thread identity unconfirmed");
-            if (!observed.CpuSetsEmpty) return Logger.Text("线程存在CPU Sets分配", "thread has CPU Sets assigned");
             if (observed.Group != row.Group) return Logger.Text("处理器组发生变化", "processor group changed");
             return observed.Mask == 0 ? Logger.Text("线程范围为空", "thread scope is empty") : null;
         }
@@ -472,7 +471,6 @@ namespace PaviseApp
             if (observed == null || observed.Read == HardThreadRead.Unknown) return Logger.Text("原生读取未确认", "native read unconfirmed");
             if (observed.Read == HardThreadRead.Gone) return Logger.Text("原线程已退出", "original thread exited");
             if (observed.Read != HardThreadRead.Known) return Logger.Text("线程身份未确认", "thread identity unconfirmed");
-            if (!observed.CpuSetsEmpty) return Logger.Text("thread CPU Sets assigned；线程存在CPU Sets分配", "thread CPU Sets assigned");
             if (observed.Group != row.Group) return Logger.Text("processor group changed；处理器组发生变化", "processor group changed");
             if (!OriginalMaskAdmissible(observed.Mask)) return Logger.Text("线程范围不属于原进程范围", "thread scope is outside the original process scope");
             return null;
@@ -509,7 +507,7 @@ namespace PaviseApp
         private bool CorrectionScopeKnown(HardThreadMachine machine)
         {
             return machine != null && machine.Read == HardThreadRead.Known && machine.GroupCount == 1
-                && machine.Group == plan.Group && machine.ProcessMask == plan.ProcessMask && machine.CpuSetsEmpty;
+                && machine.Group == plan.Group && machine.ProcessMask == plan.ProcessMask;
         }
 
         private string CorrectionWriteAdmission(HardThreadReceipt row, HardThreadObserved current, HardThreadObserved before)

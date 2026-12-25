@@ -2494,7 +2494,6 @@ namespace PaviseApp
             { "lib.runtime.affinity.exited", "A thread de renderização foi encerrada. Não é mais possível aplicar a afinidade" },
             { "lib.runtime.affinity.write", "Não foi possível definir ou verificar a afinidade da thread de renderização" },
             { "lib.runtime.affinity.permission", "O sistema negou a alteração da afinidade da thread de renderização por falta de permissão" },
-            { "lib.runtime.affinity.cpusets", "O jogo define os próprios núcleos da thread de renderização; nada foi alterado" },
             { "lib.runtime.affinity.identity", "Não foi possível verificar a identidade da thread de renderização" },
             { "lib.runtime.affinity.clearCore", "Não foi possível manter as novas threads fora do núcleo de renderização" },
             { "lib.runtime.affinity.clearCoreRecovery", "Não foi possível verificar os registros de liberação do núcleo" },

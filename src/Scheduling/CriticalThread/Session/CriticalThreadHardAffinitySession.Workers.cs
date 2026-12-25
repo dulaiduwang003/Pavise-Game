@@ -156,7 +156,7 @@ namespace PaviseApp
 
         private bool ValidWorkerObservation(HardThreadObserved worker)
         {
-            return worker != null && worker.Read == HardThreadRead.Known && worker.CpuSetsEmpty
+            return worker != null && worker.Read == HardThreadRead.Known
                 && worker.Group == plan.Group && OriginalMaskAdmissible(worker.Mask);
         }
 

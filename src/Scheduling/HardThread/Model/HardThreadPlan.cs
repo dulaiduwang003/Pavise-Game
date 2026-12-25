@@ -87,9 +87,9 @@ namespace PaviseApp
         {
             if (target != null && target.AllowedMask == 0)
                 throw new InvalidOperationException(Logger.Text("此目标仅授予优先级控制，不允许创建亲和性计划", "this target is granted priority control only; affinity plans are not allowed"));
-            if (target == null || machine == null || machine.Read != 0 || !machine.CpuSetsEmpty)
+            if (target == null || machine == null || machine.Read != 0)
             {
-                throw new InvalidOperationException("known original process and empty CPU Sets required");
+                throw new InvalidOperationException("known original process required");
             }
             if (machine.GroupCount != 1 || machine.Group != 0)
             {
@@ -226,9 +226,8 @@ namespace PaviseApp
         internal ulong MaskFor(HardThreadIdentity thread, ulong original)
         {
             ulong desired = MaskFor(thread);
-            if (!PreserveOriginalMasks && !IsMainLogic(thread)) return desired;
+            if (!IsMainLogic(thread) && (!PreserveOriginalMasks || IsCandidate(thread))) return desired;
             if (original == 0 || (original & ~ProcessMask) != 0) return 0;
-            // 放置范围不得超出线程原范围
             // 辅助池需要完整保留两个可选处理器 原范围缺少成员时撤回 不能退化成单核排队
             return IsCandidate(thread) || IsWorkerPlacement(thread)
                 ? ((desired & original) == desired ? desired : 0) : original & desired;

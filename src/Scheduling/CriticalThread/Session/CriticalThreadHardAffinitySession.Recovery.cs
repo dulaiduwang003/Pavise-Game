@@ -90,7 +90,7 @@ namespace PaviseApp
                 SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
                 return HardThreadRead.Known;
             }
-            if (observed.Read != HardThreadRead.Known || !observed.CpuSetsEmpty || !machine.CpuSetsEmpty)
+            if (observed.Read != HardThreadRead.Known)
                 return HardThreadRead.Known;
             if (ordinaryWorkerOnly && !CorrectionScopeKnown(machine)) return HardThreadRead.Known;
             if (!row.PreviousKnown)
@@ -160,8 +160,8 @@ namespace PaviseApp
             machine = native.ReadMachine();
             if (machine != null && machine.Read == HardThreadRead.Gone) return HardThreadRead.Gone;
             if (observed == null || observed.Read != HardThreadRead.Known || observed.Group != row.Group
-                || observed.Mask != row.Applied || !observed.CpuSetsEmpty || machine == null || machine.Read != HardThreadRead.Known
-                || machine.GroupCount != 1 || machine.Group != row.PreviousGroup || !machine.CpuSetsEmpty
+                || observed.Mask != row.Applied || machine == null || machine.Read != HardThreadRead.Known
+                || machine.GroupCount != 1 || machine.Group != row.PreviousGroup
                 || (row.Previous & ~machine.ProcessMask) != 0 || (ordinaryWorkerOnly && !CorrectionScopeKnown(machine)))
             {
                 row.Phase = HardThreadPhase.Applied;
@@ -185,7 +185,7 @@ namespace PaviseApp
                 observed = native.ReadThread(row.Thread);
                 if (previousGroup == row.Group && previousMask == row.Applied && observed != null
                     && observed.Read == HardThreadRead.Known && observed.Group == row.PreviousGroup && observed.Mask == row.Previous
-                    && (!ordinaryWorkerOnly || (observed.CpuSetsEmpty && CorrectionScopeKnown(native.ReadMachine()))))
+                    && (!ordinaryWorkerOnly || CorrectionScopeKnown(native.ReadMachine())))
                 {
                     row.Phase = HardThreadPhase.Restored;
                     SaveRecoveryReceipt(index, row, ordinaryWorkerOnly);
@@ -200,7 +200,7 @@ namespace PaviseApp
         {
             if (!journal.Rows.Exists(row => !row.Terminal && row.Detail == OrdinaryWorkerReceipt)) return;
             HardThreadMachine machine = native.ReadMachine();
-            if (machine == null || machine.Read != HardThreadRead.Known || machine.GroupCount != 1 || !machine.CpuSetsEmpty) return;
+            if (machine == null || machine.Read != HardThreadRead.Known || machine.GroupCount != 1) return;
             gate.RequireRecovery();
             HardThreadJournal settled = journal.Clone();
             int changed = 0;
@@ -223,7 +223,6 @@ namespace PaviseApp
             HardThreadObserved observed = native.ReadThread(row.Thread);
             if (observed == null || observed.Read == HardThreadRead.Unknown) return false;
             if (observed.Read == HardThreadRead.Gone) { row.Phase = HardThreadPhase.Gone; return true; }
-            if (!observed.CpuSetsEmpty) return false;
             if (observed.Group != row.PreviousGroup || observed.Mask != row.Previous)
             {
                 if (observed.Group != row.Group || observed.Mask != row.Applied) return false;

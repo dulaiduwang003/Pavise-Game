@@ -86,7 +86,6 @@ namespace PaviseApp
             messages.Add("lib.runtime.affinity.exited", new string[2] { "渲染线程已退出 无法继续绑定", "The render thread has exited. Affinity can no longer be applied" });
             messages.Add("lib.runtime.affinity.write", new string[2] { "无法设置或核验渲染线程亲和性", "Could not set or verify render thread affinity" });
             messages.Add("lib.runtime.affinity.permission", new string[2] { "系统拒绝设置渲染线程亲和性（权限）", "System denied changing render thread affinity (permissions)" });
-            messages.Add("lib.runtime.affinity.cpusets", new string[2] { "游戏已自行指定渲染线程的核心，未接管", "The game sets its own cores for the render thread; left unchanged" });
             messages.Add("lib.runtime.affinity.identity", new string[2] { "无法核验渲染线程身份", "Could not verify the render thread's identity" });
             messages.Add("lib.runtime.affinity.clearCore", new string[2] { "无法让新线程避开渲染核心", "New threads could not be kept off the render core" });
             messages.Add("lib.runtime.affinity.clearCoreRecovery", new string[2] { "无法核验清核记录", "Could not verify the core clearing records" });

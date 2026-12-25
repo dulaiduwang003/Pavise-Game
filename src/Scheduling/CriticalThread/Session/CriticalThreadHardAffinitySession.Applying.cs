@@ -263,16 +263,16 @@ namespace PaviseApp
                     || !original.Target.Same(gate.Target) || pendingApplied != null || logic == null || logic.Thread == null)
                     return false;
                 HardThreadMachine machine = native.ReadMachine();
-                if (machine == null || machine.Read != HardThreadRead.Known || !machine.CpuSetsEmpty
+                if (machine == null || machine.Read != HardThreadRead.Known
                     || machine.GroupCount != 1 || machine.Group != original.Group || machine.ProcessMask != original.ProcessMask) return false;
                 next = original.WithMainLogic(logic, machine);
                 if (next == null) return false;
                 HardThreadChoice render = original.Choices[0];
                 HardThreadObserved presenter = native.ReadThread(render.Thread);
-                if (presenter == null || presenter.Read != HardThreadRead.Known || !presenter.CpuSetsEmpty
+                if (presenter == null || presenter.Read != HardThreadRead.Known
                     || presenter.Group != original.Group || presenter.Mask != render.Mask) return false;
                 HardThreadObserved candidate = native.ReadThread(logic.Thread);
-                if (candidate == null || candidate.Read != HardThreadRead.Known || !candidate.CpuSetsEmpty
+                if (candidate == null || candidate.Read != HardThreadRead.Known
                     || candidate.Group != original.Group || candidate.Mask == logic.Mask || next.MaskFor(logic.Thread, candidate.Mask) == 0) return false;
                 HardThreadJournal before = journal;
                 ReloadForForward();
@@ -373,7 +373,7 @@ namespace PaviseApp
                             }
                             else
                             {
-                                if (!hardThreadObserved.CpuSetsEmpty || hardThreadObserved.Group != hardThreadReceipt.Group || hardThreadObserved.Mask != hardThreadReceipt.Applied)
+                                if (hardThreadObserved.Group != hardThreadReceipt.Group || hardThreadObserved.Mask != hardThreadReceipt.Applied)
                                 {
                                     string messageOffset = message ?? DescribeExternalChange(hardThreadReceipt, hardThreadObserved);
                                     string reassertOwnedResult = ReassertOwned(hardThreadReceipt, hardThreadObserved);
@@ -772,7 +772,7 @@ namespace PaviseApp
             {
                 throw new HardThreadOperationException(HardThreadFailureKind.ObservationUnavailable, "original process observation unavailable", Pending());
             }
-            if (hardThreadMachine.GroupCount != 1 || hardThreadMachine.Group != plan.Group || !hardThreadMachine.CpuSetsEmpty || hardThreadMachine.ProcessMask != plan.ProcessMask || (gate.Target.AllowedMask & ~hardThreadMachine.ProcessMask) != 0)
+            if (hardThreadMachine.GroupCount != 1 || hardThreadMachine.Group != plan.Group || hardThreadMachine.ProcessMask != plan.ProcessMask || (gate.Target.AllowedMask & ~hardThreadMachine.ProcessMask) != 0)
             {
                 throw new HardThreadOperationException(HardThreadFailureKind.AuthorityUnavailable, "original process scope changed", Pending());
             }
@@ -820,12 +820,11 @@ namespace PaviseApp
                     {
                         HardThreadObserved observed = native.ReadThread(thread);
                         if (RetireConfirmedWorkerExit(thread, observed)) continue;
-                        if (observed == null || observed.Read != HardThreadRead.Known || !observed.CpuSetsEmpty
+                        if (observed == null || observed.Read != HardThreadRead.Known
                             || observed.Group != plan.Group || !OriginalMaskAdmissible(observed.Mask)
                             || plan.MaskFor(thread, observed.Mask) == 0)
                         {
                             // 已退役的弹性辅助池要求完整保留两个处理器 成员缺失时仍整体拒绝 不退化成单核排队
-                            CandidateHasCpuSets = plan.IsCandidate(thread) && observed != null && observed.Read == HardThreadRead.Known && !observed.CpuSetsEmpty;
                             if (plan.IsCandidate(thread) || plan.IsWorkerPlacement(thread))
                                 throw new HardThreadOperationException(HardThreadFailureKind.ObservationUnavailable,
                                     (plan.IsCandidate(thread) ? "candidate" : "auxiliary worker") + " preflight unavailable or externally constrained" + ThreadFact(thread, observed), Pending());
@@ -848,10 +847,9 @@ namespace PaviseApp
                 if (FindPlacement(hardThreadChoice.Thread) == null)
                 {
                     HardThreadObserved hardThreadObserved = native.ReadThread(hardThreadChoice.Thread);
-                    if (hardThreadObserved == null || hardThreadObserved.Read != 0 || !hardThreadObserved.CpuSetsEmpty || hardThreadObserved.Group != plan.Group || !OriginalMaskAdmissible(hardThreadObserved.Mask)
+                    if (hardThreadObserved == null || hardThreadObserved.Read != 0 || hardThreadObserved.Group != plan.Group || !OriginalMaskAdmissible(hardThreadObserved.Mask)
                         || plan.MaskFor(hardThreadChoice.Thread, hardThreadObserved.Mask) == 0)
                     {
-                        CandidateHasCpuSets = hardThreadObserved != null && hardThreadObserved.Read == HardThreadRead.Known && !hardThreadObserved.CpuSetsEmpty;
                         throw new HardThreadOperationException(HardThreadFailureKind.ObservationUnavailable, "original candidate is unavailable or externally constrained" + ThreadFact(hardThreadChoice.Thread, hardThreadObserved), Pending());
                     }
                 }
@@ -870,7 +868,7 @@ namespace PaviseApp
                         HardThreadObserved observed = native.ReadThread(worker);
                         if (RetireConfirmedWorkerExit(worker, observed)) continue;
                         if (owned == null || owned.Phase != HardThreadPhase.Applied || observed == null
-                            || observed.Read != HardThreadRead.Known || !observed.CpuSetsEmpty
+                            || observed.Read != HardThreadRead.Known
                             || observed.Group != plan.Group || observed.Mask != owned.Applied
                             || owned.Applied != plan.MaskFor(worker, owned.Captured))
                             throw new HardThreadOperationException(HardThreadFailureKind.ObservationUnavailable,
@@ -886,7 +884,7 @@ namespace PaviseApp
                 HardThreadObserved hardThreadObserved2 = native.ReadThread(thread);
                 bool isCandidate = plan.IsCandidate(thread);
                 if (RetireConfirmedWorkerExit(thread, hardThreadObserved2)) continue;
-                if (hardThreadObserved2 == null || hardThreadObserved2.Read != 0 || !hardThreadObserved2.CpuSetsEmpty || hardThreadObserved2.Group != plan.Group || !OriginalMaskAdmissible(hardThreadObserved2.Mask))
+                if (hardThreadObserved2 == null || hardThreadObserved2.Read != 0 || hardThreadObserved2.Group != plan.Group || !OriginalMaskAdmissible(hardThreadObserved2.Mask))
                 {
                     if (isCandidate || plan.IsWorkerPlacement(thread))
                     {
@@ -935,11 +933,11 @@ namespace PaviseApp
                     hardThreadObserved2 = native.ReadThread(thread);
                     hardThreadMachine = ReadWriteScope();
                     if (RetireConfirmedWorkerExit(thread, hardThreadObserved2)) continue;
-                    if (hardThreadMachine == null || hardThreadMachine.Read != 0 || hardThreadMachine.GroupCount != 1 || hardThreadMachine.Group != plan.Group || hardThreadMachine.ProcessMask != plan.ProcessMask || !hardThreadMachine.CpuSetsEmpty || (item.Applied & ~gate.Target.AllowedMask) != 0)
+                    if (hardThreadMachine == null || hardThreadMachine.Read != 0 || hardThreadMachine.GroupCount != 1 || hardThreadMachine.Group != plan.Group || hardThreadMachine.ProcessMask != plan.ProcessMask || (item.Applied & ~gate.Target.AllowedMask) != 0)
                     {
                         throw new HardThreadOperationException(HardThreadFailureKind.AuthorityUnavailable, "process write admission changed", true);
                     }
-                    if (hardThreadObserved2 == null || hardThreadObserved2.Read != 0 || !hardThreadObserved2.CpuSetsEmpty || hardThreadObserved2.Group != item.Group || hardThreadObserved2.Mask != item.Captured)
+                    if (hardThreadObserved2 == null || hardThreadObserved2.Read != 0 || hardThreadObserved2.Group != item.Group || hardThreadObserved2.Mask != item.Captured)
                     {
                             throw new HardThreadOperationException(HardThreadFailureKind.ObservationUnavailable, "thread changed before native write", isCandidate || plan.RequireWorkerCoverage);
                     }
@@ -954,7 +952,7 @@ namespace PaviseApp
                         {
                             HardThreadObserved current = native.ReadThread(thread);
                             if (current != null && (current.Read == HardThreadRead.Gone
-                                || current.Read == HardThreadRead.Known && current.CpuSetsEmpty && current.Group == item.Group
+                                || current.Read == HardThreadRead.Known && current.Group == item.Group
                                     && current.Mask == item.Captured && item.Captured != item.Applied))
                             {
                                 item.Phase = current.Read == HardThreadRead.Gone ? HardThreadPhase.Gone : HardThreadPhase.NotApplied;
@@ -984,7 +982,7 @@ namespace PaviseApp
                     }
                     hardThreadObserved2 = native.ReadThread(thread);
                     if (RetireConfirmedWorkerExit(thread, hardThreadObserved2)) continue;
-                    if (hardThreadObserved2 == null || hardThreadObserved2.Read != 0 || !hardThreadObserved2.CpuSetsEmpty || hardThreadObserved2.Group != item.Group || hardThreadObserved2.Mask != item.Applied)
+                    if (hardThreadObserved2 == null || hardThreadObserved2.Read != 0 || hardThreadObserved2.Group != item.Group || hardThreadObserved2.Mask != item.Applied)
                     {
                         throw new InvalidOperationException("native apply readback is unconfirmed");
                     }
@@ -1034,7 +1032,6 @@ namespace PaviseApp
             return CompleteApply(fullCoverageRequired || skipped.Count != 0);
         }
 
-        // 登记进程范围内的线程原掩码 CPU Sets 与跨组状态无法仅靠掩码恢复 不予接管
         private bool OriginalMaskAdmissible(ulong mask)
         {
             return mask != 0 && (mask & ~plan.ProcessMask) == 0;
@@ -1056,7 +1053,6 @@ namespace PaviseApp
             string reason = placement == null ? Logger.Text("缺少放置记录", "placement record missing")
                 : placement.Phase != HardThreadPhase.Applied ? Logger.Text("放置阶段未完成", "placement phase incomplete")
                 : observed == null || observed.Read != HardThreadRead.Known ? Logger.Text("原生读取未确认", "native read unconfirmed")
-                : !observed.CpuSetsEmpty ? Logger.Text("线程存在CPU Sets分配", "thread CPU Sets assigned")
                 : observed.Group != plan.Group ? Logger.Text("处理器组发生变化", "processor group changed")
                 : observed.Mask != placement.Applied ? Logger.Text("当前范围与放置记录不符", "current range differs from the placement record")
                 : Logger.Text("放置记录与当前方案不符", "placement record differs from the current plan");
