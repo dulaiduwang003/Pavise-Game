@@ -396,6 +396,11 @@ namespace PaviseApp
             string realtek = Path.Combine(store, "RealtekSemiconductorCorp.RealtekAudioControl_1.45.310.0_x64__dt26b99r8h8gj", "Worker.exe");
             const string nahimic = @"D:\WindowsApps\A-Volute.Nahimic_1.9.0.0_x64__w2gh52qy24etm\Service.exe";
             string textInput = Path.Combine(store, "MicrosoftWindows.Client.Core_1.0.0.0_x64__cw5n1h2txyewy", "TextInputHost.exe");
+            foreach (string pad in new[] { "DSX", "JoyShockMapper", "GlosSITarget", "vJoyFeeder", "UCR", "Xpadder", "ControllerCompanion", "JoyCon-Driver", "MotionAssistant" })
+                Check(PeripheralCatalog.IsInputAudioLike(pad), "手柄映射程序漏保护: " + pad);
+            foreach (string other in new[] { "Lucrative", "adsxhost", "chrome" })
+                Check(!PeripheralCatalog.IsInputAudioLike(other), "普通程序误判为手柄软件: " + other);
+            Check(VoiceChatCatalog.IsVoiceChatProcess("XboxPartyChatHost", @"C:\Program Files\WindowsApps\Microsoft.GamingApp_1.0.0.0_x64__8wekyb3d8bbwe\XboxPartyChatHost.exe"), "Xbox 派对语音漏保护");
             Check(PeripheralCatalog.IsInputChainProcess("Worker", realtek), "Realtek 包内通用进程漏保护");
             Check(PeripheralCatalog.IsInputChainProcess("Service", nahimic), "副卷的 Nahimic 包漏保护");
             Check(!PeripheralCatalog.IsAudioInputPackage(nahimic.Replace("w2gh52qy24etm", "aaaaaaaaaaaaa")), "同名异发布者包获得豁免");

@@ -20,7 +20,8 @@ namespace PaviseApp
             "steelseries", "armoury", "wooting", "keychron", "dareu", "rapoo", "hyperx", "ngenuity", "sennheiser",
             "turtlebeach", "edifier", "hecate", "elgato", "roccat", "bloody", "a4tech", "langtu",
             "gamepp", "gamepad", "joystick", "ds4windows", "rewasd", "xoutput", "joytokey", "x360ce", "dualsensex", "betterjoy",
-            "antimicro", "inputmapper", "keysticks", "tabtip", "listary", "wootility",
+            "antimicro", "inputmapper", "keysticks", "joyshockmapper", "glossi", "vjoy", "xpadder", "controllercompanion",
+            "joycon", "wiinusoft", "scpserver", "scptoolkit", "motionassistant", "playstationaccessories", "bigbigwon", "aolion", "beitong", "virtualhere", "tabtip", "listary", "wootility",
             // 键鼠厂商驱动 进程名里常带品牌 不带品牌的靠下面的公司名描述词兜底
             "flydigi", "飞智", "setpoint", "khalmnpr", "glorious", "masterplus", "ducky",
             "madcatz", "fnatic", "sharkoon", "redragon", "ajazz", "akko", "royalkludge", "oemdrv", "darmoshark", "mchose",
@@ -31,7 +32,7 @@ namespace PaviseApp
             "azeron", "3dxservice", "nzxt", "cam_helper", "kensington", "endgame gear", "endgamegear", "unleashrgb", "adx hub", "mionix",
             "inzone", "quantumengine", "quantumserver", "xencelabs", "simhub",
             // 手柄 方向盘 数位板
-            "betop", "gamesir", "8bitdo", "thrustmaster", "fanatec", "pithouse", "simucube", "vigem",
+            "betop", "gamesir", "8bitdo", "thrustmaster", "fanatec", "pithouse", "simucube", "vigem", "racehub", "simpro",
             "wacom", "wtablet", "pentablet", "xppen", "huion", "gaomon", "tabletdriver",
             // 音频设备与声卡控制
             "krisp", "jabra", "plantronics", "shure", "focusrite", "audeze", "beyerdynamic", "steinberg", "rodecentral", "rodeconnect",
@@ -43,7 +44,8 @@ namespace PaviseApp
         private static readonly HashSet<string> NameWordKeywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "hid", "osk", "asio", "input", "astro", "waves", "sonic", "cherry", "pulsar",
-            "epos", "icue", "lcore", "mnx", "vgn", "itype", "ipoint", "logi"
+            "epos", "icue", "lcore", "mnx", "vgn", "itype", "ipoint", "logi",
+            "dsx", "ucr", "pxn"
         };
 
         private static readonly string[] DriverNamePrefixes = new string[] { "logioptions", "logioverlay" };

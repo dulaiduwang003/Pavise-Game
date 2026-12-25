@@ -12,7 +12,8 @@ namespace PaviseApp
         {
             "KOOK", "KaiHeiLa", "YY", "oopz",
             "ts3client_win64", "ts3client_win32", "TeamSpeak", "mumble",
-            "Discord", "DiscordPTB", "DiscordCanary"
+            "Discord", "DiscordPTB", "DiscordCanary",
+            "XboxPartyChatHost"
         };
 
         // QQ 和微信不内置保护 按普通后台治理 需要时手动加白
@@ -21,7 +22,8 @@ namespace PaviseApp
         {
             return new string[]
             {
-                Lang.Text("KOOK（开黑啦）", "KOOK"), Lang.Text("YY 语音", "YY Voice"), "Oopz", "TeamSpeak", "Mumble", "Discord"
+                Lang.Text("KOOK（开黑啦）", "KOOK"), Lang.Text("YY 语音", "YY Voice"), "Oopz", "TeamSpeak", "Mumble", "Discord",
+                Lang.Text("Xbox 派对语音", "Xbox party chat")
             };
         }
 

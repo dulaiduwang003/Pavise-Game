@@ -13,12 +13,13 @@ namespace PaviseApp
         // 先避开整颗物理核。只有原选核会与游戏共用 L2 时才尝试换簇。
         internal static ulong BackgroundCores(ulong all, ulong allowed, ulong efficiency, bool hybrid, bool multiGroup,
             ulong reserved, ulong game, ulong[] physical, out bool diskOnly,
-            System.Collections.Generic.IList<ulong> efficiencyL2 = null, ulong fallback = 0)
+            System.Collections.Generic.IList<ulong> efficiencyL2 = null, ulong fallback = 0, bool handheld = false)
         {
             diskOnly = false;
             if (multiGroup) return 0;
             int logical = CountBits(all);
-            if (!hybrid && (game | reserved) == 0 && logical >= MinimumLogicalProcessors && logical <= UnrestrictedLogicalProcessors)
+            if (!hybrid && (game | reserved) == 0 && logical >= MinimumLogicalProcessors
+                && (handheld || logical <= UnrestrictedLogicalProcessors))
             {
                 diskOnly = true;
                 return 0;
