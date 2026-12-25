@@ -127,24 +127,6 @@ namespace PaviseApp
             this.nowTicks = nowTicks;
         }
 
-        internal string[] CaptureConfirmedStops()
-        {
-            lock (gate)
-            {
-                var result = new List<string>();
-                if (!active) return result.ToArray();
-                foreach (Entry entry in receipts.Values)
-                {
-                    OptionalServiceSnapshot snapshot;
-                    if (entry.Owned && entry.StopObserved && !entry.Restoring && !settled.Contains(entry.Name)
-                        && Query(entry.Name, out snapshot) && snapshot.Exists && snapshot.State == 1
-                        && snapshot.Configuration == entry.Configuration)
-                        result.Add(entry.Name);
-                }
-                return result.ToArray();
-            }
-        }
-
         internal static bool IsAllowed(string name)
         {
             if (string.IsNullOrEmpty(name))

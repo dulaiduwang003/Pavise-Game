@@ -122,19 +122,6 @@ namespace PaviseApp
             lock (lk) return refused.ToArray();
         }
 
-        internal string[] CaptureConfirmedStops()
-        {
-            lock (lk)
-            {
-                var result = new List<string>();
-                if (!active) return result.ToArray();
-                foreach (Receipt receipt in receipts.Values)
-                    if (receipt.State == Phase.Owned && receipt.CanStart && receipt.StopObserved && Query(receipt.Name) == 1)
-                        result.Add(receipt.Name);
-                return result.ToArray();
-            }
-        }
-
         public bool Activate(out List<string> justStopped, out List<string> confirmedStopped, out bool ledgerLost)
         {
             justStopped = new List<string>();

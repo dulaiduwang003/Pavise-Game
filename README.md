@@ -57,7 +57,7 @@ The following lists all Pavise features and sub-capabilities. Availability depen
 
 | Group | Features |
 | --- | --- |
-| **Guard and overview** | Guard switch, Smart and Competitive modes, game and guard status, hardware and utilization monitoring, live CPU, GPU, and memory readings, and session counters for suppressed processes and paused services. |
+| **Guard and overview** | Guard switch, Smart and Competitive modes, game and guard status, hardware and utilization monitoring, live CPU, GPU, and memory readings, and a session counter for suppressed processes. |
 | **Intelligent background suppression (core)** | Background governance switch, dynamic scope expansion under load, focused suppression, background CPU, disk I/O and memory-page priority reduction, efficiency mode (EcoQoS), timer request suppression, Delivery Optimization download yielding, automatic maintenance limits during play, game and essential dependency protection, and restoration after play. |
 | **Game library and detection** | Game executable detection; adding an EXE or a running game; selecting minimized or tray games; Steam and WeGame scanning; automatic library additions; ignore list and undo; search; renaming games; replacing or restoring covers; removing games. |
 | **Per-game tuning** | Per-game configuration; forced optimization trigger; disabling fullscreen optimizations; NVIDIA ReBAR; advanced tuning grouped into CPU and Other with saved values shown inline; game core range and isolation; a separate render-thread affinity switch with Manual CPU selection and optional whole-core avoidance (Auto dual core was removed); per-game opt-out of Performance priority and Game thread boost. |

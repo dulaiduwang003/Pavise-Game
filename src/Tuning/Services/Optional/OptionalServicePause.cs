@@ -45,8 +45,6 @@ namespace PaviseApp
             }
         }
 
-        internal static string[] CaptureConfirmedStops() { return engine.CaptureConfirmedStops(); }
-
         public static bool ObserveStops()
         {
             return engine.ObserveStops();

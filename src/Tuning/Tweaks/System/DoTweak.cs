@@ -35,8 +35,6 @@ namespace PaviseApp
             }
         }
 
-        internal static string[] CaptureConfirmedStops() { return pauser.CaptureConfirmedStops(); }
-
         public static bool Activate()
         {
             lock (lk)

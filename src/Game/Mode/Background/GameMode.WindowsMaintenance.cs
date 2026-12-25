@@ -14,7 +14,7 @@ namespace PaviseApp
 
         private readonly Dictionary<int, MaintenanceVerdict> maintenanceVerdicts = new Dictionary<int, MaintenanceVerdict>();
 
-        private bool WindowsMaintenanceEligible(ProcEntry entry, string name, ref Dictionary<int, List<string>> hosted)
+        private bool WindowsMaintenanceEligible(ProcEntry entry, string name)
         {
             if (entry.Creation <= 0 || !WindowsMaintenanceCatalog.Candidate(entry.Session, name)) return false;
             MaintenanceVerdict verdict;
@@ -28,17 +28,11 @@ namespace PaviseApp
                     try { path = Native.ImagePath(handle); }
                     finally { Native.CloseHandle(handle); }
                 }
-                List<string> names = null;
-                if (WindowsMaintenanceCatalog.IsServiceHost(name))
-                {
-                    if (hosted == null) hosted = WindowsMaintenanceCatalog.HostedServices();
-                    if (!hosted.TryGetValue(entry.Pid, out names)) return false;
-                }
                 verdict = new MaintenanceVerdict
                 {
                     Creation = entry.Creation,
                     Path = path,
-                    Eligible = WindowsMaintenanceCatalog.Eligible(entry.Session, name, path, windowsPrefix, names)
+                    Eligible = WindowsMaintenanceCatalog.Eligible(entry.Session, name, path, windowsPrefix)
                 };
                 if (maintenanceVerdicts.Count > 512) maintenanceVerdicts.Clear();
                 maintenanceVerdicts[entry.Pid] = verdict;

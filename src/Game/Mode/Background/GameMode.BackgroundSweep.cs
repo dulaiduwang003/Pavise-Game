@@ -152,7 +152,6 @@ namespace PaviseApp
             HashSet<int> launchChainCoreExempt = new HashSet<int>();
             List<BackgroundRequest> pending = new List<BackgroundRequest>();
             long scanTime = DateTime.UtcNow.ToFileTimeUtc();
-            Dictionary<int, List<string>> hostedServices = null;
             ProcEntry[] entries = all.Entries;
             foreach (ProcEntry procEntry in entries)
             {
@@ -212,7 +211,7 @@ namespace PaviseApp
                     }
                     if (!sameSession)
                     {
-                        if (EffSuppress && WindowsMaintenanceEligible(procEntry, nm, ref hostedServices))
+                        if (EffSuppress && WindowsMaintenanceEligible(procEntry, nm))
                         {
                             SuppressionLevel maintenanceLevel = BackgroundLevel();
                             bool tracked = core.HasReason(pid, SuppressReason.Background) && core.CreationOf(pid) == procEntry.Creation;
