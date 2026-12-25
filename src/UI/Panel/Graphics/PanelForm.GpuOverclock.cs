@@ -855,7 +855,7 @@ namespace PaviseApp
                 if (caps.CurveSupported)
                 {
                     gpuOcVfUse.SetSilently(p.VfCurve != null);
-                    gpuOcVf.SetOffsets(p.VfCurve != null ? GpuOcProfile.ExpandCurve(p.VfCurve, caps.Curve) : GpuOcUniform(p.Core ?? 0));
+                    gpuOcVf.SetOffsets(p.VfCurve != null ? GpuOcProfile.ExpandCurve(GpuOcProfile.Rebase(p.VfCurve, caps), caps.Curve) : GpuOcUniform(p.Core ?? 0));
                     SyncGpuOcVfShift();
                 }
                 gpuOcRows[GpuOcRowPower].Slider.SetSilently(p.PowerPercent ?? 100);
@@ -897,9 +897,7 @@ namespace PaviseApp
             if (GpuOcCurveInUse)
             {
                 p.Core = null;
-                p.VfCurve = new List<GpuVfOffset>();
-                int[] offsets = gpuOcVf.Offsets;
-                for (int i = 0; i < caps.Curve.Length; i++) p.VfCurve.Add(new GpuVfOffset(caps.Curve[i].VoltageMv, offsets[i]));
+                p.VfCurve = GpuOcProfile.FromOffsets(caps.Curve, gpuOcVf.Offsets, previous.VfCurve);
             }
             if (caps.LockSupported && gpuOcLockToggle.Checked) p.LockedCore = gpuOcRows[GpuOcRowLock].Slider.Value;
             p.FanMode = caps.FanSupported ? CurrentGpuOcFanMode() : GpuFanMode.Auto;
@@ -1416,7 +1414,8 @@ namespace PaviseApp
         {
             GpuOcCaps caps = gpuOcCaps;
             if (caps == null || !caps.CurveSupported) return;
-            int[] offsets = gpuOcVf.Offsets;
+            int[] offsets = GpuOcCurveInUse && gpuOcDraft != null && gpuOcDraft.VfCurve != null
+                ? GpuOcProfile.ExpandCurve(GpuOcProfile.Rebase(gpuOcDraft.VfCurve, caps), caps.Curve) : gpuOcVf.Offsets;
             bool was = gpuOcSyncing;
             gpuOcSyncing = true;
             try

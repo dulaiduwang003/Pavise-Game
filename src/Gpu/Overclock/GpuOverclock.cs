@@ -653,6 +653,7 @@ namespace PaviseApp
                 return false;
             }
             GpuOcProfile p = requested.ClampTo(caps);
+            p.VfCurve = GpuOcProfile.Rebase(p.VfCurve, caps);
             p.BindTo(caps);
             // ADLX locks by moving both bounds. Keep the user's independent maximum for unlock.
             int? coreTarget = caps.Vendor == GpuOcVendor.Amd && p.LockedCore.HasValue ? p.LockedCore : p.Core;

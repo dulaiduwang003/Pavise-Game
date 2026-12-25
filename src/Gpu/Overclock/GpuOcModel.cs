@@ -33,9 +33,16 @@ namespace PaviseApp
 
     internal struct GpuVfOffset
     {
-        internal int VoltageMv, OffsetMHz;
+        internal int VoltageMv, OffsetMHz, TargetMHz;
 
-        internal GpuVfOffset(int voltageMv, int offsetMHz) { VoltageMv = voltageMv; OffsetMHz = offsetMHz; }
+        internal GpuVfOffset(int voltageMv, int offsetMHz, int targetMHz = 0) { VoltageMv = voltageMv; OffsetMHz = offsetMHz; TargetMHz = targetMHz; }
+
+        internal bool SameAs(GpuVfOffset other)
+        {
+            if (VoltageMv != other.VoltageMv) return false;
+            if (TargetMHz > 0 && other.TargetMHz > 0) return TargetMHz == other.TargetMHz;
+            return OffsetMHz == other.OffsetMHz;
+        }
     }
 
     internal enum GpuFanMode
@@ -215,7 +222,7 @@ namespace PaviseApp
             if (VfCurve == null) return true;
             if (VfCurve.Count != other.VfCurve.Count) return false;
             for (int i = 0; i < VfCurve.Count; i++)
-                if (VfCurve[i].VoltageMv != other.VfCurve[i].VoltageMv || VfCurve[i].OffsetMHz != other.VfCurve[i].OffsetMHz) return false;
+                if (!VfCurve[i].SameAs(other.VfCurve[i])) return false;
             return true;
         }
 
@@ -234,7 +241,10 @@ namespace PaviseApp
             {
                 vf.Append('c');
                 for (int i = 0; i < VfCurve.Count; i++)
+                {
                     vf.Append(i == 0 ? "" : ",").Append(VfCurve[i].VoltageMv.ToString(CultureInfo.InvariantCulture)).Append(':').Append(VfCurve[i].OffsetMHz.ToString(CultureInfo.InvariantCulture));
+                    if (VfCurve[i].TargetMHz > 0) vf.Append(':').Append(VfCurve[i].TargetMHz.ToString(CultureInfo.InvariantCulture));
+                }
             }
             string values = N(Core) + ";" + N(Mem) + ";" + N(PowerPercent) + ";" + N(TempLimit) + ";" + N(LockedCore) + ";"
                 + ((int)FanMode).ToString(CultureInfo.InvariantCulture) + ";" + FanFixed.ToString(CultureInfo.InvariantCulture) + ";" + curve
@@ -306,10 +316,11 @@ namespace PaviseApp
                         foreach (string item in body.Split(','))
                         {
                             string[] pair = item.Split(':');
-                            int mv, off;
-                            if (pair.Length != 2 || !int.TryParse(pair[0], NumberStyles.None, CultureInfo.InvariantCulture, out mv)
-                                || !int.TryParse(pair[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out off) || mv > 2000) return false;
-                            result.VfCurve.Add(new GpuVfOffset(mv, off));
+                            int mv, off, target = 0;
+                            if (pair.Length != 2 && pair.Length != 3 || !int.TryParse(pair[0], NumberStyles.None, CultureInfo.InvariantCulture, out mv)
+                                || !int.TryParse(pair[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out off) || mv > 2000
+                                || pair.Length == 3 && (!int.TryParse(pair[2], NumberStyles.None, CultureInfo.InvariantCulture, out target) || target == 0 || target > 10000)) return false;
+                            result.VfCurve.Add(new GpuVfOffset(mv, off, target));
                         }
                     }
                     if (result.VfCurve.Count > 255) return false;
@@ -366,7 +377,7 @@ namespace PaviseApp
                 c.Core = null;
                 var clamped = new List<GpuVfOffset>();
                 foreach (GpuVfOffset point in c.VfCurve)
-                    clamped.Add(new GpuVfOffset(point.VoltageMv, Math.Max(caps.CurveOffsetMin, Math.Min(caps.CurveOffsetMax, point.OffsetMHz))));
+                    clamped.Add(new GpuVfOffset(point.VoltageMv, Math.Max(caps.CurveOffsetMin, Math.Min(caps.CurveOffsetMax, point.OffsetMHz)), point.TargetMHz));
                 c.VfCurve = clamped;
             }
             if (!caps.FanSupported) c.FanMode = GpuFanMode.Auto;
@@ -397,13 +408,52 @@ namespace PaviseApp
             return result;
         }
 
+        internal static List<GpuVfOffset> FromOffsets(GpuVfPoint[] curve, int[] offsets, List<GpuVfOffset> previous)
+        {
+            var result = new List<GpuVfOffset>();
+            for (int start = 0; start < curve.Length;)
+            {
+                int freq = curve[start].FreqMHz + offsets[start], end = start + 1;
+                bool flattened = false;
+                for (; end < curve.Length && curve[end].FreqMHz + offsets[end] == freq; end++)
+                    flattened |= offsets[end] != offsets[start];
+                int target = flattened && end - start >= FlatRunMinPoints ? freq : 0;
+                for (int i = start; i < end; i++)
+                {
+                    bool kept = target == 0 && previous != null && i < previous.Count
+                        && previous[i].VoltageMv == curve[i].VoltageMv && previous[i].OffsetMHz == offsets[i];
+                    result.Add(new GpuVfOffset(curve[i].VoltageMv, offsets[i], kept ? previous[i].TargetMHz : target));
+                }
+                start = end;
+            }
+            return result;
+        }
+
+        internal static List<GpuVfOffset> Rebase(List<GpuVfOffset> offsets, GpuOcCaps caps)
+        {
+            if (offsets == null || caps == null || caps.CurveBaseUncertain) return offsets;
+            var stock = new Dictionary<int, int>();
+            foreach (GpuVfPoint point in caps.Curve) stock[point.VoltageMv] = point.FreqMHz;
+            var result = new List<GpuVfOffset>();
+            foreach (GpuVfOffset point in offsets)
+            {
+                int freq;
+                int offset = point.TargetMHz > 0 && stock.TryGetValue(point.VoltageMv, out freq)
+                    ? Math.Max(caps.CurveOffsetMin, Math.Min(caps.CurveOffsetMax, point.TargetMHz - freq)) : point.OffsetMHz;
+                result.Add(new GpuVfOffset(point.VoltageMv, offset, point.TargetMHz));
+            }
+            return result;
+        }
+
+        private const int FlatRunMinPoints = 3;
+
         internal static List<GpuVfOffset> Undervolt(GpuVfPoint[] curve, int voltageMv, int freqMHz, int lowerOffsetMHz)
         {
             var result = new List<GpuVfOffset>();
             foreach (GpuVfPoint point in curve)
             {
                 int target = point.VoltageMv >= voltageMv ? freqMHz : Math.Min(freqMHz, point.FreqMHz + lowerOffsetMHz);
-                result.Add(new GpuVfOffset(point.VoltageMv, target - point.FreqMHz));
+                result.Add(new GpuVfOffset(point.VoltageMv, target - point.FreqMHz, target == freqMHz ? target : 0));
             }
             return result;
         }
