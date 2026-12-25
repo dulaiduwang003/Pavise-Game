@@ -145,7 +145,7 @@ namespace PaviseApp
             return true;
         }
 
-        private static string WindowsText()
+        internal static string WindowsText()
         {
             try
             {

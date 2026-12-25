@@ -215,6 +215,7 @@ namespace PaviseApp
                 return;
             }
             GpuOverclock.Start();
+            HardwareLog.WriteInBackground();
             bool requested = Settings.Load("ShowPanelOnNextStart", false);
             long result2;
             long.TryParse(Settings.LoadStr("ShowPanelRequestUtcTicks", ""), out result2);

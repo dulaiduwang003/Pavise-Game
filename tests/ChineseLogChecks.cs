@@ -72,6 +72,7 @@ namespace PaviseApp
             Logger.Warn("测试告警");
             Logger.Error("测试失败");
             Logger.RuntimeIdentity();
+            HardwareLog.Write();
             Logger.RepeatedError("测试来源", "测试重复失败", 100);
             Logger.RepeatedError("测试来源", "测试重复失败", 101);
             Logger.RepeatedRecovered("测试来源");
@@ -79,6 +80,8 @@ namespace PaviseApp
             Check(text.Contains("信息 日志中文检查"), "信息标签未中文化");
             Check(text.Contains("警告 测试告警") && text.Contains("失败 测试失败"), "告警或失败标签丢失");
             Check(text.Contains("运行时 身份 版本=" + App.Version) && text.Contains("构建标识="), "构建身份信息丢失");
+            Check(text.Contains("信息 电脑配置 系统：Windows") && text.Contains("电脑配置 处理器：") && text.Contains("电脑配置 内存：")
+                && text.Contains("电脑配置 显卡") && !text.Contains("读取失败："), "启动日志缺少电脑配置");
             Check(text.Contains("信息 测试来源 | 重复次数=1") && text.Contains("已恢复"), "节流或恢复说明级别错误或丢失");
             long length = new FileInfo(Logger.LogPath).Length;
             Logger.WritesEnabled = false;

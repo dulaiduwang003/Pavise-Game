@@ -29,7 +29,7 @@ namespace PaviseApp
                     destination = dialog.FileName;
                 }
                 if (button != null) button.Enabled = false;
-                await Task.Run(delegate { Logger.ExportTo(destination); });
+                await Task.Run(delegate { HardwareLog.Write(); Logger.ExportTo(destination); });
                 if (!IsDisposed && !Disposing)
                     PaviseDialog.Info(this, title, Lang.Ui("log.export.diagnostics.saved") + "\r\n" + destination);
             }

@@ -133,17 +133,27 @@ namespace PaviseApp
                 QueryRatesForTest(out current, out best);
                 return;
             }
+            int width, height;
+            TryReadMode(SafePrimaryDevice(), out width, out height, out current, out best);
+        }
+
+        internal static bool TryReadMode(string device, out int width, out int height, out int current, out int best)
+        {
+            width = 0;
+            height = 0;
             current = 0;
             best = 0;
             try
             {
-                string deviceName = SafePrimaryDevice();
-                if (deviceName == null) return;
+                string deviceName = CleanDeviceName(device);
+                if (deviceName == null) return false;
                 DEVMODE dm = NewDm();
                 if (!EnumDisplaySettingsW(deviceName, ENUM_CURRENT_SETTINGS, ref dm))
                 {
-                    return;
+                    return false;
                 }
+                width = dm.dmPelsWidth;
+                height = dm.dmPelsHeight;
                 current = dm.dmDisplayFrequency;
                 best = current;
                 DEVMODE dm2 = NewDm();
@@ -159,9 +169,11 @@ namespace PaviseApp
                     }
                     dm2 = NewDm();
                 }
+                return true;
             }
             catch
             {
+                return false;
             }
         }
 

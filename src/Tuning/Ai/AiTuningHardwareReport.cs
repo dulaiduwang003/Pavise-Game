@@ -154,7 +154,7 @@ namespace PaviseApp
             return rows.Count == 0 ? Unknown : string.Join(Lang.TranslateChinese("；"), rows.ToArray());
         }
 
-        private static Dictionary<string, HashSet<string>> ReadDriverVersions()
+        internal static Dictionary<string, HashSet<string>> ReadDriverVersions()
         {
             var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             try

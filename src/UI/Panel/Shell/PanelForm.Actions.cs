@@ -615,6 +615,7 @@ namespace PaviseApp
             Logger.Clear();
             Logger.Log(() => Lang.T("log.panelformlogpage.1"));
             Logger.RuntimeIdentity();
+            HardwareLog.WriteInBackground();
             RefreshLog(true);
         }
         private void StartManualMemoryCleanup()
