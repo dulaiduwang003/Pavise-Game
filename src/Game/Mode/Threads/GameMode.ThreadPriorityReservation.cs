@@ -9,9 +9,7 @@ namespace PaviseApp
             lock (ThreadPriorityReservation.Gate)
             {
                 if (criticalPriorityReservation == null) return true;
-                bool frame = FrameCoordination.ReleaseReservedPriority();
-                bool lane = RenderLane.ReleaseReservedPriority();
-                if (!frame || !lane) return false;
+                if (!FrameCoordination.ReleaseReservedPriority()) return false;
                 criticalPriorityReservation.Dispose();
                 criticalPriorityReservation = null;
                 return true;

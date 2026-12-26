@@ -543,9 +543,6 @@ namespace PaviseApp
             SyncAutomaticRetrySession();
             CoreIsolationClient.SyncAutomaticSession(Interlocked.Read(ref gameSessionStarts));
             SelfYield.BeginSession(Interlocked.Read(ref gameSessionStarts));
-            GameDetection retryDetection = Volatile.Read(ref activeDetection);
-            RenderLane.SyncAutomaticPhase(Interlocked.Read(ref gameSessionStarts), retryDetection == null ? 0 : retryDetection.RendererPid,
-                retryDetection == null ? 0 : retryDetection.RendererCreation, "lane:" + ClassicThreadBoostWanted());
             PerformanceTuning.BeginRecoveryCycle(Interlocked.Read(ref gameSessionStarts));
             string[] envKeys = EnvKeys;
             foreach (string key in envKeys)

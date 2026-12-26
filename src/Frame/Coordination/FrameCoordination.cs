@@ -76,12 +76,6 @@ namespace PaviseApp
 
         internal const int MaxCaptureFailures = 5;
 
-        // 连续两轮丢事件作废就提前用尽识别额度 交给不依赖 ETW 的备用提优
-        internal const int LostEventsFallbackStreak = 2;
-
-        // 线程识别刚放弃时通知游戏模式 备用提优不用等下一轮巡检
-        internal static Action<int, long> IdentificationExhaustedNotify;
-
         internal const int MaxCaptureSessions = 64;
 
         private static readonly object sync = new object();
@@ -201,9 +195,8 @@ namespace PaviseApp
                     return;
                 }
                 FrameCaptureSession session = CaptureSession(target, created);
-                bool waitingToOfferFallback = session != null && session.Stopped && session.NeedsForegroundStability;
                 bool hasResidue = HasResidue;
-                if ((session == null || session.Stopped && !waitingToOfferFallback) && !hasResidue)
+                if ((session == null || session.Stopped) && !hasResidue)
                 {
                     state = ((session == null) ? 3 : ((!session.NoChangeNeeded) ? 4 : 0));
                     stopped = state == 4 || session == null && captureSessionStoreFailed;
@@ -262,7 +255,6 @@ namespace PaviseApp
         private const int ForegroundSettleMs = 5000;
 
         // 开局宽限期 这段时间里游戏多半还在启动或加载 画面提交稀少 也可能还没有固定的提交线程
-        // 宽限期内证据不足不算识别失败 不消耗识别额度 仍按原间隔重试 否则开局一分钟就会把额度用光 整局只剩备用提优
         // 宽限期内认出的提交线程可能只是启动或加载画面的线程 过了宽限期复查一次 没换就不再复查 换了就放开重新识别
         // 为 0 时两项都关闭 行为与没有宽限期时相同。测试可以改。
         internal static int StartupGraceMs = 120000;
@@ -427,6 +419,21 @@ namespace PaviseApp
                     }
                     if (session.NeedsForegroundStability && !WaitForStableForeground(session, name, func, foregroundOwner)) break;
                     if (session.Stopped) break;
+                    if (!session.WriteProbed)
+                    {
+                        session.WriteProbed = true;
+                        if (NativeFrameThreads.WriteDenied(target))
+                        {
+                            lock (captureSessionGate)
+                            {
+                                session.Stopped = true;
+                                session.LastFailureKey = "lib.runtime.thread.write";
+                                SaveCaptureSessions();
+                            }
+                            Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("游戏不允许修改线程优先级，本局不采样，也不提优线程", "The game does not allow thread priority changes; no sampling or thread boost this session")));
+                            break;
+                        }
+                    }
                     state = 1;
                     FrameCoordinationSample frameCoordinationSample = TakeCapture(target, created, func, foregroundOwner);
                     StampTargets(frameCoordinationSample, presentPriority, workerPriority, wholeGame);
@@ -1290,7 +1297,6 @@ namespace PaviseApp
         {
             lock (captureSessionGate)
             {
-                // 所有权变化后保留只读采样 禁止备用候选覆盖外部改动
 
                 session.Stopped = true;
                 session.NoChangeNeeded = true;
@@ -1768,19 +1774,6 @@ namespace PaviseApp
         {
             if (sample != null && sample.LayoutObservation) return;
             if (sample != null && sample.PriorityReserved && !applied) return;
-            bool exhaustedNow = false;
-            ObserveCaptureLocked(session, sample, applied, ref exhaustedNow);
-            if (!exhaustedNow) return;
-            Action<int, long> notify = IdentificationExhaustedNotify;
-            if (notify != null)
-            {
-                try { notify(session.Pid, session.Birth); }
-                catch (Exception error) { Logger.Warn(Logger.Format("线程识别放弃通知失败：{0}", "Identification exhausted notice failed: {0}", error.Message)); }
-            }
-        }
-
-        private static void ObserveCaptureLocked(FrameCaptureSession session, FrameCoordinationSample sample, bool applied, ref bool exhaustedNow)
-        {
             lock (captureSessionGate)
             {
                 bool stopped = session.Stopped;
@@ -1789,7 +1782,6 @@ namespace PaviseApp
                 if (sample != null && sample.Valid && (applied || sample.NoChangeNeeded))
                 {
                     session.Failures = 0;
-                    session.LostStreak = 0;
                     session.LastAttemptInterrupted = false;
                     session.LastFailureKey = null;
                     session.Retry.Reset();
@@ -1817,13 +1809,6 @@ namespace PaviseApp
                     {
                         session.Failures++;
                     }
-                    if (!session.LastAttemptInterrupted)
-                        session.LostStreak = frameCaptureIssue == FrameCaptureIssue.EventsLost ? session.LostStreak + 1 : 0;
-                    // 丢事件且一个事件都没送到 说明这台机器的采样已经失效 不再等第二轮 直接交给备用提优
-                    bool nothingDelivered = frameCaptureIssue == FrameCaptureIssue.EventsLost && !session.LastAttemptInterrupted
-                        && sample != null && sample.Events == 0 && sample.SystemEvents == 0;
-                    if ((session.LostStreak >= LostEventsFallbackStreak || nothingDelivered) && session.Failures < MaxCaptureFailures)
-                        session.Failures = MaxCaptureFailures;
                     if (session.Failures >= MaxCaptureFailures)
                     {
                         session.Stopped = true;
@@ -1833,7 +1818,6 @@ namespace PaviseApp
                 {
                     SaveCaptureSessions();
                 }
-                exhaustedNow = !stopped && session.Stopped && !session.NoChangeNeeded;
             }
         }
 
@@ -1869,7 +1853,7 @@ namespace PaviseApp
                 if (captureSessionStoreFailed) return Phase.Unavailable;
                 FrameCaptureSession session;
                 if (captureSessions.TryGetValue(target, out session) && session.Birth == created && session.Stopped)
-                    return session.NoChangeNeeded ? Phase.NoChange : session.NeedsForegroundStability ? Phase.Pending : Phase.Exhausted;
+                    return session.NoChangeNeeded ? Phase.NoChange : Phase.Exhausted;
             }
             return Phase.Pending;
         }
@@ -1882,34 +1866,6 @@ namespace PaviseApp
                 FrameCaptureSession session;
                 return captureSessions.TryGetValue(target, out session) && session.Birth == created
                     && session.Stopped && !session.NoChangeNeeded ? session.LastFailureKey : null;
-            }
-        }
-
-        internal static bool IdentificationExhausted(int target, long created, string name)
-        {
-            if (target <= 0 || created <= 0 || string.IsNullOrEmpty(name) || !StartupSettled(created))
-            {
-                return false;
-            }
-            lock (captureSessionGate)
-            {
-                FrameCaptureSession value;
-                if (!LoadCaptureSessions() || !captureSessions.TryGetValue(target, out value) || value.Birth != created
-                    || !value.Stopped || value.NoChangeNeeded || value.NeedsForegroundStability)
-                {
-                    return false;
-                }
-            }
-            return !ActionFailureStore.IsBlocked("FrameCoordination", name);
-        }
-
-        internal static bool ForegroundInterruptedFallback(int target, long created)
-        {
-            lock (captureSessionGate)
-            {
-                FrameCaptureSession session;
-                return LoadCaptureSessions() && captureSessions.TryGetValue(target, out session) && session.Birth == created
-                    && session.Stopped && session.LastAttemptInterrupted;
             }
         }
 

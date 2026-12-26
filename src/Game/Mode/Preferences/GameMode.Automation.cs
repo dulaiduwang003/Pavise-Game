@@ -52,7 +52,6 @@ namespace PaviseApp
             pauseUpdateOn = policySnapshot.PauseUpdate;
             pauseServicesOn = policySnapshot.PauseServices;
             planSwitch = policySnapshot.PowerPlanOn;
-            renderLaneOn = policySnapshot.RenderLane;
             nvMaxPerf = policySnapshot.NvMaxPerf;
             nvRebarOn = false;
             nvDlssMode = "off";

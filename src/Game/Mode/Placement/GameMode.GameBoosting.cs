@@ -33,10 +33,7 @@ namespace PaviseApp
                     performanceKey = priorityFailureKey;
                 if (PriorityFailureMatchesLocked(threadBoostFailureOwner, profileId))
                 {
-                    int pid = threadBoostFailureOwner.RendererPid;
-                    long birth = threadBoostFailureOwner.RendererCreation;
-                    if (!LaneFallbackFor(pid, birth) || RenderLane.StateFor(pid, birth) != LaneState.Unavailable)
-                        threadKey = FrameCoordination.FinalFailureKey(pid, birth);
+                    threadKey = FrameCoordination.FinalFailureKey(threadBoostFailureOwner.RendererPid, threadBoostFailureOwner.RendererCreation);
                     threadKey = threadKey ?? "lib.runtime.thread.stopped";
                 }
             }
@@ -124,7 +121,7 @@ namespace PaviseApp
                             if (boostPass.CpuBoost && boostPass.WriteDenied)
                                 boostPass.PriorityFailureKey = "lib.runtime.priority.access";
                             PublishPriorityFailure(boostPass);
-                            EngageLaneAndReport(intPtr, pid, currentCreation, boostPass, stateOk, firstVerified, gpuOk, ecoCleared, placementText, isolationVerified);
+                            ReportBoostResult(intPtr, pid, currentCreation, boostPass, stateOk, firstVerified, gpuOk, ecoCleared, placementText, isolationVerified);
                             ApplyGameTweaks(intPtr, pid, boostPass, needTweak);
                         }
                     }
@@ -198,7 +195,6 @@ namespace PaviseApp
             }
             // 名单只保留历史观测 本次进程能力由当前句柄核验 各动作仍使用原有有限失败预算
             boostPass.WriteDenied = false;
-            RenderLane.SyncAutomaticPhase(Interlocked.Read(ref gameSessionStarts), boostPass.RendererPid, boostPass.RendererCreation, "lane:" + boostPass.ClassicThreadBoost);
             StepAutoCores(boostPass);
             AutoCorePlan autoCorePlan = corePlan;
             AutoCoreGovernor autoCoreGovernor = coreGovernor;
@@ -243,27 +239,12 @@ namespace PaviseApp
             boostIdentityCreation = 0L;
             boostIdentityGeneration++;
             boostIdentityNeedsAudit = true;
-            boostLaneReleased = false;
         }
         private bool RefreshBoostPriority(BoostPass pass)
         {
             if (pass.IdentityGeneration != boostIdentityGeneration || pass.RendererPid <= 0 || pass.RendererCreation <= 0 || pass.RendererPid != boostIdentityPid || pass.RendererCreation != boostIdentityCreation)
             {
                 return false;
-            }
-            // 备用提优只随游戏线程提优 呈现线程识别额度用尽后才启用 掌机档不启用 开关关着时只保留恢复入口
-            pass.LaneAllowed = pass.ClassicThreadBoost && LaneEligible && !pass.WriteDenied && LaneFallbackFor(pass.RendererPid, pass.RendererCreation)
-                && ThreadBoostRecoveryAllowed(pass.RendererPid, pass.RendererCreation);
-            if (!pass.LaneAllowed)
-            {
-                if (!boostLaneReleased)
-                {
-                    boostLaneReleased = RenderLane.Release();
-                }
-            }
-            else
-            {
-                boostLaneReleased = false;
             }
             return true;
         }
@@ -352,8 +333,7 @@ namespace PaviseApp
         }
         private bool UnboostGames(int keepPid, long keepCreation, string keepName)
         {
-            bool releaseExceptSucceeded = RenderLane.ReleaseExcept(keepPid, keepCreation);
-            releaseExceptSucceeded &= FrameCoordination.ReleaseExcept(keepPid, keepCreation);
+            bool releaseExceptSucceeded = FrameCoordination.ReleaseExcept(keepPid, keepCreation);
             bool refinementSettled = (keepPid == coreWatchPid && keepCreation == coreWatchCreation) || StopCoreRefinement();
             bool isolationSettled = keepPid > 0 || StopCoreIsolation();
             bool placementOwned = coreEngaged && !corePinPending;

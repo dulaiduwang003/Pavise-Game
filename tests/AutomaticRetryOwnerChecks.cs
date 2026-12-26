@@ -75,5 +75,17 @@ internal partial class GameMode {
         Check(!phase.InFlight && phase.Failures==2,"exception lost owner or failure count");
         Console.WriteLine("PASS recovery 3 failures, no reset by polling, debt retained, true new phase, healthy observations, single owner, exceptions");
     }
-    private static int Main() {try {PowerBudget();RecoveryBudget();Console.WriteLine("PASS checks="+checks+" native_writes=0 product_startup=false");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+    private static void BoundedSessions() {
+        var m=new GameMode(); string reason; PowerPlan.Selected="A"; ActionFailureStore.Allow=true;
+        for(int session=1;session<=500;session++) {
+            m.gameSessionStarts=session; m.SyncAutomaticRetrySession();
+            m.RunAutomaticRestore("powerplan",delegate {return true;}); m.RecordAutomaticWorkFailure("work","fixture");
+            Check(m.BeginPowerAttempt(2,out reason),"power attempt missing"); m.CompletePowerAttempt(true,"verified");
+        }
+        Check(m.automaticRestores.Count==1 && m.powerAttempts.Count==1 && m.automaticWorkFailures.Count==1,"finished sessions left retry rows behind");
+        m.powerAttempts[m.AutomaticPhaseKey("A")]=new AutomaticFailurePhase{InFlight=true};
+        m.gameSessionStarts=501; m.SyncAutomaticRetrySession();
+        Check(m.powerAttempts.Count==1 && m.automaticRestores.Count==0,"a running attempt was dropped");
+    }
+    private static int Main() {try {PowerBudget();RecoveryBudget();BoundedSessions();Console.WriteLine("PASS checks="+checks+" native_writes=0 product_startup=false");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
 }}

@@ -48,13 +48,8 @@ namespace PaviseApp
 
             public bool WriteDenied;
 
-            public bool LaneAllowed;
-
-            public bool LaneRestorationReady = true;
-
             public uint PriorityTarget = Native.HIGH_PRIORITY_CLASS;
 
-            // 这款游戏的游戏线程提优对本局生效 线程交给线程协同 档位按提优范围 识别用尽后备用提优
             public bool ClassicThreadBoost;
 
             // 本局提优范围 开局解析 整局不变
@@ -381,24 +376,6 @@ namespace PaviseApp
             public string Name;
 
             public long Creation;
-        }
-
-        private sealed class LaneFallbackTarget
-        {
-            internal readonly int Pid;
-
-            internal readonly long Birth;
-
-            internal readonly bool ForegroundRequired;
-
-            internal bool StartAuditRequested;
-
-            internal LaneFallbackTarget(int pid, long birth, bool foregroundRequired)
-            {
-                Pid = pid;
-                Birth = birth;
-                ForegroundRequired = foregroundRequired;
-            }
         }
 
         private sealed class BackgroundRequest

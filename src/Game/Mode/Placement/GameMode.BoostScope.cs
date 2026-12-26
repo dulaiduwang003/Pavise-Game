@@ -82,7 +82,6 @@ namespace PaviseApp
         private long renderPinBirth, renderPinThreadBirth, renderPinNextCheck;
         private bool renderPinHeld;
 
-        // 渲染亲和性已核验固定的线程 线程提优开着时按提优范围提一档 已由线程协同或备用提优持有的线程不动
         // 线程身份或档位变化时才写 之后只按线程协同租约检查的 5 秒节奏核对 不重复写入 每轮其余情况只有几次字段比较
         // 调用方持有 criticalProcessGate 角色和放置状态都在这把锁里读
         private void SyncRenderPinPriorityLocked()
@@ -97,7 +96,7 @@ namespace PaviseApp
                 if (view != null && view.RenderPlacementMask != 0 && view.TargetPid == source.Pid && view.TargetBirth == source.Birth)
                     role = phase.Roles[0];
             }
-            int level = role != null && Volatile.Read(ref classicThreadBoostOn) && !LaneFallbackFor(source.Pid, source.Birth)
+            int level = role != null && Volatile.Read(ref classicThreadBoostOn)
                 ? BoostScope.PinnedPriority((BoostScopeKind)classicThreadScope) : 0;
             if (level == 0)
             {

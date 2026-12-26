@@ -37,7 +37,19 @@ namespace PaviseApp
                 envNextAttempt.Clear();
                 envFailures.Clear();
                 residueNextTryTicks = 0;
+                string current = serial.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n";
+                DropOldPhases(automaticRestores, current);
+                DropOldPhases(powerAttempts, current);
+                DropOldPhases(automaticWorkFailures, current);
             }
+        }
+
+        private static void DropOldPhases(Dictionary<string, AutomaticFailurePhase> phases, string current)
+        {
+            var old = new List<string>();
+            foreach (KeyValuePair<string, AutomaticFailurePhase> phase in phases)
+                if (!phase.Value.InFlight && !phase.Key.StartsWith(current, StringComparison.Ordinal)) old.Add(phase.Key);
+            foreach (string key in old) phases.Remove(key);
         }
 
         // 渲染进程交接保留游戏序号 重新访问同一配置时沿用剩余预算

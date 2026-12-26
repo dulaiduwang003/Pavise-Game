@@ -43,7 +43,6 @@ namespace PaviseApp
             modeLockGame = new ModeLockGameIdentity(this);
             autoAdd = new AutoAddCoordinator(this);
             rendererProbes = new RendererProbeCoordinator(this);
-            FrameCoordination.IdentificationExhaustedNotify = OnIdentificationExhausted;
             dataDir = dir;
             InitializeGameNvDeliveryMetadata();
             PurgeRetiredIrqObservation(dir);
@@ -159,7 +158,6 @@ namespace PaviseApp
                 Settings.Remove(name);
             }
             planSwitch = PolicyResolver.Global().PowerPlanOn;
-            renderLaneOn = PolicyResolver.Global().RenderLane;
             string[] envKeys = EnvKeys;
             foreach (string entryKey in envKeys)
             {

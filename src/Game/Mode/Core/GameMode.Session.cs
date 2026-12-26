@@ -335,17 +335,6 @@ namespace PaviseApp
             }
             try
             {
-                if (!RenderLane.CloseForShutdown(8000))
-                {
-                    allWorkersStopped = false;
-                }
-            }
-            catch
-            {
-                allWorkersStopped = false;
-            }
-            try
-            {
                 if (standbyCleaner != null && !standbyCleaner.Close(8000))
                 {
                     allWorkersStopped = false;

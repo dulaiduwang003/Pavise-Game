@@ -150,7 +150,6 @@ namespace PaviseApp
 
         private bool boostIdentityNeedsAudit = true;
 
-        private bool boostLaneReleased;
 
         private static readonly string[] BoostActions = new string[4] { "GamePriority", "GameIoPriority", "GameGpuPriority", "GameEcoQoS" };
 
@@ -307,7 +306,6 @@ namespace PaviseApp
 
         private volatile bool pauseServicesOn;
 
-        private volatile bool renderLaneOn;
 
         private volatile bool panicReq;
 
@@ -436,7 +434,6 @@ namespace PaviseApp
             new string[2] { "winstore.app", "do" }
         };
 
-        private volatile LaneFallbackTarget laneFallback;
 
         private readonly object gameNvGate = new object();
 
@@ -899,27 +896,6 @@ namespace PaviseApp
                     return boostOn;
                 }
                 return policySnapshot.EffBoost;
-            }
-        }
-
-        private bool EffLane
-        {
-            get
-            {
-                PolicySnapshot policySnapshot = sessionPolicy;
-                if (policySnapshot == null)
-                {
-                    return renderLaneOn;
-                }
-                return policySnapshot.EffLane;
-            }
-        }
-
-        private bool LaneEligible
-        {
-            get
-            {
-                return LaneSupported(EffPreset);
             }
         }
 

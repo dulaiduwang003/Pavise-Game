@@ -35,26 +35,6 @@ namespace PaviseApp
             }
         }
 
-        public bool RenderLaneOn
-        {
-            get
-            {
-                return renderLaneOn;
-            }
-            set
-            {
-                if (ThreadBoostSelection.Save(value ? "on" : "off"))
-                {
-                    renderLaneOn = value;
-                    if (!value)
-                    {
-                        RenderLane.Release();
-                    }
-                    RequestPolicyApply("RenderLaneOn");
-                }
-            }
-        }
-
         public bool PauseWindowsUpdate
         {
             get

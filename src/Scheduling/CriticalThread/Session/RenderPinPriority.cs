@@ -10,7 +10,6 @@ namespace PaviseApp
         // 本方写入仍在
         Held,
         Applied,
-        // 不写 线程已退出 已由线程协同或备用提优持有 或线程原本就高于正常
         Skipped,
         // 本方写入被别人改掉 让出 本局不再写这条线程
         Yielded,
@@ -19,8 +18,6 @@ namespace PaviseApp
 
     // 渲染亲和性固定的线程不是线程协同的提交或主逻辑线程时 跟随提优范围给它提一档
     // 只持有一条线程 写前存档并回读 只有当前值仍是本方写入的值才恢复 异常退出后下次启动按存档恢复
-    // 线程协同或备用提优要提同一条线程时先归还原值 一条线程只按最高的那个角色 不叠加
-    // 所有写入都在 ThreadPriorityReservation.Gate 里做 与线程协同和备用提优的写入互斥
     internal static class RenderPinPriority
     {
         internal const string JournalKey = "RenderPinPriorityJournalV1";
@@ -155,7 +152,7 @@ namespace PaviseApp
                     if (!ReleaseLocked(raw, row)) return RenderPinOutcome.Failed;
                 }
                 if (yielded.Contains(Identity(pid, birth, tid, threadBirth))) return RenderPinOutcome.Skipped;
-                if (FrameCoordinationHolds(pid, birth, tid, threadBirth) || RenderLane.HasResidue()) return RenderPinOutcome.Skipped;
+                if (FrameCoordinationHolds(pid, birth, tid, threadBirth)) return RenderPinOutcome.Skipped;
                 FrameThreadReceipt receipt = new FrameThreadReceipt { Pid = pid, ProcessBirth = birth, Tid = tid, ThreadBirth = threadBirth, Applied = level };
                 int priority;
                 int readResult = platform.Read(receipt, out priority);
@@ -198,7 +195,6 @@ namespace PaviseApp
             }
         }
 
-        // 线程协同或备用提优要接手这条线程时先归还 其他线程不动
         internal static bool ReleaseFor(int pid, long birth, int tid, long threadBirth)
         {
             if (!HasResidue) return true;

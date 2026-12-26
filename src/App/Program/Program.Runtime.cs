@@ -172,7 +172,7 @@ namespace PaviseApp
             TryRuntimeRecovery("startup", "nvidia-profiles", () => !NvDrsTweaks.HasGameResidue
                 || (GameNvCanonicalStore.RootConfirmedAbsent(dir) && NvDrsTweaks.RestoreAllGames()));
             TryRuntimeRecovery("startup", "interrupt-trace", delegate { InterruptAttribution.CleanupStaleSession(); return true; });
-            TryRuntimeRecovery("startup", "render-lane", delegate { RenderLane.HealFromCrash(); return true; });
+            TryRuntimeRecovery("startup", "render-lane", delegate { RetiredRenderLane.Recover(); return true; });
             TryRuntimeRecovery("startup", "frame-coordination", () => FrameCoordination.HealFromCrash(false));
             TryRuntimeRecovery("startup", "app-gpu-preferences", AppGpuPreferences.HealFromCrash);
             TryRuntimeRecovery("startup", "core-isolation", () => CoreIsolationRecovery.Recover(new CoreIsolationSettingsStore()));

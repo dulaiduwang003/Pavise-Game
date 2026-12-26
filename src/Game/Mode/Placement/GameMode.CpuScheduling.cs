@@ -412,18 +412,8 @@ namespace PaviseApp
             autoCoreStatus.Unrestricted = coreRangeUnrestricted;
             AutoCores.Publish(autoCoreStatus);
         }
-        private void EngageLaneAndReport(IntPtr h, int pid, long currentCreation, BoostPass pass, bool stateOk, bool firstVerified, bool gpuOk, bool ecoCleared, string placementText, bool placementVerified)
+        private void ReportBoostResult(IntPtr h, int pid, long currentCreation, BoostPass pass, bool stateOk, bool firstVerified, bool gpuOk, bool ecoCleared, string placementText, bool placementVerified)
         {
-            LaneFallbackTarget fallback = laneFallback;
-            if (pass.LaneAllowed && pass.LaneRestorationReady && pass.ClassicThreadBoost && LaneEligible
-                && !pass.WriteDenied && fallback != null && fallback.Pid == pid && fallback.Birth == currentCreation
-                && !RenderLane.IsActiveFor(pid, currentCreation))
-            {
-                int epoch = Volatile.Read(ref rendererHandoffEpoch);
-                RenderLane.EnsureForGame(pid, currentCreation, pass.RendererName,
-                    () => ThreadBoostRecoveryAllowed(pid, currentCreation) && (!fallback.ForegroundRequired
-                        || ThreadCaptureForegroundOwner(RendererForegroundPid(), pid, currentCreation, pass.SessionSerial, epoch, pass.ProfileId)));
-            }
             if (stateOk && firstVerified)
             {
                 // 本局没有开启任何提优 没有解除省电限制 也没有核验到核心范围时 这里只是完成了一次状态核验 不能记成“已生效”
@@ -462,72 +452,11 @@ namespace PaviseApp
             }
             return true;
         }
-        private bool LaneFallbackFor(int pid, long birth)
-        {
-            LaneFallbackTarget laneFallbackTarget = laneFallback;
-            if (laneFallbackTarget != null && pid > 0 && laneFallbackTarget.Pid == pid)
-            {
-                return laneFallbackTarget.Birth == birth;
-            }
-            return false;
-        }
-        // 线程识别放弃后立刻安排一次提优巡检 备用提优不用等 20 多秒的巡检间隔才接手
-        private void OnIdentificationExhausted(int pid, long birth)
-        {
-            lock (sync) gameBoostNextAudit.Remove(pid);
-        }
-        private void UpdateLaneFallback(int pid, long birth, string name)
-        {
-            bool renderIdentificationExhausted = Volatile.Read(ref classicThreadBoostOn) && FrameCoordination.IdentificationExhausted(pid, birth, name);
-            LaneFallbackTarget laneFallbackTarget = laneFallback;
-            if (!renderIdentificationExhausted)
-            {
-                if (laneFallbackTarget != null)
-                {
-                    laneFallback = null;
-                }
-            }
-            else if (laneFallbackTarget == null || laneFallbackTarget.Pid != pid || laneFallbackTarget.Birth != birth)
-            {
-                laneFallback = new LaneFallbackTarget(pid, birth, FrameCoordination.ForegroundInterruptedFallback(pid, birth));
-            }
-        }
-        private void RequestForegroundLaneStartAudit(BoostPass pass, int epoch)
-        {
-            LaneFallbackTarget target = laneFallback;
-            if (target == null || !target.ForegroundRequired || target.StartAuditRequested || !pass.LaneRestorationReady || !LaneEligible
-                || target.Pid != pass.RendererPid || target.Birth != pass.RendererCreation
-                || !ThreadBoostRecoveryAllowed(target.Pid, target.Birth)
-                || !ThreadCaptureForegroundOwner(RendererForegroundPid(), target.Pid, target.Birth, pass.SessionSerial, epoch, pass.ProfileId))
-                return;
-            target.StartAuditRequested = true;
-            lock (sync) gameBoostNextAudit.Remove(target.Pid);
-        }
         internal string ThreadBoostExecutionState()
         {
-            string renderLaneState = AutomaticExecutionState("GmRenderLane");
-            string frameCoordinationState = AutomaticExecutionState("FrameCoordination");
-            string[] textEntries = new string[2] { renderLaneState, frameCoordinationState };
-            foreach (string entryText in textEntries)
-            {
-                switch (entryText)
-                {
-                case "failed":
-                case "restore-failed":
-                case "stopped":
-                case "cooldown":
-                    return entryText;
-                }
-            }
-            if (!AutomationPolicySnapshot.ThreadBoostOn)
-            {
-                return "off";
-            }
-            if (laneFallback == null)
-            {
-                return frameCoordinationState;
-            }
-            return renderLaneState;
+            string state = AutomaticExecutionState("FrameCoordination");
+            bool failed = state == "failed" || state == "restore-failed" || state == "stopped" || state == "cooldown";
+            return failed || AutomationPolicySnapshot.ThreadBoostOn ? state : "off";
         }
         private bool AddGameExecutableCore(string name, string executablePath, string preferredRoot, out string error)
         {
@@ -561,16 +490,6 @@ namespace PaviseApp
             if (rawRule != null && CriticalThreadRule.Parse(rawRule) == null) return "schedule.manual.changed";
             return SaveCoreConfiguration(profileId, expected, rawRule, enabled, plan,
                 plan != null && ManualCorePlan.Parse(expected) != null && enabled == "1", CriticalThreadRule.Parse(rawRule));
-        }
-#if PAVISE_SELFTEST
-        internal static Func<PerformancePreset, bool> LaneSupportedForTest;
-#endif
-        internal static bool LaneSupported(PerformancePreset mode)
-        {
-#if PAVISE_SELFTEST
-            if (LaneSupportedForTest != null) return LaneSupportedForTest(mode);
-#endif
-            return true;
         }
     }
 }

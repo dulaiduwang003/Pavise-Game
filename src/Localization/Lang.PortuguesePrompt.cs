@@ -422,7 +422,7 @@ namespace PaviseApp
             { "；逐游戏见下文", "; por jogo, veja abaixo" },
             { "  [GmBoostScopeV1] 提优范围=", "  [GmBoostScopeV1] Alcance do aumento=" },
             { "游戏线程提优", "Prioridade das threads do jogo" },
-            { "逐游戏开关，默认开，没有全局开关。有游戏可用时启动预留一个系统采样会话。游戏在前台时轻量采样，识别画面提交线程并设为 TIME_CRITICAL，识别额度用尽改提最忙线程，不固定核心。", "Controle por jogo ativado por padrão, sem controle global. Quando algum jogo pode usar o recurso, o Pavise reserva uma sessão de rastreamento do sistema ao iniciar. A coleta leve em primeiro plano identifica a thread de apresentação de quadros e eleva sua prioridade para TIME_CRITICAL. Ao esgotar o limite de coleta, eleva a thread mais ocupada sem fixá-la a um núcleo." },
+            { "逐游戏开关，默认开，没有全局开关。有游戏可用时启动预留一个系统采样会话。游戏在前台时轻量采样，识别画面提交线程并设为 TIME_CRITICAL，认不出或游戏不允许修改时不提优，不固定核心。", "Controle por jogo ativado por padrão, sem controle global. Quando algum jogo pode usar o recurso, o Pavise reserva uma sessão de rastreamento do sistema ao iniciar. A coleta leve em primeiro plano identifica a thread de apresentação de quadros e eleva sua prioridade para TIME_CRITICAL. Se a thread não for identificada ou o jogo bloquear a alteração, nada é priorizado. Não fixa núcleos." },
             { "渲染线程排队等CPU时；与亲和性叠加时亲和性只决定在哪些核上跑；退局恢复", "Para filas de renderização que aguardam a CPU. Quando a afinidade também está ativada, ela determina os núcleos usados. A saída da partida restaura as prioridades." },
             { "待机内存清理", "Limpeza da memória em espera" },
             { "对局中仅在待机列表达到阈值且可用内存低于阈值时清理；可选默认/保守/激进/自定义", "Durante a partida, limpa a lista somente quando atinge o limite e a memória disponível está abaixo do limite definido. Opções Padrão, Conservador, Agressivo e Personalizado." },

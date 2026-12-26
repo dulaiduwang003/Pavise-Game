@@ -279,11 +279,7 @@ namespace PaviseApp
             Step(Lang.T("t.legacypurge.19"), AdlxTweaks.PurgeResidue, list);
             Step(Lang.T("t.legacypurge.21"), MsiModeTweak.Restore, list);
             Step("FrameCoordination", FrameCoordination.HealFromCrash, list);
-            Step("RenderLane", delegate
-            {
-                RenderLane.HealFromCrash();
-                return !RenderLane.HasResidue();
-            }, list);
+            Step("RenderLane", RetiredRenderLane.Recover, list);
             if (SuppressionCore.AntiCheatJobs == null) SuppressionCore.AntiCheatJobs = new AntiCheatJobPlatform();
             Step("AC hard affinity", RetiredAntiCheatAffinity.Recover, list);
             StepIf("ACE suppression", () => RetiredAceSuppression.Instance.HasOwnRecord, () => RetiredActionRestore.RestoreOwnForUninstall(RetiredAceSuppression.Instance), list);

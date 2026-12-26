@@ -437,42 +437,17 @@ namespace PaviseApp
         }
 
         // 游戏线程提优在本局处于前台时轻量采样 呈现线程设为 TIME_CRITICAL
-        // 不固定核心 识别额度用尽后才改由备用提优选最忙线程 两者互斥
-        // 关闭时这两条写入器只归还自己的旧记录 亲和性的角色观察走独立的只读入口
         private void SyncFrameCoordination(BoostPass pass)
         {
             if (!pass.ClassicThreadBoost)
             {
-                bool laneClean = RenderLane.Release();
-                bool frameClean = FrameCoordination.ReleaseBoost(pass.RendererPid, pass.RendererCreation);
+                FrameCoordination.ReleaseBoost(pass.RendererPid, pass.RendererCreation);
                 FrameCoordination.FinishCaptureFailures();
-                pass.LaneRestorationReady = laneClean && frameClean;
                 return;
             }
             // 亲和性还在等角色采集时 先把唯一的采集通道让给它 有界等待 见 PlacementCaptureFirst
-            // 这期间不启动线程协同和备用提优 进程 磁盘与显卡提优照常
-            if (PlacementCaptureFirst(pass))
-            {
-                pass.LaneRestorationReady = false;
-                return;
-            }
+            if (PlacementCaptureFirst(pass)) return;
             bool criticalRolesWanted = CriticalRolesWanted(pass.RendererPid, pass.RendererCreation);
-            UpdateLaneFallback(pass.RendererPid, pass.RendererCreation, pass.RendererName);
-            bool frameOn = !LaneFallbackFor(pass.RendererPid, pass.RendererCreation);
-            if (frameOn && !RenderLane.ReleaseForFrameCoordination())
-            {
-                // 备用提优的旧写入尚未归还前不启动呈现线程提优 避免两条写入器同时持有线程
-                pass.LaneRestorationReady = false;
-                if (criticalRolesWanted)
-                {
-                    FrameCoordination.ReleaseBoost(pass.RendererPid, pass.RendererCreation);
-                }
-                else
-                {
-                    FrameCoordination.ReleaseExcept(0, 0L);
-                }
-                return;
-            }
             int pid = pass.RendererPid;
             long birth = pass.RendererCreation;
             long session = pass.SessionSerial;
@@ -488,7 +463,7 @@ namespace PaviseApp
                     && !gameDetection.RendererSafetyOnly && !gameDetection.RequiresGpuConfirm && gameDetection.RendererPid == pid && gameDetection.RendererCreation == birth
                     && ThreadBoostRecoveryAllowed(pid, birth);
             };
-            if (frameOn && pid > 0 && birth > 0 && admitted())
+            if (pid > 0 && birth > 0 && admitted())
             {
                 // 线程档位按本局提优范围 开局定下后整局不变
                 FrameCoordination.ConfigureTargets(BoostScope.PresentPriority(pass.Scope), BoostScope.WorkerPriority(pass.Scope),
@@ -496,18 +471,11 @@ namespace PaviseApp
                 FrameCoordination.SyncAutomaticPhase(session, pid, birth, FrameAutomaticConfiguration());
                 FrameCoordination.Ensure(pid, birth, pass.RendererName, admitted, out pass.ThreadBoostStopped,
                     owner => ThreadCaptureForegroundOwner(owner, pid, birth, session, epoch, profileId));
-                // 采集用尽时还会启用备用提优 保持空白直到备用路径也停止
-                if (pass.ThreadBoostStopped && FrameCoordination.IdentificationExhausted(pid, birth, pass.RendererName))
-                    pass.ThreadBoostStopped = false;
             }
             else
             {
-                pass.LaneRestorationReady = criticalRolesWanted ? FrameCoordination.ReleaseBoost(pid, birth) : FrameCoordination.ReleaseExcept(0, 0L);
-                if (!frameOn)
-                {
-                    RequestForegroundLaneStartAudit(pass, epoch);
-                    pass.ThreadBoostStopped = !LaneEligible || RenderLane.StateFor(pid, birth) == LaneState.Unavailable;
-                }
+                if (criticalRolesWanted) FrameCoordination.ReleaseBoost(pid, birth);
+                else FrameCoordination.ReleaseExcept(0, 0L);
             }
         }
         private void InvalidateOverrideWorkLocked(string key)

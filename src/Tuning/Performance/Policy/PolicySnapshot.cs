@@ -116,14 +116,6 @@ namespace PaviseApp
             }
         }
 
-        public bool RenderLane
-        {
-            get
-            {
-                return ThreadBoostOn;
-            }
-        }
-
         public bool FrameCoordinationOn
         {
             get
@@ -277,14 +269,6 @@ namespace PaviseApp
             get
             {
                 return BoostGame;
-            }
-        }
-
-        public bool EffLane
-        {
-            get
-            {
-                return RenderLane;
             }
         }
 

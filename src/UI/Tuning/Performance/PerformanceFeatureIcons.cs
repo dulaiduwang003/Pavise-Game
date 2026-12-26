@@ -37,7 +37,6 @@ namespace PaviseApp
             Upscale,
             AntiLag,
             Interpolate,
-            RenderLane,
             FrameSync,
             Escalate,
             Idle,
@@ -164,7 +163,6 @@ namespace PaviseApp
             Add(dictionary, Kind.Upscale, "NvDlss");
             Add(dictionary, Kind.AntiLag, "AmdAntiLag");
             Add(dictionary, Kind.Interpolate, "AmdAfmf");
-            Add(dictionary, Kind.RenderLane, "GmRenderLane");
             Add(dictionary, Kind.FrameSync, "FrameCoordination");
             Add(dictionary, Kind.Escalate, "GmAggressive", "GmAdaptiveEscalateV1");
             Add(dictionary, Kind.Idle, "GmIdlePolicyV1");
@@ -404,13 +402,6 @@ namespace PaviseApp
                 g.DrawRectangle(d, 3, 7, 8, 18);
                 g.DrawRectangle(p, 21, 7, 8, 18);
                 DashRectangle(g, p, 12f, 10f, 7f, 12f);
-                break;
-            case Kind.RenderLane:
-                Line(g, d, 5f, 5f, 5f, 27f);
-                Line(g, d, 16f, 5f, 16f, 27f);
-                Line(g, d, 27f, 5f, 27f, 27f);
-                Poly(g, p, 10f, 9f, 15f, 14f, 10f, 19f);
-                Poly(g, p, 19f, 14f, 24f, 19f, 19f, 24f);
                 break;
             case Kind.FrameSync:
                 Monitor(g, p, 3f, 5f, 26f, 19f);

@@ -40,6 +40,9 @@ namespace PaviseApp
         static ActionFailureStore() { Settings.AfterTransientResetForTest += ReloadForTest; }
         internal static Func<string, string, bool> SaveForTest;
         internal static Func<DateTime> ClockForTest;
+        internal static int AutomaticTargetCountForTest { get { lock (gate) return automaticPhases.Count; } }
+        internal static int AutomaticPhaseCountForTest(string action, string target)
+        { lock (gate) { Dictionary<string, AutomaticPhase> phases; return automaticPhases.TryGetValue(RecordKey(action, target), out phases) ? phases.Count : 0; } }
         internal static int RecordKeyCacheCountForTest { get { lock (gate) return recordKeys.Count; } }
         internal static void ReloadForTest()
         { lock (gate) { volatileFailures.Clear(); admissions.Clear(); failedCompletions.Clear(); recordKeys.Clear(); recordKeyOrder.Clear(); probedIntents.Clear(); migrated = false; SaveForTest = null; ClockForTest = null; } }
@@ -57,6 +60,10 @@ namespace PaviseApp
         private static readonly Dictionary<string, Dictionary<string, AutomaticPhase>> automaticPhases = new Dictionary<string, Dictionary<string, AutomaticPhase>>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, long> automaticSessions = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private static long automaticSequence;
+        private static long wildcardFailureSequence;
+        private const int AutomaticTargetLimit = 512;
+        private const int AutomaticPhaseLimit = 64;
+        private static int automaticTargetTrimAt = AutomaticTargetLimit;
 
         // cycleIdentity 由会话标识 换行符和有效配置拼成 同局切回旧配置时沿用剩余预算
 
@@ -80,10 +87,49 @@ namespace PaviseApp
                 Dictionary<string, AutomaticPhase> phases;
                 if (!automaticPhases.TryGetValue(key, out phases)) automaticPhases[key] = phases = new Dictionary<string, AutomaticPhase>(StringComparer.Ordinal);
                 if (previous != null && session > seenSession) phases.Clear();
+                TrimPhases(phases, cycleIdentity);
+                TrimTargets(key);
                 AutomaticPhase phase;
                 if (!phases.TryGetValue(cycleIdentity, out phase)) phases[cycleIdentity] = new AutomaticPhase { MaxFailures = maxFailures, Sequence = ++automaticSequence };
                 return true;
             }
+        }
+
+        private static bool Unspent(AutomaticPhase phase)
+        {
+            return phase.Attempts == 0 && phase.FailureSequence == 0 && phase.Sequence > wildcardFailureSequence;
+        }
+
+        private static void TrimPhases(Dictionary<string, AutomaticPhase> phases, string current)
+        {
+            if (phases.Count < AutomaticPhaseLimit) return;
+            var idle = new List<string>();
+            foreach (KeyValuePair<string, AutomaticPhase> phase in phases)
+                if (phase.Key != current && Unspent(phase.Value)) idle.Add(phase.Key);
+            foreach (string cycle in idle) phases.Remove(cycle);
+        }
+
+        private static void TrimTargets(string current)
+        {
+            if (automaticPhases.Count < automaticTargetTrimAt) return;
+            var idle = new List<string>();
+            foreach (KeyValuePair<string, Dictionary<string, AutomaticPhase>> target in automaticPhases)
+            {
+                string key = target.Key;
+                if (key == current || admissions.ContainsKey(key) || admissions.ContainsValue(key)
+                    || failedCompletions.Contains(key) || recoveredIntents.Contains(key) || unconfirmedIntentClears.Contains(key)) continue;
+                bool unspent = true;
+                foreach (AutomaticPhase phase in target.Value.Values) if (!Unspent(phase)) { unspent = false; break; }
+                if (unspent) idle.Add(key);
+            }
+            foreach (string key in idle)
+            {
+                automaticPhases.Remove(key);
+                automaticCycles.Remove(key);
+                automaticSessions.Remove(key);
+                probedIntents.Remove(key);
+            }
+            automaticTargetTrimAt = Math.Max(AutomaticTargetLimit, automaticPhases.Count * 2);
         }
 
         private static string SessionPart(string identity)
@@ -552,6 +598,7 @@ namespace PaviseApp
             AutomaticPhase phase = Phase(action, target);
             phase.Attempts = Math.Max(phase.Attempts, phase.MaxFailures);
             phase.FailureSequence = ++automaticSequence;
+            if (target2 == "*") wildcardFailureSequence = phase.FailureSequence;
         }
 
         internal static void Trip(string action, string target, string reason, string environmentContext = null)
@@ -585,6 +632,7 @@ namespace PaviseApp
 
                 phase.Attempts = Math.Max(admitted ? 1 : phase.MaxFailures, phase.Attempts);
                 phase.FailureSequence = ++automaticSequence;
+                if (target2 == "*") wildcardFailureSequence = phase.FailureSequence;
                 if (!admitted && volatileFailures.TryGetValue(recordKeyResult, out previous) && previous.Reason == reason) return;
                 ActionFailureRecord actionFailureRecord = NewRecord(action, target2, reason, environmentContext);
                 actionFailureRecord.PersistenceFailed = !Save(recordKeyResult, Serialize(actionFailureRecord));

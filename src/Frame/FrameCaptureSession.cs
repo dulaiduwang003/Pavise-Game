@@ -14,8 +14,7 @@ namespace PaviseApp
 
         internal int Failures;
 
-        // 连续因丢事件作废的次数 后台负载下 ETW 常常整轮丢光 等满失败额度要两分多钟 期间没有线程提优
-        internal int LostStreak;
+        internal bool WriteProbed;
 
         internal bool LastAttemptInterrupted;
         internal bool NeedsForegroundStability;

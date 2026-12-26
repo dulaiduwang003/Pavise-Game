@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace PaviseApp
@@ -29,6 +30,42 @@ namespace PaviseApp
             {
                 Native.CloseHandle(intPtr);
             }
+        }
+
+#if PAVISE_SELFTEST
+        internal static Func<int, bool> WriteDeniedForTest;
+#endif
+        internal static bool WriteDenied(int pid)
+        {
+#if PAVISE_SELFTEST
+            return WriteDeniedForTest != null && WriteDeniedForTest(pid);
+#else
+            List<uint> threads;
+            bool found;
+            int total;
+            if (!ProcessThreadList.TryReadOwn(pid, 4096, out threads)
+                && (!ProcessThreadList.TryRead(pid, out found, out threads, out total) || !found)) return false;
+            int denied = 0;
+            foreach (uint tid in threads)
+            {
+                IntPtr handle = Native.OpenThread(3072, false, (int)tid);
+                if (handle == IntPtr.Zero)
+                {
+                    if (Marshal.GetLastWin32Error() != 5) continue;
+                    denied++;
+                }
+                else
+                {
+                    uint granted;
+                    bool known = Native.TryQueryGrantedAccess(handle, out granted);
+                    Native.CloseHandle(handle);
+                    if (!known || (granted & 0x420) != 0) return false;
+                    denied++;
+                }
+                if (denied >= 8) break;
+            }
+            return denied > 0;
+#endif
         }
 
 #if PAVISE_SELFTEST

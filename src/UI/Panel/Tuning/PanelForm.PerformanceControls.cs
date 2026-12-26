@@ -262,7 +262,7 @@ namespace PaviseApp
             case "GmBoostGpuV1":
                 return AutoText("提高游戏 GPU 调度优先级，需驱动支持及读回确认。退局恢复原值。", "Raises game GPU scheduling priority with driver support and readback checks. Restores on exit.");
             case "GmThreadBoostStrategyV1":
-                return AutoText("手动开启后优先照顾渲染关键线程，无法识别时改选最忙线程，退局恢复。可叠加逐游戏绑核，组合效果待实测。", "When manually enabled, prioritizes render-critical threads or the busiest thread if unrecognized. Restores on game exit. Can combine with per-game affinity; combined effects are untested.");
+                return AutoText("手动开启后优先照顾渲染关键线程，退局恢复。可叠加逐游戏绑核，组合效果待实测。", "When manually enabled, prioritizes render-critical threads. Restores on game exit. Can combine with per-game affinity; combined effects are untested.");
             case "PowerPlanOn":
                 return AutoText("对局使用所选电源计划，退局恢复；“不切换”和掌机停用。托管参数按供电与硬件适配，智能／竞技共用；已有计划只切换，实验室设置单独恢复。", "Uses the selected plan during matches and restores afterwards. Disabled on handhelds or with Don't switch. Smart and Competitive share managed parameters adapted to power source and hardware. Existing plans are only activated; laboratory settings restore separately.");
             case "GmPauseDl":
@@ -320,7 +320,7 @@ namespace PaviseApp
                 card.Summary = AutoText("游戏前台时阻止息屏与睡眠", "Prevent display sleep while the game is foreground");
                 break;
             case "GmThreadBoostStrategyV1":
-                card.Summary = AutoText("按游戏自动提优渲染或最忙线程", "Boosts the render or busiest thread per game");
+                card.Summary = AutoText("按游戏自动提优渲染线程", "Boosts the render thread per game");
                 break;
             case LaptopPerfMode.PreferenceKey:
                 card.Summary = AutoText("插电对局切换厂商性能档，退局恢复原档", "Use the vendor performance profile on AC; restore after matches");
