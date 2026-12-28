@@ -32,8 +32,8 @@ namespace PaviseApp
             PresetMessage(messages, "guide.open", "打开预设", "Open presets", "Abrir predefinições", "開啟預設");
             PresetMessage(messages, "guide.close", "关闭", "Close", "Fechar", "關閉");
             PresetMessage(messages, "guide.intro", "选择预设，对照当前值与新值，确认后逐项应用。", "Choose a preset and compare the current and new values. Apply to make the changes in order.", "Escolha uma predefinição e compare os valores atuais e novos. Ao aplicar, as mudanças são feitas em ordem.", "選擇預設，對照目前值與新值，確認後逐項套用。");
-            PresetMessage(messages, "guide.recommended", "开启常用游戏设置和全部系统增强。系统增强含安全相关设置。", "Enables common gaming settings and all system enhancements, including security-related changes.", "Ativa ajustes comuns para jogos e todos os aprimoramentos do sistema, inclusive mudanças de segurança.", "開啟常用遊戲設定和全部系統增強。系統增強含安全相關設定。");
-            PresetMessage(messages, "guide.extreme", "包含推荐的全部设置，再调整驱动、计时和电源策略。可能增加功耗和温度。", "Includes Recommended plus driver, timer and power settings that may increase power use and heat.", "Inclui o modo Recomendado e ajustes de driver, temporização e energia que podem aumentar o consumo e o calor.", "包含推薦的全部設定，再調整驅動程式、計時和電源策略。可能增加耗電和溫度。");
+            PresetMessage(messages, "guide.recommended", "适合日常使用。系统增强全开，切出游戏即放开后台，保留 CPU 省电和默认计时。系统增强含安全相关设置。", "For everyday use. All system enhancements on, background apps released when you switch out, normal CPU idle and timer behavior. Enhancements include security-related changes.", "Para o dia a dia. Todos os aprimoramentos ativos, segundo plano liberado ao sair do jogo, ociosidade da CPU e temporizador normais. Inclui mudanças de segurança.", "適合日常使用。系統增強全開，切出遊戲即放開背景程式，保留 CPU 省電和預設計時。系統增強含安全相關設定。");
+            PresetMessage(messages, "guide.extreme", "适合只打游戏。系统增强同样全开，切出游戏后仍压制后台，并减少 CPU 空闲、固定系统节拍。功耗和温度会上升。", "For gaming only. The same enhancements, plus background limits kept after switching out, less CPU idling and a constant timer tick. Raises power use and heat.", "Só para jogar. Os mesmos aprimoramentos, com limites ao segundo plano mantidos ao sair, menos ociosidade da CPU e tick constante. Aumenta consumo e calor.", "適合只玩遊戲。系統增強同樣全開，切出遊戲後仍壓制背景程式，並減少 CPU 閒置、固定系統節拍。耗電和溫度會上升。");
             PresetMessage(messages, "guide.settings", "逐项预览", "Settings preview", "Prévia dos ajustes", "逐項預覽");
             PresetMessage(messages, "guide.processed", "处理明细", "Results by setting", "Resultado por ajuste", "處理明細");
             PresetMessage(messages, "guide.reading", "正在读取…", "Reading…", "Lendo…", "正在讀取…");
@@ -49,6 +49,8 @@ namespace PaviseApp
             PresetMessage(messages, "guide.busy", "暂时无法应用，请稍后重试。", "Setup is unavailable right now. Try again shortly.", "A configuração está indisponível no momento. Tente novamente em instantes.", "暫時無法套用，請稍後重試。");
             PresetMessage(messages, "restart.none", "无需重启", "No restart needed", "Sem reiniciar", "無需重新啟動");
             PresetMessage(messages, "lab.cpuIdle", "CPU 空闲策略", "CPU idle policy", "Política de ociosidade da CPU", "CPU 閒置策略");
+            PresetMessage(messages, "mode.smart", "智能", "Smart", "Inteligente", "智慧");
+            PresetMessage(messages, "mode.competitive", "竞技", "Competitive", "Competitivo", "競技");
             PresetMessage(messages, "idle.default", "跟随电源计划", "Follow power plan", "Seguir plano de energia", "跟隨電源計畫");
             PresetMessage(messages, "idle.threshold", "提高空闲门槛", "Raise idle threshold", "Elevar limiar de ociosidade", "提高閒置門檻");
             PresetMessage(messages, "idle.disabled", "禁止空闲", "Disable idle", "Desativar ociosidade", "禁止閒置");
@@ -72,6 +74,10 @@ namespace PaviseApp
 
         private static void AddConfigurationPresetDetails(Dictionary<string, string[]> messages)
         {
+            PresetDetail(messages, "PerformancePreset",
+                new[] { "推荐用智能，切出游戏就放开后台；极限用竞技，切出后继续压制。", "Recommended uses Smart, which releases background apps when you switch out. Extreme uses Competitive, which keeps them limited.", "Recomendado usa o Inteligente, que libera o segundo plano ao sair do jogo. Extremo usa o Competitivo, que mantém os limites.", "推薦用智慧，切出遊戲就放開背景程式；極限用競技，切出後繼續壓制。" },
+                new[] { "智能方便切屏；竞技的压制范围更广，切回游戏时更稳。", "Smart suits frequent switching. Competitive limits more apps and stays steady when you return.", "O Inteligente facilita alternar janelas. O Competitivo limita mais apps e mantém a estabilidade ao voltar.", "智慧方便切換視窗；競技的壓制範圍更廣，切回遊戲時更穩。" },
+                new[] { "用竞技时，切出后浏览器等软件可能变慢。", "With Competitive, browsers and other apps may be slower after you switch out.", "No Competitivo, navegadores e outros apps podem ficar lentos ao sair do jogo.", "用競技時，切出後瀏覽器等軟體可能變慢。" });
             PresetDetail(messages, "GmSuppress",
                 new[] { "对局期间约束抢占资源的后台任务。", "Limits competing background tasks during gameplay.", "Limita tarefas em segundo plano durante o jogo.", "對局期間限制搶占資源的背景工作。" },
                 new[] { "减少后台争用，降低突发卡顿。", "Reduces resource contention and sudden stutters.", "Reduz a disputa por recursos e travamentos repentinos.", "減少背景工作爭用資源和突發卡頓。" },
@@ -143,23 +149,23 @@ namespace PaviseApp
             PresetDetail(messages, Lang.SystemEnhancementKey("KernelAutologgers"),
                 new[] { "停用本机已启用的 9 项冗余诊断、电源研究与 ReadyBoot 内核常驻追踪会话。", "Disables up to 9 active redundant diagnostic, power-study, and ReadyBoot kernel Autologger sessions.", "Desativa até 9 sessões redundantes de diagnóstico, estudo de energia e ReadyBoot do Autologger no kernel.", "停用本機已啟用的 9 項冗餘診斷、電源研究與 ReadyBoot 核心常駐追蹤工作階段。" },
                 new[] { "减少内核常驻采样底噪、释放非分页池内存，并留出更多全局 ETW 采集槽位。", "Lowers resident kernel tracing overhead, frees non-paged pool memory, and leaves more global ETW session slots available.", "Reduz a sobrecarga de rastreamento residente no kernel, libera memória não paginada e preserva mais vagas globais de ETW.", "減少核心常駐取樣底噪、釋放非分頁集區記憶體，並保留更多全域 ETW 擷取名額。" },
-                new[] { "powercfg 休眠耗电研究报告与微软诊断反馈将减少历史轨迹，不影响系统日志、联网与游戏（仅纳入极限预设）。", "Reduces detail in powercfg sleepstudy reports and Microsoft diagnostic feedback; does not affect Event Logs, networking, or games (Extreme preset only).", "Reduz detalhes em relatórios powercfg sleepstudy e diagnóstico da Microsoft; não afeta logs de eventos, rede ou jogos (apenas na predefinição Extrema).", "powercfg 休眠耗電研究報告與微軟診斷回饋會減少歷史軌跡，不影響系統日誌、連線與遊戲（僅納入極限預設）。" });
+                new[] { "powercfg 休眠耗电研究报告与微软诊断反馈将减少历史轨迹，不影响系统日志、联网与游戏。", "Reduces detail in powercfg sleepstudy reports and Microsoft diagnostic feedback; does not affect Event Logs, networking, or games.", "Reduz detalhes em relatórios powercfg sleepstudy e diagnóstico da Microsoft; não afeta logs de eventos, rede ou jogos.", "powercfg 休眠耗電研究報告與微軟診斷回饋會減少歷史軌跡，不影響系統日誌、連線與遊戲。" });
             PresetDetail(messages, "GmPauseUpdate",
                 new[] { "对局时暂停 Windows 更新，结束后恢复。", "Pauses Windows Update during gameplay and resumes it afterward.", "Pausa o Windows Update durante o jogo e o retoma ao sair.", "對局時暫停 Windows 更新，結束後恢復。" },
                 new[] { "减少下载和安装造成的网速波动、磁盘占用。", "Reduces network and disk contention from downloads and installs.", "Reduz a disputa por rede e disco causada por downloads e instalações.", "減少下載和安裝造成的網速波動、磁碟占用。" },
                 new[] { "更新会推迟到退局后继续。", "Updates are deferred until gameplay ends.", "As atualizações ficam adiadas até o fim do jogo.", "更新會延後到退局後繼續。" });
             PresetDetail(messages, "AutoTimerTick",
-                new[] { "把系统时钟固定为恒定节拍，写入三项启动配置。", "Fixes the system clock to a constant tick by writing three boot settings.", "Fixa o relógio do sistema em um tick constante gravando três parâmetros de inicialização.", "把系統時鐘固定為恆定節拍，寫入三項啟動設定。" },
-                new[] { "计时更规律，部分游戏的帧时间更平稳。", "Timing becomes more regular, so frame times may be steadier in some games.", "A temporização fica mais regular e o tempo de quadro pode ficar mais estável em alguns jogos.", "計時更規律，部分遊戲的影格時間更平穩。" },
-                new[] { "需重启生效，待机耗电可能增加。", "Needs a restart and may raise idle power use.", "Exige reinicialização e pode elevar o consumo em repouso.", "需重新開機生效，待機耗電可能增加。" });
+                new[] { "推荐保持系统默认；极限把系统时钟固定为恒定节拍，写入三项启动配置。", "Recommended keeps the Windows default. Extreme fixes the system clock to a constant tick by writing three boot settings.", "Recomendado mantém o padrão do Windows. Extremo fixa o relógio em um tick constante gravando três parâmetros de inicialização.", "推薦保持系統預設；極限把系統時鐘固定為恆定節拍，寫入三項啟動設定。" },
+                new[] { "开启后计时更规律，部分游戏的帧时间更平稳。", "When on, timing becomes more regular, so frame times may be steadier in some games.", "Quando ativo, a temporização fica mais regular e o tempo de quadro pode ficar mais estável em alguns jogos.", "開啟後計時更規律，部分遊戲的影格時間更平穩。" },
+                new[] { "开关都要重启才生效，开启后待机耗电可能增加。", "Turning it on or off needs a restart, and it may raise idle power use while on.", "Ativar ou desativar exige reinicialização; ativo, pode elevar o consumo em repouso.", "開關都要重新開機才生效，開啟後待機耗電可能增加。" });
             PresetDetail(messages, "AutoGlobalTimer",
                 new[] { "在支持的系统上启用更细的全局计时器分辨率。", "Enables finer global timer resolution on supported systems.", "Ativa uma resolução mais fina do temporizador global em sistemas compatíveis.", "在支援的系統上啟用更細的全域計時器解析度。" },
                 new[] { "有短等待的游戏可能更快被唤醒。", "Games that use short waits may wake sooner.", "Jogos que usam esperas curtas podem ser retomados mais cedo.", "使用短暫等待的遊戲可能更快喚醒。" },
                 new[] { "系统唤醒更频繁，可能增加耗电。", "More frequent system wake-ups may increase power use.", "Ativações mais frequentes do sistema podem elevar o consumo de energia.", "系統喚醒更頻繁，可能增加耗電。" });
             PresetDetail(messages, "LabCpuIdleStrategyV1",
-                new[] { "在交流供电的对局中提高 CPU 进入深度空闲的门槛。", "Raises the threshold for entering deep CPU idle while gaming on AC power.", "Eleva o limiar para entrar em ociosidade profunda da CPU durante jogos na tomada.", "在交流供電的對局中提高 CPU 進入深度閒置的門檻。" },
-                new[] { "可缩短轻负载时 CPU 从深度空闲唤醒的时间。", "Can shorten wake-up time from deep idle at light loads.", "Pode reduzir o tempo de retorno após ociosidade profunda em cargas leves.", "可縮短輕負載時 CPU 從深度閒置喚醒的時間。" },
-                new[] { "空闲功耗和温度可能上升。", "Idle power draw and temperature may rise.", "O consumo e a temperatura em repouso podem subir.", "閒置耗電和溫度可能上升。" });
+                new[] { "推荐跟随电源计划；极限在插电对局中提高 CPU 进入深度空闲的门槛。", "Recommended follows the power plan. Extreme raises the threshold for deep CPU idle while gaming on AC power.", "Recomendado segue o plano de energia. Extremo eleva o limiar da ociosidade profunda da CPU em jogos na tomada.", "推薦跟隨電源計畫；極限在插電對局中提高 CPU 進入深度閒置的門檻。" },
+                new[] { "提高后可缩短轻负载时 CPU 从深度空闲唤醒的时间。", "Raising it can shorten wake-up time from deep idle at light loads.", "Elevar pode reduzir o tempo de retorno após ociosidade profunda em cargas leves.", "提高後可縮短輕負載時 CPU 從深度閒置喚醒的時間。" },
+                new[] { "提高后空闲功耗和温度可能上升。", "When raised, idle power draw and temperature may rise.", "Com o limiar elevado, o consumo e a temperatura em repouso podem subir.", "提高後閒置耗電和溫度可能上升。" });
         }
     }
 }

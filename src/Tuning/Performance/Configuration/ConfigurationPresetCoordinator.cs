@@ -263,7 +263,7 @@ namespace PaviseApp
             {
                 if (!changed) batch.Changes.Add(change);
             }
-            else if (changed)
+            else if (changed && before.CurrentValue != before.TargetValue)
             {
                 // 写入未完全生效但保存值已变 仍可还原这次改过的偏好
                 batch.Changes.Add(new ConfigurationPresetChange(before, after));
@@ -292,6 +292,7 @@ namespace PaviseApp
         internal static string ReadFailed { get { return Text("无法读取当前值", "Current value unavailable", "Valor atual indisponível"); } }
         internal static string WriteFailed { get { return Text("保存设置失败", "Could not save the setting", "Não foi possível salvar a configuração"); } }
         internal static string ReadbackFailed { get { return Text("无法确认新值", "Could not verify the new value", "Não foi possível verificar o novo valor"); } }
+        internal static string RetryFailed { get { return Text("上次没有成功，将重试", "The last attempt failed and will be retried", "A última tentativa falhou e será repetida"); } }
         internal static string ManualEdit { get { return Text("应用后已被改动", "Changed since applying the preset", "Alterado após aplicar a predefinição"); } }
         internal static string PreviewChanged { get { return Text("预览后已被改动", "Changed since the preview", "Alterado após a prévia"); } }
         internal static string UndoStoreUnavailable { get { return Text("无法清除上次撤销记录", "Could not clear the previous undo record", "Não foi possível limpar o registro anterior de reversão"); } }

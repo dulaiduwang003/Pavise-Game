@@ -276,16 +276,19 @@ namespace PaviseApp
         }
         private void ChooseGlobalMode(PerformancePreset mode)
         {
-            if (!gameMode.TrySetPreset(mode))
+            if (!ApplySceneMode(mode))
             {
                 SetModeFlyout(false);
                 PaviseDialog.Info(this, "PAVISE AUTO", Lang.T(gameMode.ModeSwitchLocked ? "mode.locked.ingame" : "lib.family.save.failed"));
             }
-            else
-            {
-                UpdateModePresentation(true);
-                SyncAllToggles();
-            }
+        }
+        private bool ApplySceneMode(PerformancePreset mode)
+        {
+            if (!gameMode.TrySetPreset(mode)) return false;
+            ObserveConfigurationPresetPreference(PolicyCatalog.KeyPreset);
+            UpdateModePresentation(true);
+            SyncAllToggles();
+            return true;
         }
         protected override void DestroyHandle()
         {

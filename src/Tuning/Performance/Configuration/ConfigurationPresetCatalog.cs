@@ -48,6 +48,7 @@ namespace PaviseApp
         {
             var entries = new List<ConfigurationPresetEntry>
             {
+                Entry(PolicyCatalog.KeyPreset, "cfg.mode", "smart", "competitive"),
                 Entry(PolicyCatalog.KeySuppress, "background.governance.title", "on", "on"),
                 Entry(PolicyCatalog.KeyBoost, "gm.scheduling.resources.title", "on", "on"),
                 Entry(PolicyCatalog.KeyThreadBoost, "auto.threadboost", "on", "on"),
@@ -58,15 +59,13 @@ namespace PaviseApp
             foreach (SystemEnhancementPart part in PerformanceTuning.SystemEnhancementParts)
             {
                 string key = Lang.SystemEnhancementKey(part.ToString());
-                string recommended = part == SystemEnhancementPart.KernelAutologgers ? null : "on";
-                entries.Add(new ConfigurationPresetEntry(key, key + ".title", recommended, "on", PerformanceRestartScope.SystemRestart, part));
+                entries.Add(new ConfigurationPresetEntry(key, key + ".title", "on", "on", PerformanceRestartScope.SystemRestart, part));
             }
             entries.AddRange(new[]
             {
-                Entry(PolicyCatalog.KeyPauseUpdate, "gm.pausewu", null, "on"),
-                Entry(LaboratoryPower.IdleKey, "config.preset.lab.cpuIdle", null, "threshold"),
-                // 恒定节拍只进极限预设 写启动配置 需重启
-                Entry(PolicyCatalog.KeyTimerTick, "set.timertick", null, "on", PerformanceRestartScope.SystemRestart)
+                Entry(PolicyCatalog.KeyPauseUpdate, "gm.pausewu", "on", "on"),
+                Entry(LaboratoryPower.IdleKey, "config.preset.lab.cpuIdle", "default", "threshold"),
+                Entry(PolicyCatalog.KeyTimerTick, "set.timertick", "off", "on", PerformanceRestartScope.SystemRestart)
             });
             return entries.ToArray();
         }

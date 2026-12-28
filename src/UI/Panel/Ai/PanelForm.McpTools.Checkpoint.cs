@@ -103,7 +103,7 @@ namespace PaviseApp
         {
             yield return CheckpointToggle("GameModeOn", () => gameMode.Enabled, RestoreCheckpointGuard);
             yield return CheckpointToggle(PolicyCatalog.KeyPreset, () => gameMode.Preset == PerformancePreset.Competitive,
-                on => gameMode.TrySetPreset(on ? PerformancePreset.Competitive : PerformancePreset.Standard));
+                on => ApplySceneMode(on ? PerformancePreset.Competitive : PerformancePreset.Standard));
             yield return new CheckpointPreference("PowerPlanChoice", () => PowerPlan.EffectivePlanId,
                 value => ApplyPowerPlan(value) == PowerPlanChoice.Applied);
             yield return CheckpointToggle(LaptopPerfMode.PreferenceKey, () => gameMode.LaptopPerformance.Enabled, on =>

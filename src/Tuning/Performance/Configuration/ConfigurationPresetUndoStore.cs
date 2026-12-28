@@ -62,11 +62,13 @@ namespace PaviseApp
                                 !identities.Add(Identity(key, gameId))) throw new InvalidDataException();
                             continue;
                         }
-                        if (key == "GameNvLowLatencyV1" || key == "LabEppYieldV1")
+                        if (key == "GameNvLowLatencyV1" || key == "LabEppYieldV1"
+                            || key == PolicyCatalog.KeyNvMaxPerf || key == PolicyCatalog.KeyNvShaderCache)
                         {
                             bool perGame = key == "GameNvLowLatencyV1";
+                            bool turnedOn = perGame || key == PolicyCatalog.KeyNvMaxPerf;
                             if (preset != ConfigurationPresetKind.Extreme || (gameId.Length != 0) != perGame ||
-                                before != (perGame ? "off" : "on") || applied != (perGame ? "on" : "off") || ownership.Length == 0 ||
+                                before != (turnedOn ? "off" : "on") || applied != (turnedOn ? "on" : "off") || ownership.Length == 0 ||
                                 !identities.Add(Identity(key, gameId))) throw new InvalidDataException();
                             continue;
                         }
@@ -75,6 +77,8 @@ namespace PaviseApp
                         bool validBefore = before == "on" || before == "off";
                         if (entry.Key == ConfigurationPresetCatalog.Power)
                             validBefore = before == "managed" || before == "off" || Guid.TryParse(before, out oldPlan);
+                        if (entry.Key == PolicyCatalog.KeyPreset)
+                            validBefore = before == "smart" || before == "competitive";
                         if (entry.Key == LaboratoryPower.IdleKey)
                             validBefore = before == LaboratorySelection.CanonicalIdle(before);
                         if (!validBefore || before == applied || applied != entry.Value(preset) || ownership.Length == 0

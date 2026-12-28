@@ -37,10 +37,8 @@ namespace PaviseApp
                     PerformancePreset preset = args.Str("mode") == "competitive" ? PerformancePreset.Competitive : PerformancePreset.Standard;
                     return OnUi(() =>
                     {
-                        if (!gameMode.TrySetPreset(preset))
+                        if (!ApplySceneMode(preset))
                             throw new McpToolException(gameMode.ModeSwitchLocked ? "Mode cannot be switched while a game session is running" : "Saving the mode failed");
-                        UpdateModePresentation(true);
-                        SyncAllToggles();
                         return McpOk();
                     });
                 });

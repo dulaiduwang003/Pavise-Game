@@ -33,6 +33,7 @@ namespace PaviseApp
                 return PowerPlan.PlanLabelOf(value);
             }
             if (entry.Key == LaboratoryPower.IdleKey) return Lang.T("config.preset.idle." + value);
+            if (entry.Key == PolicyCatalog.KeyPreset) return Lang.T("config.preset.mode." + value);
             return Lang.T(value == "on" ? "config.preset.on" : "config.preset.off");
         }
 
@@ -199,8 +200,15 @@ namespace PaviseApp
                         : read == null ? ReadGlobalValue(entry.Key) : read.GlobalValue(entry.Key);
                     string detail = Block(entry, value, target, enhancements, read);
                     string label = read != null && entry.Key == ConfigurationPresetCatalog.Power ? ConfigurationPresetValueLabel(entry, value) : null;
-                    return Item(entry, null, null, value, target, detail, value == null ? -1 : ObserveValue(entry.Key, value, true, persist, read),
-                        value, label);
+                    int revision = value == null ? -1 : ObserveValue(entry.Key, value, true, persist, read);
+                    if (detail == null && value == target && enhancement != null && enhancement.Requested
+                        && (enhancement.State == "failed" || enhancement.State == "stopped"))
+                    {
+                        if (!panel.elevated) return Item(entry, null, null, value, target, Administrator(), revision, value, label);
+                        return new ConfigurationPresetItem(entry, null, null, value, target, ConfigurationPresetItemStatus.Change,
+                            ConfigurationPresetText.RetryFailed, revision, value, label);
+                    }
+                    return Item(entry, null, null, value, target, detail, revision, value, label);
                 }
                 catch (Exception)
                 {
@@ -235,6 +243,8 @@ namespace PaviseApp
                     PerformanceTuning.SystemEnhancementObservation enhancement = enhancements[(int)part];
                     if (!enhancement.Supported) return Unsupported();
                     if (enhancement.Busy) return Lang.T("env.enhance.state.working");
+                    if (value == target && target == "on" && PerformanceTuning.EnhancementBlocked(enhancement.State))
+                        return Lang.T("env.enhance.state." + enhancement.State);
                     if (value != target && !panel.elevated) return Administrator();
                     if (value != target && target == "off" && part == SystemEnhancementPart.CpuBasic
                         && enhancements[(int)SystemEnhancementPart.CpuExpanded].Requested) return ConfigurationPresetText.ManualEdit;
@@ -253,6 +263,10 @@ namespace PaviseApp
                             && !HasMultimediaTarget(part, read == null ? ReadMultimediaTargets() : read.MultimediaTargets.Value))
                             return Unsupported();
                     }
+                }
+                else if (key == PolicyCatalog.KeyPreset)
+                {
+                    if (value != target && panel.gameMode.ModeSwitchLocked) return Lang.T("mode.locked.ingame");
                 }
                 else if (key == ConfigurationPresetCatalog.Power)
                 {
@@ -315,6 +329,9 @@ namespace PaviseApp
                 bool saved;
                 switch (key)
                 {
+                case PolicyCatalog.KeyPreset:
+                    saved = panel.ApplySceneMode(item.TargetValue == "competitive" ? PerformancePreset.Competitive : PerformancePreset.Standard);
+                    break;
                 case PolicyCatalog.KeySuppress: saved = panel.ApplyBackgroundGovernance(on); break;
                 case ConfigurationPresetCatalog.Power: saved = panel.ApplyPowerPlan(item.TargetValue) == PowerPlanChoice.Applied; break;
                 case ConfigurationPresetCatalog.GameDvr: saved = panel.ApplyGameDvrSuppression(!on); break;
@@ -443,6 +460,7 @@ namespace PaviseApp
                 bool on;
                 switch (key)
                 {
+                case PolicyCatalog.KeyPreset: return PresetValue.IsCompetitive(panel.gameMode.Preset) ? "competitive" : "smart";
                 case ConfigurationPresetCatalog.Power: return PowerPlan.EffectivePlanId;
                 case ConfigurationPresetCatalog.GameDvr: return On(!panel.gameMode.KillGameDvr);
                 case ConfigurationPresetCatalog.Windowed: return WindowedOptimization.Current.TryReadState(out on) ? On(on) : null;
