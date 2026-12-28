@@ -70,9 +70,9 @@ namespace PaviseApp
             messages.Add("log.taskhelper.3", new string[2] { " 文件可能被清理导致自启失效 请把程序移到固定目录后再启动", " files there may be cleaned up and break autostart, move the program to a permanent directory and launch again" });
             messages.Add("log.taskhelper.8", new string[2] { "开机自启任务迁移失败 需要在设置页重新开一次自启 schtasks rc=", "Startup task migration failed; re-enable autostart on the settings page. schtasks rc=" });
             messages.Add("log.taskhelper.9", new string[2] { "开机自启任务参数刷新失败 需要在设置页重新开一次自启 schtasks rc=", "Startup task argument refresh failed; re-enable autostart on the settings page. schtasks rc=" });
-            messages.Add("log.taskhelper.10", new string[2] { "开机自启任务缺少电池或运行时限保护设置 重建任务补齐", "Startup task missing battery or execution-time-limit protections, task rebuilt to add them" });
-            messages.Add("log.taskhelper.11", new string[2] { "开机自启任务的电池与运行时限设置补不上 已停止重试 自启本身照常有效 schtasks rc=", "Could not add the battery and execution-time-limit settings to the startup task; retries stopped. Autostart itself still works. schtasks rc=" });
-            messages.Add("log.taskhelper.13", new string[2] { "开机自启任务的电池与运行时限设置补齐失败 下次启动再试 schtasks rc=", "Failed to add the battery and execution-time-limit settings to the startup task; will retry at next launch. schtasks rc=" });
+            messages.Add("log.taskhelper.10", new string[2] { "开机自启任务的保护设置或备用启动入口已更新", "Startup task protections or backup launch entry updated" });
+            messages.Add("log.taskhelper.11", new string[2] { "开机自启任务的保护设置或备用启动入口补不上 已停止重试 自启本身照常有效 schtasks rc=", "Could not add the protection settings or backup launch entry to the startup task; retries stopped. Autostart itself still works. schtasks rc=" });
+            messages.Add("log.taskhelper.13", new string[2] { "开机自启任务的保护设置或备用启动入口补齐失败 下次启动再试 schtasks rc=", "Failed to add the protection settings or backup launch entry to the startup task; will retry at next launch. schtasks rc=" });
             messages.Add("log.updatechecker.5", new string[2] { "检查更新 ", "Update check " });
             messages.Add("log.updatechecker.6", new string[2] { " 条线路全部失败", " routes all failed" });
             messages.Add("log.updatechecker.7", new string[2] { "检查更新 线路 ", "Update check route " });

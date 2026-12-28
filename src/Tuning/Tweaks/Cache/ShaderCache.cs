@@ -30,6 +30,9 @@ namespace PaviseApp
                 list.Add(Path.Combine(folderPath, "NVIDIA\\DXCache"));
                 list.Add(Path.Combine(folderPath, "NVIDIA\\GLCache"));
                 list.Add(Path.Combine(folderPath, "Temp\\NVIDIA Corporation\\NV_Cache"));
+                string low = Path.Combine(Path.GetDirectoryName(folderPath) ?? folderPath, "LocalLow\\NVIDIA\\PerDriverVersion");
+                list.Add(Path.Combine(low, "DXCache"));
+                list.Add(Path.Combine(low, "GLCache"));
                 list.Add(Path.Combine(folderPath, "D3DSCache"));
                 list.Add(Path.Combine(folderPath, "AMD\\DxCache"));
                 list.Add(Path.Combine(folderPath, "AMD\\DxcCache"));

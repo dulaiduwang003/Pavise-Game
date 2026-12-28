@@ -108,6 +108,7 @@ namespace PaviseApp
                     bool shared = api.IsLayoutShared() == true;
                     Func<EnglishInputRestoreResult> sharedRestore = shared ? api.CaptureSharedRestore(initial) : null;
                     Func<bool> mayContinue2 = () => SameTarget(process, lease, window, mayContinue) && api.GetKeyboardLayout(window.ThreadId) == initial;
+                    Func<EnglishInputRestoreResult> restore = () => RestoreLayout(process, window, initial, shared, sharedRestore);
                     attempted = true;
                     int error;
                     switch (api.SendRequest(window, UsEnglishLayout, RequestTimeoutMs, mayContinue2, out error))
@@ -115,14 +116,14 @@ namespace PaviseApp
                     case GameInputSendResult.NotIssued:
                         return new EnglishInputOutcome(EnglishInputResult.Canceled);
                     case GameInputSendResult.Failed:
-                        return new EnglishInputOutcome((error == 5) ? EnglishInputResult.Denied : EnglishInputResult.Unavailable, true, error);
+                        return error == 5 ? new EnglishInputOutcome(EnglishInputResult.Denied, true, error)
+                            : new EnglishInputOutcome(EnglishInputResult.Unavailable, true, error, restore);
                     default:
                         if (!SwitchConfirmed(lease, window, shared))
                         {
-                            return new EnglishInputOutcome(EnglishInputResult.Unconfirmed, true, 0);
+                            return new EnglishInputOutcome(EnglishInputResult.Unconfirmed, true, 0, restore);
                         }
-                        return new EnglishInputOutcome(EnglishInputResult.Changed, true, 0,
-                            () => RestoreLayout(process, window, initial, shared, sharedRestore));
+                        return new EnglishInputOutcome(EnglishInputResult.Changed, true, 0, restore);
                     }
                 }
                 finally

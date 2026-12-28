@@ -80,7 +80,7 @@ namespace PaviseApp
             }
             if (kept.Count > 0)
             {
-                reason = Logger.Text("部分进程写不回", "some processes could not be restored");
+                reason = Logger.Text("部分进程未能恢复", "some processes could not be restored");
                 return RetiredActionRestore.Outcome.Pending;
             }
             return wrote ? RetiredActionRestore.Outcome.Restored : RetiredActionRestore.Outcome.AlreadyOriginal;

@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -53,9 +54,17 @@ namespace PaviseApp
             return 0;
         }
 
+        private static bool HalfRateReading(int configured, int partRated)
+        {
+            if (partRated <= 0 || Math.Abs(configured * 2 - partRated) * 100 > partRated * 5) return false;
+            foreach (int standard in new[] { 2133, 2400, 2666 }) if (Math.Abs(configured - standard) <= 7) return false;
+            return true;
+        }
+
         internal static bool BelowRated(int configured, int partRated, int reportedRated)
         {
             if (configured <= 0) return false;
+            if (HalfRateReading(configured, partRated)) configured *= 2;
             return partRated > 0 ? configured * 100 < partRated * 95 : reportedRated > 0 && configured * 10 < reportedRated * 9;
         }
 

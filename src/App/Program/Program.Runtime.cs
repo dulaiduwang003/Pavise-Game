@@ -133,6 +133,7 @@ namespace PaviseApp
             Logger.WritesEnabled = Settings.Load("LogWritesEnabled", true);
             Logger.RuntimeIdentity();
             if (isAutostart) Logger.Info(Lang.Text("已通过登录自启参数启动 Pavise。", "Pavise started with the logon argument."));
+            if (AutostartFallback.Used) Logger.Info(Lang.Text("自启副本没有启动，本次由原程序直接启动。", "The autostart copy did not start; Pavise was started from the original program."));
             ProtectedStorage.FlushReport();
             AutostartJobHandoff.LogOutcome();
             try { SecurityProductCatalog.StartupScanOnce(); }

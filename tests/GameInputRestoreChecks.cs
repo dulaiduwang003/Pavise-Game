@@ -31,6 +31,9 @@ namespace PaviseApp
             internal int ProfileRestores;
             internal GameInputWindow LastTarget;
             internal Action AfterRequest;
+            internal bool DelayedApply;
+            internal GameInputSendResult Reply = GameInputSendResult.Processed;
+            internal int ReplyError;
 
             public int CurrentProcessId { get { return 1; } }
             public bool TryGetForeground(out GameInputWindow window) { window = Foreground; return window != null; }
@@ -63,6 +66,8 @@ namespace PaviseApp
                 if (!mayContinue()) return GameInputSendResult.NotIssued;
                 Requests++;
                 LastTarget = window;
+                if (Reply != GameInputSendResult.Processed) { error = ReplyError; return Reply; }
+                if (DelayedApply) return GameInputSendResult.Processed;
                 if (Shared != false || window.ThreadId == GameWindow.ThreadId) GameLayout = layout;
                 else DesktopLayout = layout;
                 if (AfterRequest != null) AfterRequest();
@@ -158,6 +163,30 @@ namespace PaviseApp
             Check(once.RestoreEnded(true) == EnglishInputRestoreResult.Failed && api.Requests == 1, "Expired restoration changed a later window.");
         }
 
+        private static void RestoreAfterLateChange()
+        {
+            var api = new LayoutApi { DelayedApply = true };
+            var once = Begin(api);
+            var outcome = once.Step("game", Game, () => true);
+            Check(outcome != null && outcome.Result == EnglishInputResult.Unconfirmed, "A request without a visible change was not unconfirmed.");
+            api.GameLayout = Us;
+            api.DelayedApply = false;
+            once.End();
+            Check(once.RestoreEnded(true) == EnglishInputRestoreResult.Restored && api.GameLayout == Pinyin, "A change that landed late was never restored.");
+
+            api = new LayoutApi { DelayedApply = true };
+            once = Begin(api);
+            once.Step("game", Game, () => true);
+            once.End();
+            Check(once.RestoreEnded(true) == EnglishInputRestoreResult.Skipped && api.GameLayout == Pinyin && api.Requests == 1, "A request that never landed was undone.");
+
+            api = new LayoutApi { Reply = GameInputSendResult.Failed, ReplyError = 5 };
+            once = Begin(api);
+            Check(once.Step("game", Game, () => true).Result == EnglishInputResult.Denied, "A refused request was not reported as denied.");
+            once.End();
+            Check(once.RestoreEnded(true) == EnglishInputRestoreResult.None, "A refused request scheduled a restore.");
+        }
+
         internal static void Run()
         {
             RestoreSharedAfterGameCloses(true);
@@ -166,6 +195,7 @@ namespace PaviseApp
             RestoreLocalWindow(true);
             RestoreLocalWindow(false);
             RestoreAfterInFlightChangeAndStopRetrying();
+            RestoreAfterLateChange();
             Console.WriteLine("PASS game input restoration: shared profile and layout, per-window scope, manual choice, exit race, bounded retry");
         }
     }

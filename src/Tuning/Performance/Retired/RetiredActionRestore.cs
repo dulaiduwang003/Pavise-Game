@@ -215,7 +215,7 @@ namespace PaviseApp
         {
             if (!PerformanceActionStore.ClearRecord(record))
             {
-                Log(Outcome.Pending, action, record.Receipt, Logger.Text("恢复记录未能清除", "recovery record could not be cleared"));
+                Log(Outcome.Pending, action, record.Receipt, Logger.Text("恢复记录未能清除", "restore record could not be cleared"));
                 return Outcome.Pending;
             }
             SaveAttempts(record.Key, 0);

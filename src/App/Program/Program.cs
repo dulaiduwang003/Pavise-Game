@@ -69,6 +69,7 @@ namespace PaviseApp
                     PaviseDialog.Warn(null, "PAVISE", PerformancePolicy.Text("更新正在进行，请等待更新窗口完成。", "An update is in progress. Please wait for the update window to finish."));
                     return;
                 }
+                if (!AutostartFallback.Admit(args, jobHandoff != null)) return;
                 if (jobHandoff != null ? !AutostartJobHandoff.Adopt(jobHandoff) : AutostartJobHandoff.TryHandOff(args))
                 {
                     return;

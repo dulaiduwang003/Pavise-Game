@@ -9,6 +9,10 @@ namespace PaviseApp
     {
         private static readonly string[] NvOpenGlModules = { "nvoglv64.dll", "nvoglv32.dll" };
 
+        private static readonly string[] OpenGlRuntime = { "opengl32.dll" };
+
+        private static readonly string[] VulkanRuntime = { "vulkan-1.dll" };
+
         private const long OglDetectDelayTicks = 20L * TimeSpan.TicksPerSecond;
 
         private int oglDetectPid;
@@ -48,7 +52,8 @@ namespace PaviseApp
             }
             if (oglDetectDone || now < oglDetectDue) return;
             oglDetectDone = true;
-            if (NvDrsTweaks.IsOglKept(path) || !Native.ProcessHasAnyModule(pid, NvOpenGlModules)) return;
+            if (NvDrsTweaks.IsOglKept(path) || !Native.ProcessHasAnyModule(pid, NvOpenGlModules)
+                || !Native.ProcessHasAnyModule(pid, OpenGlRuntime) || Native.ProcessHasAnyModule(pid, VulkanRuntime)) return;
             if (!NvDrsTweaks.DriverAvailable() || !NvDrsTweaks.KeepOgl(path)) return;
             Interlocked.Exchange(ref oglKeptPending, 1);
             string name = Path.GetFileName(path);
@@ -93,11 +98,12 @@ namespace PaviseApp
             {
                 string path;
                 if (!paths.TryGetValue(name, out path)) continue;
+                if (!NvDrsTweaks.NeedsKeptOglWrite(path)) continue;
                 if (string.Equals(name, busyActive, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(name, busyArmed, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(name, busyStaged, StringComparison.OrdinalIgnoreCase)
-                    || !NvDrsTweaks.NeedsKeptOglWrite(path)) continue;
-                if (NvDrsTweaks.WriteKeptOgl(path))
+                    || !NvDrsTweaks.WriteKeptOgl(path)) Interlocked.Exchange(ref oglKeptPending, 1);
+                else
                     Logger.Info(Logger.Format("NVIDIA OpenGL 驱动线程优化已开启：{0}，下次启动生效", "NVIDIA OpenGL driver threaded optimization on: {0}; applies on next launch", name));
             }
         }

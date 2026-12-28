@@ -70,13 +70,13 @@ namespace PaviseApp
             consecutiveFailures = LastError == detail ? consecutiveFailures + 1 : 1;
             LastError = detail;
             nextAttempt = now + (InBackoff ? BackoffSeconds * 1000 : consecutiveFailures == 1 ? 2000 : 4000);
-            if (log != null) log(Logger.Format(InBackoff
-                    ? "概览 GPU 占用连续读取失败，阶段={0} 错误={1} 次数={2}/{3}，暂停 {4} 秒后自动重试"
-                    : "概览 GPU 占用读取失败，阶段={0} 错误={1} 次数={2}/{3}，等待后续采样重试",
-                InBackoff
-                    ? "Overview GPU usage repeatedly failed, phase={0} error={1} failures={2}/{3}, retrying after a {4}-second pause"
-                    : "Overview GPU usage read failed, phase={0} error={1} failures={2}/{3}, waiting for a later sampling retry",
-                stage, error, consecutiveFailures, FailureLimit, BackoffSeconds));
+            if (log != null) log(InBackoff
+                ? Logger.Format("概览 GPU 占用连续读取失败，阶段={0} 错误={1} 次数={2}/{3}，暂停 {4} 秒后自动重试",
+                    "Overview GPU usage repeatedly failed, phase={0} error={1} failures={2}/{3}, retrying after a {4}-second pause",
+                    stage, error, consecutiveFailures, FailureLimit, BackoffSeconds)
+                : Logger.Format("概览 GPU 占用读取失败，阶段={0} 错误={1} 次数={2}/{3}，等待后续采样重试",
+                    "Overview GPU usage read failed, phase={0} error={1} failures={2}/{3}, waiting for a later sampling retry",
+                    stage, error, consecutiveFailures, FailureLimit));
         }
 
         internal void ResetFailures()

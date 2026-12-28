@@ -121,7 +121,7 @@ namespace PaviseApp
                     string raw;
                     bool readable = Load(c.Receipt, out raw);
                     if (readable && raw.Length == 0) continue;
-                    Logger.Warn(Logger.Format("用户放弃旧版显卡恢复记录 {0}={1}", "User abandoned previous GPU recovery record {0}={1}", c.Receipt, readable ? raw : "(unreadable)"));
+                    Logger.Warn(Logger.Format("用户放弃旧版显卡恢复记录 {0}={1}", "User abandoned the previous GPU restore record {0}={1}", c.Receipt, readable ? raw : "(unreadable)"));
                     if (!Save(c.Receipt, "")) { ok = false; continue; }
                     c.RecoveryPending = false;
                     c.Failures.Neutral("restore");

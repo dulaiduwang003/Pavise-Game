@@ -295,6 +295,7 @@ namespace PaviseApp
             {
                 string name = Path.GetFileName(executable);
                 List<KeyValuePair<string, uint>> desired = BuildDesired(plan);
+                if (IsOglKept(name)) desired.Add(new KeyValuePair<string, uint>(KeyOglThread, 1u));
                 if (desired.Count == 0 || ActionFailureStore.IsBlocked(DriverFailureAction, name)) return false;
                 foreach (var setting in desired) if (ActionFailureStore.IsBlocked(FailureActionFor(setting.Key), name)) return false;
                 return Settings.LoadStr(SatKey(name), "") == SatSignature(desired);

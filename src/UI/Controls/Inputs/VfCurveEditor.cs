@@ -98,14 +98,6 @@ namespace PaviseApp
             return Math.Max(offsetMin, Math.Min(offsetMax, value));
         }
 
-        private int SnapClamp(int value)
-        {
-            int v = Snap(Clamp(value));
-            if (v > offsetMax) v -= StepMHz;
-            if (v < offsetMin) v += StepMHz;
-            return v;
-        }
-
         internal string Describe()
         {
             if (stock.Length == 0) return "";
@@ -184,7 +176,7 @@ namespace PaviseApp
 
         private void SetOffset(int index, int value)
         {
-            int v = SnapClamp(value);
+            int v = Clamp(value);
             int voltage = stock[index].VoltageMv;
             for (int i = 0; i < stock.Length; i++) if (stock[i].VoltageMv == voltage) offsets[i] = v;
         }
@@ -219,12 +211,12 @@ namespace PaviseApp
         {
             if (SelectedCount == 0 || deltaMHz == 0) return false;
             bool changed = false;
+            int[] start = (int[])offsets.Clone();
             for (int i = 0; i < stock.Length; i++)
             {
                 if (!selected[i]) continue;
-                int before = offsets[i];
-                SetOffset(i, Snap(before) + deltaMHz);
-                changed |= offsets[i] != before;
+                SetOffset(i, start[i] + deltaMHz);
+                changed |= offsets[i] != start[i];
             }
             if (changed) Changed();
             return changed;
@@ -233,7 +225,7 @@ namespace PaviseApp
         internal void ShiftAll(int deltaMHz)
         {
             if (deltaMHz == 0) return;
-            for (int i = 0; i < stock.Length; i++) offsets[i] = SnapClamp(offsets[i] + deltaMHz);
+            for (int i = 0; i < stock.Length; i++) offsets[i] = Clamp(offsets[i] + deltaMHz);
             Changed();
         }
 
@@ -282,7 +274,7 @@ namespace PaviseApp
             {
                 Rectangle p = Plot;
                 double perPixel = (yHigh - yLow) / (double)Math.Max(1, p.Height);
-                int delta = (int)Math.Round((dragStart.Y - e.Y) * perPixel);
+                int delta = Snap((int)Math.Round((dragStart.Y - e.Y) * perPixel));
                 bool changed = false;
                 for (int i = 0; i < stock.Length; i++)
                 {

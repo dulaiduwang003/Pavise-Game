@@ -78,7 +78,7 @@ namespace PaviseApp
                 }
                 HttpListenerContext context;
                 try { context = http.GetContext(); }
-                catch { if (stopping) return; continue; }
+                catch { if (stopping) return; Thread.Sleep(200); continue; }
 
                 lock (workerGate) activeWorkers++;
                 try

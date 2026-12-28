@@ -1458,8 +1458,8 @@ namespace PaviseApp
 
         private static int WindowOwner(IntPtr window)
         {
-            uint owner;
-            return window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 ? (int)owner : 0;
+            uint owner = GameSessionDetector.WindowOwnerPid(window);
+            return owner <= int.MaxValue ? (int)owner : 0;
         }
 
         public void Dispose()

@@ -8,7 +8,7 @@ namespace PaviseApp
     // 只识别当前用户、单个登录触发器和单个程序动作。遇到其他账户或复合任务时不代为修改。
     internal sealed class StartupTaskDefinition
     {
-        internal string Command, Arguments, WorkingDirectory;
+        internal string Command, Arguments, WorkingDirectory, FallbackCommand = "", FallbackArguments = "";
         internal bool Enabled, Logon, TriggerDisabled, Highest, Interactive;
 
         internal static StartupTaskDefinition Read(string xml)
@@ -24,7 +24,7 @@ namespace PaviseApp
                 var actions = root.SelectNodes("*[local-name()='Actions']/*");
                 var triggers = root.SelectNodes("*[local-name()='Triggers']/*");
                 if (principals.Count != 1 || principals[0].LocalName != "Principal" ||
-                    actions.Count != 1 || actions[0].LocalName != "Exec" || triggers.Count > 1) return null;
+                    !SupportedActions(actions) || triggers.Count > 1) return null;
                 var trigger = triggers.Count == 1 ? triggers[0] : null;
                 if (trigger != null && trigger.LocalName != "LogonTrigger") return null;
                 using (var user = WindowsIdentity.GetCurrent())
@@ -42,6 +42,8 @@ namespace PaviseApp
                     Command = command,
                     Arguments = Value(actions[0], "Arguments"),
                     WorkingDirectory = Value(actions[0], "WorkingDirectory").Trim('"'),
+                    FallbackCommand = actions.Count == 2 ? Value(actions[1], "Command").Trim('"') : "",
+                    FallbackArguments = actions.Count == 2 ? Value(actions[1], "Arguments") : "",
                     Enabled = setting.Length == 0 || Same(setting, "true") || setting == "1",
                     Logon = trigger != null,
                     TriggerDisabled = enabled.Length != 0 && !Same(enabled, "true") && enabled != "1",
@@ -50,6 +52,19 @@ namespace PaviseApp
                 };
             }
             catch { return null; }
+        }
+
+        internal static bool SupportedActions(XmlNodeList actions)
+        {
+            if (actions == null || actions.Count < 1 || actions.Count > 2 || actions[0].LocalName != "Exec") return false;
+            return actions.Count == 1 || actions[1].LocalName == "Exec"
+                && Value(actions[1], "Arguments").StartsWith(AutostartFallback.Argument + " ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal bool FallbackMatches(string executable, string arguments)
+        {
+            return string.IsNullOrEmpty(executable) ? FallbackCommand.Length == 0
+                : Same(FallbackCommand, executable) && Same(FallbackArguments, AutostartFallback.Argument + " " + arguments);
         }
 
         private static string Value(XmlNode parent, string name)

@@ -522,8 +522,8 @@ namespace PaviseApp
                 start ? SchedulerFlags : 0);
         }
 
-        private static IntPtr PresentProbeProps(string name)
-        { return TraceProperties(name, 64, PresentProbeBuffers, 32, Native.EventTraceRealTimeMode, 0); }
+        private static IntPtr PresentProbeProps(string name, bool systemLogger = false)
+        { return TraceProperties(name, 64, PresentProbeBuffers, 32, Native.EventTraceRealTimeMode | (systemLogger ? SystemLoggerMode : 0), 0); }
 
         private static IntPtr TraceProperties(string name, uint bufferSize, uint minimumBuffers, uint maximumBuffers, uint mode, uint flags)
         {
@@ -651,6 +651,12 @@ namespace PaviseApp
                 if (refusal != 0) { RecordPrimaryFailure(refusal, Stage); return false; }
                 properties = PresentProbeProps(name);
                 Error = StartSession(out session, name, properties);
+                if (Error == 5)
+                {
+                    Marshal.FreeHGlobal(properties);
+                    properties = PresentProbeProps(name, true);
+                    Error = StartSession(out session, name, properties);
+                }
                 if (Error != 0) { RecordPrimaryFailure(Error, "start-trace"); session = 0; Stop(); return false; }
                 Error = EnablePresentProvider(FrameCoordinationSampler.Dxgi, RuntimePresentKeyword, RuntimePresentKeyword, DxgiPresentIds);
                 if (Error != 0) Stage = "enable-dxgi";

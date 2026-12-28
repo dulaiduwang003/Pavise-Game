@@ -144,7 +144,7 @@ namespace PaviseApp
                     if (!SelfUpdateInstaller.AllowStartupMaintenance(Application.ExecutablePath)) throw new IOException("Startup maintenance is blocked by an active update or a newer committed version.");
                     string arguments = BuildStartupArguments(Paths.Data);
                     string executable = StartupPayload.Ensure(Application.ExecutablePath);
-                    return RegisterStartupTask(executable, arguments, true);
+                    return RegisterStartupTask(executable, arguments, ResolveFallback(null), true);
                 }
                 catch (Exception ex)
                 {
@@ -154,9 +154,15 @@ namespace PaviseApp
             }
         }
 
-        private static int RegisterStartupTask(string executable, string arguments, bool allowFallback)
+        private static string ResolveFallback(StartupTaskDefinition current)
         {
-            int startupTaskFromXml = CreateStartupTaskFromXml(executable, arguments);
+            return AutostartFallback.Resolve(StartupPayload.ManagedRoot, Application.ExecutablePath,
+                Settings.LoadStr(SelfUpdateInstaller.OriginKey, ""), current == null ? null : current.FallbackCommand);
+        }
+
+        private static int RegisterStartupTask(string executable, string arguments, string fallback, bool allowFallback)
+        {
+            int startupTaskFromXml = CreateStartupTaskFromXml(executable, arguments, fallback);
             if (startupTaskFromXml != 0 && allowFallback)
             {
                 startupTaskFromXml = Run("/Create /F /SC ONLOGON /RL HIGHEST /TN PaviseAuto /TR " + QuoteCommandArgument(BuildStartupCommandLine(executable, arguments)));
@@ -218,12 +224,12 @@ namespace PaviseApp
             }
         }
 
-        private static int CreateStartupTaskFromXml(string executable, string arguments)
+        private static int CreateStartupTaskFromXml(string executable, string arguments, string fallback)
         {
             string combinedPath = null;
             try
             {
-                string startupTaskXml = BuildStartupTaskXml(executable, arguments);
+                string startupTaskXml = BuildStartupTaskXml(executable, arguments, fallback);
                 if (startupTaskXml == null)
                 {
                     lastSchtasksError = Lang.T("t.taskhelper.14");
@@ -280,6 +286,16 @@ namespace PaviseApp
 
         internal static string BuildStartupTaskXml(string exePath, string arguments)
         {
+            return BuildStartupTaskXml(exePath, arguments, null);
+        }
+
+        private static string ExecXml(string executable, string arguments)
+        {
+            return "<Exec><Command>" + XmlText(executable) + "</Command><Arguments>" + XmlText(arguments) + "</Arguments><WorkingDirectory>" + XmlText(Path.GetDirectoryName(executable)) + "</WorkingDirectory></Exec>";
+        }
+
+        internal static string BuildStartupTaskXml(string exePath, string arguments, string fallback)
+        {
             string value;
             try
             {
@@ -300,9 +316,9 @@ namespace PaviseApp
                     return null;
                 }
             }
-            string xmlTextResult = XmlText(exePath);
+            string actions = ExecXml(exePath, arguments) + (string.IsNullOrEmpty(fallback) ? "" : ExecXml(fallback, AutostartFallback.Argument + " " + arguments));
             string nowText = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
-            return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><URI>\\PaviseAuto</URI></RegistrationInfo>\r\n  <Principals><Principal id=\"Author\"><UserId>" + XmlText(value) + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n  <Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><Priority>4</Priority></Settings>\r\n  <Triggers><LogonTrigger><StartBoundary>" + nowText + "</StartBoundary></LogonTrigger></Triggers>\r\n  <Actions Context=\"Author\"><Exec><Command>" + xmlTextResult + "</Command><Arguments>" + XmlText(arguments) + "</Arguments><WorkingDirectory>" + XmlText(Path.GetDirectoryName(exePath)) + "</WorkingDirectory></Exec></Actions>\r\n</Task>";
+            return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n  <RegistrationInfo><URI>\\PaviseAuto</URI></RegistrationInfo>\r\n  <Principals><Principal id=\"Author\"><UserId>" + XmlText(value) + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n  <Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><Priority>4</Priority></Settings>\r\n  <Triggers><LogonTrigger><StartBoundary>" + nowText + "</StartBoundary></LogonTrigger></Triggers>\r\n  <Actions Context=\"Author\">" + actions + "</Actions>\r\n</Task>";
         }
 
         private static string XmlText(string value)
@@ -567,20 +583,24 @@ namespace PaviseApp
                         Logger.Warn(() => Lang.T("log.taskhelper.2") + source + Lang.T("log.taskhelper.3"));
                         return;
                     }
+                    bool copyMissing = !File.Exists(task.Command);
                     string executable = StartupPayload.Ensure(source);
                     bool moved = NeedsStartupTaskRefresh(executable, task.Command);
+                    string fallback = ResolveFallback(task);
                     if (canLaunch && !moved && argumentsMatch)
                     {
-                        if (StartupTaskSettingsStale(xml)) RepairStartupTaskSettings(executable, arguments);
+                        if (StartupTaskSettingsStale(xml) || !task.FallbackMatches(fallback, arguments)) RepairStartupTaskSettings(executable, arguments, fallback);
                         else RememberStartupTask(executable);
                         return;
                     }
                     if (!canLaunch)
-                        Logger.Warn(Lang.Text("自启任务的登录触发器、权限或启动路径无效，正在重新注册。", "Invalid logon trigger, privileges or startup path. Registering the task again."));
+                        Logger.Warn(copyMissing
+                            ? Lang.Text("自启副本已被删除，可能是安全软件或清理软件所为，已重新生成。请把该文件夹加入信任：", "The autostart copy was deleted, possibly by security or cleanup software, and has been rebuilt. Please trust this folder: ") + StartupPayload.ManagedRoot
+                            : Lang.Text("自启任务的登录触发器、权限或启动路径无效，正在重新注册。", "Invalid logon trigger, privileges or startup path. Registering the task again."));
                     else
                         Logger.Info(() => moved ? Lang.T("t.taskhelper.4") + task.Command + " " + executable
                             : Lang.T("t.taskhelper.6") + arguments + Lang.T("t.taskhelper.7"));
-                    int result = RegisterStartupTask(executable, arguments, true);
+                    int result = RegisterStartupTask(executable, arguments, fallback, true);
                     if (result != 0)
                         Logger.Warn((moved ? Lang.T("log.taskhelper.8") : Lang.T("log.taskhelper.9")) + result + DescribeSchtasksError());
                 }
@@ -606,12 +626,12 @@ namespace PaviseApp
             return false;
         }
 
-        private static void RepairStartupTaskSettings(string executable, string arguments)
+        private static void RepairStartupTaskSettings(string executable, string arguments, string fallback)
         {
             int processedCount = RepairFailCount();
             if (processedCount < RepairGiveUp)
             {
-                int startupTaskFromXml = CreateStartupTaskFromXml(executable, arguments);
+                int startupTaskFromXml = CreateStartupTaskFromXml(executable, arguments, fallback);
                 if (startupTaskFromXml == 0) startupTaskFromXml = ConfirmStartupTask(executable, arguments);
                 if (startupTaskFromXml == 0)
                 {
@@ -757,7 +777,7 @@ namespace PaviseApp
             XmlDocument document = new XmlDocument(); document.XmlResolver = null;
             using (XmlReader reader = XmlReader.Create(new StringReader(originalXml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null })) document.Load(reader);
             XmlNode exec = document.SelectSingleNode("/*[local-name()='Task']/*[local-name()='Actions']/*[local-name()='Exec']");
-            if (exec == null || document.SelectNodes("/*[local-name()='Task']/*[local-name()='Actions']/*[local-name()='Exec']").Count != 1) throw new IOException("The startup task has unsupported actions.");
+            if (exec == null || !StartupTaskDefinition.SupportedActions(document.SelectNodes("/*[local-name()='Task']/*[local-name()='Actions']/*"))) throw new IOException("The startup task has unsupported actions.");
             foreach (string name in new[] { "Command", "Arguments", "WorkingDirectory" })
             {
                 XmlNode node = exec.SelectSingleNode("*[local-name()='" + name + "']");

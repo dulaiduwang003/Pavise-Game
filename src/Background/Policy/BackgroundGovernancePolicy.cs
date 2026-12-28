@@ -18,8 +18,8 @@ namespace PaviseApp
             diskOnly = false;
             if (multiGroup) return 0;
             int logical = CountBits(all);
-            if (!hybrid && (game | reserved) == 0 && logical >= MinimumLogicalProcessors
-                && (handheld || logical <= UnrestrictedLogicalProcessors))
+            if ((game | reserved) == 0 && logical >= MinimumLogicalProcessors
+                && (handheld || !hybrid && logical <= UnrestrictedLogicalProcessors))
             {
                 diskOnly = true;
                 return 0;

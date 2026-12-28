@@ -12,10 +12,10 @@ namespace PaviseApp
         [ThreadStatic]
         private static Action<string> restoreProgress;
 
-        private static readonly string[] DataFiles = new string[16]
+        private static readonly string[] DataFiles = new string[18]
         {
             "Pavise.irq-sessions.dat", "Pavise.games.txt", "Pavise.whitelist.txt", "Pavise.targets.txt", "Pavise.autoignore.txt", "Pavise.profiles.dat", "Pavise.renderer-observations.dat", "Pavise.library-ignore.txn", "Pavise.log", "Pavise.log.old",
-            "crash.log", "Pavise.preview.log", "Pavise.freeze.state", "Pavise.suppression.state", "Pavise.suppression.state.once", "backdrop.img"
+            "crash.log", "Pavise.preview.log", "Pavise.freeze.state", "Pavise.suppression.state", "Pavise.suppression.state.once", "backdrop.img", "donate.png", TuningCheckpointStore.FileName
         };
 
         private static readonly string[] AtomicDataFiles = new string[4] {
@@ -631,6 +631,7 @@ namespace PaviseApp
                         DeleteDataFile(root2, path, ref files, list);
                     }
                 }
+                files += GameCoverStore.DeleteAll(root2, list);
             }
             catch (Exception ex)
             {

@@ -201,7 +201,7 @@ namespace PaviseApp
                 if (previousReceipt.Length != 0 && !previousReceipt.StartsWith(device + "|", StringComparison.OrdinalIgnoreCase))
                     return false;
                 string receipt = device + "|"
-                    + cur.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
+                    + OriginalHz(previousReceipt, cur).ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
                     + best.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 if (!Settings.SaveStrDurable(Slot, receipt)) return false;
                 bool applied = ApplyRate(device, best, false);
@@ -211,6 +211,16 @@ namespace PaviseApp
                 if (verifyCur == cur) Settings.SaveStrDurable(Slot, previousReceipt);
                 return false;
             }
+        }
+
+        private static int OriginalHz(string previousReceipt, int current)
+        {
+            string[] parts = previousReceipt.Split('|');
+            int original, applied;
+            return parts.Length == 3
+                && int.TryParse(parts[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out original)
+                && int.TryParse(parts[2], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out applied)
+                && original > 1 && Math.Abs(applied - current) <= 1 ? original : current;
         }
 
         private static string SafePrimaryDevice()

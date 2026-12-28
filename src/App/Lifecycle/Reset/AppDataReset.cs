@@ -392,6 +392,9 @@ namespace PaviseApp
                             }
                         }
                     }
+                    List<string> covers = new List<string>();
+                    resetDataReport.Files += GameCoverStore.DeleteAll(validateDataDirectoryResult, covers);
+                    foreach (string cover in covers) Warning(resetDataReport, list, cover);
                 }
             }
             catch (Exception ex4)

@@ -57,14 +57,14 @@ namespace PaviseApp
             exists = false;
             try
             {
-                Stack<DirectoryInfo> stack = new Stack<DirectoryInfo>();
-                for (DirectoryInfo directoryInfo = directory; directoryInfo != null; directoryInfo = directoryInfo.Parent)
+                Stack<string> stack = new Stack<string>();
+                for (string path = directory.FullName; !string.IsNullOrEmpty(path); path = NoReparse.Parent(path))
                 {
-                    stack.Push(directoryInfo);
+                    stack.Push(path);
                 }
                 while (stack.Count > 0)
                 {
-                    FileAttributes attributes = File.GetAttributes(stack.Pop().FullName);
+                    FileAttributes attributes = File.GetAttributes(stack.Pop());
                     if ((attributes & FileAttributes.ReparsePoint) != 0 || (attributes & FileAttributes.Directory) == 0)
                     {
                         return false;

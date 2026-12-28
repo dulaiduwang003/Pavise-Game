@@ -280,6 +280,44 @@ namespace PaviseApp
             }
         }
 
+        internal static int DeleteAll(string dataRoot, List<string> failures)
+        {
+            int removed = 0;
+            string directory = Path.Combine(dataRoot, "GameCovers");
+            try
+            {
+                if (!Directory.Exists(directory)) return 0;
+                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                {
+                    failures.Add(directory);
+                    return 0;
+                }
+                DropCache();
+                foreach (string file in Directory.GetFiles(directory))
+                {
+                    if (!IsCoverFile(Path.GetFileName(file))) continue;
+                    try { File.Delete(file); removed++; }
+                    catch (IOException) { failures.Add(file); }
+                    catch (UnauthorizedAccessException) { failures.Add(file); }
+                }
+                if (Directory.GetFileSystemEntries(directory).Length == 0) Directory.Delete(directory, false);
+            }
+            catch (IOException) { failures.Add(directory); }
+            catch (UnauthorizedAccessException) { failures.Add(directory); }
+            return removed;
+        }
+
+        private static bool IsCoverFile(string name)
+        {
+            if (name == null) return false;
+            Guid temporary;
+            if (name.Length == 37 && name[0] == '.' && name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                return Guid.TryParseExact(name.Substring(1, 32), "N", out temporary);
+            if (name.Length != 68 || !name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return false;
+            for (int i = 0; i < 64; i++) if (!Uri.IsHexDigit(name[i])) return false;
+            return true;
+        }
+
         public static void DropCache(GameProfile profile)
         {
             string coverPathResult = CoverPath(profile);
