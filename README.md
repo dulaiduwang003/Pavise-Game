@@ -149,7 +149,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Run-PublicTests.ps
 
 ## Feedback and support
 
-The chat groups are currently full. You can also find me on Douyin by searching for ID **44601770838** to report problems or share your experience.
+The chat groups are currently full. Please report problems on [GitHub Issues](https://github.com/dulaiduwang003/Pavise-Game/issues).
 
 Include **the Pavise version, Windows version, CPU and GPU, game name, relevant settings, and reproduction steps** in a report. To include the events surrounding a warning or error, export the complete diagnostic log from **Settings → General → Diagnostic log**.
 

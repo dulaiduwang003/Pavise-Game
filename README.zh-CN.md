@@ -149,7 +149,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Run-PublicTests.ps
 
 ## 反馈与支持
 
-交流群目前都已满，也可以在抖音搜索 **44601770838** 找到我，反馈问题或交流使用体验。
+交流群目前都已满，问题请在 [GitHub Issues](https://github.com/dulaiduwang003/Pavise-Game/issues) 反馈。
 
 反馈请附上 **软件版本、Windows 版本、CPU／显卡、游戏名称、相关设置与复现步骤**。如需提供警告或错误发生前后的记录，可在「设置 → 常规 → 诊断日志」导出完整诊断日志。
 
