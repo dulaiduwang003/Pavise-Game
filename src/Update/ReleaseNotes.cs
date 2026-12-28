@@ -8,7 +8,7 @@ namespace PaviseApp
 
         public static readonly ReleaseNote[] All = new ReleaseNote[1]
         {
-            new ReleaseNote("3.4.0.2", "2026-12-23",
+            new ReleaseNote("3.4.0.2", "2026-12-28",
                 new[] { "唯一官网 https://pavise.club/", "Only official website  https://pavise.club/" },
                 new string[][]
                 {
@@ -30,8 +30,14 @@ namespace PaviseApp
                         "Improved    NVIDIA Prefer maximum performance is turned off for all games once after upgrading and driver settings are restored; turn it on per game in the library" },
                     new[] { "优化    核显补帧更换算法，快速移动的画面更清楚",
                         "Improved    New iGPU frame generation algorithm with clearer fast motion" },
-                    new[] { "优化    核显补帧提示：禁止用于竞技游戏，建议只用于单机游戏",
-                        "Improved    iGPU frame generation notice: not for competitive games, recommended for single-player games only" },
+                    new[] { "优化    核显补帧提示：禁止用于竞技游戏，个别带反作弊的游戏可能因此封禁账号",
+                        "Improved    iGPU frame generation notice: not for competitive games; some games with anti-cheat may ban accounts for it" },
+                    new[] { "优化    一键预设两档都开启全部系统增强，失败的可以重试",
+                        "Improved    Both one-click presets turn on every system enhancement, and failed ones can be retried" },
+                    new[] { "优化    手动绑定渲染线程时，优先于游戏自己设置的核心",
+                        "Improved    A manually pinned render thread overrides the cores set by the game" },
+                    new[] { "优化    后台压制放行更多手柄映射软件和 Xbox 派对语音",
+                        "Improved    Background suppression exempts more controller mapping tools and Xbox party chat" },
                     new[] { "修复    8 核 CPU 后台绑核不生效",
                         "Fixed    Background core pinning not working on 8-core CPUs" },
                     new[] { "修复    用户文件夹移到其他盘或用户名特殊时，开机自启等功能失败",
@@ -40,8 +46,16 @@ namespace PaviseApp
                         "Fixed    Game power plan not applied when graphics power settings could not be read" },
                     new[] { "修复    显卡超频恢复一直未完成，导致无法再次超频",
                         "Fixed    GPU overclock restore never finishing, which blocked overclocking again" },
+                    new[] { "修复    自启副本被删除后，开机自启失效",
+                        "Fixed    Autostart no longer working after its startup copy was deleted" },
+                    new[] { "修复    显卡曲线压平后重启变形，更新后需重新压平并应用一次",
+                        "Fixed    Flattened GPU curve changing shape after a restart; flatten and apply it once more after updating" },
+                    new[] { "修复    系统增强重启后仍显示待重启",
+                        "Fixed    System enhancements still showing a pending restart after restarting" },
                     new[] { "移除    按游戏的 ACE 压制、关闭 CFG 和关闭硬件影子栈 (CET)，升级后自动还原其改动",
-                        "Removed    Per-game ACE suppression, CFG disabling and CET Shadow Stack disabling; their changes are restored after upgrading" }
+                        "Removed    Per-game ACE suppression, CFG disabling and CET Shadow Stack disabling; their changes are restored after upgrading" },
+                    new[] { "移除    后备提优，游戏不允许修改线程优先级时不再处理",
+                        "Removed    Fallback thread boost; games that refuse thread priority changes are left alone" }
                 }),
 
         };

@@ -136,9 +136,27 @@ namespace PaviseApp {
                 },
                 new[]
                 {
-                    "优化    核显补帧提示：禁止用于竞技游戏，建议只用于单机游戏",
-                    "Improved    iGPU frame generation notice: not for competitive games, recommended for single-player games only",
-                    "Melhorias    Aviso da geração de quadros pela iGPU: não use em jogos competitivos, recomendada apenas para jogos de um jogador"
+                    "优化    核显补帧提示：禁止用于竞技游戏，个别带反作弊的游戏可能因此封禁账号",
+                    "Improved    iGPU frame generation notice: not for competitive games; some games with anti-cheat may ban accounts for it",
+                    "Melhorias    Aviso da geração de quadros pela iGPU: não use em jogos competitivos; alguns jogos com antitrapaça podem banir a conta"
+                },
+                new[]
+                {
+                    "优化    一键预设两档都开启全部系统增强，失败的可以重试",
+                    "Improved    Both one-click presets turn on every system enhancement, and failed ones can be retried",
+                    "Melhorias    As duas predefinições rápidas ativam todos os aprimoramentos do sistema, e os que falharem podem ser repetidos"
+                },
+                new[]
+                {
+                    "优化    手动绑定渲染线程时，优先于游戏自己设置的核心",
+                    "Improved    A manually pinned render thread overrides the cores set by the game",
+                    "Melhorias    A fixação manual da thread de renderização tem prioridade sobre os núcleos definidos pelo jogo"
+                },
+                new[]
+                {
+                    "优化    后台压制放行更多手柄映射软件和 Xbox 派对语音",
+                    "Improved    Background suppression exempts more controller mapping tools and Xbox party chat",
+                    "Melhorias    A contenção em segundo plano isenta mais programas de mapeamento de controle e o chat de grupo do Xbox"
                 },
                 new[]
                 {
@@ -166,9 +184,33 @@ namespace PaviseApp {
                 },
                 new[]
                 {
+                    "修复    自启副本被删除后，开机自启失效",
+                    "Fixed    Autostart no longer working after its startup copy was deleted",
+                    "Correções    Início automático que parava de funcionar depois que sua cópia de inicialização era excluída"
+                },
+                new[]
+                {
+                    "修复    显卡曲线压平后重启变形，更新后需重新压平并应用一次",
+                    "Fixed    Flattened GPU curve changing shape after a restart; flatten and apply it once more after updating",
+                    "Correções    Curva da GPU nivelada que mudava de forma após reiniciar; nivele e aplique mais uma vez após atualizar"
+                },
+                new[]
+                {
+                    "修复    系统增强重启后仍显示待重启",
+                    "Fixed    System enhancements still showing a pending restart after restarting",
+                    "Correções    Aprimoramentos do sistema que ainda mostravam reinício pendente após reiniciar"
+                },
+                new[]
+                {
                     "移除    按游戏的 ACE 压制、关闭 CFG 和关闭硬件影子栈 (CET)，升级后自动还原其改动",
                     "Removed    Per-game ACE suppression, CFG disabling and CET Shadow Stack disabling; their changes are restored after upgrading",
                     "Removidos    Supressão do ACE e desativação do CFG e da pilha de sombra (CET) por jogo; as alterações são restauradas após a atualização"
+                },
+                new[]
+                {
+                    "移除    后备提优，游戏不允许修改线程优先级时不再处理",
+                    "Removed    Fallback thread boost; games that refuse thread priority changes are left alone",
+                    "Removidos    Impulso alternativo de threads; jogos que recusam mudanças de prioridade não são mais alterados"
                 },
             };
             int[] languages = { Lang.Chinese, Lang.English, Lang.Portuguese };
