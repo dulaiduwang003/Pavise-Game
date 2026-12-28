@@ -49,21 +49,20 @@ namespace PaviseApp
             label2.Name = "aboutIdentityNode";
             label2.TextAlign = ContentAlignment.MiddleRight;
             label2.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            string[] textEntries = new string[4] { "about.author", "about.douyin", "about.repo", "about.lic" };
-            string[] textEntries2 = new string[4]
+            string[] textEntries = new string[3] { "about.author", "about.repo", "about.lic" };
+            string[] textEntries2 = new string[3]
             {
-                "bdth 2074055628@qq.com",
-                "44601770838",
+                App.Author,
                 App.RepoUrl.Replace("https://", ""),
                 Lang.T("about.lic.value")
             };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 3; i++)
             {
                 int aboutPageValue6 = 47 + i * 44;
-                Label label3 = AddAboutRow(roundPanel, i, Lang.T(textEntries[i]).ToUpperInvariant(), textEntries2[i], aboutPageValue6, aboutPageValue3, i == 2 || i == 3);
-                if (i == 2 || i == 3)
+                Label label3 = AddAboutRow(roundPanel, i, Lang.T(textEntries[i]).ToUpperInvariant(), textEntries2[i], aboutPageValue6, aboutPageValue3, i > 0);
+                if (i > 0)
                 {
-                    string targetUrl = ((i == 2) ? App.RepoUrl : App.RepoUrl + "/blob/dev/LICENSE");
+                    string targetUrl = ((i == 1) ? App.RepoUrl : App.RepoUrl + "/blob/dev/LICENSE");
                     label3.Cursor = Cursors.Hand;
                     label3.Click += delegate
                     {
@@ -71,13 +70,13 @@ namespace PaviseApp
                     };
                 }
             }
-            Label freeLabel = CardLabel(roundPanel, Lang.T("about.free"), 20, 231, aboutPageValue3 - 40, 22, 9.5f, true, Theme.Green);
+            Label freeLabel = CardLabel(roundPanel, Lang.T("about.free"), 20, 187, aboutPageValue3 - 40, 22, 9.5f, true, Theme.Green);
             freeLabel.Name = "aboutFree";
             freeLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            Label refundHint = CardLabel(roundPanel, Lang.T("about.refund.hint"), 20, 258, aboutPageValue3 - 40, 44, 7.8f, false, Theme.Fg);
+            Label refundHint = CardLabel(roundPanel, Lang.T("about.refund.hint"), 20, 214, aboutPageValue3 - 40, 44, 7.8f, false, Theme.Fg);
             refundHint.Name = "aboutRefund";
             refundHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            Label label4 = CardLabel(roundPanel, Lang.T("about.contact.hint"), 20, 312, aboutPageValue3 - 40, 40, 7.8f, false, Theme.Dim);
+            Label label4 = CardLabel(roundPanel, Lang.T("about.contact.hint"), 20, 268, aboutPageValue3 - 40, 40, 7.8f, false, Theme.Dim);
             label4.Name = "aboutContact";
             label4.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             RoundPanel roundPanel2 = (aboutReleasePanel = MakeConsolePanel(pageAbout, 30 + aboutPageValue3 + aboutPageValue4, aboutPageValue2, remainingAboutPageValue4, aboutPageValue5, true));

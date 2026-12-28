@@ -160,9 +160,9 @@ namespace PaviseApp
             messages.Add("env.enhance.group.multimedia", new string[3] { "多媒体调度", "Multimedia scheduling", "マルチメディア スケジューリング" });
             messages.Add("env.enhance.group.kernel", new string[2] { "内核追踪", "Kernel tracing" });
             messages.Add("env.enhance.memoryIntegrity.title", new string[3] { "关闭内存完整性", "Disable Memory Integrity", "メモリ整合性を無効にする" });
-            messages.Add("env.enhance.memoryIntegrity.description", new string[3] { "关闭 Windows 的 HVCI 内核代码保护。", "Turns off Windows kernel code protection (HVCI).", "Windows のカーネル コード保護（HVCI）を無効にします。" });
+            messages.Add("env.enhance.memoryIntegrity.description", new string[3] { "关闭 Windows 的 HVCI 内核代码保护。部分反作弊游戏可能无法启动。", "Turns off Windows kernel code protection (HVCI). Some games with anti-cheat may not start.", "Windows のカーネル コード保護（HVCI）を無効にします。一部のチート対策付きゲームが起動しない場合があります。" });
             messages.Add("env.enhance.virtualizationSecurity.title", new string[3] { "关闭基于虚拟化的安全", "Disable virtualization-based security", "仮想化ベースのセキュリティを無効にする" });
-            messages.Add("env.enhance.virtualizationSecurity.description", new string[3] { "关闭 VBS 后，内存完整性也会失效。", "Disabling VBS also disables Memory Integrity.", "VBS を無効にすると、メモリ整合性も無効になります。" });
+            messages.Add("env.enhance.virtualizationSecurity.description", new string[3] { "关闭 VBS 后，内存完整性也会失效。部分反作弊游戏可能无法启动。", "Disabling VBS also disables Memory Integrity. Some games with anti-cheat may not start.", "VBS を無効にすると、メモリ整合性も無効になります。一部のチート対策付きゲームが起動しない場合があります。" });
             messages.Add("env.enhance.hypervisor.title", new string[3] { "关闭 Hypervisor 启动", "Disable hypervisor startup", "ハイパーバイザーの起動を無効にする" });
             messages.Add("env.enhance.hypervisor.description", new string[3] { "阻止 Hypervisor 随 Windows 启动，影响 WSL2、Hyper-V 和部分反作弊。", "Prevents the hypervisor from starting with Windows, affecting WSL2, Hyper-V, and some anti-cheat software.", "Windows 起動時にハイパーバイザーを起動しないため、WSL2、Hyper-V、一部のチート対策に影響します。" });
             messages.Add("env.enhance.cpuBasic.title", new string[3] { "关闭基础缓解", "Disable basic mitigations", "基本の緩和策を無効にする" });

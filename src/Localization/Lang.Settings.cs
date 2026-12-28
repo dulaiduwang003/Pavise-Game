@@ -9,6 +9,8 @@ namespace PaviseApp
             messages.Add("set.apppref", new string[2] { "应用显卡偏好", "Application GPU preferences" });
             messages.Add("notes.title", new string[3] { "更新说明  {0}    {1}", "Release Notes  {0}    {1}", "更新履歴  {0}    {1}" });
             messages.Add("notes.open", new string[3] { "更新说明", "Release notes", "更新履歴" });
+            messages.Add("notes.notice", new string[3] { "使用前先看", "Read before using", "使用前にお読みください" });
+            messages.Add("notes.source", new string[3] { "查看源代码", "View source code", "ソースコードを見る" });
             messages.Add("notes.close", new string[2] { "关闭", "Close" });
             messages.Add("set.reset.desc", new string[2] { "清空设置、游戏库、白名单、忽略记录和日志后重新打开。保留程序、自启选择、系统环境开关与恢复记录。", "Clear preferences, library, whitelist, ignored games and logs, then reopen. Keep the app, startup choice, environment switches and recovery records." });
             messages.Add("set.uninstall.desc", new string[2] { "尝试还原 Pavise 的改动，清理自启与数据，退出后删除当前程序和托管启动副本。", "Attempt to restore Pavise changes, clear startup and data, then delete this executable and managed startup copies after exit." });
@@ -99,7 +101,6 @@ namespace PaviseApp
             messages.Add("contact.qq3", new string[2] { "QQ 三群 已满", "QQ Group 3 full" });
             messages.Add("contact.qq4", new string[2] { "QQ 四群", "QQ Group 4" });
             messages.Add("contact.qq5", new string[2] { "QQ 五群", "QQ Group 5" });
-            messages.Add("contact.douyin", new string[2] { "作者抖音号 功能需求和 BUG 反馈", "Author's Douyin, for feature requests and bug reports" });
             messages.Add("contact.open", new string[2] { "打开", "Open" });
             messages.Add("contact.update", new string[2] { "版本更新", "Updates" });
             messages.Add("contact.copy", new string[2] { "复制", "Copy" });
@@ -112,13 +113,12 @@ namespace PaviseApp
             messages.Add("set.shader.n", new string[2] { "只在驱动更新后花屏或卡顿时清理，不要随便清理。之后各游戏要重新编译着色器，第一局、第二局会明显卡顿。", "Clear only after driver-update corruption or stutter, never casually. Games then recompile shaders, so the first and second matches stutter noticeably." });
             messages.Add("about.desc", new string[3] { "开源 Windows 游戏运行时资源编排器", "Open-source Windows game runtime orchestrator", "オープンソースの Windows ゲーム実行時リソース管理ツール" });
             messages.Add("about.author", new string[2] { "作者", "Author" });
-            messages.Add("about.douyin", new string[2] { "抖音", "Douyin" });
             messages.Add("about.repo", new string[3] { "开源仓库地址", "Source repository", "ソースリポジトリ" });
             messages.Add("about.lic", new string[2] { "许可协议", "License" });
             messages.Add("about.lic.value", new string[3] { "GPL-3.0-only ↗", "GPL-3.0-only ↗", "GPL-3.0-only ↗" });
             messages.Add("about.free", new string[3] { "永久免费", "Free forever", "永久無料" });
             messages.Add("about.refund.hint", new string[3] { "Pavise 永久免费。如您通过任何渠道付费购买本软件，请向卖家或交易平台申请退款。", "Pavise is free forever. If you paid for it through any channel, request a refund from the seller or purchase platform.", "Pavise は永久無料です。有料で購入された場合は、販売者または購入先のプラットフォームに返金を申請してください。" });
-            messages.Add("about.contact.hint", new string[2] { "Bug、建议和使用问题可通过抖音私信反馈。", "Report bugs, suggestions, or usage issues via Douyin direct message." });
+            messages.Add("about.contact.hint", new string[2] { "Bug 和建议请在 GitHub Issues 反馈。", "Report bugs and suggestions on GitHub Issues." });
             messages.Add("set.amdalag", new string[2] { "AMD Anti-Lag 低延迟", "AMD Anti-Lag low latency" });
             messages.Add("set.rsr", new string[2] { "RSR 驱动级升格", "RSR driver-level upscaling" });
             messages.Add("set.rsr.n", new string[2] { "游戏内降低分辨率，由驱动放大回原生分辨率，以画质换帧率。1080p 屏幕模糊更明显；对局开启，退局恢复。", "Lower the in-game resolution for driver upscaling to native, trading image quality for FPS. Blur is more noticeable at 1080p. Enabled during play; restores at game end." });

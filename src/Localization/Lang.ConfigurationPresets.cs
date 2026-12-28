@@ -105,11 +105,11 @@ namespace PaviseApp
             PresetDetail(messages, Lang.SystemEnhancementKey("MemoryIntegrity"),
                 new[] { "关闭 Windows 对内核代码的完整性检查。", "Turns off Windows kernel code integrity checks.", "Desativa as verificações de integridade de código do kernel do Windows.", "關閉 Windows 對核心程式碼的完整性檢查。" },
                 new[] { "可减少部分 CPU 负载中的检查开销。", "Can reduce checking overhead in some CPU workloads.", "Pode reduzir o custo das verificações em algumas cargas de CPU.", "可減少部分 CPU 負載中的檢查成本。" },
-                new[] { "削弱对恶意内核驱动的保护。", "Weakens protection against malicious kernel drivers.", "Reduz a proteção contra drivers maliciosos no kernel.", "削弱對惡意核心驅動程式的防護。" });
+                new[] { "削弱对恶意内核驱动的保护。部分反作弊游戏可能无法启动。", "Weakens protection against malicious kernel drivers. Some games with anti-cheat may not start.", "Reduz a proteção contra drivers maliciosos no kernel. Alguns jogos com antitrapaça podem não iniciar.", "削弱對惡意核心驅動程式的防護。部分反作弊遊戲可能無法啟動。" });
             PresetDetail(messages, Lang.SystemEnhancementKey("VirtualizationSecurity"),
                 new[] { "关闭基于虚拟化的安全（VBS）。", "Turns off virtualization-based security (VBS).", "Desativa a segurança baseada em virtualização (VBS).", "關閉虛擬化型安全性（VBS）。" },
                 new[] { "可减少部分硬件上的虚拟化开销。", "Can reduce virtualization overhead on some hardware.", "Pode reduzir o custo de virtualização em alguns equipamentos.", "可減少部分硬體上的虛擬化成本。" },
-                new[] { "内存完整性和依赖 VBS 的其他安全功能也会受影响。", "Memory Integrity and other security features that rely on VBS are affected.", "Afeta a Integridade da Memória e outros recursos de segurança que dependem da VBS.", "記憶體完整性和依賴 VBS 的其他安全功能也會受影響。" });
+                new[] { "内存完整性和依赖 VBS 的其他安全功能也会受影响。部分反作弊游戏可能无法启动。", "Memory Integrity and other security features that rely on VBS are affected. Some games with anti-cheat may not start.", "Afeta a Integridade da Memória e outros recursos de segurança que dependem da VBS. Alguns jogos com antitrapaça podem não iniciar.", "記憶體完整性和依賴 VBS 的其他安全功能也會受影響。部分反作弊遊戲可能無法啟動。" });
             PresetDetail(messages, Lang.SystemEnhancementKey("Hypervisor"),
                 new[] { "阻止虚拟机监控程序随 Windows 启动。", "Stops the hypervisor from starting with Windows.", "Impede que o hipervisor seja iniciado com o Windows.", "阻止 Hypervisor 隨 Windows 啟動。" },
                 new[] { "可减少某些游戏中的虚拟化开销。", "Can reduce virtualization overhead in some games.", "Pode reduzir o custo de virtualização em alguns jogos.", "可減少某些遊戲中的虛擬化成本。" },

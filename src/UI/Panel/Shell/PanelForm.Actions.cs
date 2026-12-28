@@ -21,7 +21,7 @@ namespace PaviseApp
                 releaseNotesShowing = true;
                 try
                 {
-                    PaviseDialog.Show(this, current.FormatTitle(), current.FormatBody(), null, 640);
+                    ReleaseNotesDialog.Show(this, current, ReleaseNotes.HasUnseen ? 5 : 0, OpenExternal);
                     // 确认失败留到下次启动处理 不能每次托盘激活都重试
                     releaseNotesAutoHandled = true;
                     if (!ReleaseNotes.MarkSeen()) Logger.Info(Logger.Text("更新说明已展示，但版本确认状态未能保存", "Release notes shown; version acknowledgement could not be saved"));

@@ -76,7 +76,7 @@ namespace PaviseApp
 
         private const int DlgW = 640;
 
-        private const int DlgH = 578;
+        private const int DlgH = 520;
 
         private const int RailW = 190;
 
@@ -155,8 +155,6 @@ namespace PaviseApp
             int ctorValue = 192;
             int ctorValue2 = BodyX + ctorValue + 10;
             int ctorValue3 = 102;
-            AddRow(BodyX, ctorValue3, BodyW, Lang.T("contact.douyin"), "44601770838", CopyAction("44601770838"), Lang.T("contact.copy"));
-            ctorValue3 += 58;
             AddRow(BodyX, ctorValue3, ctorValue, Lang.T("contact.qq"), "1051472054", CopyAction("1051472054"), Lang.T("contact.copy"));
             AddRow(ctorValue2, ctorValue3, ctorValue, Lang.T("contact.qq2"), "1101249532", CopyAction("1101249532"), Lang.T("contact.copy"));
             ctorValue3 += 58;
@@ -174,10 +172,10 @@ namespace PaviseApp
             label2.BackColor = Theme.Bg;
             label2.Font = Theme.UI(7.5f, false);
             label2.UseCompatibleTextRendering = false;
-            label2.SetBounds(Theme.S(218), Theme.S(468), Theme.S(390), Theme.S(44));
+            label2.SetBounds(Theme.S(218), Theme.S(410), Theme.S(390), Theme.S(44));
             base.Controls.Add(label2);
             PillButton pillButton = new PillButton(Lang.T("contact.close"), BtnKind.Primary);
-            pillButton.SetBounds(Theme.S(464), Theme.S(520), Theme.S(146), Theme.S(38));
+            pillButton.SetBounds(Theme.S(464), Theme.S(462), Theme.S(146), Theme.S(38));
             pillButton.Click += delegate
             {
                 Finish();

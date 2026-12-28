@@ -12,6 +12,13 @@ namespace PaviseApp
 
         private readonly string[] introduction;
 
+        private readonly string[][] notices;
+
+        public int NoticeCount
+        {
+            get { return notices == null ? 0 : notices.Length; }
+        }
+
         public string Introduction
         {
             get { return Localized(introduction); }
@@ -38,15 +45,16 @@ namespace PaviseApp
         }
 
         public ReleaseNote(string version, string date, string[][] entries)
-            : this(version, date, null, entries)
+            : this(version, date, null, null, entries)
         {
         }
 
-        public ReleaseNote(string version, string date, string[] opening, string[][] entries)
+        public ReleaseNote(string version, string date, string[] opening, string[][] warnings, string[][] entries)
         {
             Version = version;
             Date = date;
             introduction = opening;
+            notices = warnings;
             items = entries;
         }
 
@@ -57,6 +65,17 @@ namespace PaviseApp
                 return "";
             }
             return Localized(items[index]);
+        }
+
+        public string Notice(int index)
+        {
+            return notices == null || index < 0 || index >= notices.Length ? "" : Localized(notices[index]);
+        }
+
+        internal static string[] Split(string entry)
+        {
+            int gap = entry.IndexOf("    ", System.StringComparison.Ordinal);
+            return gap < 0 ? new[] { "", entry } : new[] { entry.Substring(0, gap), entry.Substring(gap).Trim() };
         }
 
         internal string FormatTitle()
@@ -70,6 +89,9 @@ namespace PaviseApp
             string opening = Introduction;
             if (!string.IsNullOrEmpty(opening))
                 body.AppendLine(opening).AppendLine();
+            for (int i = 0; i < NoticeCount; i++)
+                body.AppendLine(Notice(i));
+            if (NoticeCount > 0) body.AppendLine();
             for (int i = 0; i < Count; i++)
                 body.AppendLine(Item(i));
             return body.ToString().TrimEnd();

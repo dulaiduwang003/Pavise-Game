@@ -8,8 +8,6 @@ namespace PaviseApp
 
         public const string Author = "bdth";
 
-        public const string AuthorEmail = "2074055628@qq.com";
-
         public const string QqGroup = "1051472054";
 
         public const string QqGroup2 = "1101249532";
@@ -19,8 +17,6 @@ namespace PaviseApp
         public const string QqGroup4 = "166255062";
 
         public const string QqGroup5 = "1109874913";
-
-        public const string Douyin = "44601770838";
 
         public const string WebsiteUrl = "https://pavise.club/";
 

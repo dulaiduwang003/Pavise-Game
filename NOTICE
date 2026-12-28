@@ -16,7 +16,7 @@ with Pavise. If not, see <https://www.gnu.org/licenses/>.
 The project source code and project-authored documentation are licensed
 under GPL-3.0-only. Retain any third-party copyright and license notices.
 Source: https://github.com/dulaiduwang003/Pavise-Game
-Author: bdth <2074055628@qq.com>
+Author: bdth
 
 Anti-cheat product names are trademarks of their respective owners.
 src/Power/Platform/ClevoPerformanceController.cs adapts the InsydeDCHU protocol and DLL discovery

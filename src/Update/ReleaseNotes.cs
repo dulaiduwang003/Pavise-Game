@@ -12,6 +12,15 @@ namespace PaviseApp
                 new[] { "唯一官网 https://pavise.club/", "Only official website  https://pavise.club/" },
                 new string[][]
                 {
+                    new[] { "不推荐小白使用    软件会修改系统、电源和显卡设置。看不懂的选项不要开，拿不准就不要用。",
+                        "Not recommended for beginners    Pavise changes system, power and graphics settings. Leave options you do not understand off, and do not use it if you are unsure." },
+                    new[] { "不懂就问 AI    软件内置 MCP，在 设置 → AI 里打开后，Claude、Cursor 等 AI 工具就能直接查看和修改软件设置。不知道怎么改，问 AI 就行。",
+                        "Not sure? Ask an AI    Pavise has a built-in MCP server. Turn it on in Settings → AI, and AI tools such as Claude and Cursor can view and change its settings. If you do not know what to change, ask the AI." },
+                    new[] { "杀毒报毒、下载被拦截    软件没有数字签名，可能会被报毒或拦截。代码已开源，可以自己查看和编译，不放心就不要用。这类问题不再回复。",
+                        "Antivirus alerts and blocked downloads    Pavise is not digitally signed, so it may be flagged or blocked. The code is open source and you can review and build it yourself. If you do not trust it, do not use it. These questions are no longer answered." }
+                },
+                new string[][]
+                {
                     new[] { "新增    对局中压制 Windows 更新、扫描等系统维护任务",
                         "New    Windows Update, scans and other maintenance tasks are held back during matches" },
                     new[] { "新增    NVIDIA OpenGL 游戏驱动线程优化，下次启动游戏生效",
