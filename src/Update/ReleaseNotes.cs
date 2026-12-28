@@ -26,6 +26,8 @@ namespace PaviseApp
                         "Back    Shader cache cleanup, with a confirmation each time" },
                     new[] { "优化    6 核 12 线程及以下的无小核 CPU，默认不再把后台挤到 3 个线程，减少对游戏的拖累",
                         "Improved    CPUs without E-cores and with up to 12 threads no longer squeeze background apps onto 3 threads by default, which could slow games down" },
+                    new[] { "优化    升级后统一关闭各游戏的 NVIDIA 最高性能优先并还原驱动设置，需要时在游戏库里逐个打开",
+                        "Improved    NVIDIA Prefer maximum performance is turned off for all games once after upgrading and driver settings are restored; turn it on per game in the library" },
                     new[] { "优化    核显补帧更换算法，快速移动的画面更清楚",
                         "Improved    New iGPU frame generation algorithm with clearer fast motion" },
                     new[] { "优化    核显补帧提示：禁止用于竞技游戏，建议只用于单机游戏",

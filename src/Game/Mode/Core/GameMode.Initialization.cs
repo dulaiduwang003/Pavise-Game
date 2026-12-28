@@ -342,7 +342,7 @@ namespace PaviseApp
                         profiles.Clear();
                         profiles.AddRange(list2);
                     }
-                    MigrateGlobalNvMaxPerfLocked();
+                    ResetNvMaxPerfOnceLocked();
                     QueueKeptNvSyncLocked(profiles);
                 }
             }

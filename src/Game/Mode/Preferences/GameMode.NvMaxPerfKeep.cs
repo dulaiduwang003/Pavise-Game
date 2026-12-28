@@ -88,27 +88,29 @@ namespace PaviseApp
             }
         }
 
-        // 旧版的全局开关迁移成逐游戏开关 开过的老用户给当时游戏库里的游戏逐个打开 之后不再读全局开关
-        private void MigrateGlobalNvMaxPerfLocked()
+        internal const string NvMaxPerfResetKey = "GameNvMaxPerfResetV1";
+
+        private void ResetNvMaxPerfOnceLocked()
         {
-            bool legacy;
-            if (!Settings.TryLoadStoredBool(PolicyCatalog.KeyNvMaxPerf, out legacy)) return;
-            if (legacy)
-            {
-                List<GameProfile> next = CloneProfilesLocked();
-                int changed = 0;
-                foreach (GameProfile profile in next)
-                    if (!string.IsNullOrEmpty(profile.ExecutablePath) && !profile.Overrides.ContainsKey(PolicyCatalog.KeyGameNvMaxPerf)
-                        && PolicyResolver.SetOverride(profile, PolicyCatalog.KeyGameNvMaxPerf, "1")) changed++;
-                if (changed > 0)
-                {
-                    if (!SaveProfileSnapshotLocked(next)) return;
-                    profiles.Clear();
-                    profiles.AddRange(next);
-                }
-                Logger.Info(Logger.Format("全局「显卡最高性能」已迁移到 {0} 款游戏的深度调优", "Global NVIDIA maximum performance moved to deep tuning for {0} games", changed));
-            }
             Settings.Remove(PolicyCatalog.KeyNvMaxPerf);
+            if (Settings.Load(NvMaxPerfResetKey, false)) return;
+            List<GameProfile> next = CloneProfilesLocked();
+            int changed = 0;
+            foreach (GameProfile profile in next)
+            {
+                string value;
+                if (!profile.Overrides.TryGetValue(PolicyCatalog.KeyGameNvMaxPerf, out value)) continue;
+                profile.Overrides.Remove(PolicyCatalog.KeyGameNvMaxPerf);
+                if (PolicyCatalog.Canonical(PolicyCatalog.KeyGameNvMaxPerf, value) == "1") changed++;
+            }
+            if (changed > 0)
+            {
+                if (!SaveProfileSnapshotLocked(next)) return;
+                profiles.Clear();
+                profiles.AddRange(next);
+                Logger.Info(Logger.Format("升级后已为 {0} 款游戏关闭「NVIDIA 最高性能优先」，需要时可在游戏库里逐个打开", "NVIDIA Prefer maximum performance was turned off for {0} games after the upgrade; turn it on per game in the library when needed", changed));
+            }
+            Settings.SaveDurable(NvMaxPerfResetKey, true);
         }
     }
 }

@@ -124,6 +124,12 @@ namespace PaviseApp {
                 },
                 new[]
                 {
+                    "优化    升级后统一关闭各游戏的 NVIDIA 最高性能优先并还原驱动设置，需要时在游戏库里逐个打开",
+                    "Improved    NVIDIA Prefer maximum performance is turned off for all games once after upgrading and driver settings are restored; turn it on per game in the library",
+                    "Melhorias    Após a atualização, o desempenho máximo NVIDIA é desativado uma vez em todos os jogos e o driver é restaurado; ative por jogo na biblioteca se precisar"
+                },
+                new[]
+                {
                     "优化    核显补帧更换算法，快速移动的画面更清楚",
                     "Improved    New iGPU frame generation algorithm with clearer fast motion",
                     "Melhorias    Novo algoritmo de geração de quadros pela iGPU, com movimentos rápidos mais nítidos"
